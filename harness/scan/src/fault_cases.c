@@ -338,17 +338,23 @@ static enum scan_status scan_check_nested_mount(struct scan_case *scan_case,
     if (fsim_device_arm_clean_cut(scan_case->device, *target_out, choices) != FSIM_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
-    /* An interrupted first mount may succeed or fail; the retry below decides the outcome. */
-    (void)scan_case_mount(scan_case);
+    const enum scan_status first_mount_status = scan_case_mount(scan_case);
     bool interrupted = false;
     if (fsim_device_is_interrupted(scan_case->device, &interrupted) != FSIM_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
     if (!interrupted) {
-        *rule_out = "recovery_cut_not_observed";
-        *details_out = "the scheduled recovery cut did not interrupt the first mount";
+        if (first_mount_status != SCAN_STATUS_OK) {
+            *rule_out = "recovery_mount_failed";
+            *details_out = "library did not mount during recovery without a power cut";
+        } else {
+            *rule_out = "recovery_cut_not_observed";
+            *details_out = "the scheduled recovery cut did not interrupt the first mount";
+        }
         return SCAN_STATUS_OK;
     }
+    /* An interrupted first mount may succeed or fail; the cold restart below decides the outcome.
+     */
     if (scan_restart_library(scan_case, choices) != SCAN_STATUS_OK) {
         *rule_out = "recovery_retry_mount_failed";
         *details_out = "library did not mount after the recovery interruption was cleared";
