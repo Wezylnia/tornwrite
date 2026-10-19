@@ -17,3 +17,13 @@
 - License: BSD 3-Clause, as stated in `third_party/littlefs/LICENSE.md`
 - Location: `third_party/littlefs` Git submodule
 - Local modifications: none
+
+## FlashDB
+
+- Repository: [armink/FlashDB](https://github.com/armink/FlashDB)
+- Release: `2.2.0`
+- Pinned commit: `65a87640bf816effc84ca161f5254878677232b8` (tag `2.2.0`)
+- License: Apache License 2.0, as stated in `third_party/flashdb/LICENSE`
+- Location: `third_party/flashdb` Git submodule
+- Local modifications: none
+- Use: KVDB adapter in FAL mode; the file mode is not used.
