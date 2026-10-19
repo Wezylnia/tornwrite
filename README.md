@@ -71,5 +71,7 @@ Additional tools: clang-format, clang-tidy, cppcheck and gcovr.
 | [record-schema.md](docs/record-schema.md) | JSON Lines trace and scan record schema |
 | [oracle-rules.md](docs/oracle-rules.md) | Durability rules |
 | [littlefs-adapter.md](docs/littlefs-adapter.md) | LittleFS adapter |
+| [flashdb-adapter.md](docs/flashdb-adapter.md) | FlashDB adapter |
+| [spiffs-adapter.md](docs/spiffs-adapter.md) | SPIFFS adapter |
 | [scan-campaign.md](docs/scan-campaign.md) | Running the LittleFS scan campaign |
 | [third-party.md](docs/third-party.md) | Third-party components, versions and licenses |

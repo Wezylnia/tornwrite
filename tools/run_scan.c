@@ -10,6 +10,7 @@
 #include <littlefs_kv/scan_target.h>
 #include <scan/scan.h>
 #include <scan/target.h>
+#include <spiffs_kv/scan_target.h>
 
 static bool parse_seed(const char *text, uint64_t *seed_out)
 {
@@ -76,6 +77,9 @@ static const struct scan_target *find_target(const char *library_name)
     }
     if (strcmp(library_name, "flashdb") == 0) {
         return flashdb_scan_target();
+    }
+    if (strcmp(library_name, "spiffs") == 0) {
+        return spiffs_scan_target();
     }
     return NULL;
 }
