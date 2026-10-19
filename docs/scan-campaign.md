@@ -1,4 +1,4 @@
-# LittleFS Scan Campaign
+# Scan Campaign
 
 The `run_scan` executable scans a deterministic one-key update against one storage library. It writes
 JSON Lines v1 records with a recorded seed and every choice used by the simulator.
