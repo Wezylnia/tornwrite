@@ -28,3 +28,14 @@
 - Local modifications: none
 - Use: KVDB adapter in FAL mode; the file mode is not used.
 - Compile flag: `-Wno-format` on the `flashdb_vendor` target; FAL prints a `size_t` with a signed field width in its partition loader.
+
+## SPIFFS
+
+- Repository: [pellepl/spiffs](https://github.com/pellepl/spiffs)
+- Release: `0.3.7`
+- Pinned commit: `287148c46587089c4543a21eef2d6e9e14b88364` (tag `0.3.7`)
+- License: MIT, as stated in `third_party/spiffs/LICENSE`
+- Location: `third_party/spiffs` Git submodule
+- Local modifications: none
+- Use: file system used as a key-value store (one file per key) in the SPIFFS adapter; the library's
+  configuration is supplied by `adapters/spiffs/config/spiffs_config.h`.

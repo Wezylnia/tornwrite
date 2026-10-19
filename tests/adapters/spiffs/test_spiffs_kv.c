@@ -1,0 +1,326 @@
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <choice/choice.h>
+#include <flashsim/flashsim.h>
+#include <oracle/oracle.h>
+#include <refmodel/refmodel.h>
+#include <spiffs_kv/spiffs_kv.h>
+#include <unity.h>
+#include <workload/workload.h>
+
+static struct fsim_device *test_device;
+static struct spiffs_kv *test_adapter;
+static struct ref_model *test_model;
+static struct wl_operation *test_operations;
+
+void setUp(void)
+{
+}
+
+void tearDown(void)
+{
+    ref_model_destroy(test_model);
+    test_model = NULL;
+    free(test_operations);
+    test_operations = NULL;
+    spiffs_kv_destroy(test_adapter);
+    test_adapter = NULL;
+    fsim_device_destroy(test_device);
+    test_device = NULL;
+}
+
+/* The common comparison geometry: 16 sectors of 4096 bytes, programmed one byte at a time. */
+static enum fsim_status create_test_device(void)
+{
+    const struct fsim_geometry geometry = {.sector_size_bytes = 4096U,
+                                           .sector_count = 16U,
+                                           .read_unit_bytes = 1U,
+                                           .program_unit_bytes = 1U};
+    return fsim_device_create(&geometry, &fsim_profile_generic_nor, &test_device);
+}
+
+static enum spiffs_kv_status create_test_adapter(void)
+{
+    return spiffs_kv_create(test_device, &test_adapter);
+}
+
+static enum spiffs_kv_status create_format_test_store(void)
+{
+    enum spiffs_kv_status status = create_test_adapter();
+    if (status == SPIFFS_KV_STATUS_OK) {
+        status = spiffs_kv_format(test_adapter);
+    }
+    return status;
+}
+
+static void test_format_put_get_and_remove_round_trip(void)
+{
+    static const uint8_t key[] = {0x12U, 0x34U};
+    static const uint8_t value[] = {0xA1U, 0xB2U, 0xC3U};
+    uint8_t output[4] = {0U};
+    size_t output_length = 0U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, key, sizeof(key), output,
+                                                         sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, sizeof(key), output,
+                                                  sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT(sizeof(value), output_length);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(value, output, sizeof(value));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.remove(store.context, key, sizeof(key)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.remove(store.context, key, sizeof(key)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, key, sizeof(key), output,
+                                                         sizeof(output), &output_length));
+}
+
+static void test_get_too_small_preserves_output(void)
+{
+    static const uint8_t key[] = {0x05U};
+    static const uint8_t value[] = {0x11U, 0x22U, 0x33U, 0x44U};
+    uint8_t output[2] = {0xEEU, 0xEEU};
+    size_t output_length = 99U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_BUFFER_TOO_SMALL,
+        store.get(store.context, key, sizeof(key), output, sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT8(0xEEU, output[0]);
+    TEST_ASSERT_EQUAL_UINT8(0xEEU, output[1]);
+    TEST_ASSERT_EQUAL_UINT(99U, output_length);
+}
+
+static void test_values_survive_reopen_and_deleted_keys_stay_absent(void)
+{
+    static const uint8_t kept_key[] = {0x01U, 0x02U};
+    static const uint8_t deleted_key[] = {0x03U, 0x04U};
+    static const uint8_t value[] = {0x5AU, 0xA5U};
+    uint8_t output[2] = {0U};
+    size_t output_length = 0U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    struct kv_store store = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_OK, store.put(store.context, kept_key, sizeof(kept_key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, deleted_key, sizeof(deleted_key),
+                                                  value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.remove(store.context, deleted_key, sizeof(deleted_key)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.sync(store.context));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.reopen(store.context));
+
+    store = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, kept_key, sizeof(kept_key), output,
+                                                  sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(value, output, sizeof(value));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND,
+                          store.get(store.context, deleted_key, sizeof(deleted_key), output,
+                                    sizeof(output), &output_length));
+}
+
+static void test_mount_without_format_reads_the_formatted_image(void)
+{
+    static const uint8_t key[] = {0x77U};
+    static const uint8_t value[] = {0x0FU};
+    uint8_t output[1] = {0U};
+    size_t output_length = 0U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    spiffs_kv_destroy(test_adapter);
+    test_adapter = NULL;
+
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_test_adapter());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, spiffs_kv_mount(test_adapter));
+    const struct kv_store remounted = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, remounted.get(remounted.context, key, sizeof(key), output,
+                                                      sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT8(0x0FU, output[0]);
+}
+
+static void test_mount_of_an_unformatted_device_fails(void)
+{
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_test_adapter());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_LIBRARY_ERROR, spiffs_kv_mount(test_adapter));
+}
+
+static void test_only_one_adapter_may_drive_the_flash_at_a_time(void)
+{
+    struct spiffs_kv *second_adapter = NULL;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_test_adapter());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_BUSY, spiffs_kv_create(test_device, &second_adapter));
+    TEST_ASSERT_NULL(second_adapter);
+    spiffs_kv_destroy(test_adapter);
+    test_adapter = NULL;
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, spiffs_kv_create(test_device, &test_adapter));
+}
+
+static void test_geometry_must_match_the_flash_layout(void)
+{
+    struct fsim_device *device = NULL;
+    const struct fsim_geometry word_program = {.sector_size_bytes = 4096U,
+                                               .sector_count = 16U,
+                                               .read_unit_bytes = 1U,
+                                               .program_unit_bytes = 16U};
+    const struct fsim_geometry odd_sector = {.sector_size_bytes = 4000U,
+                                             .sector_count = 16U,
+                                             .read_unit_bytes = 1U,
+                                             .program_unit_bytes = 1U};
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(&word_program, &fsim_profile_generic_nor, &device));
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_INVALID_ARGUMENT,
+                          spiffs_kv_create(device, &test_adapter));
+    fsim_device_destroy(device);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(&odd_sector, &fsim_profile_generic_nor, &device));
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_INVALID_ARGUMENT,
+                          spiffs_kv_create(device, &test_adapter));
+    fsim_device_destroy(device);
+}
+
+static void test_key_longer_than_the_name_limit_is_rejected(void)
+{
+    uint8_t key[SPIFFS_KV_MAX_KEY_BYTES + 1U] = {0U};
+    const uint8_t value[] = {0x01U};
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+}
+
+struct workload_test_context {
+    const struct kv_store *store;
+    struct ref_model *model;
+    uint8_t key[WL_KEY_BYTES];
+    uint8_t value[WL_VALUE_BYTES];
+    uint8_t observed[WL_VALUE_BYTES];
+    uint8_t expected[WL_VALUE_BYTES];
+};
+
+static bool apply_workload_put(struct workload_test_context *context,
+                               const struct wl_operation *operation)
+{
+    if (wl_encode_value(operation->key_id, operation->generation, context->value) != WL_STATUS_OK) {
+        return false;
+    }
+    return context->store->put(context->store->context, context->key, sizeof(context->key),
+                               context->value, sizeof(context->value)) == KV_STATUS_OK &&
+           ref_model_put(context->model, context->key, sizeof(context->key), context->value,
+                         sizeof(context->value)) == REF_STATUS_OK;
+}
+
+static bool apply_workload_delete(struct workload_test_context *context)
+{
+    const enum kv_status actual =
+        context->store->remove(context->store->context, context->key, sizeof(context->key));
+    const enum ref_status expected =
+        ref_model_delete(context->model, context->key, sizeof(context->key));
+    return (expected == REF_STATUS_OK && actual == KV_STATUS_OK) ||
+           (expected == REF_STATUS_NOT_FOUND && actual == KV_STATUS_NOT_FOUND);
+}
+
+static bool apply_workload_get(struct workload_test_context *context)
+{
+    size_t expected_length = 0U;
+    size_t observed_length = 0U;
+    const enum ref_status expected =
+        ref_model_get(context->model, context->key, sizeof(context->key), context->expected,
+                      sizeof(context->expected), &expected_length);
+    const enum kv_status actual =
+        context->store->get(context->store->context, context->key, sizeof(context->key),
+                            context->observed, sizeof(context->observed), &observed_length);
+    if (expected == REF_STATUS_NOT_FOUND) {
+        return actual == KV_STATUS_NOT_FOUND;
+    }
+    return expected == REF_STATUS_OK && actual == KV_STATUS_OK &&
+           expected_length == observed_length &&
+           memcmp(context->expected, context->observed, expected_length) == 0;
+}
+
+static bool apply_workload_operation(struct workload_test_context *context,
+                                     const struct wl_operation *operation)
+{
+    struct oracle_result result = {ORACLE_RULE_NONE, KV_STATUS_OK};
+    if (wl_encode_key(operation->key_id, context->key) != WL_STATUS_OK ||
+        ref_model_track_key(context->model, context->key, sizeof(context->key)) != REF_STATUS_OK) {
+        return false;
+    }
+    if (operation->kind == WL_OPERATION_PUT) {
+        return apply_workload_put(context, operation) &&
+               oracle_check_committed_state(context->store, context->model, &result) ==
+                   ORACLE_STATUS_OK;
+    }
+    if (operation->kind == WL_OPERATION_DELETE) {
+        return apply_workload_delete(context) &&
+               oracle_check_committed_state(context->store, context->model, &result) ==
+                   ORACLE_STATUS_OK;
+    }
+    if (operation->kind == WL_OPERATION_GET) {
+        return apply_workload_get(context) &&
+               oracle_check_committed_state(context->store, context->model, &result) ==
+                   ORACLE_STATUS_OK;
+    }
+    return false;
+}
+
+static bool apply_workload_sequence(struct workload_test_context *context,
+                                    const struct wl_operation *operations, size_t operation_count)
+{
+    for (size_t index = 0U; index < operation_count; ++index) {
+        if (!apply_workload_operation(context, &operations[index])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void test_ten_thousand_seeded_operations_match_reference_after_each_step(void)
+{
+    const size_t operation_count = 10000U;
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    TEST_ASSERT_EQUAL_INT(REF_STATUS_OK,
+                          ref_model_create(24U, WL_KEY_BYTES, WL_VALUE_BYTES, &test_model));
+    test_operations = malloc(operation_count * sizeof(*test_operations));
+    TEST_ASSERT_NOT_NULL(test_operations);
+    TEST_ASSERT_EQUAL_INT(WL_STATUS_OK,
+                          wl_generate(UINT64_C(0x7A11CE), 24U, test_operations, operation_count));
+    struct workload_test_context context = {.model = test_model};
+    const struct kv_store store = spiffs_kv_as_store(test_adapter);
+    context.store = &store;
+    TEST_ASSERT_TRUE(apply_workload_sequence(&context, test_operations, operation_count));
+}
+
+int main(void)
+{
+    UNITY_BEGIN();
+    RUN_TEST(test_format_put_get_and_remove_round_trip);
+    RUN_TEST(test_get_too_small_preserves_output);
+    RUN_TEST(test_values_survive_reopen_and_deleted_keys_stay_absent);
+    RUN_TEST(test_mount_without_format_reads_the_formatted_image);
+    RUN_TEST(test_mount_of_an_unformatted_device_fails);
+    RUN_TEST(test_only_one_adapter_may_drive_the_flash_at_a_time);
+    RUN_TEST(test_geometry_must_match_the_flash_layout);
+    RUN_TEST(test_key_longer_than_the_name_limit_is_rejected);
+    RUN_TEST(test_ten_thousand_seeded_operations_match_reference_after_each_step);
+    return UNITY_END();
+}

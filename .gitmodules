@@ -7,3 +7,6 @@
 [submodule "third_party/flashdb"]
 	path = third_party/flashdb
 	url = https://github.com/armink/FlashDB.git
+[submodule "third_party/spiffs"]
+	path = third_party/spiffs
+	url = https://github.com/pellepl/spiffs.git

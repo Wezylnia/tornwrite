@@ -34,3 +34,6 @@ flash_durability_add_test(flashdb.scan
 flash_durability_add_test(regressions.flashdb.unstable_status
     SOURCE regressions/flashdb/test_flashdb_unstable_status.c
     LIBRARIES flashdb_kv workload choice flashsim)
+flash_durability_add_test(spiffs.kv
+    SOURCE adapters/spiffs/test_spiffs_kv.c
+    LIBRARIES spiffs_kv workload refmodel oracle flashsim)
