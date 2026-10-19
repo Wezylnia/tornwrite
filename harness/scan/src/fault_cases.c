@@ -102,15 +102,18 @@ static enum scan_status scan_check_uninterrupted(const struct scan_case *scan_ca
     return SCAN_STATUS_OK;
 }
 
-static enum scan_status scan_check_interrupted(const struct scan_case *scan_case,
-                                               const char **rule_out, const char **details_out)
+/* The library is restarted cold after the cut: a new instance mounts the flash, and nothing from
+ * the interrupted instance is reused. */
+static enum scan_status scan_check_interrupted(struct scan_case *scan_case,
+                                               struct choice_driver *choices, const char **rule_out,
+                                               const char **details_out)
 {
-    const struct kv_store store = scan_case_store(scan_case);
-    if (store.reopen(store.context) != KV_STATUS_OK) {
+    if (scan_restart_library(scan_case, choices) != SCAN_STATUS_OK) {
         *rule_out = "recovery_mount_failed";
         *details_out = "library did not mount after interruption";
         return SCAN_STATUS_OK;
     }
+    const struct kv_store store = scan_case_store(scan_case);
     struct oracle_result oracle_result = {ORACLE_RULE_NONE, KV_STATUS_OK};
     const enum oracle_status oracle_status =
         oracle_check_cut_atomicity(&store, scan_case->before, scan_case->after, scan_case->key,
@@ -128,7 +131,8 @@ static enum scan_status scan_check_interrupted(const struct scan_case *scan_case
     return SCAN_STATUS_OK;
 }
 
-static enum scan_status scan_recover_and_check(const struct scan_case *scan_case,
+static enum scan_status scan_recover_and_check(struct scan_case *scan_case,
+                                               struct choice_driver *choices,
                                                uint64_t target_operation_index, bool *triggered_out,
                                                const char **rule_out, const char **details_out)
 {
@@ -136,7 +140,7 @@ static enum scan_status scan_recover_and_check(const struct scan_case *scan_case
         return SCAN_STATUS_DEVICE_ERROR;
     }
     return *triggered_out
-               ? scan_check_interrupted(scan_case, rule_out, details_out)
+               ? scan_check_interrupted(scan_case, choices, rule_out, details_out)
                : scan_check_uninterrupted(scan_case, target_operation_index, rule_out, details_out);
 }
 
@@ -162,7 +166,7 @@ static void scan_count_case(struct scan_summary *summary, enum scan_fault_model 
 static enum scan_status scan_run_fault_target(const struct scan_campaign *campaign, FILE *stream,
                                               uint64_t seed, uint64_t target_operation_index,
                                               enum scan_fault_model fault_model,
-                                              const struct choice_driver *choices,
+                                              struct choice_driver *choices,
                                               struct scan_case *scan_case,
                                               struct scan_summary *summary, bool record_untriggered)
 {
@@ -173,8 +177,8 @@ static enum scan_status scan_run_fault_target(const struct scan_campaign *campai
     bool triggered = false;
     const char *rule = NULL;
     const char *details = NULL;
-    enum scan_status status =
-        scan_recover_and_check(scan_case, target_operation_index, &triggered, &rule, &details);
+    enum scan_status status = scan_recover_and_check(scan_case, choices, target_operation_index,
+                                                     &triggered, &rule, &details);
     if (status != SCAN_STATUS_OK) {
         return status;
     }

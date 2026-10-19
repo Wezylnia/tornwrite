@@ -21,6 +21,9 @@ flash_durability_add_test(oracle.rules
     SOURCE harness/oracle/test_oracle.c LIBRARIES oracle refmodel)
 flash_durability_add_test(scan.record SOURCE harness/scan/test_scan_record.c LIBRARIES scan)
 flash_durability_add_test(scan.littlefs SOURCE harness/scan/test_scan.c LIBRARIES scan littlefs_scan_target)
+flash_durability_add_test(scan.cold_restart
+    SOURCE harness/scan/test_scan_cold_restart.c LIBRARIES scan littlefs_scan_target)
+target_include_directories(test_scan_cold_restart PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
 
 flash_durability_add_test(littlefs.kv
     SOURCE adapters/littlefs/test_littlefs_kv.c

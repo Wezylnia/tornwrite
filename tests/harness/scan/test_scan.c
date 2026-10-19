@@ -116,7 +116,7 @@ static struct scan_config littlefs_config(void)
     return config;
 }
 
-/* A library wrapper that counts store puts and can fail one of them, or the store reopen, without
+/* A library wrapper that counts store puts and mounts, and can fail one put or one mount, without
  * touching the flash. The counters are per test and reset by reset_wrapped_faults. */
 struct wrapped_adapter {
     const struct scan_target *inner;
@@ -125,13 +125,15 @@ struct wrapped_adapter {
 
 static unsigned wrapped_put_count;
 static unsigned wrapped_fail_put_number;
-static bool wrapped_fail_reopen;
+static unsigned wrapped_mount_count;
+static unsigned wrapped_fail_mount_number;
 
-static void reset_wrapped_faults(unsigned fail_put_number, bool fail_reopen)
+static void reset_wrapped_faults(unsigned fail_put_number, unsigned fail_mount_number)
 {
     wrapped_put_count = 0U;
     wrapped_fail_put_number = fail_put_number;
-    wrapped_fail_reopen = fail_reopen;
+    wrapped_mount_count = 0U;
+    wrapped_fail_mount_number = fail_mount_number;
 }
 
 static bool wrapped_supports_geometry(const struct fsim_geometry *geometry)
@@ -174,6 +176,10 @@ static enum scan_status wrapped_format_and_mount(void *adapter_pointer)
 static enum scan_status wrapped_mount(void *adapter_pointer)
 {
     struct wrapped_adapter *adapter = adapter_pointer;
+    ++wrapped_mount_count;
+    if (wrapped_mount_count == wrapped_fail_mount_number) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
     return adapter->inner->mount(adapter->inner_adapter);
 }
 
@@ -216,9 +222,6 @@ static enum kv_status wrapped_sync(void *context)
 static enum kv_status wrapped_reopen(void *context)
 {
     struct wrapped_adapter *adapter = context;
-    if (wrapped_fail_reopen) {
-        return KV_STATUS_IO_ERROR;
-    }
     const struct kv_store store = adapter->inner->as_store(adapter->inner_adapter);
     return store.reopen(store.context);
 }
@@ -351,7 +354,7 @@ static void test_campaign_reports_update_rejected_without_power_cut(void)
     }
     /* Puts 1 and 2 belong to the measurement case. Put 3 creates the first cut case and put 4 is
      * its update, which the wrapper rejects before any flash operation runs. */
-    reset_wrapped_faults(4U, false);
+    reset_wrapped_faults(4U, 0U);
     const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
     const int close_status = fclose(output);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_IO_ERROR, status);
@@ -367,7 +370,7 @@ static void test_campaign_details_do_not_name_the_library(void)
         TEST_FAIL_MESSAGE("tmpfile failed");
         return;
     }
-    reset_wrapped_faults(0U, true);
+    reset_wrapped_faults(0U, 1U);
     const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
     const int contains_violation =
         stream_contains(output, "\"violation_rule\":\"recovery_mount_failed\"");

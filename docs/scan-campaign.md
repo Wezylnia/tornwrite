@@ -24,8 +24,10 @@ operation index. A torn program is armed only at indices whose recorded operatio
 torn erase only at indices whose recorded operation is an erase of the sector it names. Every target
 is therefore armed on an operation of its own kind, and the summary's `skipped_target_count` stays
 zero. The weak-sector case marks all blocks weak with unchanged-bit torn erase choices, remounts the
-library, and tests one update. Every interrupted update is remounted and checked against the before
-and after reference states.
+library, and tests one update. Every interrupted update restarts the library cold: the adapter instance
+is destroyed, the flash is reopened, and a new instance mounts the image. Nothing from the interrupted
+instance is reused, and the scanner does not call the store's `reopen` operation. The recovered state is
+then checked against the before and after reference states.
 
 An update that the library rejects without a power cut stops the campaign with `IO_ERROR`; it is not
 recorded as a case.
