@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.."
 readonly ALL_STEPS=(format build tidy cppcheck coverage)
 readonly TEST_PRESETS=(gcc clang gcc-sanitizers clang-sanitizers)
 readonly ANALYSIS_PRESET=clang
-readonly COVERAGE_MODULES=(harness/choice harness/flashsim harness/oracle harness/refmodel)
+readonly COVERAGE_MODULES=(harness/choice harness/flashsim harness/jsonl harness/oracle harness/refmodel)
 readonly COVERAGE_MIN_LINE_PERCENT=90
 
 # Prints every project C source and header, excluding vendored code and build output.
@@ -73,7 +73,6 @@ step_coverage() {
     # Stale .gcno files from removed sources would make gcovr fail, so the coverage tree is rebuilt.
     rm -rf build/coverage
     configure_and_build coverage
-    find build/coverage -name '*.gcda' -delete
     ctest --preset coverage
     local module
     for module in "${COVERAGE_MODULES[@]}"; do

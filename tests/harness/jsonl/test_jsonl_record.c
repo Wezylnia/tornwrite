@@ -76,13 +76,13 @@ static void test_valid_multibyte_utf8_is_written_verbatim(void)
     FILE *stream = tmpfile();
     TEST_ASSERT_NOT_NULL(stream);
 
-    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_begin_array(record));
-    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_add_string(record, "\xC3\xA9"));
-    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_add_string(record, "\xE2\x82\xAC"));
-    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_end_array(record));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_begin_object(record));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_put_string(record, "a", "\xC3\xA9"));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_put_string(record, "b", "\xE2\x82\xAC"));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_end_object(record));
     TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_write_line(record, stream));
 
-    expect_stream_text(stream, "[\"\xC3\xA9\",\"\xE2\x82\xAC\"]\n");
+    expect_stream_text(stream, "{\"a\":\"\xC3\xA9\",\"b\":\"\xE2\x82\xAC\"}\n");
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
     jsonl_record_destroy(record);
 }
@@ -172,13 +172,13 @@ static void test_unsigned_and_signed_extremes_are_printed_in_full(void)
     FILE *stream = tmpfile();
     TEST_ASSERT_NOT_NULL(stream);
 
-    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_begin_array(record));
-    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_add_uint(record, UINT64_MAX));
-    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_add_int(record, INT64_MIN));
-    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_end_array(record));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_begin_object(record));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_put_uint(record, "max", UINT64_MAX));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_put_int(record, "min", INT64_MIN));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_end_object(record));
     TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_write_line(record, stream));
 
-    expect_stream_text(stream, "[18446744073709551615,-9223372036854775808]\n");
+    expect_stream_text(stream, "{\"max\":18446744073709551615,\"min\":-9223372036854775808}\n");
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
     jsonl_record_destroy(record);
 }
@@ -232,6 +232,25 @@ static void test_key_without_value_blocks_the_line(void)
     jsonl_record_destroy(record);
 }
 
+static void test_rejected_string_member_leaves_the_record_unchanged(void)
+{
+    struct jsonl_record *record = NULL;
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_record_create(&record));
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_begin_object(record));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_INVALID_ARGUMENT, jsonl_put_string(record, "bad", "\xC3"));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_INVALID_ARGUMENT, jsonl_put_string(record, "missing", NULL));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_put_uint(record, "n", 1U));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_end_object(record));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_write_line(record, stream));
+
+    expect_stream_text(stream, "{\"n\":1}\n");
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+    jsonl_record_destroy(record);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -247,5 +266,6 @@ int main(void)
     RUN_TEST(test_nesting_deeper_than_the_limit_is_rejected);
     RUN_TEST(test_record_can_be_written_twice_with_identical_lines);
     RUN_TEST(test_key_without_value_blocks_the_line);
+    RUN_TEST(test_rejected_string_member_leaves_the_record_unchanged);
     return UNITY_END();
 }

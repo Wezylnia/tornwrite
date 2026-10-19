@@ -57,35 +57,22 @@ JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_key(struct jsonl_record *record
 JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_add_uint(struct jsonl_record *record,
                                                           uint64_t value);
 
-/* Writes a signed decimal integer as the next value. Returns INVALID_ARGUMENT for a misplaced
- * value. */
-JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_add_int(struct jsonl_record *record,
-                                                         int64_t value);
-
-/* Writes a NUL-terminated UTF-8 string as the next value, escaping quotes, backslashes and
- * control bytes. Returns INVALID_ARGUMENT for NULL, invalid UTF-8, or a misplaced value. */
-JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_add_string(struct jsonl_record *record,
-                                                            const char *value);
-
-/* Writes the JSON literal `null` as the next value. Returns INVALID_ARGUMENT for a misplaced
- * value. */
-JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_add_null(struct jsonl_record *record);
-
 /* Writes `key` and then an unsigned integer value. Equivalent to jsonl_key followed by
  * jsonl_add_uint. */
 JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_put_uint(struct jsonl_record *record,
                                                           const char *key, uint64_t value);
 
-/* Writes `key` and then a signed integer value. Equivalent to jsonl_key followed by
- * jsonl_add_int. */
+/* Writes `key` and then a signed integer value. Equivalent to jsonl_key followed by a
+ * signed integer value. */
 JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_put_int(struct jsonl_record *record,
                                                          const char *key, int64_t value);
 
-/* Writes `key` and then a string value. Equivalent to jsonl_key followed by jsonl_add_string. */
+/* Writes `key` and then a string value. Rejects NULL and invalid UTF-8 before
+ * writing the key. */
 JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_put_string(struct jsonl_record *record,
                                                             const char *key, const char *value);
 
-/* Writes `key` and then `null`. Equivalent to jsonl_key followed by jsonl_add_null. */
+/* Writes `key` and then `null`. Equivalent to jsonl_key followed by null. */
 JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_put_null(struct jsonl_record *record,
                                                           const char *key);
 
@@ -93,7 +80,7 @@ JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_put_null(struct jsonl_record *r
  * complete top-level value. Nothing is written on error. The caller owns and flushes `stream`.
  * Returns INVALID_ARGUMENT for NULL inputs or an incomplete record, and IO_ERROR when the
  * stream rejects the bytes. */
-JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_write_line(const struct jsonl_record *record,
+JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_write_line(struct jsonl_record *record,
                                                             FILE *stream);
 
 #endif

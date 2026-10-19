@@ -372,7 +372,8 @@ enum jsonl_status jsonl_add_uint(struct jsonl_record *record, uint64_t value)
     return append_status;
 }
 
-enum jsonl_status jsonl_add_int(struct jsonl_record *record, int64_t value)
+static JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_add_int(struct jsonl_record *record,
+                                                                int64_t value)
 {
     if (record == NULL) {
         return JSONL_STATUS_INVALID_ARGUMENT;
@@ -390,7 +391,8 @@ enum jsonl_status jsonl_add_int(struct jsonl_record *record, int64_t value)
     return append_status;
 }
 
-enum jsonl_status jsonl_add_string(struct jsonl_record *record, const char *value)
+static JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_add_string(struct jsonl_record *record,
+                                                                   const char *value)
 {
     if (record == NULL || value == NULL || !jsonl_text_is_valid_utf8(value)) {
         return JSONL_STATUS_INVALID_ARGUMENT;
@@ -406,7 +408,7 @@ enum jsonl_status jsonl_add_string(struct jsonl_record *record, const char *valu
     return append_status;
 }
 
-enum jsonl_status jsonl_add_null(struct jsonl_record *record)
+static JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_add_null(struct jsonl_record *record)
 {
     if (record == NULL) {
         return JSONL_STATUS_INVALID_ARGUMENT;
@@ -436,6 +438,10 @@ enum jsonl_status jsonl_put_int(struct jsonl_record *record, const char *key, in
 
 enum jsonl_status jsonl_put_string(struct jsonl_record *record, const char *key, const char *value)
 {
+    /* The value is checked first, so a rejected member writes neither its key nor its value. */
+    if (value == NULL || !jsonl_text_is_valid_utf8(value)) {
+        return JSONL_STATUS_INVALID_ARGUMENT;
+    }
     const enum jsonl_status key_status = jsonl_key(record, key);
     return key_status == JSONL_STATUS_OK ? jsonl_add_string(record, value) : key_status;
 }
@@ -446,7 +452,7 @@ enum jsonl_status jsonl_put_null(struct jsonl_record *record, const char *key)
     return key_status == JSONL_STATUS_OK ? jsonl_add_null(record) : key_status;
 }
 
-enum jsonl_status jsonl_write_line(const struct jsonl_record *record, FILE *stream)
+enum jsonl_status jsonl_write_line(struct jsonl_record *record, FILE *stream)
 {
     if (record == NULL || stream == NULL || record->bytes == NULL || record->depth != 0U ||
         !record->has_top_level_value || record->key_pending) {
