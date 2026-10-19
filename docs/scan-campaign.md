@@ -1,0 +1,32 @@
+# LittleFS Scan Campaign
+
+The `run_littlefs_scan` executable scans a deterministic one-key update against LittleFS. It writes
+JSON Lines v1 records with a recorded seed and every choice used by the simulator.
+
+```sh
+cmake --preset gcc
+cmake --build --preset gcc
+build/gcc/tools/run_littlefs_scan results.jsonl 0x20261018
+```
+
+The output path is opened in binary write mode and is replaced if it already exists. The seed accepts
+C integer syntax, including decimal and `0x` hexadecimal. The process exits successfully only when
+the campaign completes without oracle violations and the output file flushes and closes cleanly.
+
+For the current one-key update, the scanner measures the flash-operation count first. It then tests
+both clean-cut phases at every operation index, one seeded torn-program choice sequence at every
+index, and one torn-erase attempt for each block at every index. A torn operation only applies when
+the target index reaches the matching operation type and, for erase, the selected block; other
+targets are counted as skipped. The weak-sector case marks all blocks weak with unchanged-bit torn
+erase choices, remounts LittleFS, and tests one update. Every interrupted update is remounted and
+checked against the before and after reference states.
+
+The campaign also tests a nested recovery interruption: it cuts an update, cuts the first mount
+attempt while recovering that update, then reopens and mounts again. The final state must still match
+one of the update's atomic before or after states. This is one recovery interruption, not a sweep
+over arbitrary recovery depth.
+
+The scan is exhaustive over clean-cut indices and phases for this update. Torn-program and torn-erase
+outcomes use one deterministic choice sequence per applicable target; they do not enumerate every
+possible partial bit result. Each record's choice sequence is the replay input for that particular
+case. The format is documented in [`record-schema.md`](record-schema.md).

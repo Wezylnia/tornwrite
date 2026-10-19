@@ -1,0 +1,38 @@
+# Flash Fault Model
+
+## Scope
+
+Version 1 models a uniform-geometry NOR device with explicit, reproducible choices for power interruption. It is a software abstraction, not a calibrated probability model for a particular chip. Every nondeterministic outcome comes from the `choice` module and can be recorded and replayed.
+
+The generic NOR profile uses an erased value of `0xFF`, a sector erase unit, and programming whose completed result is `old_byte AND requested_byte`. This describes the normal NOR operation; it does not claim that every device has identical program restrictions or interruption behavior. [Infineon, NOR Flash FAQs](https://community.infineon.com/t5/Knowledge-Base-Articles/NOR-Flash-FAQs/ta-p/255345) and [How Erase Operation Works in NOR Flash](https://community.infineon.com/t5/Knowledge-Base-Articles/How-Erase-Operation-Works-in-NOR-Flash/ta-p/251756) describe the erased state, programming direction, sector erase, and interruption handling for Infineon device families.
+
+## Evidence and limits
+
+| Source | Device and evidence | Model use |
+|---|---|---|
+| [Tseng, Grupp, and Swanson, DAC 2011](https://doi.org/10.1145/2024724.2024733) | Power-cut measurements on 11 raw NAND devices: six SLC and five MLC. Program error rates were non-monotonic. Interrupted program data was more susceptible to read disturb or retention loss on some devices. Interrupted erase reduced the reliability of a later program on tested SLC and MLC devices. | Supports torn-operation, later-read instability, and weak-after-erase fault classes. Quantitative rates apply only to the tested NAND devices. |
+| [Macronix AN0340, Managing the Effects of an Unexpected Power Loss on NAND Flash Program and Erase Operations](https://www.macronix.com/Lists/ApplicationNote/Attachments/1921/AN0340V1-Preparing%20NAND%20Flash%20for%20an%20Unexpected%20Power%20Loss.pdf) | Manufacturer guidance for SLC NAND. An interrupted operation may appear correct on an initial read while affected cells later read intermittently incorrectly; the affected page or block should be treated as invalid. | Supports the unstable-read abstraction. It does not establish a per-read probability or a NOR bit distribution. |
+| [Infineon, NOR Flash FAQs](https://community.infineon.com/t5/Knowledge-Base-Articles/NOR-Flash-FAQs/ta-p/255345) | Manufacturer guidance says the target area can become unstable after interrupted program or erase and recommends erasing and rewriting it. | Supports limiting the affected region and treating it as requiring erase before reuse. It does not specify exact partial bit patterns. |
+| [Infineon, How Erase Operation Works in NOR Flash](https://community.infineon.com/t5/Knowledge-Base-Articles/How-Erase-Operation-Works-in-NOR-Flash/ta-p/251756) | Describes multiple erase phases and indeterminate reads after abrupt interruption; it recommends erasing the sector again before normal operation. | Supports the torn-erase region and weak-sector states. Device-specific details remain profile parameters. |
+| [Linux UBI media definitions](https://github.com/torvalds/linux/blob/master/drivers/mtd/ubi/ubi-media.h) | UBI documents eraseblocks that may retain unstable bits after an unclean reboot during erase. | Corroborates the software need to identify and avoid unstable eraseblocks; it is not a physical NOR measurement. |
+
+The quantitative power-cut results above are NAND results. They are not used as NOR probabilities or as evidence that every NOR device exhibits the same failure mode. The per-read choice, the bit-level torn-operation choices, and the weak-sector transition are deliberately conservative abstractions. The model has not been calibrated on physical hardware.
+
+## Faults
+
+| Fault | State transition |
+|---|---|
+| Clean power cut | The selected operation is either not applied or applied completely. The device then rejects flash operations until reopened. Flash contents and persistent fault markers survive reopening. |
+| Torn program | The first choice selects how many program units before the interrupted unit complete; the bound is the number of units in the request, so at least one unit remains interrupted. Each eligible `1` to `0` transition in that unit then chooses old (`0`), programmed (`1`), or unstable (`2`) state. Choices are made in increasing byte order and least-significant-bit-first order. Later units remain unchanged. |
+| Torn erase | Every bit in the selected sector chooses erased (`0`), unchanged (`1`), or unstable (`2`) state in increasing byte order and least-significant-bit-first order. The sector is marked weak until a later complete erase. |
+| Weak sector | Programming a weak sector selects unchanged (`0`), programmed (`1`), or unstable (`2`) for each eligible `1` to `0` transition, in byte and least-significant-bit order. A program that touches a weak sector with eligible transitions requires an explicit choice driver. A complete erase clears the weak marker and all unstable-bit markers for that sector. |
+| Unstable read | Each read of an unstable bit makes a fresh `choice_pick(..., 2, ...)` call for its observed value: `0` reads as zero and `1` reads as one. Choices are made in increasing byte order and least-significant-bit-first order. Repeating the same read can therefore return a different byte. This abstraction applies only to bits marked by an interrupted operation; the stored flash byte is unchanged. |
+| Recovery interruption | The clean-cut transition can be selected during recovery operations. The next reopen preserves the flash and fault markers and permits recovery to run again. |
+
+Torn faults target a future one-based operation index and a matching operation type. A mismatched operation at the selected index is rejected without advancing the index. A valid torn program or erase that finishes its choice sequence updates the operation count and simulated time, increments an erase counter for erase, applies the partial state, and returns a power-cut status. A choice sequence that runs out is rejected before changing flash state or counters.
+
+An invalid address, length, or alignment does not change flash state. A rejected operation does not count as a started physical operation. A started erase increments its sector erase counter even if the erase is interrupted, because erase activity has begun. Reads, programs, and erases count as operations only after their arguments pass validation.
+
+## Excluded effects
+
+Version 1 does not model brownout voltage curves, chip-specific timing phases, MLC retroactive corruption outside the interrupted region, retention aging, read-disturb accumulation, ECC failures, wear-out thresholds, or an empirically derived probability distribution. The related NAND measurements are evidence for fault classes, not parameters for these excluded effects.

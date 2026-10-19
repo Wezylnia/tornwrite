@@ -1,0 +1,43 @@
+# Flash Interface
+
+## Common simulator API
+
+The simulator accepts byte offsets and byte lengths. Geometry uses a uniform sector size, a read unit, a program unit, and a sector count. The total device size is `sector_size_bytes * sector_count`; creation rejects multiplication overflow and invalid geometry. The generic NOR profile initializes and erases bytes to `0xFF` and applies `old AND requested` when programming. Geometry defines read and program alignment; set the corresponding unit to one for byte-granular operations.
+
+The public API uses an opaque device handle. Creation returns a device through an output parameter; destruction releases the device and its owned host allocations. Read buffers are caller-owned. All status-returning functions return zero on success and a negative module error on failure. APIs check `length <= total_size - address` before forming an end address. Operations with invalid arguments leave device state unchanged.
+
+The profile supplies its erased value and deterministic normal program and erase callbacks. The device copies the profile fields but retains its context pointer, so the context must remain valid until the device is destroyed. Geometry defines read and program alignment. The simulator does not branch on a profile name; interruption and unstable-read choices are delegated to `choice`. V1 includes the uniform generic NOR profile.
+
+## Timing and counters
+
+The timing model charges nanoseconds per byte for reads and programs and nanoseconds per sector for erase. New devices start with zero rates. Changing the rates affects future operations and leaves accumulated statistics intact. Each completed nonempty operation increments the operation count; a valid torn operation also counts as started. Zero-length operations, rejected calls, and a cut before the operation do not count. A cut after completion still counts the operation, even though the call returns `FSIM_STATUS_POWER_CUT`. A torn operation is charged the full nominal operation time because the model does not estimate its physical interruption phase. The simulator checks time and counter overflow before changing flash bytes, so an overflowing operation returns `FSIM_STATUS_COUNTER_OVERFLOW` without changing device state.
+
+## Clean power cuts
+
+`fsim_device_arm_clean_cut` takes a future one-based operation index and uses `choice_pick(..., 2, ...)` to select phase `0` (before the operation) or `1` (after it completes). A before-cut operation changes no bytes, counters, or timing. An after-cut operation completes fully and updates counters before returning `FSIM_STATUS_POWER_CUT`. Read, program, and erase calls then return `FSIM_STATUS_DEVICE_INTERRUPTED`. Statistics and image saving remain available for inspection. `fsim_device_reopen` clears the pending cut and interruption state while preserving flash bytes and erase counters; loading a saved image also creates an open device.
+
+## Torn operations and weak sectors
+
+`fsim_device_arm_torn_program` and `fsim_device_arm_torn_erase` support the generic NOR profile and schedule a matching operation at a future one-based operation index. A different operation at that index is rejected without advancing the count. Torn program completes the selected prefix of program units, then records an old, programmed, or unstable result for each eligible transition in the interrupted unit; later units remain unchanged. Torn erase chooses a state for every bit in its target sector and marks that sector weak. Both valid torn operations count as started, update nominal time, and return `FSIM_STATUS_POWER_CUT`; a later flash operation requires `fsim_device_reopen`.
+
+Programming a weak sector requires `fsim_program_with_choices` when the request contains eligible `1` to `0` transitions. Each transition may remain unchanged, complete, or become unstable. Reading a marked unstable bit requires `fsim_read_with_choices`; each bit chooses zero or one anew for that read, and the selected observation is not written back. A full sector erase clears the weak marker and unstable-bit masks. `fsim_device_save_image` writes format v2, which stores these markers; the loader also accepts v1 images and initializes their markers as clear. Choice drivers supplied to torn-fault arming, `fsim_program_with_choices`, or `fsim_read_with_choices` remain caller-owned. Drivers supplied when arming must remain valid until the scheduled operation runs.
+
+## Library boundaries
+
+| Caller | Address and operation contract | Adapter mapping |
+|---|---|---|
+| littlefs | The block-device callbacks receive a block number, an offset within that block, and a length. Read and program lengths follow `read_size` and `prog_size`; erase targets one whole configured block. Callback success is zero and errors are negative. | Compute `block * block_size + offset` with overflow checks. Map a block erase to the simulator's sector erase. `sync` succeeds because simulator writes take effect immediately in host memory. |
+| Zephyr flash API | Addresses and lengths are byte-based. Reads have no alignment restriction. Writes require offset and length multiples of the driver write-block size. Erases use byte offset and size accepted by the flash page layout. The API returns zero or a negative errno value. | Pass byte offsets through after checking the selected profile's write and erase alignment. Convert simulator errors to Zephyr errno values. |
+| FlashDB FAL | FAL partition operations use byte offsets relative to a partition. Read, write, and erase return the number of bytes processed or a negative error. The FAL flash device also supplies its base, length, erase-block size, and operation callbacks. | Add the partition base only after checking the relative range. Map byte counts and negative errors without treating a positive short result as success. |
+
+The littlefs callback and configuration contracts are defined in the [pinned `lfs.h`](https://github.com/littlefs-project/littlefs/blob/v2.11.3/lfs.h); file writes reach storage at `sync` or `close`, and its README documents power-loss atomicity of POSIX-like operations ([littlefs README](https://github.com/littlefs-project/littlefs/tree/v2.11.3)). Zephyr documents the byte-addressed flash API, unaligned reads, write-block alignment, and device page layout in its [Flash API](https://docs.zephyrproject.org/latest/doxygen/html/group__flash__interface.html). FlashDB uses the [RT-Thread Flash Abstraction Layer](https://github.com/RT-Thread-packages/fal/blob/master/docs/fal_api_en.md), whose partition operations are relative to the partition and report processed byte counts.
+
+## Error and ownership rules
+
+- Public errors are negative, stable module enum values; success is zero.
+- Device creation clears its output handle before validating the other arguments.
+- A zero-length read or program is a no-op when its address is in range and aligned; a null buffer is accepted only for a zero-length operation.
+- An error result never transfers ownership of a buffer or device.
+- Each allocated device has one caller and one matching destroy operation.
+- An adapter validates its own input before converting addresses or lengths.
+- No adapter assumes that all flash devices share the generic NOR program, erase, or alignment rules.

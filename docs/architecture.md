@@ -1,0 +1,70 @@
+# Architecture
+
+## Modules
+
+| Module | Directory | Responsibility | Depends on |
+|---|---|---|---|
+| `choice` | `harness/choice` | Source of every nondeterministic decision; records and replays choice sequences | none |
+| `jsonl` | `harness/jsonl` | JSON Lines record builder: UTF-8 checked strings, escaping, placement checks, one-line output | none |
+| `flashsim` | `harness/flashsim` | NOR flash model, chip profile, timing, erase counters, fault injection, flash operation records and image files | `jsonl`, `choice` |
+| `kvapi` | `harness/kvapi` | Common key-value interface implemented by every store under test (header only) | none |
+| `refmodel` | `harness/refmodel` | In-memory reference store and its tracked key universe | `kvapi` |
+| `workload` | `harness/workload` | Seeded operation sequences and self-describing values | `choice` |
+| `oracle` | `harness/oracle` | Durability rules, each with one check function | `kvapi`, `refmodel` |
+| `scan` | `harness/scan` | Power-cut scan campaigns and their `scan_result` records | `jsonl` and all of the above, adapters |
+| `littlefs_kv` | `adapters/littlefs` | LittleFS on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, LittleFS |
+
+Each module is one CMake library target. A dependency exists only when it is listed in the
+module's `DEPENDS` argument; the table above and the CMake files state the same graph, and the graph
+has no cycles.
+
+## Rules
+
+- `choice` is the only source of nondeterminism. No module calls `rand`, reads a clock, or
+  depends on pointer values or unordered iteration.
+- Chip behaviour lives behind `struct fsim_profile`. The rest of the simulator does not branch on
+  the profile.
+- Durability rules live only in `oracle`. Tests and the scanner call them and never restate them.
+- Workloads use only `kvapi`. A storage library joins the harness through one adapter.
+- `third_party/` is compiled as-is; compatibility code lives in the adapter.
+
+## Directory conventions
+
+A module directory has the same shape everywhere:
+
+```
+<group>/<module>/
+  CMakeLists.txt            flash_durability_add_module(<module> SOURCES ... DEPENDS ...)
+  include/<module>/*.h      public API, included as <module>/<header>.h
+  src/*.c                   implementation and private headers
+```
+
+- `harness/` holds host-side simulation and checking modules.
+- `adapters/<library>/` holds one adapter per storage library; its target is `<library>_kv`.
+- `tools/` holds command-line programs; each keeps only argument parsing and output, and calls
+  modules for everything else.
+- `tests/<group>/<module>/test_<topic>.c` tests one module topic and is registered in
+  `tests/CMakeLists.txt` with `flash_durability_add_test(<module>.<topic> ...)`.
+- `docs/` holds one specification per interface, format or rule set.
+- A new top-level directory is added only for a new kind of component, together with an entry in
+  the README layout.
+
+## Naming
+
+| Item | Convention | Example |
+|---|---|---|
+| Directory, module, CMake target | lower case, words joined by `_` inside code targets, by `-` in document names | `flashsim`, `littlefs_kv`, `flash-image-format.md` |
+| Public symbol | module prefix, then object, then action | `fsim_device_create`, `ref_model_get` |
+| Type | `struct <prefix>_<noun>`, `enum <prefix>_<noun>` | `struct fsim_geometry` |
+| Enum constant, macro | upper case with the module prefix | `FSIM_STATUS_POWER_CUT` |
+| Unit in a name | spelled out as a suffix | `sector_size_bytes`, `erase_ns_per_sector` |
+| Test file | `test_<topic>.c` | `test_torn_ops.c` |
+| Test function | `test_<unit>_<expected_behavior>` | `test_program_cannot_set_bits_from_zero_to_one` |
+| CTest name | `<module>.<topic>` | `flashsim.torn_ops` |
+| Tool | verb and object | `run_littlefs_scan` |
+
+Module prefixes: `jsonl_`, `choice_`, `fsim_`, `kv_`, `ref_`, `wl_`, `oracle_`, `scan_`, `lfs_kv_`.
+
+Names describe what a thing is or does. They never carry a sequence number, a work stage, a
+version word such as `new`, `old`, `final` or `fixed`, or the name of a person or tool. Format
+versions are written `v1`, `v2`, … and belong to the format, not to the file name of the code.

@@ -1,0 +1,27 @@
+# Unit and bounded-scan tests. The directory tree mirrors the source tree.
+flash_durability_add_test(jsonl.record SOURCE harness/jsonl/test_jsonl_record.c LIBRARIES jsonl)
+flash_durability_add_test(choice.core SOURCE harness/choice/test_choice.c LIBRARIES choice)
+
+flash_durability_add_test(flashsim.core
+    SOURCE harness/flashsim/test_flashsim_core.c LIBRARIES flashsim)
+flash_durability_add_test(flashsim.clean_cut
+    SOURCE harness/flashsim/test_clean_cut.c LIBRARIES flashsim)
+flash_durability_add_test(flashsim.torn_ops
+    SOURCE harness/flashsim/test_torn_ops.c LIBRARIES flashsim)
+flash_durability_add_test(flashsim.image
+    SOURCE harness/flashsim/test_flash_image.c LIBRARIES flashsim)
+flash_durability_add_test(flashsim.trace
+    SOURCE harness/flashsim/test_flash_trace.c LIBRARIES flashsim)
+
+flash_durability_add_test(refmodel.core
+    SOURCE harness/refmodel/test_refmodel.c LIBRARIES refmodel)
+flash_durability_add_test(workload.core
+    SOURCE harness/workload/test_workload.c LIBRARIES workload)
+flash_durability_add_test(oracle.rules
+    SOURCE harness/oracle/test_oracle.c LIBRARIES oracle refmodel)
+flash_durability_add_test(scan.record SOURCE harness/scan/test_scan_record.c LIBRARIES scan)
+flash_durability_add_test(scan.littlefs SOURCE harness/scan/test_scan.c LIBRARIES scan)
+
+flash_durability_add_test(littlefs.kv
+    SOURCE adapters/littlefs/test_littlefs_kv.c
+    LIBRARIES littlefs_kv workload refmodel oracle flashsim)

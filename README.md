@@ -1,0 +1,75 @@
+# flash-durability
+
+A host-side harness that simulates NOR flash under power loss and checks embedded storage
+libraries against an independent reference model. Every nondeterministic decision (cut point,
+partial-operation outcome, unstable-bit value) goes through one choice interface, so each scan case
+is recorded and replayed exactly.
+
+## Layout
+
+```
+harness/            simulator and checking infrastructure, one module per directory
+  choice/           choice drivers: seeded random, replay of a recorded sequence
+  jsonl/            JSON Lines record builder used by every record writer
+  flashsim/         NOR flash model, fault injection, flash operation records, flash image files
+  kvapi/            common key-value interface (header only)
+  refmodel/         in-memory reference key-value model
+  workload/         seeded workload generator with self-describing values
+  oracle/           durability rules checked after every recovery
+  scan/             power-cut scan campaigns and their scan_result records
+adapters/           one directory per storage library, binding it to flashsim and kvapi
+  littlefs/
+tools/              command-line programs built on the harness
+tests/              Unity tests; the tree mirrors the source tree
+docs/               specifications of the interfaces, formats and rules
+cmake/              build options and helper functions
+scripts/check.sh    the complete check: formatting, build and test matrix, analysis, coverage
+third_party/        pinned Git submodules, never modified
+```
+
+[`docs/architecture.md`](docs/architecture.md) gives module responsibilities, the allowed
+dependencies and where new code goes.
+
+## Build and test
+
+Requirements: CMake 3.25 or later, Ninja, GCC and Clang. Clone with `--recurse-submodules`.
+
+```sh
+cmake --preset gcc
+cmake --build --preset gcc
+ctest --preset gcc
+```
+
+Presets: `gcc`, `clang`, `gcc-sanitizers`, `clang-sanitizers` (AddressSanitizer and
+UndefinedBehaviorSanitizer) and `coverage`. Each builds into `build/<preset>/`.
+
+## Checks
+
+```sh
+scripts/check.sh                 # every step
+scripts/check.sh format build    # selected steps
+```
+
+| Step | Passes when |
+|---|---|
+| `format` | `clang-format` reports no change in any project C file |
+| `build` | all four test presets build without warnings and pass every test |
+| `tidy` | `clang-tidy` reports nothing for production sources |
+| `cppcheck` | `cppcheck` reports nothing for production sources |
+| `coverage` | `choice`, `flashsim`, `oracle` and `refmodel` each keep at least 90% line coverage |
+
+Additional tools: clang-format, clang-tidy, cppcheck and gcovr.
+
+## Documents
+
+| Document | Content |
+|---|---|
+| [architecture.md](docs/architecture.md) | Modules, dependencies, directory and naming conventions |
+| [flash-interface.md](docs/flash-interface.md) | Simulator API, timing, faults and library flash contracts |
+| [fault-model.md](docs/fault-model.md) | Fault models and their sources |
+| [flash-image-format.md](docs/flash-image-format.md) | Flash image file format |
+| [record-schema.md](docs/record-schema.md) | JSON Lines trace and scan record schema |
+| [oracle-rules.md](docs/oracle-rules.md) | Durability rules |
+| [littlefs-adapter.md](docs/littlefs-adapter.md) | LittleFS adapter |
+| [scan-campaign.md](docs/scan-campaign.md) | Running the LittleFS scan campaign |
+| [third-party.md](docs/third-party.md) | Third-party components, versions and licenses |

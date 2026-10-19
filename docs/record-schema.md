@@ -1,0 +1,39 @@
+# Record Schema
+
+## Encoding
+
+Records use UTF-8 JSON Lines: one JSON object per line, terminated by LF. Field order is the order listed below. Numbers are non-negative decimal JSON integers unless stated otherwise. Strings use standard JSON escaping. A schema change that adds, removes, renames, or changes a field increments `schema_version`; readers reject unsupported versions.
+
+Both record writers use the `jsonl` builder. It validates every text field as UTF-8, escapes JSON quotes, backslashes, and control bytes, and rejects a value placed where JSON does not allow it. A record is written only when it is complete, and invalid input writes no bytes. Each successful write appends one LF-terminated record; the caller owns and flushes the stream. `flashsim` writes `flash_operation` records and `scan` writes `scan_result` records.
+
+The random choice driver advances SplitMix64 from its 64-bit seed by `0x9E3779B97F4A7C15`, applies the standard xor/multiply mixing constants `0xBF58476D1CE4E5B9` and `0x94D049BB133111EB`, and uses each generated value's low 32 bits. Rejection sampling removes modulo bias below the requested bound. The same seed and bound sequence produce the same choices. Replay consumes the recorded sequence in order and rejects exhausted sequences or values outside the requested bound; recorded choices remain the authoritative replay input.
+
+## Flash operation record
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `flash_operation` | Record discriminator. |
+| `operation_index` | unsigned 64-bit integer | One-based index of a validated flash operation. |
+| `operation` | string enum | `read`, `program`, or `erase`. |
+| `address_bytes` | unsigned 64-bit integer | Byte offset from the beginning of the device. |
+| `length_bytes` | unsigned 64-bit integer | Requested operation length in bytes. |
+| `result` | signed integer | Zero on success or a negative module error. |
+
+Every field is required. An erase record uses the first byte address and total erased length. The record does not include user payload bytes; choice records and workload inputs provide replay data.
+
+## Scan result record
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `scan_result` | Record discriminator. |
+| `library` | string | Adapter identifier, such as `littlefs`. |
+| `workload_seed` | unsigned 64-bit integer | Seed used to generate the workload. |
+| `cut_operation_index` | unsigned 64-bit integer | One-based flash operation where the cut occurs. |
+| `fault_model` | string enum | `clean_cut`, `torn_program`, `torn_erase`, or `weak_sector`. |
+| `choice_sequence` | array of unsigned 32-bit integers | Recorded values returned by the choice driver, in call order. |
+| `violation_rule` | string or `null` | Violated oracle rule, or `null` when no violation occurs. |
+| `details` | string | Short explanation of the observed outcome. |
+
+Every field is required. A successful run uses an empty `choice_sequence` only when the selected model makes no choices. Timestamps, machine-local paths, and plan-tracking fields are not part of schema v1.
