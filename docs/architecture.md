@@ -14,6 +14,7 @@
 | `scan` | `harness/scan` | Power-cut scan campaigns, run against a `struct scan_target`, and their `scan_result` JSON Lines records | `jsonl`, `choice`, `flashsim`, `kvapi`, `workload`, `refmodel`, `oracle` |
 | `littlefs_kv` | `adapters/littlefs` | LittleFS on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, LittleFS |
 | `littlefs_scan_target` | `adapters/littlefs` (`src/scan_target.c`) | Scan target that runs LittleFS for `scan` | `littlefs_kv`, `scan` |
+| `flashdb_kv` | `adapters/flashdb` | FlashDB key-value database in FAL mode on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, `flashdb_vendor` |
 
 Each module is one CMake library target. A dependency exists only when it is listed in the
 module's `DEPENDS` argument; the table above and the CMake files state the same graph, and the graph

@@ -25,3 +25,6 @@ flash_durability_add_test(scan.littlefs SOURCE harness/scan/test_scan.c LIBRARIE
 flash_durability_add_test(littlefs.kv
     SOURCE adapters/littlefs/test_littlefs_kv.c
     LIBRARIES littlefs_kv workload refmodel oracle flashsim)
+flash_durability_add_test(flashdb.kv
+    SOURCE adapters/flashdb/test_flashdb_kv.c
+    LIBRARIES flashdb_kv workload refmodel oracle flashsim)

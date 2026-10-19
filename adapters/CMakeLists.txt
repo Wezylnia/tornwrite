@@ -1,2 +1,3 @@
 # One directory per storage library; each adapter connects its library to flashsim and kvapi.
 add_subdirectory(littlefs)
+add_subdirectory(flashdb)

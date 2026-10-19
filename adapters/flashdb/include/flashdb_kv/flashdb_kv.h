@@ -1,0 +1,54 @@
+#ifndef FLASHDB_KV_FLASHDB_KV_H
+#define FLASHDB_KV_FLASHDB_KV_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include <flashsim/flashsim.h>
+#include <kvapi/kvapi.h>
+
+/* Longest key the adapter accepts. Each key is stored as a hexadecimal KVDB name. */
+#define FLASHDB_KV_MAX_KEY_BYTES 16U
+
+#if defined(__GNUC__) || defined(__clang__)
+#define FLASHDB_KV_WARN_UNUSED_RESULT __attribute__((warn_unused_result))
+#else
+#define FLASHDB_KV_WARN_UNUSED_RESULT
+#endif
+
+enum flashdb_kv_status {
+    FLASHDB_KV_STATUS_OK = 0,
+    FLASHDB_KV_STATUS_INVALID_ARGUMENT = -1,
+    FLASHDB_KV_STATUS_NO_MEMORY = -2,
+    FLASHDB_KV_STATUS_BUSY = -3,
+    FLASHDB_KV_STATUS_DEVICE_ERROR = -4,
+    FLASHDB_KV_STATUS_LIBRARY_ERROR = -5
+};
+
+struct flashdb_kv;
+
+/* Creates an adapter over `device`. The library reaches the flash through one global binding, so
+ * only one adapter may exist at a time: BUSY is returned while another adapter is alive. The device
+ * must program single bytes, have a power-of-two sector size, and hold at least two sectors;
+ * otherwise INVALID_ARGUMENT is returned. Clears `adapter_out` on failure. The caller owns the
+ * device and keeps it alive until the adapter is destroyed. */
+FLASHDB_KV_WARN_UNUSED_RESULT enum flashdb_kv_status
+flashdb_kv_create(struct fsim_device *device, struct flashdb_kv **adapter_out);
+
+/* Erases every sector and creates an empty database. Returns INVALID_ARGUMENT when the database is
+ * already open, DEVICE_ERROR when an erase fails, and LIBRARY_ERROR when the library cannot open
+ * the erased flash. */
+FLASHDB_KV_WARN_UNUSED_RESULT enum flashdb_kv_status flashdb_kv_format(struct flashdb_kv *adapter);
+
+/* Opens the database already stored on the flash. Returns INVALID_ARGUMENT when the database is
+ * already open and LIBRARY_ERROR when the library cannot open the flash. */
+FLASHDB_KV_WARN_UNUSED_RESULT enum flashdb_kv_status flashdb_kv_mount(struct flashdb_kv *adapter);
+
+/* Closes the database and releases the adapter. Accepts NULL. Never owns the device. */
+void flashdb_kv_destroy(struct flashdb_kv *adapter);
+
+/* Returns the key-value callbacks backed by this adapter. The returned store does not own the
+ * adapter. */
+struct kv_store flashdb_kv_as_store(struct flashdb_kv *adapter);
+
+#endif

@@ -9,3 +9,22 @@ add_library(littlefs_vendor STATIC
     ${PROJECT_SOURCE_DIR}/third_party/littlefs/lfs_util.c
 )
 target_include_directories(littlefs_vendor SYSTEM PUBLIC ${PROJECT_SOURCE_DIR}/third_party/littlefs)
+
+# FlashDB key-value database and the Flash Abstraction Layer it reads through. The adapter's
+# configuration headers come from adapters/flashdb/config.
+add_library(flashdb_vendor STATIC
+    ${PROJECT_SOURCE_DIR}/third_party/flashdb/src/fdb.c
+    ${PROJECT_SOURCE_DIR}/third_party/flashdb/src/fdb_kvdb.c
+    ${PROJECT_SOURCE_DIR}/third_party/flashdb/src/fdb_utils.c
+    ${PROJECT_SOURCE_DIR}/third_party/flashdb/port/fal/src/fal.c
+    ${PROJECT_SOURCE_DIR}/third_party/flashdb/port/fal/src/fal_flash.c
+    ${PROJECT_SOURCE_DIR}/third_party/flashdb/port/fal/src/fal_partition.c
+)
+target_include_directories(flashdb_vendor SYSTEM PUBLIC
+    ${PROJECT_SOURCE_DIR}/third_party/flashdb/inc
+    ${PROJECT_SOURCE_DIR}/third_party/flashdb/port/fal/inc
+    ${PROJECT_SOURCE_DIR}/adapters/flashdb/config
+)
+# FAL prints a size_t with a signed field width in its partition loader. The warning is in the
+# pinned code, which is not edited, so only that format check is disabled for this target.
+target_compile_options(flashdb_vendor PRIVATE -Wno-format)

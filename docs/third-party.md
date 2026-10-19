@@ -27,3 +27,4 @@
 - Location: `third_party/flashdb` Git submodule
 - Local modifications: none
 - Use: KVDB adapter in FAL mode; the file mode is not used.
+- Compile flag: `-Wno-format` on the `flashdb_vendor` target; FAL prints a `size_t` with a signed field width in its partition loader.

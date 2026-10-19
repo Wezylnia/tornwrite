@@ -1,0 +1,270 @@
+#include <stdbool.h>
+#include <stdlib.h>
+
+#include <fal_cfg.h>
+#include <flashdb.h>
+#include <flashdb_kv/flashdb_kv.h>
+
+enum { FLASHDB_KV_NAME_CAPACITY = (2 * FLASHDB_KV_MAX_KEY_BYTES) + 1 };
+
+#define FLASHDB_KV_DATABASE_NAME "flashdb"
+
+struct flashdb_kv {
+    struct fsim_device *device;
+    struct fdb_kvdb kvdb;
+    bool database_open;
+};
+
+/* Set while an adapter is alive. The Flash Abstraction Layer calls the device operations below
+ * without a context pointer, so they reach the flash through this binding. */
+static struct flashdb_kv *flashdb_bound_adapter = NULL;
+
+static int flashdb_fal_init(void)
+{
+    return 0;
+}
+
+static int flashdb_fal_read(long offset, uint8_t *buffer, size_t size_bytes)
+{
+    if (flashdb_bound_adapter == NULL || offset < 0) {
+        return -1;
+    }
+    return fsim_read(flashdb_bound_adapter->device, (size_t)offset, buffer, size_bytes) ==
+                   FSIM_STATUS_OK
+               ? 0
+               : -1;
+}
+
+static int flashdb_fal_write(long offset, const uint8_t *buffer, size_t size_bytes)
+{
+    if (flashdb_bound_adapter == NULL || offset < 0) {
+        return -1;
+    }
+    return fsim_program(flashdb_bound_adapter->device, (size_t)offset, buffer, size_bytes) ==
+                   FSIM_STATUS_OK
+               ? 0
+               : -1;
+}
+
+/* Erases every sector covered by the range. FlashDB always passes whole sectors. */
+static int flashdb_fal_erase(long offset, size_t size_bytes)
+{
+    if (flashdb_bound_adapter == NULL || offset < 0) {
+        return -1;
+    }
+    const size_t start = (size_t)offset;
+    if (start > FLASHDB_KV_PARTITION_LENGTH_BYTES || start % FLASHDB_KV_SECTOR_SIZE_BYTES != 0U ||
+        size_bytes % FLASHDB_KV_SECTOR_SIZE_BYTES != 0U ||
+        size_bytes > FLASHDB_KV_PARTITION_LENGTH_BYTES - start) {
+        return -1;
+    }
+    for (size_t sector = start / FLASHDB_KV_SECTOR_SIZE_BYTES;
+         sector < (start + size_bytes) / FLASHDB_KV_SECTOR_SIZE_BYTES; ++sector) {
+        if (fsim_erase_sector(flashdb_bound_adapter->device, sector) != FSIM_STATUS_OK) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+struct fal_flash_dev flashdb_fal_flash_device = {
+    .name = FLASHDB_KV_FLASH_DEVICE_NAME,
+    .addr = 0U,
+    .len = FLASHDB_KV_PARTITION_LENGTH_BYTES,
+    .blk_size = FLASHDB_KV_SECTOR_SIZE_BYTES,
+    .ops = {.init = flashdb_fal_init,
+            .read = flashdb_fal_read,
+            .write = flashdb_fal_write,
+            .erase = flashdb_fal_erase},
+    .write_gran = 1U,
+};
+
+enum flashdb_kv_status flashdb_kv_create(struct fsim_device *device,
+                                         struct flashdb_kv **adapter_out)
+{
+    if (adapter_out == NULL) {
+        return FLASHDB_KV_STATUS_INVALID_ARGUMENT;
+    }
+    *adapter_out = NULL;
+    if (device == NULL) {
+        return FLASHDB_KV_STATUS_INVALID_ARGUMENT;
+    }
+    if (flashdb_bound_adapter != NULL) {
+        return FLASHDB_KV_STATUS_BUSY;
+    }
+    struct fsim_geometry geometry = {0U, 0U, 0U, 0U};
+    if (fsim_device_get_geometry(device, &geometry) != FSIM_STATUS_OK) {
+        return FLASHDB_KV_STATUS_DEVICE_ERROR;
+    }
+    if (geometry.sector_size_bytes != FLASHDB_KV_SECTOR_SIZE_BYTES ||
+        geometry.sector_count != FLASHDB_KV_SECTOR_COUNT || geometry.program_unit_bytes != 1U) {
+        return FLASHDB_KV_STATUS_INVALID_ARGUMENT;
+    }
+    struct flashdb_kv *adapter = calloc(1U, sizeof(*adapter));
+    if (adapter == NULL) {
+        return FLASHDB_KV_STATUS_NO_MEMORY;
+    }
+    adapter->device = device;
+    flashdb_bound_adapter = adapter;
+    *adapter_out = adapter;
+    return FLASHDB_KV_STATUS_OK;
+}
+
+static enum flashdb_kv_status flashdb_open(struct flashdb_kv *adapter)
+{
+    if (fdb_kvdb_init(&adapter->kvdb, FLASHDB_KV_DATABASE_NAME, FLASHDB_KV_PARTITION_NAME, NULL,
+                      NULL) != FDB_NO_ERR) {
+        return FLASHDB_KV_STATUS_LIBRARY_ERROR;
+    }
+    adapter->database_open = true;
+    return FLASHDB_KV_STATUS_OK;
+}
+
+enum flashdb_kv_status flashdb_kv_format(struct flashdb_kv *adapter)
+{
+    if (adapter == NULL || adapter->database_open) {
+        return FLASHDB_KV_STATUS_INVALID_ARGUMENT;
+    }
+    for (size_t sector = 0U; sector < FLASHDB_KV_SECTOR_COUNT; ++sector) {
+        if (fsim_erase_sector(adapter->device, sector) != FSIM_STATUS_OK) {
+            return FLASHDB_KV_STATUS_DEVICE_ERROR;
+        }
+    }
+    return flashdb_open(adapter);
+}
+
+enum flashdb_kv_status flashdb_kv_mount(struct flashdb_kv *adapter)
+{
+    if (adapter == NULL || adapter->database_open) {
+        return FLASHDB_KV_STATUS_INVALID_ARGUMENT;
+    }
+    return flashdb_open(adapter);
+}
+
+void flashdb_kv_destroy(struct flashdb_kv *adapter)
+{
+    if (adapter == NULL) {
+        return;
+    }
+    if (adapter->database_open) {
+        (void)fdb_kvdb_deinit(&adapter->kvdb);
+    }
+    if (flashdb_bound_adapter == adapter) {
+        flashdb_bound_adapter = NULL;
+    }
+    free(adapter);
+}
+
+/* Writes the key bytes as lowercase hexadecimal. Returns false for empty or oversized keys. */
+static bool flashdb_encode_name(const uint8_t *key, size_t key_length_bytes,
+                                char name[FLASHDB_KV_NAME_CAPACITY])
+{
+    static const char digits[] = "0123456789abcdef";
+    if (key == NULL || key_length_bytes == 0U || key_length_bytes > FLASHDB_KV_MAX_KEY_BYTES) {
+        return false;
+    }
+    for (size_t index = 0U; index < key_length_bytes; ++index) {
+        name[2U * index] = digits[(size_t)(key[index] >> 4U)];
+        name[(2U * index) + 1U] = digits[(size_t)(key[index] & 0x0FU)];
+    }
+    name[2U * key_length_bytes] = '\0';
+    return true;
+}
+
+static enum kv_status flashdb_put(void *context, const uint8_t *key, size_t key_length_bytes,
+                                  const uint8_t *value, size_t value_length_bytes)
+{
+    struct flashdb_kv *adapter = context;
+    char name[FLASHDB_KV_NAME_CAPACITY];
+    if (!flashdb_encode_name(key, key_length_bytes, name) || value == NULL ||
+        value_length_bytes == 0U || !adapter->database_open) {
+        return KV_STATUS_INVALID_ARGUMENT;
+    }
+    struct fdb_blob blob;
+    (void)fdb_blob_make(&blob, value, value_length_bytes);
+    switch (fdb_kv_set_blob(&adapter->kvdb, name, &blob)) {
+    case FDB_NO_ERR:
+        return KV_STATUS_OK;
+    case FDB_SAVED_FULL:
+        return KV_STATUS_NO_SPACE;
+    default:
+        return KV_STATUS_IO_ERROR;
+    }
+}
+
+static enum kv_status flashdb_get(void *context, const uint8_t *key, size_t key_length_bytes,
+                                  uint8_t *value, size_t value_capacity_bytes,
+                                  size_t *value_length_out)
+{
+    struct flashdb_kv *adapter = context;
+    char name[FLASHDB_KV_NAME_CAPACITY];
+    if (!flashdb_encode_name(key, key_length_bytes, name) || value_length_out == NULL ||
+        !adapter->database_open) {
+        return KV_STATUS_INVALID_ARGUMENT;
+    }
+    struct fdb_kv stored;
+    if (fdb_kv_get_obj(&adapter->kvdb, name, &stored) == NULL) {
+        return KV_STATUS_NOT_FOUND;
+    }
+    if (stored.value_len > value_capacity_bytes) {
+        return KV_STATUS_BUFFER_TOO_SMALL;
+    }
+    struct fdb_blob blob;
+    (void)fdb_blob_make(&blob, value, value_capacity_bytes);
+    const size_t read_length = fdb_kv_get_blob(&adapter->kvdb, name, &blob);
+    if (read_length != stored.value_len) {
+        return KV_STATUS_IO_ERROR;
+    }
+    *value_length_out = read_length;
+    return KV_STATUS_OK;
+}
+
+static enum kv_status flashdb_remove(void *context, const uint8_t *key, size_t key_length_bytes)
+{
+    struct flashdb_kv *adapter = context;
+    char name[FLASHDB_KV_NAME_CAPACITY];
+    if (!flashdb_encode_name(key, key_length_bytes, name) || !adapter->database_open) {
+        return KV_STATUS_INVALID_ARGUMENT;
+    }
+    struct fdb_kv stored;
+    if (fdb_kv_get_obj(&adapter->kvdb, name, &stored) == NULL) {
+        return KV_STATUS_NOT_FOUND;
+    }
+    return fdb_kv_del(&adapter->kvdb, name) == FDB_NO_ERR ? KV_STATUS_OK : KV_STATUS_IO_ERROR;
+}
+
+/* FlashDB writes each change to the flash before the call returns, so there is nothing to flush. */
+static enum kv_status flashdb_sync(void *context)
+{
+    const struct flashdb_kv *adapter = context;
+    return adapter->database_open ? KV_STATUS_OK : KV_STATUS_INVALID_ARGUMENT;
+}
+
+static enum kv_status flashdb_reopen(void *context)
+{
+    struct flashdb_kv *adapter = context;
+    if (!adapter->database_open) {
+        return KV_STATUS_INVALID_ARGUMENT;
+    }
+    (void)fdb_kvdb_deinit(&adapter->kvdb);
+    adapter->database_open = false;
+    bool interrupted = false;
+    if (fsim_device_is_interrupted(adapter->device, &interrupted) != FSIM_STATUS_OK) {
+        return KV_STATUS_IO_ERROR;
+    }
+    if (interrupted && fsim_device_reopen(adapter->device) != FSIM_STATUS_OK) {
+        return KV_STATUS_IO_ERROR;
+    }
+    return flashdb_open(adapter) == FLASHDB_KV_STATUS_OK ? KV_STATUS_OK : KV_STATUS_IO_ERROR;
+}
+
+struct kv_store flashdb_kv_as_store(struct flashdb_kv *adapter)
+{
+    const struct kv_store store = {.context = adapter,
+                                   .put = flashdb_put,
+                                   .get = flashdb_get,
+                                   .remove = flashdb_remove,
+                                   .sync = flashdb_sync,
+                                   .reopen = flashdb_reopen};
+    return store;
+}
