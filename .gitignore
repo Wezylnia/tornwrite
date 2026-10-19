@@ -1,0 +1,9 @@
+/build/
+/Testing/
+/results/
+/flash-images/
+*.gcda
+*.gcno
+*.gcov
+*.profraw
+*.profdata

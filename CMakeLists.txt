@@ -1,0 +1,20 @@
+cmake_minimum_required(VERSION 3.25)
+
+project(flash_durability LANGUAGES C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+include(cmake/build-options.cmake)
+include(cmake/third-party.cmake)
+include(CTest)
+
+add_subdirectory(harness)
+add_subdirectory(adapters)
+add_subdirectory(tools)
+
+if(BUILD_TESTING)
+    include(cmake/testing.cmake)
+    add_subdirectory(tests)
+endif()

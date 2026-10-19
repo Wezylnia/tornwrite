@@ -1,0 +1,47 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    { "name": "gcc", "inherits": "base", "cacheVariables": { "CMAKE_C_COMPILER": "gcc" } },
+    { "name": "clang", "inherits": "base", "cacheVariables": { "CMAKE_C_COMPILER": "clang" } },
+    {
+      "name": "gcc-sanitizers",
+      "inherits": "gcc",
+      "cacheVariables": { "FLASH_DURABILITY_ENABLE_SANITIZERS": "ON" }
+    },
+    {
+      "name": "clang-sanitizers",
+      "inherits": "clang",
+      "cacheVariables": { "FLASH_DURABILITY_ENABLE_SANITIZERS": "ON" }
+    },
+    {
+      "name": "coverage",
+      "inherits": "gcc",
+      "cacheVariables": { "FLASH_DURABILITY_ENABLE_COVERAGE": "ON" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "gcc", "configurePreset": "gcc" },
+    { "name": "clang", "configurePreset": "clang" },
+    { "name": "gcc-sanitizers", "configurePreset": "gcc-sanitizers" },
+    { "name": "clang-sanitizers", "configurePreset": "clang-sanitizers" },
+    { "name": "coverage", "configurePreset": "coverage" }
+  ],
+  "testPresets": [
+    { "name": "gcc", "configurePreset": "gcc", "output": { "outputOnFailure": true } },
+    { "name": "clang", "configurePreset": "clang", "output": { "outputOnFailure": true } },
+    { "name": "gcc-sanitizers", "configurePreset": "gcc-sanitizers", "output": { "outputOnFailure": true } },
+    { "name": "clang-sanitizers", "configurePreset": "clang-sanitizers", "output": { "outputOnFailure": true } },
+    { "name": "coverage", "configurePreset": "coverage", "output": { "outputOnFailure": true } }
+  ]
+}

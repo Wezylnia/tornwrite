@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Runs the repository checks. With no arguments every step runs in order; otherwise only the named
+# steps run. Steps:
+#   format    clang-format reports no change for any project C file
+#   build     every test preset configures, builds without warnings and passes all tests
+#   tidy      clang-tidy reports nothing for production sources
+#   cppcheck  cppcheck reports nothing for production sources
+#   coverage  each listed module keeps its minimum line coverage
+# Exits non-zero at the first failing step.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+readonly ALL_STEPS=(format build tidy cppcheck coverage)
+readonly TEST_PRESETS=(gcc clang gcc-sanitizers clang-sanitizers)
+readonly ANALYSIS_PRESET=clang
+readonly COVERAGE_MODULES=(harness/choice harness/flashsim harness/oracle harness/refmodel)
+readonly COVERAGE_MIN_LINE_PERCENT=90
+
+# Prints every project C source and header, excluding vendored code and build output.
+project_files() {
+    find . \( -path ./third_party -o -path ./build -o -path ./.git \) -prune \
+        -o -type f \( -name '*.c' -o -name '*.h' \) -print | sort
+}
+
+# Prints the production C sources: everything except tests.
+production_sources() {
+    project_files | grep '\.c$' | grep -v '^\./tests/'
+}
+
+configure_and_build() {
+    cmake --preset "$1" >/dev/null
+    cmake --build --preset "$1"
+}
+
+step_format() {
+    project_files | xargs clang-format --dry-run --Werror
+}
+
+step_build() {
+    local preset
+    for preset in "${TEST_PRESETS[@]}"; do
+        echo "--- preset ${preset}"
+        configure_and_build "${preset}"
+        ctest --preset "${preset}"
+    done
+}
+
+step_tidy() {
+    cmake --preset "${ANALYSIS_PRESET}" >/dev/null
+    production_sources | xargs clang-tidy --quiet -p "build/${ANALYSIS_PRESET}" \
+        2> >(grep -v 'warnings generated' >&2)
+}
+
+step_cppcheck() {
+    cmake --preset "${ANALYSIS_PRESET}" >/dev/null
+    local source
+    local filters=()
+    while IFS= read -r source; do
+        filters+=("--file-filter=${source#./}")
+    done < <(production_sources)
+    # constParameterCallback is suppressed because interface callbacks such as the kvapi
+    # operations take a mutable context pointer by contract, even where one implementation only
+    # reads through it.
+    cppcheck --project="build/${ANALYSIS_PRESET}/compile_commands.json" "${filters[@]}" \
+        --enable=warning,style,performance,portability --check-level=exhaustive --inline-suppr \
+        --suppress=missingIncludeSystem --suppress=constParameterCallback \
+        --error-exitcode=1 --quiet
+    echo "cppcheck: ${#filters[@]} production sources checked"
+}
+
+step_coverage() {
+    # Stale .gcno files from removed sources would make gcovr fail, so the coverage tree is rebuilt.
+    rm -rf build/coverage
+    configure_and_build coverage
+    find build/coverage -name '*.gcda' -delete
+    ctest --preset coverage
+    local module
+    for module in "${COVERAGE_MODULES[@]}"; do
+        gcovr --root . --filter "${module}/src/" --fail-under-line "${COVERAGE_MIN_LINE_PERCENT}" \
+            build/coverage
+    done
+}
+
+main() {
+    local steps=("$@")
+    if [ "${#steps[@]}" -eq 0 ]; then
+        steps=("${ALL_STEPS[@]}")
+    fi
+    local step
+    for step in "${steps[@]}"; do
+        case "${step}" in
+        format | build | tidy | cppcheck | coverage) ;;
+        *)
+            echo "unknown step: ${step} (expected one of: ${ALL_STEPS[*]})" >&2
+            exit 2
+            ;;
+        esac
+    done
+    for step in "${steps[@]}"; do
+        echo "=== ${step}"
+        "step_${step}"
+    done
+    echo "=== passed: ${steps[*]}"
+}
+
+main "$@"
