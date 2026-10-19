@@ -5,6 +5,7 @@
 
 #include <choice/choice.h>
 #include <flashsim/flashsim.h>
+#include <flashsim/trace.h>
 
 enum fsim_cut_phase {
     FSIM_CUT_PHASE_INVALID = -1,
@@ -34,6 +35,9 @@ struct fsim_device {
     struct choice_driver *torn_choices;
     /* Driver attached by fsim_device_set_choice_driver; NULL when none is attached. */
     struct choice_driver *choices;
+    /* Observer attached by fsim_device_set_operation_observer; NULL when none is attached. */
+    fsim_operation_observer operation_observer;
+    void *operation_observer_context;
 };
 
 /* Advances the simulated clock for one operation and reports when it would overflow. */
@@ -43,6 +47,10 @@ enum fsim_status fsim_prepare_operation(const struct fsim_device *device,
 
 /* Commits one completed operation to the counters and clock. */
 void fsim_complete_operation(struct fsim_device *device, uint64_t next_time_ns);
+
+/* Reports a completed operation to the attached observer; the device counters already include it. */
+void fsim_notify_operation(const struct fsim_device *device, enum fsim_trace_operation operation,
+                           uint64_t address_bytes, uint64_t length_bytes);
 
 /* Returns nonzero when the armed torn fault applies to the operation about to run. */
 int fsim_torn_operation_is_due(const struct fsim_device *device);

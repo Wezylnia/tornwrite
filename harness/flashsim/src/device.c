@@ -132,6 +132,18 @@ enum fsim_status fsim_device_set_choice_driver(struct fsim_device *device,
     return FSIM_STATUS_OK;
 }
 
+enum fsim_status fsim_device_set_operation_observer(struct fsim_device *device,
+                                                    fsim_operation_observer observer,
+                                                    void *context)
+{
+    if (device == NULL) {
+        return FSIM_STATUS_INVALID_ARGUMENT;
+    }
+    device->operation_observer = observer;
+    device->operation_observer_context = context;
+    return FSIM_STATUS_OK;
+}
+
 enum fsim_status fsim_device_set_timing(struct fsim_device *device,
                                         const struct fsim_timing *timing)
 {

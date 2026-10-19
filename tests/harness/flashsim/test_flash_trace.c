@@ -96,6 +96,77 @@ static void test_write_to_read_only_stream_reports_io_error(void)
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
+struct observed_operation {
+    uint64_t operation_index;
+    enum fsim_trace_operation operation;
+    uint64_t address_bytes;
+    uint64_t length_bytes;
+};
+
+static struct observed_operation observed_operations[8];
+static size_t observed_operation_count;
+static void *observed_context;
+
+static void record_observed_operation(void *context, uint64_t operation_index,
+                                      enum fsim_trace_operation operation, uint64_t address_bytes,
+                                      uint64_t length_bytes)
+{
+    observed_context = context;
+    if (observed_operation_count < sizeof(observed_operations) / sizeof(observed_operations[0])) {
+        observed_operations[observed_operation_count] = (struct observed_operation){
+            .operation_index = operation_index,
+            .operation = operation,
+            .address_bytes = address_bytes,
+            .length_bytes = length_bytes,
+        };
+    }
+    ++observed_operation_count;
+}
+
+static void test_operation_observer_reports_each_completed_operation_in_order(void)
+{
+    const struct fsim_geometry geometry = {.sector_size_bytes = 16U,
+                                           .sector_count = 2U,
+                                           .read_unit_bytes = 1U,
+                                           .program_unit_bytes = 1U};
+    const uint8_t program_bytes[4] = {0xAAU, 0xAAU, 0xAAU, 0xAAU};
+    uint8_t buffer[4] = {0U, 0U, 0U, 0U};
+    struct fsim_device *device = NULL;
+    int marker = 0;
+    observed_operation_count = 0U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(&geometry, &fsim_profile_generic_nor, &device));
+    TEST_ASSERT_EQUAL_INT(
+        FSIM_STATUS_OK, fsim_device_set_operation_observer(device, record_observed_operation, &marker));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(device, 0U, buffer, 4U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(device, 0U, program_bytes, 4U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_erase_sector(device, 1U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OUT_OF_RANGE, fsim_read(device, 40U, buffer, 4U));
+
+    TEST_ASSERT_EQUAL_UINT(3U, observed_operation_count);
+    TEST_ASSERT_TRUE(observed_context == &marker);
+    TEST_ASSERT_EQUAL_UINT64(1U, observed_operations[0].operation_index);
+    TEST_ASSERT_EQUAL_INT(FSIM_TRACE_OPERATION_READ, observed_operations[0].operation);
+    TEST_ASSERT_EQUAL_UINT64(0U, observed_operations[0].address_bytes);
+    TEST_ASSERT_EQUAL_UINT64(4U, observed_operations[0].length_bytes);
+    TEST_ASSERT_EQUAL_UINT64(2U, observed_operations[1].operation_index);
+    TEST_ASSERT_EQUAL_INT(FSIM_TRACE_OPERATION_PROGRAM, observed_operations[1].operation);
+    TEST_ASSERT_EQUAL_UINT64(0U, observed_operations[1].address_bytes);
+    TEST_ASSERT_EQUAL_UINT64(4U, observed_operations[1].length_bytes);
+    TEST_ASSERT_EQUAL_UINT64(3U, observed_operations[2].operation_index);
+    TEST_ASSERT_EQUAL_INT(FSIM_TRACE_OPERATION_ERASE, observed_operations[2].operation);
+    TEST_ASSERT_EQUAL_UINT64(16U, observed_operations[2].address_bytes);
+    TEST_ASSERT_EQUAL_UINT64(16U, observed_operations[2].length_bytes);
+    fsim_device_destroy(device);
+}
+
+static void test_operation_observer_rejects_null_device(void)
+{
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT,
+                          fsim_device_set_operation_observer(NULL, record_observed_operation, NULL));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -103,5 +174,7 @@ int main(void)
     RUN_TEST(test_read_and_erase_records_keep_their_operation_names_and_results);
     RUN_TEST(test_invalid_flash_operation_record_does_not_write);
     RUN_TEST(test_write_to_read_only_stream_reports_io_error);
+    RUN_TEST(test_operation_observer_reports_each_completed_operation_in_order);
+    RUN_TEST(test_operation_observer_rejects_null_device);
     return UNITY_END();
 }

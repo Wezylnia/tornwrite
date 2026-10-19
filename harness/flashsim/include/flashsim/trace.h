@@ -12,6 +12,18 @@ enum fsim_trace_operation {
     FSIM_TRACE_OPERATION_ERASE = 2
 };
 
+/* Receives each flash operation when it completes. `operation_index` is the one-based index of the
+ * completed operation. An erase reports the first byte and the size of its sector. */
+typedef void (*fsim_operation_observer)(void *context, uint64_t operation_index,
+                                        enum fsim_trace_operation operation,
+                                        uint64_t address_bytes, uint64_t length_bytes);
+
+/* Attaches `observer` to `device`, or detaches it when `observer` is NULL. `context` is passed back
+ * to every call unchanged. Returns INVALID_ARGUMENT when `device` is NULL. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_device_set_operation_observer(struct fsim_device *device, fsim_operation_observer observer,
+                                   void *context);
+
 /* Writes one flash_operation record, followed by LF, to `stream`. The operation index is
  * one-based, the operation is read, program or erase, and `result` is zero or a negative module
  * error. The caller owns and flushes `stream`. Invalid arguments write no bytes. Returns

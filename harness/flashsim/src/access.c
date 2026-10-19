@@ -134,7 +134,10 @@ fsim_read_with_driver(struct fsim_device *device, size_t address_bytes, uint8_t 
     if (read_status != FSIM_STATUS_OK) {
         return read_status;
     }
-    return fsim_finish_operation(device, next_time_ns, clean_cut_is_due);
+    const enum fsim_status finish_status =
+        fsim_finish_operation(device, next_time_ns, clean_cut_is_due);
+    fsim_notify_operation(device, FSIM_TRACE_OPERATION_READ, address_bytes, length_bytes);
+    return finish_status;
 }
 
 enum fsim_status fsim_read(struct fsim_device *device, size_t address_bytes, uint8_t *buffer,
@@ -422,10 +425,11 @@ fsim_program_with_driver(struct fsim_device *device, size_t address_bytes, const
         }
         return apply_status;
     }
-    if (torn_is_due) {
-        return fsim_finish_torn_operation(device, next_time_ns);
-    }
-    return fsim_finish_operation(device, next_time_ns, clean_cut_is_due);
+    const enum fsim_status finish_status =
+        torn_is_due ? fsim_finish_torn_operation(device, next_time_ns)
+                    : fsim_finish_operation(device, next_time_ns, clean_cut_is_due);
+    fsim_notify_operation(device, FSIM_TRACE_OPERATION_PROGRAM, address_bytes, length_bytes);
+    return finish_status;
 }
 
 enum fsim_status fsim_program(struct fsim_device *device, size_t address_bytes,
@@ -555,8 +559,11 @@ enum fsim_status fsim_erase_sector(struct fsim_device *device, size_t sector_ind
         return erase_status;
     }
     ++device->erase_counts[sector_index];
-    if (torn_is_due) {
-        return fsim_finish_torn_operation(device, next_time_ns);
-    }
-    return fsim_finish_operation(device, next_time_ns, clean_cut_is_due);
+    const enum fsim_status finish_status =
+        torn_is_due ? fsim_finish_torn_operation(device, next_time_ns)
+                    : fsim_finish_operation(device, next_time_ns, clean_cut_is_due);
+    fsim_notify_operation(device, FSIM_TRACE_OPERATION_ERASE,
+                          (uint64_t)sector_index * device->geometry.sector_size_bytes,
+                          device->geometry.sector_size_bytes);
+    return finish_status;
 }
