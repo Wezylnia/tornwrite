@@ -24,6 +24,9 @@ flash_durability_add_test(scan.littlefs SOURCE harness/scan/test_scan.c LIBRARIE
 flash_durability_add_test(scan.cold_restart
     SOURCE harness/scan/test_scan_cold_restart.c LIBRARIES scan littlefs_scan_target)
 target_include_directories(test_scan_cold_restart PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
+flash_durability_add_test(scan.arming
+    SOURCE harness/scan/test_scan_arming.c LIBRARIES scan littlefs_scan_target)
+target_include_directories(test_scan_arming PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
 
 flash_durability_add_test(littlefs.kv
     SOURCE adapters/littlefs/test_littlefs_kv.c
