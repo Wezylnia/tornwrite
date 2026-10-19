@@ -28,3 +28,9 @@ flash_durability_add_test(littlefs.kv
 flash_durability_add_test(flashdb.kv
     SOURCE adapters/flashdb/test_flashdb_kv.c
     LIBRARIES flashdb_kv workload refmodel oracle flashsim)
+flash_durability_add_test(flashdb.scan
+    SOURCE adapters/flashdb/test_flashdb_scan.c
+    LIBRARIES flashdb_scan_target)
+flash_durability_add_test(regressions.flashdb.unstable_status
+    SOURCE regressions/flashdb/test_flashdb_unstable_status.c
+    LIBRARIES flashdb_kv workload choice flashsim)

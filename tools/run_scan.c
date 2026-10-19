@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <flashdb_kv/scan_target.h>
 #include <littlefs_kv/scan_target.h>
 #include <scan/scan.h>
 #include <scan/target.h>
@@ -48,6 +49,11 @@ static const struct scan_geometry_choice geometry_choices[] = {
                   .sector_count = 8U,
                   .read_unit_bytes = 16U,
                   .program_unit_bytes = 16U}},
+    {.name = "16x4096-prog1",
+     .geometry = {.sector_size_bytes = 4096U,
+                  .sector_count = 16U,
+                  .read_unit_bytes = 1U,
+                  .program_unit_bytes = 1U}},
 };
 
 /* Returns the geometry named by `geometry_name`, or NULL when no geometry has that name. */
@@ -67,6 +73,9 @@ static const struct scan_target *find_target(const char *library_name)
 {
     if (strcmp(library_name, "littlefs") == 0) {
         return littlefs_scan_target();
+    }
+    if (strcmp(library_name, "flashdb") == 0) {
+        return flashdb_scan_target();
     }
     return NULL;
 }

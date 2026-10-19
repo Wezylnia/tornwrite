@@ -18,6 +18,10 @@ extern struct fal_flash_dev flashdb_fal_flash_device;
         &flashdb_fal_flash_device,                                                                 \
     }
 
+/* Library diagnostics are not printed. Callers check every result through the key-value interface.
+ */
+#define FAL_PRINTF(...) ((void)0)
+
 #define FAL_PART_HAS_TABLE_CFG
 #define FAL_PART_TABLE                                                                             \
     {                                                                                              \
