@@ -22,6 +22,14 @@ The timing model charges nanoseconds per byte for reads and programs and nanosec
 
 A choice driver attached with `fsim_device_set_choice_driver` resolves programming and reading. Programming a weak sector with eligible `1` to `0` transitions takes each transition's outcome from the attached driver: unchanged, complete, or unstable. Reading a marked unstable bit takes its value from the driver; each bit chooses zero or one anew for that read, and the selected observation is not written back. Without an attached driver those cases return `FSIM_STATUS_CHOICE_ERROR`. A full sector erase clears the weak marker and unstable-bit masks. `fsim_device_save_image` writes format v2, which stores these markers; the loader also accepts v1 images and initializes their markers as clear. Choice drivers supplied to torn-fault arming or attached to the device remain caller-owned. Drivers supplied when arming must remain valid until the scheduled operation runs.
 
+## Operation observer
+
+`fsim_device_set_operation_observer` attaches a callback that receives every flash operation when it
+completes: its one-based index, its kind (read, program, or erase), and its byte address and length.
+An erase reports the first byte and the size of its sector. The counters already include the operation
+when the callback runs. Rejected calls and operations that fail before completion are not reported. The
+scanner uses the observer to record the operations of an uninterrupted update.
+
 ## Library boundaries
 
 | Caller | Address and operation contract | Adapter mapping |

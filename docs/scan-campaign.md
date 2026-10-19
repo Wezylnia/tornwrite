@@ -9,22 +9,26 @@ cmake --build --preset gcc
 build/gcc/tools/run_scan littlefs 8x256-prog16 results.jsonl 0x20261018
 ```
 
-The first argument names a scan target; `littlefs` is the only target now. The second argument names
-the flash geometry, and it must match the target's geometry. `8x256-prog16` is 8 sectors of 256 bytes
-with 16-byte read and program units. Unknown names exit with an error before the output file is
-opened.
+The first argument names a scan target; the available targets are listed in `tools/run_scan.c`. The
+second argument names a flash geometry from the same file, and the target must support it. `8x256-prog16`
+is 8 sectors of 256 bytes with 16-byte read and program units. Unknown names exit with an error before the
+output file is opened.
 
 The output path is opened in binary write mode and is replaced if it already exists. The seed accepts
 C integer syntax, including decimal and `0x` hexadecimal. The process exits successfully only when
 the campaign completes without oracle violations and the output file flushes and closes cleanly.
 
-For the current one-key update, the scanner measures the flash-operation count first. It then tests
-both clean-cut phases at every operation index, one seeded torn-program choice sequence at every
-index, and one torn-erase attempt for each block at every index. A torn operation only applies when
-the target index reaches the matching operation type and, for erase, the selected block; other
-targets are counted as skipped. The weak-sector case marks all blocks weak with unchanged-bit torn
-erase choices, remounts LittleFS, and tests one update. Every interrupted update is remounted and
-checked against the before and after reference states.
+For the one-key update, the scanner first runs it once without a fault and records each flash
+operation with the simulator's operation observer. It then tests both clean-cut phases at every
+operation index. A torn program is armed only at indices whose recorded operation is a program, and a
+torn erase only at indices whose recorded operation is an erase of the sector it names. Every target
+is therefore armed on an operation of its own kind, and the summary's `skipped_target_count` stays
+zero. The weak-sector case marks all blocks weak with unchanged-bit torn erase choices, remounts the
+library, and tests one update. Every interrupted update is remounted and checked against the before
+and after reference states.
+
+An update that the library rejects without a power cut stops the campaign with `IO_ERROR`; it is not
+recorded as a case.
 
 The campaign also tests a nested recovery interruption: it cuts an update, cuts the first mount
 attempt while recovering that update, then reopens and mounts again. The final state must still match
