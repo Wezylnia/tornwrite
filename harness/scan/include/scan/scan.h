@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include <flashsim/flashsim.h>
+
 #if defined(__GNUC__) || defined(__clang__)
 #define SCAN_WARN_UNUSED_RESULT __attribute__((warn_unused_result))
 #else
@@ -21,6 +23,12 @@ enum scan_status {
 
 struct scan_target;
 
+/* One campaign's flash and workload. The flash geometry must be one the target supports. */
+struct scan_config {
+    struct fsim_geometry flash_geometry;
+    uint64_t workload_seed;
+};
+
 struct scan_summary {
     uint64_t record_count;
     uint64_t clean_cut_cases;
@@ -35,12 +43,14 @@ struct scan_summary {
 };
 
 /* Runs a deterministic one-key update workload on the storage library described by `target`,
- * cutting power at every flash operation. Writes replayable JSON Lines v1 records to the
- * caller-owned stream. The caller supplies the workload seed and summary storage. Returns
- * INVALID_ARGUMENT, NO_MEMORY, DEVICE_ERROR, IO_ERROR, or COUNTER_OVERFLOW. */
+ * on the flash described by `config`, cutting power at every flash operation. Writes replayable
+ * JSON Lines v1 records to the caller-owned stream. Returns INVALID_ARGUMENT for null arguments,
+ * for a geometry the target does not support, or for a geometry whose choice count overflows;
+ * NO_MEMORY, DEVICE_ERROR, IO_ERROR when the library rejects an update that no power cut
+ * interrupted, or COUNTER_OVERFLOW. */
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_run_campaign(const struct scan_target *target,
+                                                           const struct scan_config *config,
                                                            FILE *results_stream,
-                                                           uint64_t workload_seed,
                                                            struct scan_summary *summary_out);
 
 #endif

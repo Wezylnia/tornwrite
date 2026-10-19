@@ -1,8 +1,11 @@
+#include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <littlefs_kv/scan_target.h>
 #include <scan/scan.h>
+#include <scan/target.h>
 #include <unity.h>
 
 void setUp(void)
@@ -101,6 +104,146 @@ static int campaign_records_cover_fault_models(FILE *output)
            stream_contains(output, "nested recovery");
 }
 
+static struct scan_config littlefs_config(void)
+{
+    const struct scan_config config = {
+        .flash_geometry = {.sector_size_bytes = 256U,
+                           .sector_count = 8U,
+                           .read_unit_bytes = 16U,
+                           .program_unit_bytes = 16U},
+        .workload_seed = UINT64_C(0xA11CE),
+    };
+    return config;
+}
+
+/* A library wrapper that counts store puts and can fail one of them, or the store reopen, without
+ * touching the flash. The counters are per test and reset by reset_wrapped_faults. */
+struct wrapped_adapter {
+    const struct scan_target *inner;
+    void *inner_adapter;
+};
+
+static unsigned wrapped_put_count;
+static unsigned wrapped_fail_put_number;
+static bool wrapped_fail_reopen;
+
+static void reset_wrapped_faults(unsigned fail_put_number, bool fail_reopen)
+{
+    wrapped_put_count = 0U;
+    wrapped_fail_put_number = fail_put_number;
+    wrapped_fail_reopen = fail_reopen;
+}
+
+static bool wrapped_supports_geometry(const struct fsim_geometry *geometry)
+{
+    return littlefs_scan_target()->supports_geometry(geometry);
+}
+
+static enum scan_status wrapped_create(struct fsim_device *device, void **adapter_out)
+{
+    struct wrapped_adapter *adapter = calloc(1U, sizeof(*adapter));
+    if (adapter == NULL) {
+        return SCAN_STATUS_NO_MEMORY;
+    }
+    adapter->inner = littlefs_scan_target();
+    const enum scan_status status = adapter->inner->create(device, &adapter->inner_adapter);
+    if (status != SCAN_STATUS_OK) {
+        free(adapter);
+        return status;
+    }
+    *adapter_out = adapter;
+    return SCAN_STATUS_OK;
+}
+
+static void wrapped_destroy(void *adapter_pointer)
+{
+    struct wrapped_adapter *adapter = adapter_pointer;
+    if (adapter == NULL) {
+        return;
+    }
+    adapter->inner->destroy(adapter->inner_adapter);
+    free(adapter);
+}
+
+static enum scan_status wrapped_format_and_mount(void *adapter_pointer)
+{
+    struct wrapped_adapter *adapter = adapter_pointer;
+    return adapter->inner->format_and_mount(adapter->inner_adapter);
+}
+
+static enum scan_status wrapped_mount(void *adapter_pointer)
+{
+    struct wrapped_adapter *adapter = adapter_pointer;
+    return adapter->inner->mount(adapter->inner_adapter);
+}
+
+static enum kv_status wrapped_put(void *context, const uint8_t *key, size_t key_length_bytes,
+                                  const uint8_t *value, size_t value_length_bytes)
+{
+    struct wrapped_adapter *adapter = context;
+    ++wrapped_put_count;
+    if (wrapped_put_count == wrapped_fail_put_number) {
+        return KV_STATUS_IO_ERROR;
+    }
+    const struct kv_store store = adapter->inner->as_store(adapter->inner_adapter);
+    return store.put(store.context, key, key_length_bytes, value, value_length_bytes);
+}
+
+static enum kv_status wrapped_get(void *context, const uint8_t *key, size_t key_length_bytes,
+                                  uint8_t *value, size_t value_capacity_bytes,
+                                  size_t *value_length_out)
+{
+    struct wrapped_adapter *adapter = context;
+    const struct kv_store store = adapter->inner->as_store(adapter->inner_adapter);
+    return store.get(store.context, key, key_length_bytes, value, value_capacity_bytes,
+                     value_length_out);
+}
+
+static enum kv_status wrapped_remove(void *context, const uint8_t *key, size_t key_length_bytes)
+{
+    struct wrapped_adapter *adapter = context;
+    const struct kv_store store = adapter->inner->as_store(adapter->inner_adapter);
+    return store.remove(store.context, key, key_length_bytes);
+}
+
+static enum kv_status wrapped_sync(void *context)
+{
+    struct wrapped_adapter *adapter = context;
+    const struct kv_store store = adapter->inner->as_store(adapter->inner_adapter);
+    return store.sync(store.context);
+}
+
+static enum kv_status wrapped_reopen(void *context)
+{
+    struct wrapped_adapter *adapter = context;
+    if (wrapped_fail_reopen) {
+        return KV_STATUS_IO_ERROR;
+    }
+    const struct kv_store store = adapter->inner->as_store(adapter->inner_adapter);
+    return store.reopen(store.context);
+}
+
+static struct kv_store wrapped_as_store(void *adapter_pointer)
+{
+    const struct kv_store store = {.context = adapter_pointer,
+                                   .put = wrapped_put,
+                                   .get = wrapped_get,
+                                   .remove = wrapped_remove,
+                                   .sync = wrapped_sync,
+                                   .reopen = wrapped_reopen};
+    return store;
+}
+
+static const struct scan_target wrapped_target = {
+    .name = "wrapped_littlefs",
+    .supports_geometry = wrapped_supports_geometry,
+    .create = wrapped_create,
+    .destroy = wrapped_destroy,
+    .format_and_mount = wrapped_format_and_mount,
+    .mount = wrapped_mount,
+    .as_store = wrapped_as_store,
+};
+
 static void test_campaign_writes_deterministic_replayable_jsonl(void)
 {
     struct scan_summary first_summary = {0};
@@ -117,10 +260,11 @@ static void test_campaign_writes_deterministic_replayable_jsonl(void)
         TEST_FAIL_MESSAGE("tmpfile failed");
         return;
     }
+    const struct scan_config config = littlefs_config();
     const enum scan_status first_status =
-        scan_run_campaign(lfs_kv_scan_target(), first_output, UINT64_C(0xA11CE), &first_summary);
+        scan_run_campaign(littlefs_scan_target(), &config, first_output, &first_summary);
     const enum scan_status second_status =
-        scan_run_campaign(lfs_kv_scan_target(), second_output, UINT64_C(0xA11CE), &second_summary);
+        scan_run_campaign(littlefs_scan_target(), &config, second_output, &second_summary);
     const int first_summary_valid = campaign_counts_are_valid(&first_summary, first_output);
     const int records_valid = campaign_records_cover_fault_models(first_output);
     const int outputs_equal = streams_equal(first_output, second_output);
@@ -144,15 +288,95 @@ static void test_campaign_rejects_missing_arguments(void)
         TEST_FAIL_MESSAGE("tmpfile failed");
         return;
     }
+    const struct scan_config config = littlefs_config();
     const enum scan_status null_stream_status =
-        scan_run_campaign(lfs_kv_scan_target(), NULL, 1U, &summary);
+        scan_run_campaign(littlefs_scan_target(), &config, NULL, &summary);
     const enum scan_status null_summary_status =
-        scan_run_campaign(lfs_kv_scan_target(), output, 1U, NULL);
-    const enum scan_status null_target_status = scan_run_campaign(NULL, output, 1U, &summary);
+        scan_run_campaign(littlefs_scan_target(), &config, output, NULL);
+    const enum scan_status null_target_status = scan_run_campaign(NULL, &config, output, &summary);
+    const enum scan_status null_config_status =
+        scan_run_campaign(littlefs_scan_target(), NULL, output, &summary);
     const int close_status = fclose(output);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT, null_stream_status);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT, null_summary_status);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT, null_target_status);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT, null_config_status);
+    TEST_ASSERT_EQUAL_INT(0, close_status);
+}
+
+static void test_campaign_rejects_geometry_the_library_cannot_use(void)
+{
+    struct scan_config config = littlefs_config();
+    struct scan_summary summary = {0};
+    FILE *output = tmpfile();
+    if (output == NULL) {
+        TEST_FAIL_MESSAGE("tmpfile failed");
+        return;
+    }
+    config.flash_geometry.program_unit_bytes = 3U;
+    const enum scan_status status =
+        scan_run_campaign(littlefs_scan_target(), &config, output, &summary);
+    const int close_status = fclose(output);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT, status);
+    TEST_ASSERT_EQUAL_INT(0, close_status);
+}
+
+static void test_campaign_rejects_geometry_whose_choice_count_overflows(void)
+{
+    struct scan_config config = littlefs_config();
+    struct scan_summary summary = {0};
+    FILE *output = tmpfile();
+    if (output == NULL) {
+        TEST_FAIL_MESSAGE("tmpfile failed");
+        return;
+    }
+    config.flash_geometry.sector_size_bytes = SIZE_MAX / 4U;
+    config.flash_geometry.sector_count = 16U;
+    config.flash_geometry.read_unit_bytes = 1U;
+    config.flash_geometry.program_unit_bytes = 1U;
+    const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
+    const int close_status = fclose(output);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT, status);
+    TEST_ASSERT_EQUAL_INT(0, close_status);
+}
+
+static void test_campaign_reports_update_rejected_without_power_cut(void)
+{
+    const struct scan_config config = littlefs_config();
+    struct scan_summary summary = {0};
+    FILE *output = tmpfile();
+    if (output == NULL) {
+        TEST_FAIL_MESSAGE("tmpfile failed");
+        return;
+    }
+    /* Puts 1 and 2 belong to the measurement case. Put 3 creates the first cut case and put 4 is
+     * its update, which the wrapper rejects before any flash operation runs. */
+    reset_wrapped_faults(4U, false);
+    const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
+    const int close_status = fclose(output);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_IO_ERROR, status);
+    TEST_ASSERT_EQUAL_INT(0, close_status);
+}
+
+static void test_campaign_details_do_not_name_the_library(void)
+{
+    const struct scan_config config = littlefs_config();
+    struct scan_summary summary = {0};
+    FILE *output = tmpfile();
+    if (output == NULL) {
+        TEST_FAIL_MESSAGE("tmpfile failed");
+        return;
+    }
+    reset_wrapped_faults(0U, true);
+    const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
+    const int contains_violation =
+        stream_contains(output, "\"violation_rule\":\"recovery_mount_failed\"");
+    const int names_library = stream_contains(output, "LittleFS");
+    const int close_status = fclose(output);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
+    TEST_ASSERT_TRUE(summary.violation_count > 0U);
+    TEST_ASSERT_TRUE(contains_violation);
+    TEST_ASSERT_FALSE(names_library);
     TEST_ASSERT_EQUAL_INT(0, close_status);
 }
 
@@ -161,5 +385,9 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_campaign_writes_deterministic_replayable_jsonl);
     RUN_TEST(test_campaign_rejects_missing_arguments);
+    RUN_TEST(test_campaign_rejects_geometry_the_library_cannot_use);
+    RUN_TEST(test_campaign_rejects_geometry_whose_choice_count_overflows);
+    RUN_TEST(test_campaign_reports_update_rejected_without_power_cut);
+    RUN_TEST(test_campaign_details_do_not_name_the_library);
     return UNITY_END();
 }

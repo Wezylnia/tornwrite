@@ -1,20 +1,26 @@
 #include <littlefs_kv/littlefs_kv.h>
 #include <littlefs_kv/scan_target.h>
 
-enum {
-    LFS_SCAN_BLOCK_SIZE_BYTES = 256,
-    LFS_SCAN_BLOCK_COUNT = 8,
-    LFS_SCAN_READ_SIZE_BYTES = 16,
-    LFS_SCAN_PROGRAM_SIZE_BYTES = 16
-};
+/* LittleFS needs its read and program sizes to divide the block size, and at least two blocks. */
+static bool lfs_scan_supports_geometry(const struct fsim_geometry *geometry)
+{
+    return geometry->sector_size_bytes > 0U && geometry->sector_count >= 2U &&
+           geometry->read_unit_bytes > 0U && geometry->program_unit_bytes > 0U &&
+           geometry->sector_size_bytes % geometry->read_unit_bytes == 0U &&
+           geometry->sector_size_bytes % geometry->program_unit_bytes == 0U;
+}
 
 static enum scan_status lfs_scan_create(struct fsim_device *device, void **adapter_out)
 {
+    struct fsim_geometry flash_geometry = {0U, 0U, 0U, 0U};
+    if (fsim_device_get_geometry(device, &flash_geometry) != FSIM_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
     const struct lfs_kv_geometry geometry = {
-        .block_size_bytes = LFS_SCAN_BLOCK_SIZE_BYTES,
-        .block_count = LFS_SCAN_BLOCK_COUNT,
-        .read_size_bytes = LFS_SCAN_READ_SIZE_BYTES,
-        .program_size_bytes = LFS_SCAN_PROGRAM_SIZE_BYTES,
+        .block_size_bytes = flash_geometry.sector_size_bytes,
+        .block_count = flash_geometry.sector_count,
+        .read_size_bytes = flash_geometry.read_unit_bytes,
+        .program_size_bytes = flash_geometry.program_unit_bytes,
     };
     struct lfs_kv *adapter = NULL;
     if (lfs_kv_create(device, &geometry, &adapter) != LFS_KV_STATUS_OK) {
@@ -45,15 +51,9 @@ static struct kv_store lfs_scan_as_store(void *adapter)
     return lfs_kv_as_store(adapter);
 }
 
-static const struct scan_target lfs_scan_target = {
+static const struct scan_target littlefs_scan_target_value = {
     .name = "littlefs",
-    .flash_geometry =
-        {
-            .sector_size_bytes = LFS_SCAN_BLOCK_SIZE_BYTES,
-            .sector_count = LFS_SCAN_BLOCK_COUNT,
-            .read_unit_bytes = LFS_SCAN_READ_SIZE_BYTES,
-            .program_unit_bytes = LFS_SCAN_PROGRAM_SIZE_BYTES,
-        },
+    .supports_geometry = lfs_scan_supports_geometry,
     .create = lfs_scan_create,
     .destroy = lfs_scan_destroy,
     .format_and_mount = lfs_scan_format_and_mount,
@@ -61,7 +61,7 @@ static const struct scan_target lfs_scan_target = {
     .as_store = lfs_scan_as_store,
 };
 
-const struct scan_target *lfs_kv_scan_target(void)
+const struct scan_target *littlefs_scan_target(void)
 {
-    return &lfs_scan_target;
+    return &littlefs_scan_target_value;
 }

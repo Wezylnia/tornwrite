@@ -1,5 +1,6 @@
 #include <errno.h>
 #include <inttypes.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,19 +10,19 @@
 #include <scan/scan.h>
 #include <scan/target.h>
 
-static int parse_seed(const char *text, uint64_t *seed_out)
+static bool parse_seed(const char *text, uint64_t *seed_out)
 {
     char *end = NULL;
     if (text[0] == '-') {
-        return 0;
+        return false;
     }
     errno = 0;
     const uintmax_t value = strtoumax(text, &end, 0);
     if (errno != 0 || end == text || *end != '\0' || value > UINT64_MAX) {
-        return 0;
+        return false;
     }
     *seed_out = (uint64_t)value;
-    return 1;
+    return true;
 }
 
 static void print_summary(const struct scan_summary *summary)
@@ -49,28 +50,23 @@ static const struct scan_geometry_choice geometry_choices[] = {
                   .program_unit_bytes = 16U}},
 };
 
-static int same_geometry(const struct fsim_geometry *left, const struct fsim_geometry *right)
+/* Returns the geometry named by `geometry_name`, or NULL when no geometry has that name. */
+static const struct fsim_geometry *find_geometry(const char *geometry_name)
 {
-    return left->sector_size_bytes == right->sector_size_bytes &&
-           left->sector_count == right->sector_count &&
-           left->read_unit_bytes == right->read_unit_bytes &&
-           left->program_unit_bytes == right->program_unit_bytes;
+    for (size_t index = 0U; index < sizeof(geometry_choices) / sizeof(geometry_choices[0]);
+         ++index) {
+        if (strcmp(geometry_choices[index].name, geometry_name) == 0) {
+            return &geometry_choices[index].geometry;
+        }
+    }
+    return NULL;
 }
 
-/* Returns the target named by `library` when `geometry_name` names the geometry it runs on. */
-static const struct scan_target *select_target(const char *library, const char *geometry_name)
+/* Returns the target named by `library_name`, or NULL when no target has that name. */
+static const struct scan_target *find_target(const char *library_name)
 {
-    const struct scan_target *target = NULL;
-    if (strcmp(library, "littlefs") == 0) {
-        target = lfs_kv_scan_target();
-    }
-    for (size_t index = 0U;
-         target != NULL && index < sizeof(geometry_choices) / sizeof(geometry_choices[0]);
-         ++index) {
-        if (strcmp(geometry_choices[index].name, geometry_name) == 0 &&
-            same_geometry(&geometry_choices[index].geometry, &target->flash_geometry)) {
-            return target;
-        }
+    if (strcmp(library_name, "littlefs") == 0) {
+        return littlefs_scan_target();
     }
     return NULL;
 }
@@ -82,9 +78,10 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
 
-    const struct scan_target *target = select_target(argv[1], argv[2]);
-    if (target == NULL) {
-        (void)fprintf(stderr, "Unsupported library or geometry: %s %s\n", argv[1], argv[2]);
+    const struct scan_target *target = find_target(argv[1]);
+    const struct fsim_geometry *geometry = find_geometry(argv[2]);
+    if (target == NULL || geometry == NULL) {
+        (void)fprintf(stderr, "Unknown library or geometry: %s %s\n", argv[1], argv[2]);
         return EXIT_FAILURE;
     }
 
@@ -99,8 +96,9 @@ int main(int argc, char **argv)
         perror("Could not open scan output");
         return EXIT_FAILURE;
     }
+    const struct scan_config config = {.flash_geometry = *geometry, .workload_seed = seed};
     struct scan_summary summary = {0};
-    const enum scan_status status = scan_run_campaign(target, output, seed, &summary);
+    const enum scan_status status = scan_run_campaign(target, &config, output, &summary);
     const int flush_status = fflush(output);
     const int close_status = fclose(output);
     if (status != SCAN_STATUS_OK || flush_status != 0 || close_status != 0) {

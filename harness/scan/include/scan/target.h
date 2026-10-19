@@ -1,17 +1,20 @@
 #ifndef SCAN_TARGET_H
 #define SCAN_TARGET_H
 
+#include <stdbool.h>
+
 #include <flashsim/flashsim.h>
 #include <kvapi/kvapi.h>
 #include <scan/scan.h>
 
 /* Describes one storage library to the power-cut scanner. The scanner builds the simulated flash
- * from `flash_geometry` and drives the library only through the operations below. */
+ * from the campaign's geometry and drives the library only through the operations below. */
 struct scan_target {
     /* Identifier written to every record, such as "littlefs". Lower case, NUL-terminated. */
     const char *name;
-    /* Simulated flash that the library runs on. */
-    struct fsim_geometry flash_geometry;
+    /* Returns true when the library can run on a flash with `geometry`. The campaign rejects any
+     * other geometry before it touches the flash. */
+    bool (*supports_geometry)(const struct fsim_geometry *geometry);
     /* Binds a new library instance to `device`. The device stays owned by the caller. Stores the
      * instance in `*adapter_out`. Returns DEVICE_ERROR when the library rejects the geometry. */
     enum scan_status (*create)(struct fsim_device *device, void **adapter_out);

@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include <choice/choice.h>
+#include <flashsim/trace.h>
 #include <oracle/oracle.h>
 #include <refmodel/refmodel.h>
 #include <scan/record.h>
@@ -9,11 +10,40 @@
 #include <scan/target.h>
 #include <workload/workload.h>
 
-enum { SCAN_VALUE_OLD_GENERATION = 1, SCAN_VALUE_NEW_GENERATION = 2, SCAN_KEY_CAPACITY = 1 };
+enum {
+    SCAN_VALUE_OLD_GENERATION = 1,
+    SCAN_VALUE_NEW_GENERATION = 2,
+    SCAN_KEY_CAPACITY = 1,
+    SCAN_BITS_PER_BYTE = 8,
+    SCAN_WRITE_CHOICE_CAPACITY = 65536,
+    SCAN_INITIAL_TRACE_CAPACITY = 64
+};
+
+/* One campaign: the library under test and the flash geometry it runs on. */
+struct scan_campaign {
+    const struct scan_target *target;
+    struct fsim_geometry geometry;
+};
+
+/* One flash operation of the uninterrupted update, in completion order. */
+struct scan_update_operation {
+    enum fsim_trace_operation kind;
+    uint64_t address_bytes;
+};
+
+/* The operations of the uninterrupted update. The campaign arms torn faults only on operations of
+ * a matching kind, so each entry decides which targets exist. */
+struct scan_update_trace {
+    struct scan_update_operation *operations;
+    size_t count;
+    size_t capacity;
+    bool growth_failed;
+};
 
 struct scan_case {
     struct fsim_device *device;
     const struct scan_target *target;
+    struct fsim_geometry geometry;
     void *adapter;
     struct ref_model *before;
     struct ref_model *after;
@@ -71,13 +101,14 @@ static void scan_case_destroy(struct scan_case *scan_case)
     memset(scan_case, 0, sizeof(*scan_case));
 }
 
-static enum scan_status scan_case_mount_empty(const struct scan_target *target,
+static enum scan_status scan_case_mount_empty(const struct scan_campaign *campaign,
                                               struct choice_driver *choices,
                                               struct scan_case *scan_case)
 {
-    scan_case->target = target;
+    scan_case->target = campaign->target;
+    scan_case->geometry = campaign->geometry;
     const enum fsim_status fsim_status =
-        fsim_device_create(&target->flash_geometry, &fsim_profile_generic_nor, &scan_case->device);
+        fsim_device_create(&campaign->geometry, &fsim_profile_generic_nor, &scan_case->device);
     if (fsim_status != FSIM_STATUS_OK) {
         return fsim_status == FSIM_STATUS_NO_MEMORY ? SCAN_STATUS_NO_MEMORY
                                                     : SCAN_STATUS_DEVICE_ERROR;
@@ -85,19 +116,19 @@ static enum scan_status scan_case_mount_empty(const struct scan_target *target,
     if (fsim_device_set_choice_driver(scan_case->device, choices) != FSIM_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
-    if (target->create(scan_case->device, &scan_case->adapter) != SCAN_STATUS_OK) {
+    if (campaign->target->create(scan_case->device, &scan_case->adapter) != SCAN_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
-    if (target->format_and_mount(scan_case->adapter) != SCAN_STATUS_OK) {
+    if (campaign->target->format_and_mount(scan_case->adapter) != SCAN_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
     return SCAN_STATUS_OK;
 }
 
-static enum scan_status scan_case_create(const struct scan_target *target, uint64_t seed,
+static enum scan_status scan_case_create(const struct scan_campaign *campaign, uint64_t seed,
                                          struct choice_driver *choices, struct scan_case *scan_case)
 {
-    enum scan_status status = scan_case_mount_empty(target, choices, scan_case);
+    enum scan_status status = scan_case_mount_empty(campaign, choices, scan_case);
     if (status != SCAN_STATUS_OK) {
         return status;
     }
@@ -141,35 +172,79 @@ static enum scan_status scan_case_update(struct scan_case *scan_case)
                : SCAN_STATUS_IO_ERROR;
 }
 
-static enum scan_status scan_measure_update(const struct scan_target *target, uint64_t seed,
-                                            uint64_t *operation_count_out)
+/* Applies the new value to a case whose flash may be cut. A rejected update is an error unless a
+ * power cut interrupted it. */
+static enum scan_status scan_apply_update(struct scan_case *scan_case)
+{
+    const enum scan_status update_status = scan_case_update(scan_case);
+    bool interrupted = false;
+    if (fsim_device_is_interrupted(scan_case->device, &interrupted) != FSIM_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    return update_status != SCAN_STATUS_OK && !interrupted ? update_status : SCAN_STATUS_OK;
+}
+
+/* Appends one completed operation of the measured update. Operations complete in index order, so
+ * the order of observation gives each entry its index. */
+static void scan_record_update_operation(void *context, uint64_t operation_index,
+                                         enum fsim_trace_operation operation,
+                                         uint64_t address_bytes, uint64_t length_bytes)
+{
+    (void)operation_index;
+    (void)length_bytes;
+    struct scan_update_trace *trace = context;
+    if (trace->count == trace->capacity) {
+        const size_t grown_capacity =
+            trace->capacity == 0U ? SCAN_INITIAL_TRACE_CAPACITY : trace->capacity * 2U;
+        struct scan_update_operation *grown =
+            realloc(trace->operations, grown_capacity * sizeof(*grown));
+        if (grown == NULL) {
+            trace->growth_failed = true;
+            return;
+        }
+        trace->operations = grown;
+        trace->capacity = grown_capacity;
+    }
+    trace->operations[trace->count] = (struct scan_update_operation){
+        .kind = operation,
+        .address_bytes = address_bytes,
+    };
+    ++trace->count;
+}
+
+/* Runs the update once without a fault and records its operations in `trace_out`. The caller frees
+ * `trace_out->operations` in every case. */
+static enum scan_status scan_measure_update(const struct scan_campaign *campaign, uint64_t seed,
+                                            struct scan_update_trace *trace_out)
 {
     struct scan_case scan_case = {0};
-    enum scan_status status = scan_case_create(target, seed, NULL, &scan_case);
+    enum scan_status status = scan_case_create(campaign, seed, NULL, &scan_case);
     if (status != SCAN_STATUS_OK) {
         scan_case_destroy(&scan_case);
         return status;
     }
+    if (fsim_device_set_operation_observer(scan_case.device, scan_record_update_operation,
+                                           trace_out) != FSIM_STATUS_OK) {
+        scan_case_destroy(&scan_case);
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
     status = scan_case_update(&scan_case);
-    struct fsim_stats stats = {0U, 0U};
-    if (status == SCAN_STATUS_OK &&
-        fsim_device_get_stats(scan_case.device, &stats) != FSIM_STATUS_OK) {
-        status = SCAN_STATUS_DEVICE_ERROR;
+    if (status == SCAN_STATUS_OK && trace_out->growth_failed) {
+        status = SCAN_STATUS_NO_MEMORY;
     }
-    if (status == SCAN_STATUS_OK && stats.operation_count <= scan_case.base_operation_count) {
+    if (status == SCAN_STATUS_OK && trace_out->count == 0U) {
         status = SCAN_STATUS_DEVICE_ERROR;
-    }
-    if (status == SCAN_STATUS_OK) {
-        *operation_count_out = stats.operation_count - scan_case.base_operation_count;
     }
     scan_case_destroy(&scan_case);
     return status;
 }
 
-static enum scan_status
-scan_write_record(const struct scan_target *target, FILE *stream, uint64_t seed, uint64_t cut_index,
-                  enum scan_fault_model fault, const struct choice_driver *choices,
-                  const char *violation_rule, const char *details, struct scan_summary *summary)
+static enum scan_status scan_write_record(const struct scan_campaign *campaign, FILE *stream,
+                                          uint64_t seed, uint64_t cut_index,
+                                          enum scan_fault_model fault,
+                                          const struct choice_driver *choices,
+                                          const char *violation_rule, const char *details,
+                                          struct scan_summary *summary)
 {
     const uint32_t *choice_values = NULL;
     size_t choice_count = 0U;
@@ -181,7 +256,7 @@ scan_write_record(const struct scan_target *target, FILE *stream, uint64_t seed,
         (violation_rule != NULL && summary->violation_count == UINT64_MAX)) {
         return SCAN_STATUS_COUNTER_OVERFLOW;
     }
-    const struct scan_record record = {.library = target->name,
+    const struct scan_record record = {.library = campaign->target->name,
                                        .workload_seed = seed,
                                        .cut_operation_index = cut_index,
                                        .fault_model = fault,
@@ -234,7 +309,7 @@ static enum scan_status scan_check_interrupted(const struct scan_case *scan_case
     const struct kv_store store = scan_case_store(scan_case);
     if (store.reopen(store.context) != KV_STATUS_OK) {
         *rule_out = "recovery_mount_failed";
-        *details_out = "LittleFS did not mount after interruption";
+        *details_out = "library did not mount after interruption";
         return SCAN_STATUS_OK;
     }
     struct oracle_result oracle_result = {ORACLE_RULE_NONE, KV_STATUS_OK};
@@ -285,14 +360,17 @@ static void scan_count_case(struct scan_summary *summary, enum scan_fault_model 
     }
 }
 
-static enum scan_status scan_run_fault_target(const struct scan_target *target, FILE *stream,
+static enum scan_status scan_run_fault_target(const struct scan_campaign *campaign, FILE *stream,
                                               uint64_t seed, uint64_t target_operation_index,
                                               enum scan_fault_model fault_model,
                                               const struct choice_driver *choices,
                                               struct scan_case *scan_case,
                                               struct scan_summary *summary, bool record_untriggered)
 {
-    (void)scan_case_update(scan_case);
+    const enum scan_status update_status = scan_apply_update(scan_case);
+    if (update_status != SCAN_STATUS_OK) {
+        return update_status;
+    }
     bool triggered = false;
     const char *rule = NULL;
     const char *details = NULL;
@@ -305,7 +383,7 @@ static enum scan_status scan_run_fault_target(const struct scan_target *target, 
         ++summary->skipped_target_count;
         return SCAN_STATUS_OK;
     }
-    status = scan_write_record(target, stream, seed, target_operation_index, fault_model, choices,
+    status = scan_write_record(campaign, stream, seed, target_operation_index, fault_model, choices,
                                rule, details, summary);
     if (status == SCAN_STATUS_OK) {
         scan_count_case(summary, fault_model);
@@ -316,7 +394,7 @@ static enum scan_status scan_run_fault_target(const struct scan_target *target, 
     return status;
 }
 
-static enum scan_status scan_clean_target(const struct scan_target *target, FILE *stream,
+static enum scan_status scan_clean_target(const struct scan_campaign *campaign, FILE *stream,
                                           uint64_t seed, uint64_t offset, uint32_t phase,
                                           struct scan_summary *summary)
 {
@@ -327,14 +405,14 @@ static enum scan_status scan_clean_target(const struct scan_target *target, FILE
     if (choice_create_replay(&phase_value, 1U, &choices) != CHOICE_STATUS_OK) {
         return SCAN_STATUS_NO_MEMORY;
     }
-    status = scan_case_create(target, seed, choices, &scan_case);
+    status = scan_case_create(campaign, seed, choices, &scan_case);
     const uint64_t cut_index = scan_case.base_operation_count + offset;
     if (status == SCAN_STATUS_OK &&
         fsim_device_arm_clean_cut(scan_case.device, cut_index, choices) != FSIM_STATUS_OK) {
         status = SCAN_STATUS_DEVICE_ERROR;
     }
     if (status == SCAN_STATUS_OK) {
-        status = scan_run_fault_target(target, stream, seed, cut_index, SCAN_FAULT_CLEAN_CUT,
+        status = scan_run_fault_target(campaign, stream, seed, cut_index, SCAN_FAULT_CLEAN_CUT,
                                        choices, &scan_case, summary, true);
     }
     scan_case_destroy(&scan_case);
@@ -342,7 +420,7 @@ static enum scan_status scan_clean_target(const struct scan_target *target, FILE
     return status;
 }
 
-static enum scan_status scan_torn_program_target(const struct scan_target *target, FILE *stream,
+static enum scan_status scan_torn_program_target(const struct scan_campaign *campaign, FILE *stream,
                                                  uint64_t seed, uint64_t offset,
                                                  struct scan_summary *summary)
 {
@@ -352,22 +430,22 @@ static enum scan_status scan_torn_program_target(const struct scan_target *targe
     if (choice_create_random(seed + offset, &choices) != CHOICE_STATUS_OK) {
         return SCAN_STATUS_NO_MEMORY;
     }
-    status = scan_case_create(target, seed, choices, &scan_case);
+    status = scan_case_create(campaign, seed, choices, &scan_case);
     const uint64_t target_index = scan_case.base_operation_count + offset;
     if (status == SCAN_STATUS_OK &&
         fsim_device_arm_torn_program(scan_case.device, target_index, choices) != FSIM_STATUS_OK) {
         status = SCAN_STATUS_DEVICE_ERROR;
     }
     if (status == SCAN_STATUS_OK) {
-        status = scan_run_fault_target(target, stream, seed, target_index, SCAN_FAULT_TORN_PROGRAM,
-                                       choices, &scan_case, summary, true);
+        status = scan_run_fault_target(campaign, stream, seed, target_index,
+                                       SCAN_FAULT_TORN_PROGRAM, choices, &scan_case, summary, true);
     }
     scan_case_destroy(&scan_case);
     choice_driver_destroy(choices);
     return status;
 }
 
-static enum scan_status scan_torn_erase_target(const struct scan_target *target, FILE *stream,
+static enum scan_status scan_torn_erase_target(const struct scan_campaign *campaign, FILE *stream,
                                                uint64_t seed, uint64_t offset, size_t sector,
                                                struct scan_summary *summary)
 {
@@ -377,14 +455,14 @@ static enum scan_status scan_torn_erase_target(const struct scan_target *target,
     if (choice_create_random(seed + offset + sector, &choices) != CHOICE_STATUS_OK) {
         return SCAN_STATUS_NO_MEMORY;
     }
-    status = scan_case_create(target, seed, choices, &scan_case);
+    status = scan_case_create(campaign, seed, choices, &scan_case);
     const uint64_t cut_index = scan_case.base_operation_count + offset;
     if (status == SCAN_STATUS_OK && fsim_device_arm_torn_erase(scan_case.device, cut_index, sector,
                                                                choices) != FSIM_STATUS_OK) {
         status = SCAN_STATUS_DEVICE_ERROR;
     }
     if (status == SCAN_STATUS_OK) {
-        status = scan_run_fault_target(target, stream, seed, cut_index, SCAN_FAULT_TORN_ERASE,
+        status = scan_run_fault_target(campaign, stream, seed, cut_index, SCAN_FAULT_TORN_ERASE,
                                        choices, &scan_case, summary, false);
     }
     scan_case_destroy(&scan_case);
@@ -395,7 +473,7 @@ static enum scan_status scan_torn_erase_target(const struct scan_target *target,
 static enum scan_status scan_mark_all_sectors_weak(struct scan_case *scan_case,
                                                    struct choice_driver *choices)
 {
-    for (size_t sector = 0U; sector < scan_case->target->flash_geometry.sector_count; ++sector) {
+    for (size_t sector = 0U; sector < scan_case->geometry.sector_count; ++sector) {
         struct fsim_stats stats = {0U, 0U};
         if (fsim_device_get_stats(scan_case->device, &stats) != FSIM_STATUS_OK ||
             fsim_device_arm_torn_erase(scan_case->device, stats.operation_count + 1U, sector,
@@ -427,11 +505,11 @@ static enum scan_status scan_mount_weak_device(struct scan_case *scan_case,
     return SCAN_STATUS_OK;
 }
 
-static enum scan_status scan_prepare_nested_case(const struct scan_target *target, uint64_t seed,
-                                                 struct choice_driver *choices,
+static enum scan_status scan_prepare_nested_case(const struct scan_campaign *campaign,
+                                                 uint64_t seed, struct choice_driver *choices,
                                                  struct scan_case *scan_case)
 {
-    enum scan_status status = scan_case_create(target, seed, NULL, scan_case);
+    enum scan_status status = scan_case_create(campaign, seed, NULL, scan_case);
     if (status != SCAN_STATUS_OK) {
         return status;
     }
@@ -439,7 +517,10 @@ static enum scan_status scan_prepare_nested_case(const struct scan_target *targe
     if (fsim_device_arm_clean_cut(scan_case->device, cut_index, choices) != FSIM_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
-    (void)scan_case_update(scan_case);
+    status = scan_apply_update(scan_case);
+    if (status != SCAN_STATUS_OK) {
+        return status;
+    }
     bool interrupted = false;
     if (fsim_device_is_interrupted(scan_case->device, &interrupted) != FSIM_STATUS_OK ||
         !interrupted) {
@@ -476,7 +557,7 @@ static enum scan_status scan_check_nested_mount(struct scan_case *scan_case,
     if (fsim_device_reopen(scan_case->device) != FSIM_STATUS_OK ||
         scan_case_mount(scan_case) != SCAN_STATUS_OK) {
         *rule_out = "recovery_retry_mount_failed";
-        *details_out = "LittleFS did not mount after the recovery interruption was cleared";
+        *details_out = "library did not mount after the recovery interruption was cleared";
         return SCAN_STATUS_OK;
     }
     const struct kv_store store = scan_case_store(scan_case);
@@ -497,8 +578,9 @@ static enum scan_status scan_check_nested_mount(struct scan_case *scan_case,
     return SCAN_STATUS_OK;
 }
 
-static enum scan_status scan_nested_recovery_case(const struct scan_target *target, FILE *stream,
-                                                  uint64_t seed, struct scan_summary *summary)
+static enum scan_status scan_nested_recovery_case(const struct scan_campaign *campaign,
+                                                  FILE *stream, uint64_t seed,
+                                                  struct scan_summary *summary)
 {
     const uint32_t choices_sequence[2] = {0U, 0U};
     struct choice_driver *choices = NULL;
@@ -506,7 +588,7 @@ static enum scan_status scan_nested_recovery_case(const struct scan_target *targ
     if (choice_create_replay(choices_sequence, 2U, &choices) != CHOICE_STATUS_OK) {
         return SCAN_STATUS_NO_MEMORY;
     }
-    enum scan_status status = scan_prepare_nested_case(target, seed, choices, &scan_case);
+    enum scan_status status = scan_prepare_nested_case(campaign, seed, choices, &scan_case);
     uint64_t cut_index = 0U;
     const char *rule = NULL;
     const char *details = NULL;
@@ -514,7 +596,7 @@ static enum scan_status scan_nested_recovery_case(const struct scan_target *targ
         status = scan_check_nested_mount(&scan_case, choices, &cut_index, &rule, &details);
     }
     if (status == SCAN_STATUS_OK) {
-        status = scan_write_record(target, stream, seed, cut_index, SCAN_FAULT_CLEAN_CUT, choices,
+        status = scan_write_record(campaign, stream, seed, cut_index, SCAN_FAULT_CLEAN_CUT, choices,
                                    rule, details, summary);
     }
     if (status == SCAN_STATUS_OK) {
@@ -525,7 +607,7 @@ static enum scan_status scan_nested_recovery_case(const struct scan_target *targ
     return status;
 }
 
-static enum scan_status scan_weak_sector_update(const struct scan_target *target, FILE *stream,
+static enum scan_status scan_weak_sector_update(const struct scan_campaign *campaign, FILE *stream,
                                                 uint64_t seed, const struct choice_driver *choices,
                                                 struct scan_case *scan_case,
                                                 struct scan_summary *summary)
@@ -554,21 +636,44 @@ static enum scan_status scan_weak_sector_update(const struct scan_target *target
             details = "oracle could not compare weak-sector result";
         }
     }
-    const enum scan_status status = scan_write_record(
-        target, stream, seed, write_index, SCAN_FAULT_WEAK_SECTOR, choices, rule, details, summary);
+    const enum scan_status status =
+        scan_write_record(campaign, stream, seed, write_index, SCAN_FAULT_WEAK_SECTOR, choices,
+                          rule, details, summary);
     if (status == SCAN_STATUS_OK) {
         ++summary->weak_sector_cases;
     }
     return status;
 }
 
-static enum scan_status scan_weak_sector_case(const struct scan_target *target, FILE *stream,
-                                              uint64_t seed, struct scan_summary *summary)
+/* Returns how many replay choices a weak-sector case may draw: one per flash bit for erase, plus
+ * SCAN_WRITE_CHOICE_CAPACITY for writes. Returns INVALID_ARGUMENT when that count, or its
+ * allocation size, does not fit in size_t. */
+static enum scan_status scan_weak_choice_capacity(const struct fsim_geometry *geometry,
+                                                  size_t *capacity_out)
 {
-    const size_t erase_choice_count =
-        (size_t)target->flash_geometry.sector_size_bytes * 8U * target->flash_geometry.sector_count;
-    const size_t write_choice_capacity = 65536U;
-    const size_t choice_capacity = erase_choice_count + write_choice_capacity;
+    if (geometry->sector_size_bytes > SIZE_MAX / SCAN_BITS_PER_BYTE) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    const size_t bits_per_sector = geometry->sector_size_bytes * SCAN_BITS_PER_BYTE;
+    if (geometry->sector_count != 0U && bits_per_sector > SIZE_MAX / geometry->sector_count) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    const size_t erase_choice_count = bits_per_sector * geometry->sector_count;
+    if (erase_choice_count > SIZE_MAX - SCAN_WRITE_CHOICE_CAPACITY) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    const size_t choice_capacity = erase_choice_count + SCAN_WRITE_CHOICE_CAPACITY;
+    if (choice_capacity > SIZE_MAX / sizeof(uint32_t)) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    *capacity_out = choice_capacity;
+    return SCAN_STATUS_OK;
+}
+
+static enum scan_status scan_weak_sector_case(const struct scan_campaign *campaign, FILE *stream,
+                                              uint64_t seed, size_t choice_capacity,
+                                              struct scan_summary *summary)
+{
     uint32_t *choice_values = malloc(choice_capacity * sizeof(*choice_values));
     struct choice_driver *choices = NULL;
     struct scan_case scan_case = {0};
@@ -584,7 +689,7 @@ static enum scan_status scan_weak_sector_case(const struct scan_target *target, 
         return SCAN_STATUS_NO_MEMORY;
     }
     free(choice_values);
-    status = scan_case_create(target, seed, NULL, &scan_case);
+    status = scan_case_create(campaign, seed, NULL, &scan_case);
     if (status != SCAN_STATUS_OK) {
         goto cleanup;
     }
@@ -595,7 +700,7 @@ static enum scan_status scan_weak_sector_case(const struct scan_target *target, 
     }
     status = scan_mount_weak_device(&scan_case, choices);
     if (status == SCAN_STATUS_OK) {
-        status = scan_weak_sector_update(target, stream, seed, choices, &scan_case, summary);
+        status = scan_weak_sector_update(campaign, stream, seed, choices, &scan_case, summary);
     }
 
 cleanup:
@@ -605,41 +710,53 @@ cleanup:
 }
 
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_run_campaign(const struct scan_target *target,
+                                                           const struct scan_config *config,
                                                            FILE *results_stream,
-                                                           uint64_t workload_seed,
                                                            struct scan_summary *summary_out)
 {
-    if (target == NULL || results_stream == NULL || summary_out == NULL) {
+    if (target == NULL || config == NULL || results_stream == NULL || summary_out == NULL) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    if (!target->supports_geometry(&config->flash_geometry)) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    size_t weak_choice_capacity = 0U;
+    if (scan_weak_choice_capacity(&config->flash_geometry, &weak_choice_capacity) !=
+        SCAN_STATUS_OK) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
     memset(summary_out, 0, sizeof(*summary_out));
-    uint64_t update_operation_count = 0U;
-    enum scan_status status = scan_measure_update(target, workload_seed, &update_operation_count);
-    if (status != SCAN_STATUS_OK) {
-        return status;
+    const struct scan_campaign campaign = {.target = target, .geometry = config->flash_geometry};
+    const uint64_t workload_seed = config->workload_seed;
+    struct scan_update_trace trace = {NULL, 0U, 0U, false};
+    enum scan_status status = scan_measure_update(&campaign, workload_seed, &trace);
+    if (status == SCAN_STATUS_OK) {
+        summary_out->flash_operations_per_update = trace.count;
     }
-    summary_out->flash_operations_per_update = update_operation_count;
-    for (uint64_t offset = 1U; offset <= update_operation_count && status == SCAN_STATUS_OK;
-         ++offset) {
+    for (uint64_t offset = 1U; offset <= trace.count && status == SCAN_STATUS_OK; ++offset) {
+        const struct scan_update_operation operation = trace.operations[offset - 1U];
         for (uint32_t phase = 0U; phase < 2U && status == SCAN_STATUS_OK; ++phase) {
-            status = scan_clean_target(target, results_stream, workload_seed, offset, phase,
+            status = scan_clean_target(&campaign, results_stream, workload_seed, offset, phase,
                                        summary_out);
         }
-        if (status == SCAN_STATUS_OK) {
-            status = scan_torn_program_target(target, results_stream, workload_seed, offset,
+        if (status == SCAN_STATUS_OK && operation.kind == FSIM_TRACE_OPERATION_PROGRAM) {
+            status = scan_torn_program_target(&campaign, results_stream, workload_seed, offset,
                                               summary_out);
         }
-        for (size_t sector = 0U;
-             sector < target->flash_geometry.sector_count && status == SCAN_STATUS_OK; ++sector) {
-            status = scan_torn_erase_target(target, results_stream, workload_seed, offset, sector,
-                                            summary_out);
+        if (status == SCAN_STATUS_OK && operation.kind == FSIM_TRACE_OPERATION_ERASE) {
+            const size_t sector =
+                (size_t)(operation.address_bytes / (uint64_t)campaign.geometry.sector_size_bytes);
+            status = scan_torn_erase_target(&campaign, results_stream, workload_seed, offset,
+                                            sector, summary_out);
         }
     }
+    free(trace.operations);
     if (status == SCAN_STATUS_OK) {
-        status = scan_weak_sector_case(target, results_stream, workload_seed, summary_out);
+        status = scan_weak_sector_case(&campaign, results_stream, workload_seed,
+                                       weak_choice_capacity, summary_out);
     }
     if (status == SCAN_STATUS_OK) {
-        status = scan_nested_recovery_case(target, results_stream, workload_seed, summary_out);
+        status = scan_nested_recovery_case(&campaign, results_stream, workload_seed, summary_out);
     }
     return status;
 }
