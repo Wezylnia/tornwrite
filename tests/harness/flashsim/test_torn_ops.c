@@ -473,18 +473,48 @@ static void test_attached_choice_driver_resolves_unstable_reads_until_cleared(vo
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(device));
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(read_states, 16U, &read_choices));
 
+    /* The torn erase leaves bits 2 and 5 of sector 0 unstable while the stored byte is 0xED. Each
+     * unstable bit draws one choice in bit order: bit 2 reads 1 and bit 5 reads 0, so the read
+     * returns 0xCD and records exactly two choices. The second byte lies in an intact sector. */
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_CHOICE_ERROR, fsim_read(device, 0U, buffer, sizeof(buffer)));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(device, read_choices));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(device, 0U, buffer, sizeof(buffer)));
+    TEST_ASSERT_EQUAL_UINT8(0xCDU, buffer[0]);
+    TEST_ASSERT_EQUAL_UINT8(0x5AU, buffer[1]);
 
     const uint32_t *recorded = NULL;
     size_t recorded_count = 0U;
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
                           choice_get_recorded(read_choices, &recorded, &recorded_count));
-    TEST_ASSERT_GREATER_THAN_UINT(0U, recorded_count);
+    TEST_ASSERT_EQUAL_UINT(2U, recorded_count);
+    TEST_ASSERT_EQUAL_UINT32(1U, recorded[0]);
+    TEST_ASSERT_EQUAL_UINT32(0U, recorded[1]);
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(device, NULL));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_CHOICE_ERROR, fsim_read(device, 0U, buffer, sizeof(buffer)));
+
+    choice_driver_destroy(read_choices);
+    choice_driver_destroy(erase_choices);
+    fsim_device_destroy(device);
+}
+
+static void test_attached_choice_driver_stays_attached_after_reopen(void)
+{
+    const uint32_t read_states[2] = {1U, 0U};
+    uint8_t buffer[2] = {0U};
+    struct fsim_device *device = NULL;
+    struct choice_driver *erase_choices = NULL;
+    struct choice_driver *read_choices = NULL;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, prepare_torn_erase_device(&device, &erase_choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_POWER_CUT, fsim_erase_sector(device, 0U));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(read_states, 2U, &read_choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(device, read_choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(device));
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(device, 0U, buffer, sizeof(buffer)));
+    TEST_ASSERT_EQUAL_UINT8(0xCDU, buffer[0]);
+    TEST_ASSERT_EQUAL_UINT8(0x5AU, buffer[1]);
 
     choice_driver_destroy(read_choices);
     choice_driver_destroy(erase_choices);
@@ -495,6 +525,7 @@ int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_attached_choice_driver_resolves_unstable_reads_until_cleared);
+    RUN_TEST(test_attached_choice_driver_stays_attached_after_reopen);
     RUN_TEST(test_torn_program_completes_prefix_and_records_partial_bits);
     RUN_TEST(test_unstable_bits_return_fresh_values_on_each_read);
     RUN_TEST(test_unstable_read_choice_failure_preserves_buffer_and_counter);

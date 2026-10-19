@@ -471,8 +471,6 @@ static void test_operation_apis_reject_null_device_handles(void)
     struct fsim_device *device = NULL;
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT, fsim_read(NULL, 0U, &byte, 1U));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT, fsim_read(NULL, 0U, &byte, 1U));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT, fsim_program(NULL, 0U, &byte, 1U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT, fsim_program(NULL, 0U, &byte, 1U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT, fsim_erase_sector(NULL, 0U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT, fsim_device_arm_clean_cut(NULL, 1U, NULL));
@@ -487,9 +485,15 @@ static void test_operation_apis_reject_null_device_handles(void)
     TEST_ASSERT_NULL(device);
 }
 
+static void test_set_choice_driver_rejects_null_device(void)
+{
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT, fsim_device_set_choice_driver(NULL, NULL));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_set_choice_driver_rejects_null_device);
     RUN_TEST(test_new_device_reads_as_erased);
     RUN_TEST(test_nor_programming_applies_bitwise_and);
     RUN_TEST(test_erasing_a_sector_restores_bytes_and_increments_its_count);
