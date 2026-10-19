@@ -165,7 +165,7 @@ static void test_only_one_adapter_may_drive_the_flash_at_a_time(void)
     TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_create(test_device, &test_adapter));
 }
 
-static void test_geometry_must_match_the_fixed_flash_layout(void)
+static void test_geometry_must_match_the_flash_layout(void)
 {
     struct fsim_device *device = NULL;
     const struct fsim_geometry word_program = {.sector_size_bytes = 4096U,
@@ -311,7 +311,7 @@ int main(void)
     RUN_TEST(test_values_survive_reopen_and_deleted_keys_stay_absent);
     RUN_TEST(test_mount_without_format_reads_the_formatted_image);
     RUN_TEST(test_only_one_adapter_may_drive_the_flash_at_a_time);
-    RUN_TEST(test_geometry_must_match_the_fixed_flash_layout);
+    RUN_TEST(test_geometry_must_match_the_flash_layout);
     RUN_TEST(test_key_longer_than_the_name_limit_is_rejected);
     RUN_TEST(test_ten_thousand_seeded_operations_match_reference_after_each_step);
     return UNITY_END();

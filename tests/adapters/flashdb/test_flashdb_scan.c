@@ -38,13 +38,13 @@ static void test_scan_target_is_named_flashdb(void)
     TEST_ASSERT_EQUAL_STRING("flashdb", flashdb_scan_target()->name);
 }
 
-static void test_scan_target_supports_only_the_fixed_flash_layout(void)
+static void test_scan_target_supports_only_the_flash_layout(void)
 {
     const struct scan_target *target = flashdb_scan_target();
-    const struct fsim_geometry fixed_layout = {.sector_size_bytes = 4096U,
-                                               .sector_count = 16U,
-                                               .read_unit_bytes = 1U,
-                                               .program_unit_bytes = 1U};
+    const struct fsim_geometry supported_layout = {.sector_size_bytes = 4096U,
+                                                   .sector_count = 16U,
+                                                   .read_unit_bytes = 1U,
+                                                   .program_unit_bytes = 1U};
     const struct fsim_geometry other_sector_count = {.sector_size_bytes = 4096U,
                                                      .sector_count = 8U,
                                                      .read_unit_bytes = 1U,
@@ -53,12 +53,12 @@ static void test_scan_target_supports_only_the_fixed_flash_layout(void)
                                                .sector_count = 16U,
                                                .read_unit_bytes = 1U,
                                                .program_unit_bytes = 16U};
-    TEST_ASSERT_TRUE(target->supports_geometry(&fixed_layout));
+    TEST_ASSERT_TRUE(target->supports_geometry(&supported_layout));
     TEST_ASSERT_FALSE(target->supports_geometry(&other_sector_count));
     TEST_ASSERT_FALSE(target->supports_geometry(&word_program));
 }
 
-/* The campaign for the fixed seed has exactly one violation: the candidate recorded in
+/* The campaign for seed 0x20261018 has exactly one violation: the candidate recorded in
  * tests/regressions/flashdb. Any other violation, including a harness-level one, fails the test. */
 static void test_campaign_reports_only_the_known_candidate_violation(void)
 {
@@ -85,7 +85,7 @@ int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_scan_target_is_named_flashdb);
-    RUN_TEST(test_scan_target_supports_only_the_fixed_flash_layout);
+    RUN_TEST(test_scan_target_supports_only_the_flash_layout);
     RUN_TEST(test_campaign_reports_only_the_known_candidate_violation);
     return UNITY_END();
 }

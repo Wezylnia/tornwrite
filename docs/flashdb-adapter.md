@@ -7,7 +7,7 @@ submodule in `third_party/flashdb`; the adapter contains only configuration and 
 ## Flash layout
 
 The adapter supports one layout: 16 sectors of 4096 bytes, programmed one byte at a time. Any other
-geometry is rejected with `FLASHDB_KV_STATUS_INVALID_ARGUMENT`. The layout is fixed in
+geometry is rejected with `FLASHDB_KV_STATUS_INVALID_ARGUMENT`. The layout is defined in
 `adapters/flashdb/config/fal_cfg.h` and read by both the Flash Abstraction Layer and the adapter.
 
 The layout satisfies the library's requirements, which are read from the submodule source:
@@ -45,7 +45,7 @@ name limit. Values of zero length are rejected by the adapter.
 ## Scan target
 
 `flashdb_scan_target` (in `adapters/flashdb/src/scan_target.c`) names the target `flashdb`. It
-supports only the fixed layout. The campaign for the common geometry is run with
+supports only the layout above. The campaign for the common geometry is run with
 `build/gcc/tools/run_scan flashdb 16x4096-prog1 <output.jsonl> <seed>`.
 
 ## Known candidate
@@ -67,5 +67,5 @@ sources cited in `docs/fault-model.md` describe such bits.
   geometry and key limits, the single-adapter rule, and 10,000 seeded operations compared with the
   reference model after every step.
 - `tests/adapters/flashdb/test_flashdb_scan.c`: the target name and layout, and the campaign for the
-  fixed seed, which must report only the candidate.
+  seed 0x20261018, which must report only the candidate.
 - `tests/regressions/flashdb/test_flashdb_unstable_status.c`: the candidate sequence.
