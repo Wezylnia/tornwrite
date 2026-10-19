@@ -23,9 +23,8 @@ memory. It does not model a separate controller cache or a hardware flush comman
 ## Recovery and choices
 
 After a simulated interruption, `reopen` unmounts LittleFS, reopens the device if needed, and mounts
-the same flash image again. An optional caller-owned choice driver supplies decisions for writes to
-weak sectors and observations of unstable bits. The driver must remain valid while installed and can
-only be changed while the adapter is unmounted.
+the same flash image again. An optional caller-owned choice driver, attached to the flash device with `fsim_device_set_choice_driver`, supplies decisions for writes to
+weak sectors and observations of unstable bits. The driver must remain valid while attached to the device.
 
 ## Tests
 

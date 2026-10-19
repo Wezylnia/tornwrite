@@ -471,11 +471,9 @@ static void test_operation_apis_reject_null_device_handles(void)
     struct fsim_device *device = NULL;
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT, fsim_read(NULL, 0U, &byte, 1U));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT,
-                          fsim_read_with_choices(NULL, 0U, &byte, 1U, NULL));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT, fsim_read(NULL, 0U, &byte, 1U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT, fsim_program(NULL, 0U, &byte, 1U));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT,
-                          fsim_program_with_choices(NULL, 0U, &byte, 1U, NULL));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT, fsim_program(NULL, 0U, &byte, 1U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT, fsim_erase_sector(NULL, 0U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT, fsim_device_arm_clean_cut(NULL, 1U, NULL));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT,

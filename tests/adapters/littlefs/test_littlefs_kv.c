@@ -195,8 +195,8 @@ static void test_weak_sector_writes_use_the_supplied_choice_driver(void)
                                              .read_size_bytes = 16U,
                                              .program_size_bytes = 16U};
     TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_OK, lfs_kv_create(test_device, &geometry, &test_adapter));
-    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_OK,
-                          lfs_kv_set_choice_driver(test_adapter, test_write_choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_set_choice_driver(test_device, test_write_choices));
     TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_OK, lfs_kv_mount(test_adapter));
     store = lfs_kv_as_store(test_adapter);
     TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,

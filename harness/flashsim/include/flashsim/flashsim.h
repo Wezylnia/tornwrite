@@ -78,33 +78,27 @@ fsim_device_is_interrupted(const struct fsim_device *device, bool *interrupted_o
  * ownership. */
 void fsim_device_destroy(struct fsim_device *device);
 
-/* Reads an aligned in-range byte span. A zero-length request is a no-op and may use a NULL buffer.
- * Reading marked unstable bits without choices returns CHOICE_ERROR. Returns INVALID_ARGUMENT,
- * OUT_OF_RANGE, ALIGNMENT, COUNTER_OVERFLOW, NO_MEMORY, CHOICE_ERROR, POWER_CUT, or
- * DEVICE_INTERRUPTED. A torn program or erase cannot target a read. */
+/* Attaches a caller-owned choice driver that resolves unstable bits on reads and weak-sector
+ * transitions on programs. NULL detaches it. The device does not own the driver, which must stay
+ * valid while attached. Allowed in any device state. Returns INVALID_ARGUMENT for a NULL device. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_device_set_choice_driver(struct fsim_device *device, struct choice_driver *choices);
+
+/* Reads an aligned in-range byte span. Each marked unstable bit takes a fresh value from the
+ * attached driver, and the observed value is not written back. Reading unstable bits with no
+ * driver attached returns CHOICE_ERROR. A zero-length request is a no-op and may use a NULL
+ * buffer. Returns INVALID_ARGUMENT, OUT_OF_RANGE, ALIGNMENT, COUNTER_OVERFLOW, NO_MEMORY,
+ * CHOICE_ERROR, POWER_CUT, or DEVICE_INTERRUPTED. A torn program or erase cannot target a read. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_read(struct fsim_device *device, size_t address_bytes,
                                                    uint8_t *buffer, size_t length_bytes);
 
-/* Reads an aligned in-range byte span and uses `choices` for each marked unstable bit. Values are
- * selected anew for every read and are not written back to flash. The caller retains ownership of
- * the optional driver. Returns the same statuses as fsim_read. */
-FSIM_WARN_UNUSED_RESULT enum fsim_status
-fsim_read_with_choices(struct fsim_device *device, size_t address_bytes, uint8_t *buffer,
-                       size_t length_bytes, struct choice_driver *choices);
-
 /* Programs an aligned in-range byte span using the device profile. A zero-length request is a
- * no-op. Programming a weak sector with eligible bit transitions returns CHOICE_ERROR because no
- * choice driver is supplied. Returns INVALID_ARGUMENT, OUT_OF_RANGE, ALIGNMENT, COUNTER_OVERFLOW,
- * NO_MEMORY, CHOICE_ERROR, POWER_CUT, or DEVICE_INTERRUPTED. */
+ * no-op. Each eligible transition in a weak sector takes its outcome from the attached driver;
+ * without a driver that case returns CHOICE_ERROR. Returns INVALID_ARGUMENT, OUT_OF_RANGE,
+ * ALIGNMENT, COUNTER_OVERFLOW, NO_MEMORY, CHOICE_ERROR, POWER_CUT, or DEVICE_INTERRUPTED. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_program(struct fsim_device *device,
                                                       size_t address_bytes, const uint8_t *buffer,
                                                       size_t length_bytes);
-
-/* Programs an aligned in-range byte span and uses `choices` for transitions in weak sectors. The
- * caller retains ownership of the optional driver. Returns the same statuses as fsim_program. */
-FSIM_WARN_UNUSED_RESULT enum fsim_status
-fsim_program_with_choices(struct fsim_device *device, size_t address_bytes, const uint8_t *buffer,
-                          size_t length_bytes, struct choice_driver *choices);
 
 /* Erases one in-range sector, increments its erase counter, and clears its weak and unstable
  * markers after full completion. Returns INVALID_ARGUMENT, OUT_OF_RANGE, COUNTER_OVERFLOW,

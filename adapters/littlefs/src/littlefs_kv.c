@@ -19,7 +19,6 @@ struct lfs_kv {
     struct lfs_kv_geometry geometry;
     struct lfs_config config;
     lfs_t filesystem;
-    struct choice_driver *choices;
     bool mounted;
 };
 
@@ -48,10 +47,7 @@ static int lfs_kv_read_block(const struct lfs_config *config, lfs_block_t block,
     if (buffer == NULL || lfs_kv_block_address(adapter, block, offset, length, &address) != 0) {
         return LFS_ERR_INVAL;
     }
-    const enum fsim_status status =
-        adapter->choices == NULL
-            ? fsim_read(adapter->device, address, buffer, length)
-            : fsim_read_with_choices(adapter->device, address, buffer, length, adapter->choices);
+    const enum fsim_status status = fsim_read(adapter->device, address, buffer, length);
     return status == FSIM_STATUS_OK ? 0 : LFS_ERR_IO;
 }
 
@@ -63,10 +59,7 @@ static int lfs_kv_program_block(const struct lfs_config *config, lfs_block_t blo
     if (buffer == NULL || lfs_kv_block_address(adapter, block, offset, length, &address) != 0) {
         return LFS_ERR_INVAL;
     }
-    const enum fsim_status status =
-        adapter->choices == NULL
-            ? fsim_program(adapter->device, address, buffer, length)
-            : fsim_program_with_choices(adapter->device, address, buffer, length, adapter->choices);
+    const enum fsim_status status = fsim_program(adapter->device, address, buffer, length);
     return status == FSIM_STATUS_OK ? 0 : LFS_ERR_IO;
 }
 
@@ -174,16 +167,6 @@ LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_mount(struct lfs_kv *adapter
         return LFS_KV_STATUS_LITTLEFS_ERROR;
     }
     adapter->mounted = true;
-    return LFS_KV_STATUS_OK;
-}
-
-LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_set_choice_driver(struct lfs_kv *adapter,
-                                                                      struct choice_driver *choices)
-{
-    if (adapter == NULL || adapter->mounted) {
-        return LFS_KV_STATUS_INVALID_ARGUMENT;
-    }
-    adapter->choices = choices;
     return LFS_KV_STATUS_OK;
 }
 

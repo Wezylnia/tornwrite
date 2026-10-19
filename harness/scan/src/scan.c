@@ -82,8 +82,7 @@ static enum scan_status scan_case_mount_empty(struct choice_driver *choices,
         LFS_KV_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
-    if (choices != NULL &&
-        lfs_kv_set_choice_driver(scan_case->adapter, choices) != LFS_KV_STATUS_OK) {
+    if (fsim_device_set_choice_driver(scan_case->device, choices) != FSIM_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
     if (lfs_kv_format_and_mount(scan_case->adapter) != LFS_KV_STATUS_OK) {
@@ -410,8 +409,8 @@ static enum scan_status scan_create_adapter(struct scan_case *scan_case,
                                              .block_count = SCAN_BLOCK_COUNT,
                                              .read_size_bytes = SCAN_READ_SIZE_BYTES,
                                              .program_size_bytes = SCAN_PROGRAM_SIZE_BYTES};
-    if (lfs_kv_create(scan_case->device, &geometry, &scan_case->adapter) != LFS_KV_STATUS_OK ||
-        lfs_kv_set_choice_driver(scan_case->adapter, choices) != LFS_KV_STATUS_OK) {
+    if (fsim_device_set_choice_driver(scan_case->device, choices) != FSIM_STATUS_OK ||
+        lfs_kv_create(scan_case->device, &geometry, &scan_case->adapter) != LFS_KV_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
     return SCAN_STATUS_OK;

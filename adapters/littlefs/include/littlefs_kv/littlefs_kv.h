@@ -32,7 +32,6 @@ struct lfs_kv_geometry {
 };
 
 struct lfs_kv;
-struct choice_driver;
 
 /* Creates an adapter over `device` using the supplied LittleFS geometry. The caller owns the flash
  * device and keeps it alive until destroying the adapter. Clears `adapter_out` on failure. Returns
@@ -47,12 +46,6 @@ LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_format_and_mount(struct lfs_
 
 /* Mounts an existing filesystem. Returns INVALID_ARGUMENT, ALREADY_MOUNTED, or LITTLEFS_ERROR. */
 LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_mount(struct lfs_kv *adapter);
-
-/* Installs an optional caller-owned choice driver for weak-sector programming and unstable reads.
- * The driver stays valid until replaced, cleared with NULL, or the adapter is destroyed. It can be
- * changed only while unmounted. Returns INVALID_ARGUMENT for a NULL or mounted adapter. */
-LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status
-lfs_kv_set_choice_driver(struct lfs_kv *adapter, struct choice_driver *choices);
 
 /* Releases the adapter and any mounted LittleFS resources. Accepts NULL; never owns the flash
  * device. */

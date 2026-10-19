@@ -99,9 +99,9 @@ static enum fsim_status fsim_materialize_read(const struct fsim_device *device,
     return FSIM_STATUS_OK;
 }
 
-FSIM_WARN_UNUSED_RESULT enum fsim_status
-fsim_read_with_choices(struct fsim_device *device, size_t address_bytes, uint8_t *buffer,
-                       size_t length_bytes, struct choice_driver *choices)
+static FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_read_with_driver(struct fsim_device *device, size_t address_bytes, uint8_t *buffer,
+                      size_t length_bytes, struct choice_driver *choices)
 {
     if (device == NULL) {
         return FSIM_STATUS_INVALID_ARGUMENT;
@@ -140,7 +140,8 @@ fsim_read_with_choices(struct fsim_device *device, size_t address_bytes, uint8_t
 enum fsim_status fsim_read(struct fsim_device *device, size_t address_bytes, uint8_t *buffer,
                            size_t length_bytes)
 {
-    return fsim_read_with_choices(device, address_bytes, buffer, length_bytes, NULL);
+    return fsim_read_with_driver(device, address_bytes, buffer, length_bytes,
+                                 device == NULL ? NULL : device->choices);
 }
 
 static enum fsim_status fsim_validate_program(const struct fsim_device *device,
@@ -384,9 +385,9 @@ static enum fsim_status fsim_apply_program_request(struct fsim_device *device, s
     return FSIM_STATUS_OK;
 }
 
-FSIM_WARN_UNUSED_RESULT enum fsim_status
-fsim_program_with_choices(struct fsim_device *device, size_t address_bytes, const uint8_t *buffer,
-                          size_t length_bytes, struct choice_driver *choices)
+static FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_program_with_driver(struct fsim_device *device, size_t address_bytes, const uint8_t *buffer,
+                         size_t length_bytes, struct choice_driver *choices)
 {
     if (device == NULL) {
         return FSIM_STATUS_INVALID_ARGUMENT;
@@ -430,7 +431,8 @@ fsim_program_with_choices(struct fsim_device *device, size_t address_bytes, cons
 enum fsim_status fsim_program(struct fsim_device *device, size_t address_bytes,
                               const uint8_t *buffer, size_t length_bytes)
 {
-    return fsim_program_with_choices(device, address_bytes, buffer, length_bytes, NULL);
+    return fsim_program_with_driver(device, address_bytes, buffer, length_bytes,
+                                    device == NULL ? NULL : device->choices);
 }
 
 static enum fsim_status fsim_select_torn_erase_bit(uint8_t *stored_byte, uint8_t *unstable_mask,

@@ -122,6 +122,16 @@ enum fsim_status fsim_get_erase_count(const struct fsim_device *device, size_t s
     return FSIM_STATUS_OK;
 }
 
+enum fsim_status fsim_device_set_choice_driver(struct fsim_device *device,
+                                               struct choice_driver *choices)
+{
+    if (device == NULL) {
+        return FSIM_STATUS_INVALID_ARGUMENT;
+    }
+    device->choices = choices;
+    return FSIM_STATUS_OK;
+}
+
 enum fsim_status fsim_device_set_timing(struct fsim_device *device,
                                         const struct fsim_timing *timing)
 {

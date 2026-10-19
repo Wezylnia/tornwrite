@@ -26,6 +26,33 @@ static enum fsim_status create_device(const struct fsim_geometry *geometry,
     return fsim_device_create(geometry, &fsim_profile_generic_nor, device_out);
 }
 
+static enum fsim_status read_with_driver(struct fsim_device *device, size_t address_bytes,
+                                         uint8_t *buffer, size_t length_bytes,
+                                         struct choice_driver *choices)
+{
+    const enum fsim_status attach_status = fsim_device_set_choice_driver(device, choices);
+    if (attach_status != FSIM_STATUS_OK) {
+        return attach_status;
+    }
+    const enum fsim_status read_status = fsim_read(device, address_bytes, buffer, length_bytes);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(device, NULL));
+    return read_status;
+}
+
+static enum fsim_status program_with_driver(struct fsim_device *device, size_t address_bytes,
+                                            const uint8_t *buffer, size_t length_bytes,
+                                            struct choice_driver *choices)
+{
+    const enum fsim_status attach_status = fsim_device_set_choice_driver(device, choices);
+    if (attach_status != FSIM_STATUS_OK) {
+        return attach_status;
+    }
+    const enum fsim_status program_status =
+        fsim_program(device, address_bytes, buffer, length_bytes);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(device, NULL));
+    return program_status;
+}
+
 static enum fsim_status read_with_replay(struct fsim_device *device, const uint32_t *states,
                                          size_t state_count, uint8_t *buffer, size_t length_bytes)
 {
@@ -36,7 +63,7 @@ static enum fsim_status read_with_replay(struct fsim_device *device, const uint3
                                                         : FSIM_STATUS_CHOICE_ERROR;
     }
     const enum fsim_status read_status =
-        fsim_read_with_choices(device, 0U, buffer, length_bytes, choices);
+        read_with_driver(device, 0U, buffer, length_bytes, choices);
     choice_driver_destroy(choices);
     return read_status;
 }
@@ -110,7 +137,7 @@ static void test_torn_program_completes_prefix_and_records_partial_bits(void)
     const enum fsim_status stats_status = fsim_device_get_stats(device, &stats);
     const enum fsim_status reopen_status = fsim_device_reopen(device);
     const enum fsim_status read_status =
-        fsim_read_with_choices(device, 0U, actual, sizeof(actual), read_choices);
+        read_with_driver(device, 0U, actual, sizeof(actual), read_choices);
     const uint32_t *recorded = NULL;
     uint32_t recorded_values[9] = {0U};
     size_t recorded_count = SIZE_MAX;
@@ -157,11 +184,11 @@ static void test_unstable_bits_return_fresh_values_on_each_read(void)
     const enum fsim_status reopen_status = fsim_device_reopen(device);
     const enum choice_status choice_status = choice_create_replay(read_states, 6U, &choices);
     const enum fsim_status first_status =
-        fsim_read_with_choices(device, 0U, first_read, sizeof(first_read), choices);
+        read_with_driver(device, 0U, first_read, sizeof(first_read), choices);
     const enum fsim_status second_status =
-        fsim_read_with_choices(device, 0U, second_read, sizeof(second_read), choices);
+        read_with_driver(device, 0U, second_read, sizeof(second_read), choices);
     const enum fsim_status repeated_status =
-        fsim_read_with_choices(device, 0U, repeated_read, sizeof(repeated_read), choices);
+        read_with_driver(device, 0U, repeated_read, sizeof(repeated_read), choices);
     const enum fsim_status stats_status = fsim_device_get_stats(device, &stats);
 
     choice_driver_destroy(choices);
@@ -196,7 +223,7 @@ static void test_unstable_read_choice_failure_preserves_buffer_and_counter(void)
         choice_create_replay(incomplete_read_states, 1U, &choices);
     const enum fsim_status read_without_choices = fsim_read(device, 0U, actual, sizeof(actual));
     const enum fsim_status read_with_exhausted_choices =
-        fsim_read_with_choices(device, 0U, actual, sizeof(actual), choices);
+        read_with_driver(device, 0U, actual, sizeof(actual), choices);
     const enum fsim_status stats_status = fsim_device_get_stats(device, &stats);
 
     choice_driver_destroy(choices);
@@ -235,7 +262,7 @@ static void test_torn_erase_creates_weak_sector(void)
         device, erase_read_states, 2U, after_erase_actual, sizeof(after_erase_actual));
     const enum fsim_status missing_choice_status = fsim_program(device, 0U, program_zeroes, 1U);
     const enum fsim_status weak_program_status =
-        fsim_program_with_choices(device, 0U, program_zeroes, 1U, program_choices);
+        program_with_driver(device, 0U, program_zeroes, 1U, program_choices);
     const enum fsim_status read_after_weak_program_status = read_with_replay(
         device, weak_read_states, 3U, after_weak_program_actual, sizeof(after_weak_program_actual));
 
@@ -405,13 +432,13 @@ static void test_image_roundtrip_preserves_weak_sector_state(void)
         choice_create_replay(after_read_states, 3U, &after_read_choices);
     const enum fsim_status load_status = fsim_device_load_image(image_path, &loaded_device);
     const enum fsim_status before_read_status =
-        fsim_read_with_choices(loaded_device, 0U, &before_program, 1U, before_read_choices);
+        read_with_driver(loaded_device, 0U, &before_program, 1U, before_read_choices);
     const enum fsim_status missing_choice_status =
         fsim_program(loaded_device, 0U, &program_zeroes, 1U);
     const enum fsim_status weak_program_status =
-        fsim_program_with_choices(loaded_device, 0U, &program_zeroes, 1U, program_choices);
+        program_with_driver(loaded_device, 0U, &program_zeroes, 1U, program_choices);
     const enum fsim_status after_read_status =
-        fsim_read_with_choices(loaded_device, 0U, &after_program, 1U, after_read_choices);
+        read_with_driver(loaded_device, 0U, &after_program, 1U, after_read_choices);
 
     fsim_device_destroy(loaded_device);
     choice_driver_destroy(after_read_choices);
@@ -432,9 +459,42 @@ static void test_image_roundtrip_preserves_weak_sector_state(void)
     TEST_ASSERT_EQUAL_UINT8(0xCCU, after_program);
 }
 
+static void test_attached_choice_driver_resolves_unstable_reads_until_cleared(void)
+{
+    const uint32_t read_states[16] = {1U, 0U, 1U, 1U, 0U, 1U, 0U, 0U,
+                                      1U, 1U, 0U, 1U, 1U, 0U, 1U, 0U};
+    uint8_t buffer[2] = {0U};
+    struct fsim_device *device = NULL;
+    struct choice_driver *erase_choices = NULL;
+    struct choice_driver *read_choices = NULL;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, prepare_torn_erase_device(&device, &erase_choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_POWER_CUT, fsim_erase_sector(device, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(device));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(read_states, 16U, &read_choices));
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_CHOICE_ERROR, fsim_read(device, 0U, buffer, sizeof(buffer)));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(device, read_choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(device, 0U, buffer, sizeof(buffer)));
+
+    const uint32_t *recorded = NULL;
+    size_t recorded_count = 0U;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_get_recorded(read_choices, &recorded, &recorded_count));
+    TEST_ASSERT_GREATER_THAN_UINT(0U, recorded_count);
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(device, NULL));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_CHOICE_ERROR, fsim_read(device, 0U, buffer, sizeof(buffer)));
+
+    choice_driver_destroy(read_choices);
+    choice_driver_destroy(erase_choices);
+    fsim_device_destroy(device);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_attached_choice_driver_resolves_unstable_reads_until_cleared);
     RUN_TEST(test_torn_program_completes_prefix_and_records_partial_bits);
     RUN_TEST(test_unstable_bits_return_fresh_values_on_each_read);
     RUN_TEST(test_unstable_read_choice_failure_preserves_buffer_and_counter);

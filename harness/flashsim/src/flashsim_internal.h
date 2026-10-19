@@ -32,6 +32,8 @@ struct fsim_device {
     uint64_t torn_operation_index;
     size_t torn_sector_index;
     struct choice_driver *torn_choices;
+    /* Driver attached by fsim_device_set_choice_driver; NULL when none is attached. */
+    struct choice_driver *choices;
 };
 
 /* Advances the simulated clock for one operation and reports when it would overflow. */
