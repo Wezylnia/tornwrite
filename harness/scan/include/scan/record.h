@@ -1,0 +1,41 @@
+#ifndef SCAN_RECORD_H
+#define SCAN_RECORD_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
+#include <scan/scan.h>
+
+enum scan_fault_model {
+    SCAN_FAULT_INVALID = -1,
+    SCAN_FAULT_CLEAN_CUT = 0,
+    SCAN_FAULT_TORN_PROGRAM = 1,
+    SCAN_FAULT_TORN_ERASE = 2,
+    SCAN_FAULT_WEAK_SECTOR = 3
+};
+
+struct scan_record {
+    /* Adapter identifier, such as "littlefs". NUL-terminated UTF-8. */
+    const char *library;
+    uint64_t workload_seed;
+    /* One-based flash operation index where the cut occurs. */
+    uint64_t cut_operation_index;
+    enum scan_fault_model fault_model;
+    /* Choices in call order. NULL is valid only when `choice_count` is zero. */
+    const uint32_t *choice_sequence;
+    size_t choice_count;
+    /* Violated oracle rule, or NULL when the case passed. */
+    const char *violation_rule;
+    /* Short explanation of the observed outcome. NUL-terminated UTF-8. */
+    const char *details;
+};
+
+/* Writes one scan_result record as a JSON Lines v1 line, followed by LF, to `stream`. The caller
+ * owns and flushes the stream. Invalid records write no bytes. Returns INVALID_ARGUMENT for a
+ * NULL input, a zero cut index, an unknown fault model, a missing required string, invalid UTF-8,
+ * or a choice count without a sequence; NO_MEMORY, COUNTER_OVERFLOW, or IO_ERROR otherwise. */
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_record_write(FILE *stream,
+                                                           const struct scan_record *record);
+
+#endif

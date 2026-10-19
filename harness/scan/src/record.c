@@ -1,0 +1,132 @@
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
+#include <jsonl/jsonl.h>
+#include <scan/record.h>
+
+static const char *scan_fault_model_name(enum scan_fault_model fault_model)
+{
+    switch (fault_model) {
+    case SCAN_FAULT_INVALID:
+        return NULL;
+    case SCAN_FAULT_CLEAN_CUT:
+        return "clean_cut";
+    case SCAN_FAULT_TORN_PROGRAM:
+        return "torn_program";
+    case SCAN_FAULT_TORN_ERASE:
+        return "torn_erase";
+    case SCAN_FAULT_WEAK_SECTOR:
+        return "weak_sector";
+    }
+    return NULL;
+}
+
+static bool scan_record_is_valid(const struct scan_record *record)
+{
+    return record != NULL && record->library != NULL && record->details != NULL &&
+           record->cut_operation_index > 0U && scan_fault_model_name(record->fault_model) != NULL &&
+           (record->choice_count == 0U || record->choice_sequence != NULL);
+}
+
+/* Maps a builder status to the scan status with the same meaning. */
+static enum scan_status scan_status_from_jsonl(enum jsonl_status status)
+{
+    static const struct {
+        enum jsonl_status from;
+        enum scan_status to;
+    } mapping[] = {
+        {JSONL_STATUS_OK, SCAN_STATUS_OK},
+        {JSONL_STATUS_INVALID_ARGUMENT, SCAN_STATUS_INVALID_ARGUMENT},
+        {JSONL_STATUS_NO_MEMORY, SCAN_STATUS_NO_MEMORY},
+        {JSONL_STATUS_COUNTER_OVERFLOW, SCAN_STATUS_COUNTER_OVERFLOW},
+        {JSONL_STATUS_IO_ERROR, SCAN_STATUS_IO_ERROR},
+    };
+    for (size_t index = 0U; index < sizeof(mapping) / sizeof(mapping[0]); ++index) {
+        if (mapping[index].from == status) {
+            return mapping[index].to;
+        }
+    }
+    return SCAN_STATUS_IO_ERROR;
+}
+
+static enum jsonl_status scan_put_choices(struct jsonl_record *json,
+                                          const struct scan_record *record)
+{
+    enum jsonl_status status = jsonl_key(json, "choice_sequence");
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_begin_array(json);
+    }
+    for (size_t index = 0U; status == JSONL_STATUS_OK && index < record->choice_count; ++index) {
+        status = jsonl_add_uint(json, record->choice_sequence[index]);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_end_array(json);
+    }
+    return status;
+}
+
+static enum jsonl_status scan_put_violation(struct jsonl_record *json,
+                                            const struct scan_record *record)
+{
+    if (record->violation_rule == NULL) {
+        return jsonl_put_null(json, "violation_rule");
+    }
+    return jsonl_put_string(json, "violation_rule", record->violation_rule);
+}
+
+static enum jsonl_status scan_build_record(struct jsonl_record *json,
+                                           const struct scan_record *record)
+{
+    enum jsonl_status status = jsonl_begin_object(json);
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "schema_version", 1U);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_string(json, "record_type", "scan_result");
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_string(json, "library", record->library);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "workload_seed", record->workload_seed);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "cut_operation_index", record->cut_operation_index);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_string(json, "fault_model", scan_fault_model_name(record->fault_model));
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = scan_put_choices(json, record);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = scan_put_violation(json, record);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_string(json, "details", record->details);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_end_object(json);
+    }
+    return status;
+}
+
+enum scan_status scan_record_write(FILE *stream, const struct scan_record *record)
+{
+    if (stream == NULL || !scan_record_is_valid(record)) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+
+    struct jsonl_record *json = NULL;
+    enum jsonl_status status = jsonl_record_create(&json);
+    if (status == JSONL_STATUS_OK) {
+        status = scan_build_record(json, record);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_write_line(json, stream);
+    }
+    jsonl_record_destroy(json);
+    return scan_status_from_jsonl(status);
+}

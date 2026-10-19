@@ -1,0 +1,79 @@
+#ifndef ORACLE_ORACLE_H
+#define ORACLE_ORACLE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include <kvapi/kvapi.h>
+#include <refmodel/refmodel.h>
+
+#if defined(__GNUC__) || defined(__clang__)
+#define ORACLE_WARN_UNUSED_RESULT __attribute__((warn_unused_result))
+#else
+#define ORACLE_WARN_UNUSED_RESULT
+#endif
+
+enum oracle_status {
+    ORACLE_STATUS_OK = 0,
+    ORACLE_STATUS_VIOLATION = 1,
+    ORACLE_STATUS_INVALID_ARGUMENT = -1,
+    ORACLE_STATUS_NO_MEMORY = -2,
+    ORACLE_STATUS_STORE_ERROR = -3
+};
+
+enum oracle_rule {
+    ORACLE_RULE_NONE = 0,
+    ORACLE_RULE_CONFIRMED_WRITE_MISSING = 1,
+    ORACLE_RULE_GHOST_VALUE = 2,
+    ORACLE_RULE_CUT_PARTIAL_VALUE = 3,
+    ORACLE_RULE_DELETED_KEY_RESURRECTED = 4,
+    ORACLE_RULE_RECOVERY_NOT_WRITABLE = 5,
+    ORACLE_RULE_MOUNT_DIVERGENCE = 6
+};
+
+struct oracle_result {
+    enum oracle_rule rule;
+    enum kv_status store_status;
+};
+
+/* Compares every tracked key with the expected model. A present expected value must match exactly;
+ * tracked absent keys must remain absent. Returns VIOLATION with the failed rule, STORE_ERROR,
+ * NO_MEMORY, or INVALID_ARGUMENT. */
+ORACLE_WARN_UNUSED_RESULT enum oracle_status
+oracle_check_committed_state(const struct kv_store *store, const struct ref_model *expected,
+                             struct oracle_result *result_out);
+
+/* Accepts exactly the complete `before` or `after` state after one interrupted update. The models
+ * must differ only at `key`. Returns VIOLATION with CUT_PARTIAL_VALUE, STORE_ERROR, NO_MEMORY, or
+ * INVALID_ARGUMENT. */
+ORACLE_WARN_UNUSED_RESULT enum oracle_status
+oracle_check_cut_atomicity(const struct kv_store *store, const struct ref_model *before,
+                           const struct ref_model *after, const uint8_t *key,
+                           size_t key_length_bytes, struct oracle_result *result_out);
+
+/* Checks that a key never written by the workload has no value. Returns VIOLATION with GHOST_VALUE,
+ * STORE_ERROR, or INVALID_ARGUMENT. */
+ORACLE_WARN_UNUSED_RESULT enum oracle_status
+oracle_check_never_written_absent(const struct kv_store *store, const uint8_t *key,
+                                  size_t key_length_bytes, struct oracle_result *result_out);
+
+/* Checks that a deleted key remains absent after recovery. Returns VIOLATION with
+ * DELETED_KEY_RESURRECTED, STORE_ERROR, or INVALID_ARGUMENT. */
+ORACLE_WARN_UNUSED_RESULT enum oracle_status
+oracle_check_deleted_absent(const struct kv_store *store, const uint8_t *key,
+                            size_t key_length_bytes, struct oracle_result *result_out);
+
+/* Writes, reads, and removes a caller-provided absent probe key after recovery. The key must not
+ * already exist. Returns VIOLATION with RECOVERY_NOT_WRITABLE, STORE_ERROR, NO_MEMORY, or
+ * INVALID_ARGUMENT. */
+ORACLE_WARN_UNUSED_RESULT enum oracle_status oracle_check_writable_after_recovery(
+    const struct kv_store *store, const uint8_t *probe_key, size_t probe_key_length_bytes,
+    const uint8_t *probe_value, size_t probe_value_length_bytes, struct oracle_result *result_out);
+
+/* Compares mount contents across the expected model's tracked key universe. Returns VIOLATION with
+ * MOUNT_DIVERGENCE, STORE_ERROR, NO_MEMORY, or INVALID_ARGUMENT. */
+ORACLE_WARN_UNUSED_RESULT enum oracle_status oracle_check_mount_determinism(
+    const struct kv_store *first_mount, const struct kv_store *second_mount,
+    const struct ref_model *key_universe, struct oracle_result *result_out);
+
+#endif

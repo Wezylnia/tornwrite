@@ -1,0 +1,189 @@
+#include <stdlib.h>
+#include <string.h>
+
+#include <choice/choice.h>
+
+enum choice_driver_mode { CHOICE_DRIVER_MODE_RANDOM, CHOICE_DRIVER_MODE_REPLAY };
+
+struct choice_driver {
+    enum choice_driver_mode mode;
+    uint64_t random_state;
+    uint32_t *replay_values;
+    size_t replay_count;
+    size_t replay_index;
+    uint32_t *recorded_values;
+    size_t recorded_count;
+    size_t recorded_capacity;
+};
+
+static CHOICE_WARN_UNUSED_RESULT enum choice_status
+choice_reserve_recorded(struct choice_driver *driver)
+{
+    if (driver->recorded_count == SIZE_MAX ||
+        driver->recorded_count + 1U > SIZE_MAX / sizeof(*driver->recorded_values)) {
+        return CHOICE_STATUS_COUNTER_OVERFLOW;
+    }
+
+    const size_t required_count = driver->recorded_count + 1U;
+    if (required_count <= driver->recorded_capacity) {
+        return CHOICE_STATUS_OK;
+    }
+
+    size_t capacity = driver->recorded_capacity == 0U ? 8U : driver->recorded_capacity;
+    while (capacity < required_count) {
+        if (capacity > SIZE_MAX / 2U) {
+            capacity = required_count;
+            break;
+        }
+        capacity *= 2U;
+    }
+    if (capacity > SIZE_MAX / sizeof(*driver->recorded_values)) {
+        capacity = required_count;
+    }
+
+    uint32_t *grown_values = realloc(driver->recorded_values, capacity * sizeof(*grown_values));
+    if (grown_values == NULL) {
+        return CHOICE_STATUS_NO_MEMORY;
+    }
+
+    driver->recorded_values = grown_values;
+    driver->recorded_capacity = capacity;
+    return CHOICE_STATUS_OK;
+}
+
+static uint32_t choice_next_random_u32(uint64_t *state)
+{
+    *state += UINT64_C(0x9E3779B97F4A7C15);
+    uint64_t value = *state;
+    value = (value ^ (value >> 30U)) * UINT64_C(0xBF58476D1CE4E5B9);
+    value = (value ^ (value >> 27U)) * UINT64_C(0x94D049BB133111EB);
+    value ^= value >> 31U;
+    return (uint32_t)value;
+}
+
+static uint32_t choice_random_below(uint64_t *state, uint32_t upper_bound)
+{
+    const uint32_t threshold = (uint32_t)(0U - upper_bound) % upper_bound;
+    uint32_t value = 0U;
+    do {
+        value = choice_next_random_u32(state);
+    } while (value < threshold);
+    return value % upper_bound;
+}
+
+CHOICE_WARN_UNUSED_RESULT enum choice_status choice_create_random(uint64_t seed,
+                                                                  struct choice_driver **driver_out)
+{
+    if (driver_out == NULL) {
+        return CHOICE_STATUS_INVALID_ARGUMENT;
+    }
+    *driver_out = NULL;
+
+    struct choice_driver *driver = calloc(1U, sizeof(*driver));
+    if (driver == NULL) {
+        return CHOICE_STATUS_NO_MEMORY;
+    }
+    driver->mode = CHOICE_DRIVER_MODE_RANDOM;
+    driver->random_state = seed;
+    *driver_out = driver;
+    return CHOICE_STATUS_OK;
+}
+
+CHOICE_WARN_UNUSED_RESULT enum choice_status
+choice_create_replay(const uint32_t *values, size_t value_count, struct choice_driver **driver_out)
+{
+    if (driver_out == NULL || (value_count > 0U && values == NULL)) {
+        if (driver_out != NULL) {
+            *driver_out = NULL;
+        }
+        return CHOICE_STATUS_INVALID_ARGUMENT;
+    }
+    *driver_out = NULL;
+    if (value_count > SIZE_MAX / sizeof(*values)) {
+        return CHOICE_STATUS_COUNTER_OVERFLOW;
+    }
+
+    struct choice_driver *driver = calloc(1U, sizeof(*driver));
+    if (driver == NULL) {
+        return CHOICE_STATUS_NO_MEMORY;
+    }
+    if (value_count > 0U) {
+        driver->replay_values = malloc(value_count * sizeof(*values));
+        if (driver->replay_values == NULL) {
+            free(driver);
+            return CHOICE_STATUS_NO_MEMORY;
+        }
+        memcpy(driver->replay_values, values, value_count * sizeof(*values));
+    }
+    driver->mode = CHOICE_DRIVER_MODE_REPLAY;
+    driver->replay_count = value_count;
+    *driver_out = driver;
+    return CHOICE_STATUS_OK;
+}
+
+CHOICE_WARN_UNUSED_RESULT enum choice_status choice_pick(struct choice_driver *driver,
+                                                         uint32_t upper_bound, uint32_t *value_out)
+{
+    if (driver == NULL || value_out == NULL || upper_bound == 0U) {
+        return CHOICE_STATUS_INVALID_ARGUMENT;
+    }
+
+    uint64_t next_random_state = driver->random_state;
+    uint32_t value = 0U;
+    if (driver->mode == CHOICE_DRIVER_MODE_REPLAY) {
+        if (driver->replay_index >= driver->replay_count) {
+            return CHOICE_STATUS_EXHAUSTED;
+        }
+        value = driver->replay_values[driver->replay_index];
+        if (value >= upper_bound) {
+            return CHOICE_STATUS_VALUE_OUT_OF_RANGE;
+        }
+    } else {
+        value = choice_random_below(&next_random_state, upper_bound);
+    }
+
+    const enum choice_status reserve_status = choice_reserve_recorded(driver);
+    if (reserve_status != CHOICE_STATUS_OK) {
+        return reserve_status;
+    }
+
+    driver->recorded_values[driver->recorded_count] = value;
+    ++driver->recorded_count;
+    if (driver->mode == CHOICE_DRIVER_MODE_REPLAY) {
+        ++driver->replay_index;
+    } else {
+        driver->random_state = next_random_state;
+    }
+    *value_out = value;
+    return CHOICE_STATUS_OK;
+}
+
+CHOICE_WARN_UNUSED_RESULT enum choice_status choice_get_recorded(const struct choice_driver *driver,
+                                                                 const uint32_t **values_out,
+                                                                 size_t *value_count_out)
+{
+    if (values_out != NULL) {
+        *values_out = NULL;
+    }
+    if (value_count_out != NULL) {
+        *value_count_out = 0U;
+    }
+    if (driver == NULL || values_out == NULL || value_count_out == NULL) {
+        return CHOICE_STATUS_INVALID_ARGUMENT;
+    }
+
+    *values_out = driver->recorded_values;
+    *value_count_out = driver->recorded_count;
+    return CHOICE_STATUS_OK;
+}
+
+void choice_driver_destroy(struct choice_driver *driver)
+{
+    if (driver == NULL) {
+        return;
+    }
+
+    free(driver->recorded_values);
+    free(driver->replay_values);
+    free(driver);
+}

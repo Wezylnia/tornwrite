@@ -1,0 +1,369 @@
+#include <limits.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <choice/choice.h>
+#include <lfs.h>
+#include <littlefs_kv/littlefs_kv.h>
+
+enum {
+    LFS_KV_BLOCK_CYCLES = 100,
+    LFS_KV_CACHE_SIZE_BYTES = 256,
+    LFS_KV_LOOKAHEAD_SIZE_BYTES = 16,
+    LFS_KV_PATH_BYTES = (LFS_KV_MAX_KEY_LENGTH_BYTES * 2U) + 2U
+};
+
+struct lfs_kv {
+    struct fsim_device *device;
+    struct lfs_kv_geometry geometry;
+    struct lfs_config config;
+    lfs_t filesystem;
+    struct choice_driver *choices;
+    bool mounted;
+};
+
+static struct lfs_kv *lfs_kv_from_config(const struct lfs_config *config)
+{
+    return config == NULL ? NULL : config->context;
+}
+
+static int lfs_kv_block_address(const struct lfs_kv *adapter, lfs_block_t block, lfs_off_t offset,
+                                lfs_size_t length, size_t *address_out)
+{
+    if (adapter == NULL || address_out == NULL || block >= adapter->geometry.block_count ||
+        offset > adapter->geometry.block_size_bytes ||
+        length > adapter->geometry.block_size_bytes - offset) {
+        return LFS_ERR_INVAL;
+    }
+    *address_out = ((size_t)block * adapter->geometry.block_size_bytes) + offset;
+    return 0;
+}
+
+static int lfs_kv_read_block(const struct lfs_config *config, lfs_block_t block, lfs_off_t offset,
+                             void *buffer, lfs_size_t length)
+{
+    struct lfs_kv *adapter = lfs_kv_from_config(config);
+    size_t address = 0U;
+    if (buffer == NULL || lfs_kv_block_address(adapter, block, offset, length, &address) != 0) {
+        return LFS_ERR_INVAL;
+    }
+    const enum fsim_status status =
+        adapter->choices == NULL
+            ? fsim_read(adapter->device, address, buffer, length)
+            : fsim_read_with_choices(adapter->device, address, buffer, length, adapter->choices);
+    return status == FSIM_STATUS_OK ? 0 : LFS_ERR_IO;
+}
+
+static int lfs_kv_program_block(const struct lfs_config *config, lfs_block_t block,
+                                lfs_off_t offset, const void *buffer, lfs_size_t length)
+{
+    struct lfs_kv *adapter = lfs_kv_from_config(config);
+    size_t address = 0U;
+    if (buffer == NULL || lfs_kv_block_address(adapter, block, offset, length, &address) != 0) {
+        return LFS_ERR_INVAL;
+    }
+    const enum fsim_status status =
+        adapter->choices == NULL
+            ? fsim_program(adapter->device, address, buffer, length)
+            : fsim_program_with_choices(adapter->device, address, buffer, length, adapter->choices);
+    return status == FSIM_STATUS_OK ? 0 : LFS_ERR_IO;
+}
+
+static int lfs_kv_erase_block(const struct lfs_config *config, lfs_block_t block)
+{
+    struct lfs_kv *adapter = lfs_kv_from_config(config);
+    if (adapter == NULL || block >= adapter->geometry.block_count) {
+        return LFS_ERR_INVAL;
+    }
+    return fsim_erase_sector(adapter->device, block) == FSIM_STATUS_OK ? 0 : LFS_ERR_IO;
+}
+
+static int lfs_kv_sync_block(const struct lfs_config *config)
+{
+    return lfs_kv_from_config(config) == NULL ? LFS_ERR_INVAL : 0;
+}
+
+static bool lfs_kv_geometry_valid(const struct lfs_kv_geometry *geometry)
+{
+    return geometry != NULL && geometry->block_size_bytes > 0U && geometry->block_count > 0U &&
+           geometry->read_size_bytes > 0U && geometry->program_size_bytes > 0U &&
+           geometry->block_size_bytes <= UINT32_MAX && geometry->block_count <= UINT32_MAX &&
+           geometry->read_size_bytes <= LFS_KV_CACHE_SIZE_BYTES &&
+           geometry->program_size_bytes <= LFS_KV_CACHE_SIZE_BYTES &&
+           (geometry->block_size_bytes % geometry->read_size_bytes) == 0U &&
+           (geometry->block_size_bytes % geometry->program_size_bytes) == 0U &&
+           (LFS_KV_CACHE_SIZE_BYTES % geometry->read_size_bytes) == 0U &&
+           (LFS_KV_CACHE_SIZE_BYTES % geometry->program_size_bytes) == 0U &&
+           (geometry->block_count <= SIZE_MAX / geometry->block_size_bytes);
+}
+
+static bool lfs_kv_geometry_fits_device(const struct fsim_device *device,
+                                        const struct lfs_kv_geometry *geometry)
+{
+    struct fsim_geometry flash_geometry = {0U, 0U, 0U, 0U};
+    if (fsim_device_get_geometry(device, &flash_geometry) != FSIM_STATUS_OK) {
+        return false;
+    }
+    return geometry->block_size_bytes == flash_geometry.sector_size_bytes &&
+           geometry->block_count <= flash_geometry.sector_count &&
+           (geometry->read_size_bytes % flash_geometry.read_unit_bytes) == 0U &&
+           (geometry->program_size_bytes % flash_geometry.program_unit_bytes) == 0U;
+}
+
+LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_create(struct fsim_device *device,
+                                                           const struct lfs_kv_geometry *geometry,
+                                                           struct lfs_kv **adapter_out)
+{
+    if (adapter_out == NULL) {
+        return LFS_KV_STATUS_INVALID_ARGUMENT;
+    }
+    *adapter_out = NULL;
+    if (device == NULL || !lfs_kv_geometry_valid(geometry) ||
+        !lfs_kv_geometry_fits_device(device, geometry)) {
+        return LFS_KV_STATUS_INVALID_ARGUMENT;
+    }
+    struct lfs_kv *adapter = calloc(1U, sizeof(*adapter));
+    if (adapter == NULL) {
+        return LFS_KV_STATUS_NO_MEMORY;
+    }
+    adapter->device = device;
+    adapter->geometry = *geometry;
+    adapter->config.context = adapter;
+    adapter->config.read = lfs_kv_read_block;
+    adapter->config.prog = lfs_kv_program_block;
+    adapter->config.erase = lfs_kv_erase_block;
+    adapter->config.sync = lfs_kv_sync_block;
+    adapter->config.read_size = (lfs_size_t)geometry->read_size_bytes;
+    adapter->config.prog_size = (lfs_size_t)geometry->program_size_bytes;
+    adapter->config.block_size = (lfs_size_t)geometry->block_size_bytes;
+    adapter->config.block_count = (lfs_size_t)geometry->block_count;
+    adapter->config.block_cycles = LFS_KV_BLOCK_CYCLES;
+    adapter->config.cache_size = LFS_KV_CACHE_SIZE_BYTES;
+    adapter->config.lookahead_size = LFS_KV_LOOKAHEAD_SIZE_BYTES;
+    adapter->config.name_max = LFS_KV_MAX_KEY_LENGTH_BYTES * 2U + 1U;
+    *adapter_out = adapter;
+    return LFS_KV_STATUS_OK;
+}
+
+LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_format_and_mount(struct lfs_kv *adapter)
+{
+    if (adapter == NULL) {
+        return LFS_KV_STATUS_INVALID_ARGUMENT;
+    }
+    if (adapter->mounted) {
+        return LFS_KV_STATUS_ALREADY_MOUNTED;
+    }
+    if (lfs_format(&adapter->filesystem, &adapter->config) < 0 ||
+        lfs_mount(&adapter->filesystem, &adapter->config) < 0) {
+        return LFS_KV_STATUS_LITTLEFS_ERROR;
+    }
+    adapter->mounted = true;
+    return LFS_KV_STATUS_OK;
+}
+
+LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_mount(struct lfs_kv *adapter)
+{
+    if (adapter == NULL) {
+        return LFS_KV_STATUS_INVALID_ARGUMENT;
+    }
+    if (adapter->mounted) {
+        return LFS_KV_STATUS_ALREADY_MOUNTED;
+    }
+    if (lfs_mount(&adapter->filesystem, &adapter->config) < 0) {
+        return LFS_KV_STATUS_LITTLEFS_ERROR;
+    }
+    adapter->mounted = true;
+    return LFS_KV_STATUS_OK;
+}
+
+LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_set_choice_driver(struct lfs_kv *adapter,
+                                                                      struct choice_driver *choices)
+{
+    if (adapter == NULL || adapter->mounted) {
+        return LFS_KV_STATUS_INVALID_ARGUMENT;
+    }
+    adapter->choices = choices;
+    return LFS_KV_STATUS_OK;
+}
+
+void lfs_kv_destroy(struct lfs_kv *adapter)
+{
+    if (adapter == NULL) {
+        return;
+    }
+    if (adapter->mounted) {
+        const int unmount_status = lfs_unmount(&adapter->filesystem);
+        (void)unmount_status;
+    }
+    free(adapter);
+}
+
+static enum kv_status lfs_kv_map_error(int error)
+{
+    if (error == 0) {
+        return KV_STATUS_OK;
+    }
+    if (error == LFS_ERR_NOENT) {
+        return KV_STATUS_NOT_FOUND;
+    }
+    if (error == LFS_ERR_NOSPC) {
+        return KV_STATUS_NO_SPACE;
+    }
+    if (error == LFS_ERR_NOMEM) {
+        return KV_STATUS_NO_MEMORY;
+    }
+    return KV_STATUS_IO_ERROR;
+}
+
+static bool lfs_kv_make_path(const uint8_t *key, size_t key_length_bytes, char prefix,
+                             char path[LFS_KV_PATH_BYTES])
+{
+    static const char hex[] = "0123456789abcdef";
+    if (key == NULL || key_length_bytes == 0U || key_length_bytes > LFS_KV_MAX_KEY_LENGTH_BYTES) {
+        return false;
+    }
+    path[0] = prefix;
+    for (size_t index = 0U; index < key_length_bytes; ++index) {
+        path[1U + (index * 2U)] = hex[key[index] >> 4U];
+        path[2U + (index * 2U)] = hex[key[index] & UINT8_C(0x0F)];
+    }
+    path[1U + (key_length_bytes * 2U)] = '\0';
+    return true;
+}
+
+static enum kv_status lfs_kv_put(void *context, const uint8_t *key, size_t key_length_bytes,
+                                 const uint8_t *value, size_t value_length_bytes)
+{
+    struct lfs_kv *adapter = context;
+    char final_path[LFS_KV_PATH_BYTES];
+    char temporary_path[LFS_KV_PATH_BYTES];
+    if (adapter == NULL || !adapter->mounted || value_length_bytes > UINT32_MAX ||
+        (value_length_bytes > 0U && value == NULL) ||
+        !lfs_kv_make_path(key, key_length_bytes, 'k', final_path) ||
+        !lfs_kv_make_path(key, key_length_bytes, 't', temporary_path)) {
+        return KV_STATUS_INVALID_ARGUMENT;
+    }
+
+    lfs_file_t file;
+    int error = lfs_file_open(&adapter->filesystem, &file, temporary_path,
+                              LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC);
+    if (error < 0) {
+        return lfs_kv_map_error(error);
+    }
+    const lfs_ssize_t written =
+        lfs_file_write(&adapter->filesystem, &file, value, (lfs_size_t)value_length_bytes);
+    if (written < 0 || (size_t)written != value_length_bytes) {
+        const int close_status = lfs_file_close(&adapter->filesystem, &file);
+        (void)close_status;
+        return written < 0 ? lfs_kv_map_error((int)written) : KV_STATUS_IO_ERROR;
+    }
+    error = lfs_file_close(&adapter->filesystem, &file);
+    if (error < 0) {
+        return lfs_kv_map_error(error);
+    }
+    return lfs_kv_map_error(lfs_rename(&adapter->filesystem, temporary_path, final_path));
+}
+
+static enum kv_status lfs_kv_get(void *context, const uint8_t *key, size_t key_length_bytes,
+                                 uint8_t *value, size_t value_capacity_bytes,
+                                 size_t *value_length_out)
+{
+    struct lfs_kv *adapter = context;
+    char path[LFS_KV_PATH_BYTES];
+    if (adapter == NULL || !adapter->mounted || value_length_out == NULL ||
+        (value_capacity_bytes > 0U && value == NULL) ||
+        !lfs_kv_make_path(key, key_length_bytes, 'k', path)) {
+        return KV_STATUS_INVALID_ARGUMENT;
+    }
+    lfs_file_t file;
+    int error = lfs_file_open(&adapter->filesystem, &file, path, LFS_O_RDONLY);
+    if (error < 0) {
+        return lfs_kv_map_error(error);
+    }
+    const lfs_soff_t file_size = lfs_file_size(&adapter->filesystem, &file);
+    if (file_size < 0) {
+        const int close_status = lfs_file_close(&adapter->filesystem, &file);
+        (void)close_status;
+        return lfs_kv_map_error((int)file_size);
+    }
+    if ((size_t)file_size > value_capacity_bytes) {
+        error = lfs_file_close(&adapter->filesystem, &file);
+        return error < 0 ? lfs_kv_map_error(error) : KV_STATUS_BUFFER_TOO_SMALL;
+    }
+    uint8_t *staged = file_size == 0 ? NULL : malloc((size_t)file_size);
+    if (file_size > 0 && staged == NULL) {
+        const int close_status = lfs_file_close(&adapter->filesystem, &file);
+        (void)close_status;
+        return KV_STATUS_IO_ERROR;
+    }
+    uint8_t empty_value = 0U;
+    const lfs_ssize_t read = lfs_file_read(
+        &adapter->filesystem, &file, file_size == 0 ? &empty_value : staged, (lfs_size_t)file_size);
+    error = lfs_file_close(&adapter->filesystem, &file);
+    if (read < 0 || read != file_size || error < 0) {
+        free(staged);
+        if (read < 0) {
+            return lfs_kv_map_error((int)read);
+        }
+        return read != file_size ? KV_STATUS_IO_ERROR : lfs_kv_map_error(error);
+    }
+    if (file_size > 0) {
+        memcpy(value, staged, (size_t)file_size);
+    }
+    *value_length_out = (size_t)file_size;
+    free(staged);
+    return KV_STATUS_OK;
+}
+
+static enum kv_status lfs_kv_remove(void *context, const uint8_t *key, size_t key_length_bytes)
+{
+    struct lfs_kv *adapter = context;
+    char path[LFS_KV_PATH_BYTES];
+    if (adapter == NULL || !adapter->mounted ||
+        !lfs_kv_make_path(key, key_length_bytes, 'k', path)) {
+        return KV_STATUS_INVALID_ARGUMENT;
+    }
+    return lfs_kv_map_error(lfs_remove(&adapter->filesystem, path));
+}
+
+static enum kv_status lfs_kv_sync(void *context)
+{
+    const struct lfs_kv *adapter = context;
+    return adapter != NULL && adapter->mounted ? KV_STATUS_OK : KV_STATUS_IO_ERROR;
+}
+
+static enum kv_status lfs_kv_reopen(void *context)
+{
+    struct lfs_kv *adapter = context;
+    if (adapter == NULL || !adapter->mounted) {
+        return KV_STATUS_INVALID_ARGUMENT;
+    }
+    if (lfs_unmount(&adapter->filesystem) < 0) {
+        return KV_STATUS_IO_ERROR;
+    }
+    adapter->mounted = false;
+    bool interrupted = false;
+    if (fsim_device_is_interrupted(adapter->device, &interrupted) != FSIM_STATUS_OK) {
+        return KV_STATUS_IO_ERROR;
+    }
+    if (interrupted && fsim_device_reopen(adapter->device) != FSIM_STATUS_OK) {
+        return KV_STATUS_IO_ERROR;
+    }
+    if (lfs_mount(&adapter->filesystem, &adapter->config) < 0) {
+        return KV_STATUS_IO_ERROR;
+    }
+    adapter->mounted = true;
+    return KV_STATUS_OK;
+}
+
+struct kv_store lfs_kv_as_store(struct lfs_kv *adapter)
+{
+    const struct kv_store store = {.context = adapter,
+                                   .put = lfs_kv_put,
+                                   .get = lfs_kv_get,
+                                   .remove = lfs_kv_remove,
+                                   .sync = lfs_kv_sync,
+                                   .reopen = lfs_kv_reopen};
+    return store;
+}
