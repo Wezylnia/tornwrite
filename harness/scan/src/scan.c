@@ -531,6 +531,22 @@ static enum scan_status scan_prepare_nested_case(const struct scan_campaign *cam
                                                                    : SCAN_STATUS_DEVICE_ERROR;
 }
 
+/* Restarts the library after a power cut: the old instance is dropped, the flash is reopened, and a
+ * new instance mounts the image. */
+static enum scan_status scan_restart_library(struct scan_case *scan_case,
+                                             struct choice_driver *choices)
+{
+    scan_destroy_adapter(scan_case);
+    if (fsim_device_reopen(scan_case->device) != FSIM_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    const enum scan_status create_status = scan_create_adapter(scan_case, choices);
+    if (create_status != SCAN_STATUS_OK) {
+        return create_status;
+    }
+    return scan_case_mount(scan_case);
+}
+
 static enum scan_status scan_check_nested_mount(struct scan_case *scan_case,
                                                 struct choice_driver *choices, uint64_t *target_out,
                                                 const char **rule_out, const char **details_out)
@@ -544,18 +560,18 @@ static enum scan_status scan_check_nested_mount(struct scan_case *scan_case,
     if (fsim_device_arm_clean_cut(scan_case->device, *target_out, choices) != FSIM_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
-    const enum scan_status first_mount_status = scan_case_mount(scan_case);
+    /* An interrupted first mount may succeed or fail; the retry below decides the outcome. */
+    (void)scan_case_mount(scan_case);
     bool interrupted = false;
     if (fsim_device_is_interrupted(scan_case->device, &interrupted) != FSIM_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
-    if (first_mount_status == SCAN_STATUS_OK || !interrupted) {
+    if (!interrupted) {
         *rule_out = "recovery_cut_not_observed";
         *details_out = "the scheduled recovery cut did not interrupt the first mount";
         return SCAN_STATUS_OK;
     }
-    if (fsim_device_reopen(scan_case->device) != FSIM_STATUS_OK ||
-        scan_case_mount(scan_case) != SCAN_STATUS_OK) {
+    if (scan_restart_library(scan_case, choices) != SCAN_STATUS_OK) {
         *rule_out = "recovery_retry_mount_failed";
         *details_out = "library did not mount after the recovery interruption was cleared";
         return SCAN_STATUS_OK;
