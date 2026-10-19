@@ -19,6 +19,8 @@ enum scan_status {
     SCAN_STATUS_COUNTER_OVERFLOW = -5
 };
 
+struct scan_target;
+
 struct scan_summary {
     uint64_t record_count;
     uint64_t clean_cut_cases;
@@ -32,12 +34,13 @@ struct scan_summary {
     uint64_t nested_recovery_cases;
 };
 
-/* Runs a deterministic one-key LittleFS workload through clean-cut, torn-program, torn-erase,
- * and weak-sector cases. Writes replayable JSON Lines v1 records to the caller-owned stream. The
- * caller supplies the workload seed and summary storage. Returns INVALID_ARGUMENT, NO_MEMORY,
- * DEVICE_ERROR, IO_ERROR, or COUNTER_OVERFLOW. */
-SCAN_WARN_UNUSED_RESULT enum scan_status
-scan_run_littlefs_campaign(FILE *results_stream, uint64_t workload_seed,
-                           struct scan_summary *summary_out);
+/* Runs a deterministic one-key update workload on the storage library described by `target`,
+ * cutting power at every flash operation. Writes replayable JSON Lines v1 records to the
+ * caller-owned stream. The caller supplies the workload seed and summary storage. Returns
+ * INVALID_ARGUMENT, NO_MEMORY, DEVICE_ERROR, IO_ERROR, or COUNTER_OVERFLOW. */
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_run_campaign(const struct scan_target *target,
+                                                           FILE *results_stream,
+                                                           uint64_t workload_seed,
+                                                           struct scan_summary *summary_out);
 
 #endif

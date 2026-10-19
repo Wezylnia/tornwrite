@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <littlefs_kv/scan_target.h>
 #include <scan/scan.h>
 #include <unity.h>
 
@@ -117,9 +118,9 @@ static void test_campaign_writes_deterministic_replayable_jsonl(void)
         return;
     }
     const enum scan_status first_status =
-        scan_run_littlefs_campaign(first_output, UINT64_C(0xA11CE), &first_summary);
+        scan_run_campaign(lfs_kv_scan_target(), first_output, UINT64_C(0xA11CE), &first_summary);
     const enum scan_status second_status =
-        scan_run_littlefs_campaign(second_output, UINT64_C(0xA11CE), &second_summary);
+        scan_run_campaign(lfs_kv_scan_target(), second_output, UINT64_C(0xA11CE), &second_summary);
     const int first_summary_valid = campaign_counts_are_valid(&first_summary, first_output);
     const int records_valid = campaign_records_cover_fault_models(first_output);
     const int outputs_equal = streams_equal(first_output, second_output);
@@ -143,11 +144,15 @@ static void test_campaign_rejects_missing_arguments(void)
         TEST_FAIL_MESSAGE("tmpfile failed");
         return;
     }
-    const enum scan_status null_stream_status = scan_run_littlefs_campaign(NULL, 1U, &summary);
-    const enum scan_status null_summary_status = scan_run_littlefs_campaign(output, 1U, NULL);
+    const enum scan_status null_stream_status =
+        scan_run_campaign(lfs_kv_scan_target(), NULL, 1U, &summary);
+    const enum scan_status null_summary_status =
+        scan_run_campaign(lfs_kv_scan_target(), output, 1U, NULL);
+    const enum scan_status null_target_status = scan_run_campaign(NULL, output, 1U, &summary);
     const int close_status = fclose(output);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT, null_stream_status);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT, null_summary_status);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT, null_target_status);
     TEST_ASSERT_EQUAL_INT(0, close_status);
 }
 

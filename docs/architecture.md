@@ -11,8 +11,9 @@
 | `refmodel` | `harness/refmodel` | In-memory reference store and its tracked key universe | `kvapi` |
 | `workload` | `harness/workload` | Seeded operation sequences and self-describing values | `choice` |
 | `oracle` | `harness/oracle` | Durability rules, each with one check function | `kvapi`, `refmodel` |
-| `scan` | `harness/scan` | Power-cut scan campaigns and their `scan_result` records | `jsonl` and all of the above, adapters |
+| `scan` | `harness/scan` | Power-cut scan campaigns, run against a `struct scan_target`, and their `scan_result` JSON Lines records | `jsonl`, `choice`, `flashsim`, `kvapi`, `workload`, `refmodel`, `oracle` |
 | `littlefs_kv` | `adapters/littlefs` | LittleFS on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, LittleFS |
+| `littlefs_scan_target` | `adapters/littlefs` (`src/scan_target.c`) | Scan target that runs LittleFS for `scan` | `littlefs_kv`, `scan` |
 
 Each module is one CMake library target. A dependency exists only when it is listed in the
 module's `DEPENDS` argument; the table above and the CMake files state the same graph, and the graph
@@ -61,7 +62,7 @@ A module directory has the same shape everywhere:
 | Test file | `test_<topic>.c` | `test_torn_ops.c` |
 | Test function | `test_<unit>_<expected_behavior>` | `test_program_cannot_set_bits_from_zero_to_one` |
 | CTest name | `<module>.<topic>` | `flashsim.torn_ops` |
-| Tool | verb and object | `run_littlefs_scan` |
+| Tool | verb and object | `run_scan` |
 
 Module prefixes: `jsonl_`, `choice_`, `fsim_`, `kv_`, `ref_`, `wl_`, `oracle_`, `scan_`, `lfs_kv_`.
 

@@ -1,13 +1,18 @@
 # LittleFS Scan Campaign
 
-The `run_littlefs_scan` executable scans a deterministic one-key update against LittleFS. It writes
+The `run_scan` executable scans a deterministic one-key update against one storage library. It writes
 JSON Lines v1 records with a recorded seed and every choice used by the simulator.
 
 ```sh
 cmake --preset gcc
 cmake --build --preset gcc
-build/gcc/tools/run_littlefs_scan results.jsonl 0x20261018
+build/gcc/tools/run_scan littlefs 8x256-prog16 results.jsonl 0x20261018
 ```
+
+The first argument names a scan target; `littlefs` is the only target now. The second argument names
+the flash geometry, and it must match the target's geometry. `8x256-prog16` is 8 sectors of 256 bytes
+with 16-byte read and program units. Unknown names exit with an error before the output file is
+opened.
 
 The output path is opened in binary write mode and is replaced if it already exists. The seed accepts
 C integer syntax, including decimal and `0x` hexadecimal. The process exits successfully only when
