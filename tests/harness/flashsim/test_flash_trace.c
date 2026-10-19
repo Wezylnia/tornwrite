@@ -137,8 +137,8 @@ static void test_operation_observer_reports_each_completed_operation_in_order(vo
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_device_create(&geometry, &fsim_profile_generic_nor, &device));
-    TEST_ASSERT_EQUAL_INT(
-        FSIM_STATUS_OK, fsim_device_set_operation_observer(device, record_observed_operation, &marker));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_operation_observer(
+                                              device, record_observed_operation, &marker));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(device, 0U, buffer, 4U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(device, 0U, program_bytes, 4U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_erase_sector(device, 1U));
@@ -163,8 +163,8 @@ static void test_operation_observer_reports_each_completed_operation_in_order(vo
 
 static void test_operation_observer_rejects_null_device(void)
 {
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT,
-                          fsim_device_set_operation_observer(NULL, record_observed_operation, NULL));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT, fsim_device_set_operation_observer(
+                                                            NULL, record_observed_operation, NULL));
 }
 
 int main(void)

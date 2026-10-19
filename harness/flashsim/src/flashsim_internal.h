@@ -48,7 +48,8 @@ enum fsim_status fsim_prepare_operation(const struct fsim_device *device,
 /* Commits one completed operation to the counters and clock. */
 void fsim_complete_operation(struct fsim_device *device, uint64_t next_time_ns);
 
-/* Reports a completed operation to the attached observer; the device counters already include it. */
+/* Reports a completed operation to the attached observer; the device counters already include it.
+ */
 void fsim_notify_operation(const struct fsim_device *device, enum fsim_trace_operation operation,
                            uint64_t address_bytes, uint64_t length_bytes);
 
