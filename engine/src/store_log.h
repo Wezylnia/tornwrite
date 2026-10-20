@@ -18,4 +18,9 @@ enum fkv_status store_log_write_transaction(struct fkv_store *store,
                                             const struct fkv_record *operations,
                                             size_t operation_count);
 
+/* Writes the seal that closes a session: a seal record after the last record, in the active sector
+ * or in a new sector when the active one has no room. The seal carries the number of the last
+ * committed transaction. */
+enum fkv_status store_log_write_seal(struct fkv_store *store);
+
 #endif

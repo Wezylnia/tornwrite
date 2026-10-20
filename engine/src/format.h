@@ -33,12 +33,12 @@ struct fkv_sector_header {
 };
 
 struct fkv_record {
-    uint8_t type;
-    uint32_t transaction;
-    uint8_t key_length;
-    uint16_t value_length;
     const uint8_t *key;
     const uint8_t *value;
+    uint32_t transaction;
+    uint16_t value_length;
+    uint8_t type;
+    uint8_t key_length;
 };
 
 /* Writes the FKV_SECTOR_HEADER_BYTES header bytes of a sector, CRC included. bytes must point to

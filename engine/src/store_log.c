@@ -116,6 +116,7 @@ static enum fkv_status append_record(struct fkv_store *store, const struct fkv_r
 
     if (status == FKV_OK) {
         store->active_offset_bytes += record_slot_bytes(store, record);
+        store->last_record_is_seal = record->type == FKV_RECORD_SEAL;
     }
     return status;
 }
@@ -203,6 +204,24 @@ enum fkv_status store_log_write_transaction(struct fkv_store *store,
     }
     if (status == FKV_OK) {
         store->next_transaction = transaction + 1U;
+    }
+    return status;
+}
+
+enum fkv_status store_log_write_seal(struct fkv_store *store)
+{
+    struct fkv_record seal = {.type = FKV_RECORD_SEAL, .transaction = store->next_transaction - 1U};
+    enum fkv_status status = FKV_OK;
+
+    if (record_slot_bytes(store, &seal) >
+        store->port.sector_size_bytes - store->active_offset_bytes) {
+        status = allocate_sector(store, false);
+        if (status == FKV_OK) {
+            store->sector_in_chain[store->active_sector] = true;
+        }
+    }
+    if (status == FKV_OK) {
+        status = append_record(store, &seal);
     }
     return status;
 }

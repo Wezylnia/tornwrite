@@ -17,6 +17,15 @@ struct fkv_entry {
     uint8_t value[FKV_MAX_VALUE_BYTES];
 };
 
+/* An operation of the open transaction. Its key and value are copied when it is queued. */
+struct fkv_operation {
+    bool is_delete;
+    uint8_t key_length;
+    uint8_t key[FKV_MAX_KEY_BYTES];
+    uint16_t value_length;
+    uint8_t value[FKV_MAX_VALUE_BYTES];
+};
+
 /* The store. The caller allocates it; the engine alone reads and writes its fields. A store filled
  * with zero bytes is closed. */
 struct fkv_store {
@@ -30,6 +39,10 @@ struct fkv_store {
     bool session_started;
     uint32_t next_sequence;
     uint32_t next_transaction;
+    bool last_record_is_seal;
+    bool transaction_open;
+    size_t operation_count;
+    struct fkv_operation operations[FKV_MAX_TRANSACTION_OPERATIONS];
 };
 
 /* Erases every sector of the flash behind port and opens an empty store on it. Returns
@@ -61,5 +74,35 @@ FKV_WARN_UNUSED_RESULT enum fkv_status fkv_put(struct fkv_store *store, const ui
  * key_length is 1 to FKV_MAX_KEY_BYTES. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_delete(struct fkv_store *store, const uint8_t *key,
                                                   size_t key_length);
+
+/* Opens a transaction. Returns TRANSACTION_STATE when one is already open. */
+FKV_WARN_UNUSED_RESULT enum fkv_status fkv_transaction_begin(struct fkv_store *store);
+
+/* Queues a put in the open transaction; nothing is written before the commit. Returns CAPACITY when
+ * the transaction already holds FKV_MAX_TRANSACTION_OPERATIONS operations, and TRANSACTION_STATE
+ * when no transaction is open. */
+FKV_WARN_UNUSED_RESULT enum fkv_status fkv_transaction_put(struct fkv_store *store,
+                                                           const uint8_t *key, size_t key_length,
+                                                           const uint8_t *value,
+                                                           size_t value_length);
+
+/* Queues a delete in the open transaction. The key must be present at this point of the
+ * transaction, counting the operations queued before it; otherwise returns NOT_FOUND. */
+FKV_WARN_UNUSED_RESULT enum fkv_status
+fkv_transaction_delete(struct fkv_store *store, const uint8_t *key, size_t key_length);
+
+/* Writes the queued operations as one transaction and applies them to RAM in order. Returns
+ * CAPACITY, writing nothing, when an operation would take the store above FKV_MAX_KEYS keys. When
+ * the write fails the transaction stays open, so the caller may abort it. An empty transaction
+ * writes nothing. */
+FKV_WARN_UNUSED_RESULT enum fkv_status fkv_transaction_commit(struct fkv_store *store);
+
+/* Discards the queued operations and closes the transaction. */
+FKV_WARN_UNUSED_RESULT enum fkv_status fkv_transaction_abort(struct fkv_store *store);
+
+/* Closes the store. The first close of a session writes a seal after the last record, unless the
+ * last record already is one. Returns TRANSACTION_STATE while a transaction is open. When the seal
+ * needs a sector and none is free, returns NO_SPACE and the store stays open. */
+FKV_WARN_UNUSED_RESULT enum fkv_status fkv_close(struct fkv_store *store);
 
 #endif

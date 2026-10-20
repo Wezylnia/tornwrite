@@ -50,6 +50,9 @@ static void reset_state(struct fkv_store *store)
     store->session_started = false;
     store->next_sequence = 1U;
     store->next_transaction = 1U;
+    store->last_record_is_seal = false;
+    store->transaction_open = false;
+    store->operation_count = 0U;
 }
 
 /* Checks the port, copies it into the store, and resets the state. A refused port leaves the store
@@ -113,22 +116,31 @@ static void remove_position(struct fkv_store *store, size_t position)
     store->entry_count -= 1U;
 }
 
-static void apply_put(struct fkv_store *store, const struct fkv_record *operation)
+static void apply_put(struct fkv_store *store, const uint8_t *key, size_t key_length,
+                      const uint8_t *value, size_t value_length)
 {
     bool found = false;
-    size_t position = find_position(store, operation->key, operation->key_length, &found);
+    size_t position = find_position(store, key, key_length, &found);
     struct fkv_entry *entry;
 
     if (!found) {
         make_room(store, position);
-        store->entries[position].key_length = operation->key_length;
-        memcpy(store->entries[position].key, operation->key, operation->key_length);
+        store->entries[position].key_length = (uint8_t)key_length;
+        memcpy(store->entries[position].key, key, key_length);
     }
     entry = &store->entries[position];
-    entry->value_length = operation->value_length;
-    if (operation->value_length > 0U) {
-        memcpy(entry->value, operation->value, operation->value_length);
+    entry->value_length = (uint16_t)value_length;
+    if (value_length > 0U) {
+        memcpy(entry->value, value, value_length);
     }
+}
+
+static enum fkv_status check_open(const struct fkv_store *store)
+{
+    if (store == NULL) {
+        return FKV_INVALID_ARGUMENT;
+    }
+    return store->open ? FKV_OK : FKV_NOT_OPEN;
 }
 
 /* Checks that the store is open and that the key has a valid length. */
@@ -229,6 +241,9 @@ enum fkv_status fkv_put(struct fkv_store *store, const uint8_t *key, size_t key_
     if (status != FKV_OK) {
         return status;
     }
+    if (store->transaction_open) {
+        return FKV_TRANSACTION_STATE;
+    }
     if (value_length > FKV_MAX_VALUE_BYTES || (value == NULL && value_length > 0U)) {
         return FKV_INVALID_ARGUMENT;
     }
@@ -243,7 +258,8 @@ enum fkv_status fkv_put(struct fkv_store *store, const uint8_t *key, size_t key_
                                     .value = value};
     status = store_log_write_transaction(store, &operation, 1U);
     if (status == FKV_OK) {
-        apply_put(store, &operation);
+        apply_put(store, operation.key, operation.key_length, operation.value,
+                  operation.value_length);
     }
     return status;
 }
@@ -258,6 +274,9 @@ enum fkv_status fkv_delete(struct fkv_store *store, const uint8_t *key, size_t k
     if (status != FKV_OK) {
         return status;
     }
+    if (store->transaction_open) {
+        return FKV_TRANSACTION_STATE;
+    }
     position = find_position(store, key, key_length, &found);
     if (!found) {
         return FKV_NOT_FOUND;
@@ -269,4 +288,209 @@ enum fkv_status fkv_delete(struct fkv_store *store, const uint8_t *key, size_t k
         remove_position(store, position);
     }
     return status;
+}
+
+/* Reports whether key is present after the first operations_before queued operations. */
+static bool present_after(const struct fkv_store *store, size_t operations_before,
+                          const uint8_t *key, size_t key_length)
+{
+    bool present = false;
+
+    find_position(store, key, key_length, &present);
+    for (size_t index = 0U; index < operations_before; ++index) {
+        const struct fkv_operation *operation = &store->operations[index];
+
+        if (compare_keys(operation->key, operation->key_length, key, key_length) == 0) {
+            present = !operation->is_delete;
+        }
+    }
+    return present;
+}
+
+static void queue_operation(struct fkv_store *store, bool is_delete, const uint8_t *key,
+                            size_t key_length, const uint8_t *value, size_t value_length)
+{
+    struct fkv_operation *operation = &store->operations[store->operation_count];
+
+    operation->is_delete = is_delete;
+    operation->key_length = (uint8_t)key_length;
+    memcpy(operation->key, key, key_length);
+    operation->value_length = (uint16_t)value_length;
+    if (value_length > 0U) {
+        memcpy(operation->value, value, value_length);
+    }
+    store->operation_count += 1U;
+}
+
+/* Counts the queued operations in order. Every state along the way must stay within FKV_MAX_KEYS,
+ * because the operations are applied in the same order after the write. */
+static bool transaction_fits_key_limit(const struct fkv_store *store)
+{
+    size_t count = store->entry_count;
+
+    for (size_t index = 0U; index < store->operation_count; ++index) {
+        const struct fkv_operation *operation = &store->operations[index];
+
+        if (operation->is_delete) {
+            count -= 1U;
+        } else if (!present_after(store, index, operation->key, operation->key_length)) {
+            count += 1U;
+        }
+        if (count > FKV_MAX_KEYS) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Describes the queued operations as records. The keys and values point into the queue. */
+static void queued_records(const struct fkv_store *store, struct fkv_record *records)
+{
+    for (size_t index = 0U; index < store->operation_count; ++index) {
+        const struct fkv_operation *operation = &store->operations[index];
+
+        records[index].type = (uint8_t)(operation->is_delete ? FKV_RECORD_DELETE : FKV_RECORD_PUT);
+        records[index].key_length = operation->key_length;
+        records[index].value_length = operation->value_length;
+        records[index].key = operation->key;
+        records[index].value = operation->value;
+    }
+}
+
+static void remove_key(struct fkv_store *store, const uint8_t *key, size_t key_length)
+{
+    bool found = false;
+    size_t position = find_position(store, key, key_length, &found);
+
+    if (found) {
+        remove_position(store, position);
+    }
+}
+
+enum fkv_status fkv_transaction_begin(struct fkv_store *store)
+{
+    enum fkv_status status = check_open(store);
+
+    if (status != FKV_OK) {
+        return status;
+    }
+    if (store->transaction_open) {
+        return FKV_TRANSACTION_STATE;
+    }
+    store->transaction_open = true;
+    store->operation_count = 0U;
+    return FKV_OK;
+}
+
+enum fkv_status fkv_transaction_put(struct fkv_store *store, const uint8_t *key, size_t key_length,
+                                    const uint8_t *value, size_t value_length)
+{
+    enum fkv_status status = check_key_access(store, key, key_length);
+
+    if (status != FKV_OK) {
+        return status;
+    }
+    if (!store->transaction_open) {
+        return FKV_TRANSACTION_STATE;
+    }
+    if (value_length > FKV_MAX_VALUE_BYTES || (value == NULL && value_length > 0U)) {
+        return FKV_INVALID_ARGUMENT;
+    }
+    if (store->operation_count == FKV_MAX_TRANSACTION_OPERATIONS) {
+        return FKV_CAPACITY;
+    }
+    queue_operation(store, false, key, key_length, value, value_length);
+    return FKV_OK;
+}
+
+enum fkv_status fkv_transaction_delete(struct fkv_store *store, const uint8_t *key,
+                                       size_t key_length)
+{
+    enum fkv_status status = check_key_access(store, key, key_length);
+
+    if (status != FKV_OK) {
+        return status;
+    }
+    if (!store->transaction_open) {
+        return FKV_TRANSACTION_STATE;
+    }
+    if (store->operation_count == FKV_MAX_TRANSACTION_OPERATIONS) {
+        return FKV_CAPACITY;
+    }
+    if (!present_after(store, store->operation_count, key, key_length)) {
+        return FKV_NOT_FOUND;
+    }
+    queue_operation(store, true, key, key_length, NULL, 0U);
+    return FKV_OK;
+}
+
+enum fkv_status fkv_transaction_commit(struct fkv_store *store)
+{
+    struct fkv_record records[FKV_MAX_TRANSACTION_OPERATIONS] = {0};
+    enum fkv_status status = check_open(store);
+
+    if (status != FKV_OK) {
+        return status;
+    }
+    if (!store->transaction_open) {
+        return FKV_TRANSACTION_STATE;
+    }
+    if (store->operation_count == 0U) {
+        store->transaction_open = false;
+        return FKV_OK;
+    }
+    if (!transaction_fits_key_limit(store)) {
+        return FKV_CAPACITY;
+    }
+    queued_records(store, records);
+    status = store_log_write_transaction(store, records, store->operation_count);
+    if (status != FKV_OK) {
+        return status;
+    }
+    for (size_t index = 0U; index < store->operation_count; ++index) {
+        if (store->operations[index].is_delete) {
+            remove_key(store, store->operations[index].key, store->operations[index].key_length);
+        } else {
+            apply_put(store, store->operations[index].key, store->operations[index].key_length,
+                      store->operations[index].value, store->operations[index].value_length);
+        }
+    }
+    store->transaction_open = false;
+    store->operation_count = 0U;
+    return FKV_OK;
+}
+
+enum fkv_status fkv_transaction_abort(struct fkv_store *store)
+{
+    enum fkv_status status = check_open(store);
+
+    if (status != FKV_OK) {
+        return status;
+    }
+    if (!store->transaction_open) {
+        return FKV_TRANSACTION_STATE;
+    }
+    store->transaction_open = false;
+    store->operation_count = 0U;
+    return FKV_OK;
+}
+
+enum fkv_status fkv_close(struct fkv_store *store)
+{
+    enum fkv_status status = check_open(store);
+
+    if (status != FKV_OK) {
+        return status;
+    }
+    if (store->transaction_open) {
+        return FKV_TRANSACTION_STATE;
+    }
+    if (store->session_started && !store->last_record_is_seal) {
+        status = store_log_write_seal(store);
+        if (status != FKV_OK) {
+            return status;
+        }
+    }
+    store->open = false;
+    return FKV_OK;
 }
