@@ -136,8 +136,9 @@ static void test_open_on_blank_flash_opens_an_empty_store(void)
     TEST_ASSERT_EQUAL(FKV_NOT_FOUND, fkv_get(&store, key_a, 1U, value, 1U, &length));
 }
 
-/* A valid sector header at sector 0 means a store exists; recovery, not this open, must read it. */
-static void test_open_refuses_flash_that_holds_a_valid_sector_header(void)
+/* A valid sector header without records holds no acknowledged transaction, so the store opens
+ * empty. */
+static void test_open_of_a_valid_header_without_records_opens_empty(void)
 {
     struct fkv_store store;
     struct fkv_flash_port port = {0};
@@ -150,8 +151,8 @@ static void test_open_refuses_flash_that_holds_a_valid_sector_header(void)
     create_test_device(16U);
     TEST_ASSERT_TRUE(flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(test_device, 0U, plain_sector_header, 16U));
-    TEST_ASSERT_EQUAL(FKV_RECOVERY_REQUIRED, fkv_open(&store, &port));
-    TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_get(&store, key_a, 1U, value, 1U, &length));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));
+    TEST_ASSERT_EQUAL(FKV_NOT_FOUND, fkv_get(&store, key_a, 1U, value, 1U, &length));
 }
 
 static void test_store_that_was_never_opened_refuses_every_call(void)
@@ -683,7 +684,7 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_format_erases_every_sector_and_opens_an_empty_store);
     RUN_TEST(test_open_on_blank_flash_opens_an_empty_store);
-    RUN_TEST(test_open_refuses_flash_that_holds_a_valid_sector_header);
+    RUN_TEST(test_open_of_a_valid_header_without_records_opens_empty);
     RUN_TEST(test_store_that_was_never_opened_refuses_every_call);
     RUN_TEST(test_geometry_outside_the_engine_limits_is_refused);
     RUN_TEST(test_geometry_within_the_engine_limits_opens);

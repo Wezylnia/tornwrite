@@ -424,6 +424,31 @@ static void test_record_slot_is_rounded_up_to_each_program_unit(void)
     }
 }
 
+/* The extent of a header is the size of the record it describes. A header whose type or lengths are
+ * not valid has no extent. */
+static void test_extent_of_a_header_is_its_record_size_or_zero_when_invalid(void)
+{
+    const uint8_t put_header[FKV_RECORD_HEADER_BYTES] = {0x01U, 0x01U, 0x03U, 0x00U, 0x02U, 0x00U,
+                                                         0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U};
+    const uint8_t commit_header[FKV_RECORD_HEADER_BYTES] = {
+        0x03U, 0x00U, 0x04U, 0x00U, 0x02U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U};
+    const uint8_t seal_header[FKV_RECORD_HEADER_BYTES] = {0x04U, 0x00U, 0x00U, 0x00U, 0x02U, 0x00U,
+                                                          0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U};
+    const uint8_t unknown_type_header[FKV_RECORD_HEADER_BYTES] = {
+        0x09U, 0x01U, 0x03U, 0x00U, 0x02U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U};
+    const uint8_t commit_with_key_header[FKV_RECORD_HEADER_BYTES] = {
+        0x03U, 0x01U, 0x04U, 0x00U, 0x02U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U};
+    const uint8_t erased_header[FKV_RECORD_HEADER_BYTES] = {
+        0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU};
+
+    TEST_ASSERT_EQUAL(16U, fkv_record_extent_bytes(put_header));
+    TEST_ASSERT_EQUAL(16U, fkv_record_extent_bytes(commit_header));
+    TEST_ASSERT_EQUAL(12U, fkv_record_extent_bytes(seal_header));
+    TEST_ASSERT_EQUAL(0U, fkv_record_extent_bytes(unknown_type_header));
+    TEST_ASSERT_EQUAL(0U, fkv_record_extent_bytes(commit_with_key_header));
+    TEST_ASSERT_EQUAL(0U, fkv_record_extent_bytes(erased_header));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -449,6 +474,7 @@ int main(void)
     RUN_TEST(test_record_lengths_at_their_type_limits_are_valid);
     RUN_TEST(test_record_with_any_flipped_byte_is_torn);
     RUN_TEST(test_record_longer_than_the_bytes_left_in_the_sector_is_torn);
+    RUN_TEST(test_extent_of_a_header_is_its_record_size_or_zero_when_invalid);
     RUN_TEST(test_round_up_gives_the_next_multiple_of_the_program_unit);
     RUN_TEST(test_record_slot_is_rounded_up_to_each_program_unit);
     return UNITY_END();

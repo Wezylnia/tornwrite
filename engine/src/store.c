@@ -4,6 +4,7 @@
 #include "entries.h"
 #include "flashkv/flashkv.h"
 #include "format.h"
+#include "recovery.h"
 #include "store_log.h"
 
 static bool program_unit_is_supported(size_t program_unit_bytes)
@@ -99,25 +100,6 @@ static enum fkv_status check_key_access(const struct fkv_store *store, const uin
     return FKV_OK;
 }
 
-/* Reads the first header of every sector. A valid header means the flash holds a store, which needs
- * recovery; garbage and erased headers are free sectors. */
-static enum fkv_status check_for_store(struct fkv_store *store)
-{
-    uint8_t header[FKV_SECTOR_HEADER_BYTES];
-    struct fkv_sector_header decoded = {0U, false};
-
-    for (size_t sector = 0U; sector < store->port.sector_count; ++sector) {
-        if (store->port.read(store->port.context, sector * store->port.sector_size_bytes, header,
-                             sizeof(header)) != FKV_PORT_OK) {
-            return FKV_FLASH_ERROR;
-        }
-        if (fkv_sector_header_parse(header, &decoded) == FKV_SECTOR_VALID) {
-            return FKV_RECOVERY_REQUIRED;
-        }
-    }
-    return FKV_OK;
-}
-
 enum fkv_status fkv_format(struct fkv_store *store, const struct fkv_flash_port *port)
 {
     enum fkv_status status = begin_store(store, port);
@@ -136,7 +118,7 @@ enum fkv_status fkv_open(struct fkv_store *store, const struct fkv_flash_port *p
     enum fkv_status status = begin_store(store, port);
 
     if (status == FKV_OK) {
-        status = check_for_store(store);
+        status = recovery_run(store);
     }
     if (status == FKV_OK) {
         store->open = true;

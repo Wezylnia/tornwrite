@@ -58,6 +58,10 @@ bool fkv_record_lengths_are_valid(uint8_t type, uint8_t key_length, uint16_t val
 /* Returns the size of a record with these lengths, before padding to a program unit. */
 size_t fkv_record_size_bytes(uint8_t key_length, uint16_t value_length);
 
+/* Returns the size of the record that the FKV_RECORD_HEADER_BYTES bytes at header_bytes describe,
+ * before padding. Returns 0 when the type or the lengths in the header are not valid. */
+size_t fkv_record_extent_bytes(const uint8_t *header_bytes);
+
 /* Writes the record, CRC included, to bytes. bytes must hold fkv_record_size_bytes bytes for the
  * record's lengths. key must point to key_length bytes and value to value_length bytes, unless the
  * length is zero. Returns FKV_INVALID_ARGUMENT, writing nothing, when the lengths are not valid

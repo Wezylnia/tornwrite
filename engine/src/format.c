@@ -99,6 +99,18 @@ size_t fkv_record_size_bytes(uint8_t key_length, uint16_t value_length)
     return (size_t)FKV_RECORD_HEADER_BYTES + (size_t)key_length + (size_t)value_length;
 }
 
+size_t fkv_record_extent_bytes(const uint8_t *header_bytes)
+{
+    uint8_t type = header_bytes[FKV_RECORD_TYPE_OFFSET];
+    uint8_t key_length = header_bytes[FKV_RECORD_KEY_LENGTH_OFFSET];
+    uint16_t value_length = fkv_load_u16(header_bytes + FKV_RECORD_VALUE_LENGTH_OFFSET);
+
+    if (!fkv_record_lengths_are_valid(type, key_length, value_length)) {
+        return 0U;
+    }
+    return fkv_record_size_bytes(key_length, value_length);
+}
+
 /* The CRC covers the first FKV_RECORD_CRC_OFFSET header bytes and the payload that follows the
  * header. */
 static uint32_t record_checksum(const uint8_t *bytes, size_t payload_bytes)
