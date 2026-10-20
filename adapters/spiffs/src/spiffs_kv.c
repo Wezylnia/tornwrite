@@ -21,40 +21,46 @@ struct spiffs_kv {
     bool mounted;
 };
 
-/* The library calls its flash operations without a context pointer, so they reach the flash
- * through the single live adapter. */
-static struct spiffs_kv *spiffs_bound_adapter = NULL;
-
-static s32_t spiffs_kv_hal_read(u32_t address, u32_t size, u8_t *destination)
+/* The library passes the file system it operates on to every flash callback. The adapter is stored
+ * as that file system's user data, so each callback reaches the flash of its own adapter only. */
+static struct spiffs_kv *spiffs_kv_from_file_system(const spiffs *file_system)
 {
-    if (spiffs_bound_adapter == NULL) {
+    return file_system == NULL ? NULL : file_system->user_data;
+}
+
+static s32_t spiffs_kv_hal_read(spiffs *file_system, u32_t address, u32_t size, u8_t *destination)
+{
+    const struct spiffs_kv *adapter = spiffs_kv_from_file_system(file_system);
+    if (adapter == NULL) {
         return SPIFFS_ERR_INTERNAL;
     }
-    return fsim_read(spiffs_bound_adapter->device, address, destination, size) == FSIM_STATUS_OK
+    return fsim_read(adapter->device, address, destination, size) == FSIM_STATUS_OK
                ? SPIFFS_OK
                : SPIFFS_ERR_INTERNAL;
 }
 
-static s32_t spiffs_kv_hal_write(u32_t address, u32_t size, u8_t *source)
+static s32_t spiffs_kv_hal_write(spiffs *file_system, u32_t address, u32_t size, u8_t *source)
 {
-    if (spiffs_bound_adapter == NULL) {
+    const struct spiffs_kv *adapter = spiffs_kv_from_file_system(file_system);
+    if (adapter == NULL) {
         return SPIFFS_ERR_INTERNAL;
     }
-    return fsim_program(spiffs_bound_adapter->device, address, source, size) == FSIM_STATUS_OK
+    return fsim_program(adapter->device, address, source, size) == FSIM_STATUS_OK
                ? SPIFFS_OK
                : SPIFFS_ERR_INTERNAL;
 }
 
 /* Erases every sector covered by the range. The library always passes whole sectors. */
-static s32_t spiffs_kv_hal_erase(u32_t address, u32_t size)
+static s32_t spiffs_kv_hal_erase(spiffs *file_system, u32_t address, u32_t size)
 {
-    if (spiffs_bound_adapter == NULL || address % SPIFFS_KV_SECTOR_SIZE_BYTES != 0U ||
+    const struct spiffs_kv *adapter = spiffs_kv_from_file_system(file_system);
+    if (adapter == NULL || address % SPIFFS_KV_SECTOR_SIZE_BYTES != 0U ||
         size % SPIFFS_KV_SECTOR_SIZE_BYTES != 0U) {
         return SPIFFS_ERR_INTERNAL;
     }
     for (u32_t sector = address / SPIFFS_KV_SECTOR_SIZE_BYTES;
          sector < (address + size) / SPIFFS_KV_SECTOR_SIZE_BYTES; ++sector) {
-        if (fsim_erase_sector(spiffs_bound_adapter->device, sector) != FSIM_STATUS_OK) {
+        if (fsim_erase_sector(adapter->device, sector) != FSIM_STATUS_OK) {
             return SPIFFS_ERR_INTERNAL;
         }
     }
@@ -91,9 +97,6 @@ enum spiffs_kv_status spiffs_kv_create(struct fsim_device *device, struct spiffs
     if (device == NULL) {
         return SPIFFS_KV_STATUS_INVALID_ARGUMENT;
     }
-    if (spiffs_bound_adapter != NULL) {
-        return SPIFFS_KV_STATUS_BUSY;
-    }
     struct fsim_geometry geometry = {0U, 0U, 0U, 0U};
     if (fsim_device_get_geometry(device, &geometry) != FSIM_STATUS_OK) {
         return SPIFFS_KV_STATUS_DEVICE_ERROR;
@@ -107,13 +110,13 @@ enum spiffs_kv_status spiffs_kv_create(struct fsim_device *device, struct spiffs
     }
     adapter->device = device;
     spiffs_kv_configure(adapter);
-    spiffs_bound_adapter = adapter;
+    adapter->filesystem.user_data = adapter;
     *adapter_out = adapter;
     return SPIFFS_KV_STATUS_OK;
 }
 
-/* Binds the library state to the configuration and buffers. A mount of an unformatted device fails
- * but leaves that binding in place, which the format below relies on. */
+/* Mounts the file system with the adapter's configuration and buffers. A mount of an unformatted
+ * device fails; the format below relies on the configuration and buffers remaining in place. */
 static s32_t spiffs_kv_attach(struct spiffs_kv *adapter)
 {
     return SPIFFS_mount(&adapter->filesystem, &adapter->config, adapter->work, adapter->fd_space,
@@ -158,9 +161,6 @@ void spiffs_kv_destroy(struct spiffs_kv *adapter)
     }
     if (adapter->mounted) {
         SPIFFS_unmount(&adapter->filesystem);
-    }
-    if (spiffs_bound_adapter == adapter) {
-        spiffs_bound_adapter = NULL;
     }
     free(adapter);
 }

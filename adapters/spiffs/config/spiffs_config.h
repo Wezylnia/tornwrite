@@ -24,21 +24,22 @@ typedef u16_t spiffs_span_ix;
 /* One logical block per 4096-byte sector and 256-byte logical pages. The magic word is checked on
  * mount, so a device without a SPIFFS image is refused. Caching is off: every write reaches the
  * flash before the call returns. */
-#define SPIFFS_SINGLETON                   0
-#define SPIFFS_CACHE                       0
-#define SPIFFS_CACHE_WR                    0
-#define SPIFFS_CACHE_STATS                 0
-#define SPIFFS_OBJ_NAME_LEN                40
-#define SPIFFS_OBJ_META_LEN                0
-#define SPIFFS_USE_MAGIC                   1
-#define SPIFFS_USE_MAGIC_LENGTH            1
-#define SPIFFS_PAGE_CHECK                  1
-#define SPIFFS_GC_MAX_RUNS                 5
-#define SPIFFS_GC_STATS                    0
-#define SPIFFS_GC_HEUR_W_DELET             5
-#define SPIFFS_GC_HEUR_W_USED              4
-#define SPIFFS_GC_HEUR_W_ERASE_AGE         1
-#define SPIFFS_HAL_CALLBACK_EXTRA          0
+#define SPIFFS_SINGLETON           0
+#define SPIFFS_CACHE               0
+#define SPIFFS_CACHE_WR            0
+#define SPIFFS_CACHE_STATS         0
+#define SPIFFS_OBJ_NAME_LEN        40
+#define SPIFFS_OBJ_META_LEN        0
+#define SPIFFS_USE_MAGIC           1
+#define SPIFFS_USE_MAGIC_LENGTH    1
+#define SPIFFS_PAGE_CHECK          1
+#define SPIFFS_GC_MAX_RUNS         5
+#define SPIFFS_GC_STATS            0
+#define SPIFFS_GC_HEUR_W_DELET     5
+#define SPIFFS_GC_HEUR_W_USED      4
+#define SPIFFS_GC_HEUR_W_ERASE_AGE 1
+/* The flash callbacks receive the file system, whose user data holds the adapter. */
+#define SPIFFS_HAL_CALLBACK_EXTRA          1
 #define SPIFFS_FILEHDL_OFFSET              0
 #define SPIFFS_READ_ONLY                   0
 #define SPIFFS_TEMPORAL_FD_CACHE           0

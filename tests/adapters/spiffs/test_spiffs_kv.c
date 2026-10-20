@@ -159,17 +159,44 @@ static void test_mount_of_an_unformatted_device_fails(void)
     TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_LIBRARY_ERROR, spiffs_kv_mount(test_adapter));
 }
 
-static void test_only_one_adapter_may_drive_the_flash_at_a_time(void)
+/* Two adapters on two devices keep separate state: each callback reaches the adapter of its own
+ * file system, so a value written through one never appears in the other. */
+static void test_adapters_on_separate_devices_keep_separate_state(void)
 {
+    static const uint8_t key[] = {0x31U};
+    static const uint8_t first_value[] = {0x11U, 0x12U};
+    static const uint8_t second_value[] = {0x21U, 0x22U};
+    uint8_t output[2] = {0U};
+    size_t output_length = 0U;
+    struct fsim_device *second_device = NULL;
     struct spiffs_kv *second_adapter = NULL;
+    const struct fsim_geometry geometry = {.sector_size_bytes = 4096U,
+                                           .sector_count = 16U,
+                                           .read_unit_bytes = 1U,
+                                           .program_unit_bytes = 1U};
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
-    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_test_adapter());
-    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_BUSY, spiffs_kv_create(test_device, &second_adapter));
-    TEST_ASSERT_NULL(second_adapter);
-    spiffs_kv_destroy(test_adapter);
-    test_adapter = NULL;
-    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, spiffs_kv_create(test_device, &test_adapter));
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(&geometry, &fsim_profile_generic_nor, &second_device));
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, spiffs_kv_create(second_device, &second_adapter));
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, spiffs_kv_format(second_adapter));
+
+    const struct kv_store first_store = spiffs_kv_as_store(test_adapter);
+    const struct kv_store second_store = spiffs_kv_as_store(second_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, first_store.put(first_store.context, key, sizeof(key),
+                                                        first_value, sizeof(first_value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, second_store.put(second_store.context, key, sizeof(key),
+                                                         second_value, sizeof(second_value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, first_store.get(first_store.context, key, sizeof(key),
+                                                        output, sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(first_value, output, sizeof(first_value));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, second_store.get(second_store.context, key, sizeof(key),
+                                                         output, sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(second_value, output, sizeof(second_value));
+
+    spiffs_kv_destroy(second_adapter);
+    fsim_device_destroy(second_device);
 }
 
 static void test_geometry_must_match_the_flash_layout(void)
@@ -334,7 +361,7 @@ int main(void)
     RUN_TEST(test_values_survive_reopen_and_deleted_keys_stay_absent);
     RUN_TEST(test_mount_without_format_reads_the_formatted_image);
     RUN_TEST(test_mount_of_an_unformatted_device_fails);
-    RUN_TEST(test_only_one_adapter_may_drive_the_flash_at_a_time);
+    RUN_TEST(test_adapters_on_separate_devices_keep_separate_state);
     RUN_TEST(test_geometry_must_match_the_flash_layout);
     RUN_TEST(test_key_longer_than_the_name_limit_is_rejected);
     RUN_TEST(test_empty_value_is_rejected_and_stores_no_key);

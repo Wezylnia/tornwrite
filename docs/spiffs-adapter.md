@@ -19,9 +19,10 @@ and enables the magic word check, so a device without a file system is refused a
 
 ## Device binding
 
-The library calls its flash callbacks without a context pointer. The adapter binds the single live
-adapter to them, so only one adapter may exist at a time. A second `spiffs_kv_create` while one is
-alive returns `SPIFFS_KV_STATUS_BUSY`.
+The library passes the file system it operates on to every flash callback. The adapter stores itself
+in that file system's user data (`spiffs.user_data`), so each callback reaches the flash of its own
+adapter. Adapters on different devices run at the same time, and no state is shared between them.
+The only call that passes no file system is `SPIFFS_probe_fs`, which the adapter does not use.
 
 ## Operations
 

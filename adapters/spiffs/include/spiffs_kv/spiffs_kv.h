@@ -26,17 +26,16 @@ enum spiffs_kv_status {
     SPIFFS_KV_STATUS_OK = 0,
     SPIFFS_KV_STATUS_INVALID_ARGUMENT = -1,
     SPIFFS_KV_STATUS_NO_MEMORY = -2,
-    SPIFFS_KV_STATUS_BUSY = -3,
     SPIFFS_KV_STATUS_DEVICE_ERROR = -4,
     SPIFFS_KV_STATUS_LIBRARY_ERROR = -5
 };
 
 struct spiffs_kv;
 
-/* Creates an adapter over `device`. The library reaches the flash through one global binding, so
- * only one adapter may exist at a time: BUSY is returned while another adapter is alive. The device
- * must match the layout (16 sectors of 4096 bytes, one-byte programming); otherwise
- * INVALID_ARGUMENT is returned. Clears `adapter_out` on failure. The caller owns the device. */
+/* Creates an adapter over `device`. Each adapter has its own file system state, so adapters on
+ * different devices may coexist. The device must match the layout (16 sectors of 4096 bytes,
+ * one-byte programming); otherwise INVALID_ARGUMENT is returned. Clears `adapter_out` on failure.
+ * The caller owns the device. */
 SPIFFS_KV_WARN_UNUSED_RESULT enum spiffs_kv_status spiffs_kv_create(struct fsim_device *device,
                                                                     struct spiffs_kv **adapter_out);
 
