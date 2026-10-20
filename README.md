@@ -69,6 +69,7 @@ Additional tools: clang-format, clang-tidy, cppcheck and gcovr.
 | Document | Content |
 |---|---|
 | [architecture.md](docs/architecture.md) | Modules, dependencies, directory and naming conventions |
+| [disk-format.md](docs/disk-format.md) | flashkv disk format v1: sector header, record, transaction, write and recovery protocol |
 | [flash-interface.md](docs/flash-interface.md) | Simulator API, timing, faults and library flash contracts |
 | [fault-model.md](docs/fault-model.md) | Fault models and their sources |
 | [flash-image-format.md](docs/flash-image-format.md) | Flash image file format |
