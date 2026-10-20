@@ -39,12 +39,13 @@ static void test_replayed_clean_cut_reproduces_the_recorded_outcome(void)
     TEST_ASSERT_FALSE(result.choices_exhausted);
 }
 
-/* A sequence one value short of the case's needs is reported as exhausted. */
+/* A clean cut draws its phase when it is armed. An empty sequence is one value short, so arming
+ * fails as a device error and the sequence is reported as exhausted. */
 static void test_replay_reports_a_sequence_that_runs_out(void)
 {
     struct scan_replay_result result = {0};
 
-    TEST_ASSERT_NOT_EQUAL(SCAN_STATUS_INVALID_ARGUMENT,
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_DEVICE_ERROR,
                           scan_replay_case(littlefs_scan_target(), &replay_config,
                                            SCAN_FAULT_CLEAN_CUT, 30U, NULL, 0U, &result));
     TEST_ASSERT_TRUE(result.choices_exhausted);

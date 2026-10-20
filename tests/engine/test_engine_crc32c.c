@@ -18,7 +18,7 @@ static uint32_t crc_of(const uint8_t *bytes, size_t length_bytes)
     return fkv_crc32c_finish(fkv_crc32c_update(FKV_CRC32C_INITIAL, bytes, length_bytes));
 }
 
-/* The check values of the disk format decision: the standard nine-digit string, 32 zero bytes,
+/* The check values that docs/disk-format.md lists: the standard nine-digit string, 32 zero bytes,
  * 32 bytes of 0xFF, and the empty input. */
 static void test_crc32c_matches_the_standard_check_value(void)
 {

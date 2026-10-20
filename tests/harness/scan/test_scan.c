@@ -362,6 +362,7 @@ static void test_campaign_details_do_not_name_the_library(void)
         TEST_FAIL_MESSAGE("tmpfile failed");
         return;
     }
+    /* The first mount of the campaign is the recovery mount of its first cut case. */
     reset_wrapped_faults(0U, 1U);
     const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
     const bool contains_violation =
@@ -369,7 +370,7 @@ static void test_campaign_details_do_not_name_the_library(void)
     const bool names_library = stream_contains(output, "LittleFS");
     const int close_status = fclose(output);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
-    TEST_ASSERT_TRUE(summary.violation_count > 0U);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
     TEST_ASSERT_TRUE(contains_violation);
     TEST_ASSERT_FALSE(names_library);
     TEST_ASSERT_EQUAL_INT(0, close_status);

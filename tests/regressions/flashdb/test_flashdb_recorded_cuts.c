@@ -7,10 +7,9 @@
 #include <scan/target.h>
 #include <unity.h>
 
-/* Replays of two torn-program cases that the 2026-10-19 FlashDB scan recorded, for the seeds
- * 0x20261018 and 0x20261020. Each choice sequence is the complete sequence of its record. Replacing
- * its unstable choice changed the outcome or ran the replay out of choices, so this test pins the
- * recorded sequences rather than shorter ones. */
+/* Replays of two recorded FlashDB torn-program cases, for the seeds 0x20261018 and 0x20261020. Each
+ * choice sequence is the complete sequence of its record, and each holds one unstable choice: with
+ * that choice set to 0 or 1, the replay gives another outcome or runs out of choices. */
 
 static const struct scan_config seed_0x20261018_config = {
     .flash_geometry = {.sector_size_bytes = 4096U,

@@ -18,9 +18,9 @@ static uint32_t crc32c_of(const uint8_t *bytes, size_t length_bytes)
         spiffs_kv_crc32c_update(SPIFFS_KV_CRC32C_INITIAL, bytes, length_bytes));
 }
 
-/* The four check values of the record format: the standard check string, 32 zero
- * bytes, 32 bytes of 0xFF, and the empty input. */
-static void test_check_values_match_the_record_format_decision(void)
+/* The four check values of CRC32C (Castagnoli, reflected, initial value and final XOR 0xFFFFFFFF):
+ * the standard check string, 32 zero bytes, 32 bytes of 0xFF, and the empty input. */
+static void test_check_values_match_the_crc32c_definition(void)
 {
     static const uint8_t check_string[] = "123456789";
     uint8_t zeros[32] = {0U};
@@ -50,7 +50,7 @@ static void test_piecewise_update_matches_one_pass(void)
 int main(void)
 {
     UNITY_BEGIN();
-    RUN_TEST(test_check_values_match_the_record_format_decision);
+    RUN_TEST(test_check_values_match_the_crc32c_definition);
     RUN_TEST(test_piecewise_update_matches_one_pass);
     return UNITY_END();
 }
