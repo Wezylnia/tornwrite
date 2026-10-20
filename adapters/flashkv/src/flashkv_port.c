@@ -1,5 +1,8 @@
 #include <flashkv_kv/flashkv_port.h>
 
+/* The engine reads any byte range, so the device must read single bytes. */
+#define FLASHKV_PORT_READ_UNIT_BYTES 1U
+
 /* Each callback forwards to the device. The device rejects out-of-range and interrupted operations
  * with a status other than OK, which the port reports as an error. */
 
@@ -25,14 +28,16 @@ static enum fkv_port_status flashkv_port_erase(void *context, size_t sector_inde
                                                                       : FKV_PORT_ERROR;
 }
 
-bool flashkv_port_from_device(struct fsim_device *device, struct fkv_flash_port *port_out)
+enum flashkv_kv_status flashkv_port_from_device(struct fsim_device *device,
+                                                struct fkv_flash_port *port_out)
 {
     if (device == NULL || port_out == NULL) {
-        return false;
+        return FLASHKV_KV_STATUS_INVALID_ARGUMENT;
     }
     struct fsim_geometry geometry = {0U, 0U, 0U, 0U};
-    if (fsim_device_get_geometry(device, &geometry) != FSIM_STATUS_OK) {
-        return false;
+    if (fsim_device_get_geometry(device, &geometry) != FSIM_STATUS_OK ||
+        geometry.read_unit_bytes != FLASHKV_PORT_READ_UNIT_BYTES) {
+        return FLASHKV_KV_STATUS_INVALID_ARGUMENT;
     }
     *port_out = (struct fkv_flash_port){
         .context = device,
@@ -43,5 +48,5 @@ bool flashkv_port_from_device(struct fsim_device *device, struct fkv_flash_port 
         .program = flashkv_port_program,
         .erase = flashkv_port_erase,
     };
-    return true;
+    return FLASHKV_KV_STATUS_OK;
 }

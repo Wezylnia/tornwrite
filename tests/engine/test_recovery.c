@@ -124,7 +124,7 @@ static enum fkv_status open_store(struct fkv_store *store)
 {
     struct fkv_flash_port port = {0};
 
-    TEST_ASSERT_TRUE(flashkv_port_from_device(test_device, &port));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     return fkv_open(store, &port);
 }
 
@@ -531,7 +531,8 @@ static void test_open_reports_a_read_failure_and_stays_closed(void)
     image_commit(&image, 1U, 1U);
     program_sector(0U, &image);
 
-    TEST_ASSERT_TRUE(flashkv_port_from_device(test_device, &limited.inner));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK,
+                          flashkv_port_from_device(test_device, &limited.inner));
     port = limited.inner;
     port.context = &limited;
     port.read = read_up_to_limit;

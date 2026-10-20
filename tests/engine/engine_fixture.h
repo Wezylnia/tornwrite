@@ -113,7 +113,7 @@ static inline enum fkv_status fixture_open(struct fsim_device *device, struct fk
 {
     struct fkv_flash_port port = {0};
 
-    TEST_ASSERT_TRUE(flashkv_port_from_device(device, &port));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(device, &port));
     return fkv_open(store, &port);
 }
 

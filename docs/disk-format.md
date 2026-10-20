@@ -140,3 +140,6 @@ Points 2, 3, 6, 7 and 9 are the rules of the recovery chain and its read order.
   together with the sector header.
 
 With the default capacities, 4096-byte sectors are accepted and 256-byte sectors are refused.
+
+The engine reads byte ranges at any offset, without alignment to a read unit. The `flashsim` port
+(`flashkv_port_from_device`) therefore refuses a device whose read unit is not one byte.

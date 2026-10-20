@@ -18,7 +18,7 @@
 | `flashdb_kv` | `adapters/flashdb` | FlashDB key-value database in FAL mode on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, `flashdb_vendor` |
 | `flashdb_scan_target` | `adapters/flashdb` (`src/scan_target.c`) | Scan target that runs FlashDB for `scan` | `flashdb_kv`, `scan` |
 | `spiffs_kv` | `adapters/spiffs` | SPIFFS file system used as a key-value store on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, `spiffs_vendor` |
-| `flashkv_kv` | `adapters/flashkv` | Binds a flashsim device to the engine's flash port (`flashkv_port_from_device`) | `flashsim`, `flashkv` |
+| `flashkv_kv` | `adapters/flashkv` | Binds a flashsim device that reads single bytes to the engine's flash port (`flashkv_port_from_device`) | `flashsim`, `flashkv` |
 | `spiffs_scan_target` | `adapters/spiffs` (`src/scan_target.c`) | Scan target that runs SPIFFS for `scan` | `spiffs_kv`, `scan` |
 
 Each module is one CMake library target. A dependency exists only when it is listed in the

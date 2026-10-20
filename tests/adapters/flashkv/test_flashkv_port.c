@@ -36,7 +36,7 @@ static void test_port_reports_the_device_geometry(void)
     struct fkv_flash_port port = {0};
 
     create_test_device();
-    TEST_ASSERT_TRUE(flashkv_port_from_device(test_device, &port));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL_UINT(4096U, port.sector_size_bytes);
     TEST_ASSERT_EQUAL_UINT(16U, port.sector_count);
     TEST_ASSERT_EQUAL_UINT(1U, port.program_unit_bytes);
@@ -46,8 +46,27 @@ static void test_port_refuses_a_null_device(void)
 {
     struct fkv_flash_port port = {0};
 
-    TEST_ASSERT_FALSE(flashkv_port_from_device(NULL, &port));
-    TEST_ASSERT_FALSE(flashkv_port_from_device(NULL, NULL));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_INVALID_ARGUMENT,
+                          flashkv_port_from_device(NULL, &port));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_INVALID_ARGUMENT, flashkv_port_from_device(NULL, NULL));
+}
+
+/* The engine reads byte ranges at any offset, so a device that reads 16 bytes at a time is refused
+ * and the port is left unchanged. */
+static void test_port_refuses_a_device_whose_read_unit_is_not_one_byte(void)
+{
+    const struct fsim_geometry geometry = {.sector_size_bytes = 4096U,
+                                           .sector_count = 16U,
+                                           .read_unit_bytes = 16U,
+                                           .program_unit_bytes = 16U};
+    struct fkv_flash_port port = {0};
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(&geometry, &fsim_profile_generic_nor, &test_device));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_INVALID_ARGUMENT,
+                          flashkv_port_from_device(test_device, &port));
+    TEST_ASSERT_NULL(port.context);
+    TEST_ASSERT_NULL(port.read);
 }
 
 /* A program through the port lands in the device at the same address, and a read through the port
@@ -60,7 +79,7 @@ static void test_port_program_and_read_map_byte_for_byte_to_the_device(void)
     uint8_t through_port[5] = {0U};
 
     create_test_device();
-    TEST_ASSERT_TRUE(flashkv_port_from_device(test_device, &port));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL_INT(FKV_PORT_OK, port.program(port.context, 4096U * 2U + 7U, pattern, 5U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_read(test_device, 4096U * 2U + 7U, through_device, 5U));
@@ -78,7 +97,7 @@ static void test_port_erase_clears_exactly_one_sector(void)
     uint8_t byte_in_sector[1] = {0U};
 
     create_test_device();
-    TEST_ASSERT_TRUE(flashkv_port_from_device(test_device, &port));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL_INT(FKV_PORT_OK, port.program(port.context, 4096U * 3U, marker, 1U));
     TEST_ASSERT_EQUAL_INT(FKV_PORT_OK, port.program(port.context, 4096U * 4U, marker, 1U));
     TEST_ASSERT_EQUAL_INT(FKV_PORT_OK, port.erase(port.context, 3U));
@@ -96,7 +115,7 @@ static void test_port_reports_out_of_range_operations_as_errors(void)
     const uint8_t byte[1] = {0U};
 
     create_test_device();
-    TEST_ASSERT_TRUE(flashkv_port_from_device(test_device, &port));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL_INT(FKV_PORT_ERROR, port.read(port.context, 16U * 4096U, buffer, 1U));
     TEST_ASSERT_EQUAL_INT(FKV_PORT_ERROR, port.program(port.context, 16U * 4096U, byte, 1U));
     TEST_ASSERT_EQUAL_INT(FKV_PORT_ERROR, port.erase(port.context, 16U));
@@ -107,6 +126,7 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_port_reports_the_device_geometry);
     RUN_TEST(test_port_refuses_a_null_device);
+    RUN_TEST(test_port_refuses_a_device_whose_read_unit_is_not_one_byte);
     RUN_TEST(test_port_program_and_read_map_byte_for_byte_to_the_device);
     RUN_TEST(test_port_erase_clears_exactly_one_sector);
     RUN_TEST(test_port_reports_out_of_range_operations_as_errors);

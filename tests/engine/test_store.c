@@ -114,7 +114,7 @@ static void test_format_erases_every_sector_and_opens_an_empty_store(void)
     size_t length = 0U;
 
     create_test_device(16U);
-    TEST_ASSERT_TRUE(flashkv_port_from_device(test_device, &port));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(test_device, 4096U * 5U + 9U, marker, 1U));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_format(&store, &port));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
@@ -131,7 +131,7 @@ static void test_open_on_blank_flash_opens_an_empty_store(void)
     size_t length = 0U;
 
     create_test_device(16U);
-    TEST_ASSERT_TRUE(flashkv_port_from_device(test_device, &port));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));
     TEST_ASSERT_EQUAL(FKV_NOT_FOUND, fkv_get(&store, key_a, 1U, value, 1U, &length));
 }
@@ -149,7 +149,7 @@ static void test_open_of_a_valid_header_without_records_opens_empty(void)
     size_t length = 0U;
 
     create_test_device(16U);
-    TEST_ASSERT_TRUE(flashkv_port_from_device(test_device, &port));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(test_device, 0U, plain_sector_header, 16U));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));
     TEST_ASSERT_EQUAL(FKV_NOT_FOUND, fkv_get(&store, key_a, 1U, value, 1U, &length));
@@ -214,7 +214,7 @@ static void test_invalid_arguments_are_refused_before_any_write(void)
     struct fsim_stats after;
 
     create_test_device(16U);
-    TEST_ASSERT_TRUE(flashkv_port_from_device(test_device, &port));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_format(&store, &port));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &before));
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_put(&store, key_a, 0U, value, 1U));
@@ -235,7 +235,7 @@ static void format_test_store(struct fkv_store *store, size_t sector_count)
     struct fkv_flash_port port = {0};
 
     create_test_device(sector_count);
-    TEST_ASSERT_TRUE(flashkv_port_from_device(test_device, &port));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_format(store, &port));
 }
 
@@ -435,7 +435,7 @@ static void test_port_error_during_a_write_closes_the_store(void)
     size_t length = 0U;
 
     create_test_device(16U);
-    TEST_ASSERT_TRUE(flashkv_port_from_device(test_device, &port));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_format(&store, &port));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(decisions, 1U, &driver));
@@ -481,7 +481,7 @@ static void test_port_error_on_a_sector_header_closes_the_store(void)
     size_t length = 0U;
 
     create_test_device(16U);
-    TEST_ASSERT_TRUE(flashkv_port_from_device(test_device, &port));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_format(&store, &port));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(decisions, 1U, &driver));

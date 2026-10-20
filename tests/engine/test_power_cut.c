@@ -100,7 +100,7 @@ static void expect_format_cut_leaves_old_state_or_empty(uint64_t cut_index, uint
                           fsim_device_arm_clean_cut(test_device, cut_index, choices));
     choice_driver_destroy(choices);
 
-    TEST_ASSERT_TRUE(flashkv_port_from_device(test_device, &port));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fkv_format(&store, &port));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(test_device));
     TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
@@ -120,7 +120,7 @@ static void test_format_cut_at_each_erase_leaves_the_old_state_or_the_empty_stor
     program_chain_with_low_index_successor(test_device);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_device_set_operation_observer(test_device, log_erases, &log));
-    TEST_ASSERT_TRUE(flashkv_port_from_device(test_device, &port));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_format(&store, &port));
     TEST_ASSERT_EQUAL(FIXTURE_SECTOR_COUNT, log.count);
     fsim_device_destroy(test_device);
@@ -199,7 +199,7 @@ static void populate_store(struct fsim_device *device, struct fkv_store *store)
 {
     struct fkv_flash_port port = {0};
 
-    TEST_ASSERT_TRUE(flashkv_port_from_device(device, &port));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(device, &port));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_format(store, &port));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(store, key_k, sizeof(key_k), value_abc, sizeof(value_abc)));
 }
@@ -398,7 +398,7 @@ static void test_torn_erase_of_a_fresh_sector_keeps_the_old_header_readable(void
     uint64_t base = 0U;
 
     test_device = fixture_create_device();
-    TEST_ASSERT_TRUE(flashkv_port_from_device(test_device, &port));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_format(&store, &port));
     image_begin(&image, 2U, true);
     image_put(&image, 2U, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
