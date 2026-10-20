@@ -50,16 +50,21 @@ supports only the layout above. The campaign for the common geometry is run with
 
 ## Known candidate
 
-With the seed `0x20261018`, one torn program during an update of an existing key leaves the recovered
-store without the key, and the update was never acknowledged. The replay sequence that reproduces it is
-recorded in `tests/regressions/flashdb/test_flashdb_unstable_status.c`. That file characterizes the
-observed outcome. The root cause in the library is not established yet, so the outcome is a candidate
-and not a confirmed library defect.
+With the seeds `0x20261018` and `0x20261020`, one torn program during an update of an existing key leaves
+a recovered value that matches neither the old nor the new complete state (`cut_partial_value`). The
+update was never acknowledged. The recorded choice sequences replay to that outcome with `replay_scan`,
+and `tests/regressions/flashdb/test_flashdb_recorded_cuts.c` pins them. In both records one choice is
+unstable; replacing it with 0 or 1 changes the outcome or runs the replay out of choices.
+
+An earlier characterization ran the update, cut it, and then called the store's `reopen`; it observed
+the key missing after recovery. The scan recovers with a cold restart and does not call `reopen`. The
+two observations are not yet explained, and the difference is open.
 
 The library's update path first marks the old record as pre-deleted, then writes the new record, then
-completes the deletion (`set_kv` in `third_party/flashdb/src/fdb_kvdb.c`). The candidate needs an
-unstable status bit written by the interrupted program. The fault model allows that outcome, and the
-sources cited in `docs/fault-model.md` describe such bits.
+completes the deletion (`set_kv` in `third_party/flashdb/src/fdb_kvdb.c`). The fault model allows an
+unstable value in the interrupted program, and the sources cited in `docs/fault-model.md` describe such
+bits. The root cause in the library is not established yet, so the outcome is a candidate and not a
+confirmed library defect.
 
 ## Tests
 
@@ -68,4 +73,5 @@ sources cited in `docs/fault-model.md` describe such bits.
   reference model after every step.
 - `tests/adapters/flashdb/test_flashdb_scan.c`: the target name and layout, and the campaign for the
   seed 0x20261018, which must report only the candidate.
-- `tests/regressions/flashdb/test_flashdb_unstable_status.c`: the candidate sequence.
+- `tests/regressions/flashdb/test_flashdb_recorded_cuts.c`: the two recorded torn-program sequences,
+  replayed with `scan_replay_case`, with the rule and details of the recorded outcome.

@@ -39,9 +39,9 @@ flash_durability_add_test(flashdb.kv
 flash_durability_add_test(flashdb.scan
     SOURCE adapters/flashdb/test_flashdb_scan.c
     LIBRARIES flashdb_scan_target)
-flash_durability_add_test(regressions.flashdb.unstable_status
-    SOURCE regressions/flashdb/test_flashdb_unstable_status.c
-    LIBRARIES flashdb_kv workload choice flashsim)
+flash_durability_add_test(regressions.flashdb.recorded_cuts
+    SOURCE regressions/flashdb/test_flashdb_recorded_cuts.c
+    LIBRARIES scan flashdb_scan_target)
 flash_durability_add_test(spiffs.crc32c
     SOURCE adapters/spiffs/test_crc32c.c LIBRARIES spiffs_kv)
 flash_durability_add_test(spiffs.kv
