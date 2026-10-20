@@ -66,8 +66,8 @@ size_t fkv_record_extent_bytes(const uint8_t *header_bytes);
  * record's lengths. key must point to key_length bytes and value to value_length bytes, unless the
  * length is zero. Returns FKV_INVALID_ARGUMENT, writing nothing, when the lengths are not valid
  * for the type. */
-enum fkv_status fkv_record_encode(const struct fkv_record *record,
-                                  uint8_t *bytes) FKV_WARN_UNUSED_RESULT;
+FKV_WARN_UNUSED_RESULT enum fkv_status fkv_record_encode(const struct fkv_record *record,
+                                                         uint8_t *bytes);
 
 /* Classifies the slot at bytes as empty, valid or torn. available_bytes is the distance from bytes
  * to the end of the sector and is at least 1. A valid record fills record_out, and its key and

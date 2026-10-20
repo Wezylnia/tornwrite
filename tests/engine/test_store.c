@@ -165,6 +165,12 @@ static void test_store_that_was_never_opened_refuses_every_call(void)
     TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_get(&store, key_a, 1U, value, 1U, &length));
     TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_put(&store, key_a, 1U, value, 1U));
     TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_delete(&store, key_a, 1U));
+    TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_transaction_begin(&store));
+    TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_transaction_put(&store, key_a, 1U, value, 1U));
+    TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_transaction_delete(&store, key_a, 1U));
+    TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_transaction_commit(&store));
+    TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_transaction_abort(&store));
+    TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_close(&store));
 }
 
 static void test_geometry_outside_the_engine_limits_is_refused(void)

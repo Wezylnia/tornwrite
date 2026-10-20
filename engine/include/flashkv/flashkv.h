@@ -9,6 +9,10 @@
 #include "flashkv/flash_port.h"
 #include "flashkv/status.h"
 
+/* Every call below except fkv_format and fkv_open returns NOT_OPEN on a store that is not open. A
+ * port call that fails while the engine writes returns FLASH_ERROR and closes the store, so later
+ * calls return NOT_OPEN until the store is opened again. */
+
 /* A live key and its value, held in RAM. The store keeps its entries sorted by key bytes. */
 struct fkv_entry {
     uint8_t key_length;
@@ -95,9 +99,9 @@ FKV_WARN_UNUSED_RESULT enum fkv_status
 fkv_transaction_delete(struct fkv_store *store, const uint8_t *key, size_t key_length);
 
 /* Writes the queued operations as one transaction and applies them to RAM in order. Returns
- * CAPACITY, writing nothing, when an operation would take the store above FKV_MAX_KEYS keys. When
- * the write fails the transaction stays open, so the caller may abort it. An empty transaction
- * writes nothing. */
+ * CAPACITY, writing nothing, when an operation would take the store above FKV_MAX_KEYS keys, and
+ * NO_SPACE when no sector is free; in both cases the transaction stays open, so the caller may
+ * abort it. An empty transaction writes nothing. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_transaction_commit(struct fkv_store *store);
 
 /* Discards the queued operations and closes the transaction. */

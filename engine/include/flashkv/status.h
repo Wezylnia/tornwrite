@@ -4,7 +4,11 @@
 /* Result of an engine operation that can fail. FKV_OK is zero; every failure is negative. Callers
  * check the result of every function that returns it. */
 
+#if defined(__GNUC__) || defined(__clang__)
 #define FKV_WARN_UNUSED_RESULT __attribute__((warn_unused_result))
+#else
+#define FKV_WARN_UNUSED_RESULT
+#endif
 
 enum fkv_status {
     FKV_OK = 0,
