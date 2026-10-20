@@ -539,6 +539,23 @@ static void test_open_reports_a_read_failure_and_stays_closed(void)
                       fkv_get(&store, key_k, sizeof(key_k), value, sizeof(value), &length));
 }
 
+/* With no acknowledged snapshot the store opens empty: a sector without a snapshot is no base for
+ * the transactions after it. */
+static void test_open_without_an_acknowledged_snapshot_opens_empty(void)
+{
+    struct sector_image image;
+    struct fkv_store store;
+
+    create_test_device();
+    image_begin(&image, 1U, false);
+    image_put(&image, 1U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+    image_commit(&image, 1U, 1U);
+    program_sector(0U, &image);
+
+    TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
+    expect_absent(&store, key_j, sizeof(key_j));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -559,5 +576,6 @@ int main(void)
     RUN_TEST(test_open_refuses_a_transaction_with_more_records_than_it_can_hold);
     RUN_TEST(test_open_refuses_recovered_state_beyond_the_key_limit);
     RUN_TEST(test_open_reports_a_read_failure_and_stays_closed);
+    RUN_TEST(test_open_without_an_acknowledged_snapshot_opens_empty);
     return UNITY_END();
 }

@@ -38,6 +38,20 @@ struct sector_scan {
     bool accepted;
 };
 
+/* What a read of one sector reports. accepted is set for a candidate whose first transaction is
+ * acknowledged. ended_torn is set when the sector stops at a torn record. */
+struct sector_outcome {
+    bool accepted;
+    bool ended_torn;
+};
+
+/* The starting sector of the live chain, as found by the search from the newest snapshot. */
+struct chain_start {
+    size_t position;
+    bool found;
+    bool ended_torn;
+};
+
 static enum fkv_status read_flash(const struct fkv_store *store, size_t address_bytes,
                                   uint8_t *buffer, size_t length_bytes)
 {
@@ -222,9 +236,9 @@ static enum fkv_status read_record(struct scan_context *context, struct sector_s
 }
 
 /* Reads the records of a sector in order, up to its first empty slot, its end, or its first torn
- * record. A candidate reports in accepted_out whether its first transaction is acknowledged. */
+ * record. A candidate reports in outcome whether its first transaction is acknowledged. */
 static enum fkv_status scan_sector(struct scan_context *context, size_t sector, bool candidate,
-                                   bool *accepted_out)
+                                   struct sector_outcome *outcome)
 {
     const struct fkv_flash_port *port = &context->store->port;
     struct sector_scan scan = {.apply = !candidate, .undecided = candidate, .accepted = false};
@@ -232,6 +246,7 @@ static enum fkv_status scan_sector(struct scan_context *context, size_t sector, 
     uint8_t slot[FKV_MAX_RECORD_BYTES];
     enum fkv_status status = FKV_OK;
 
+    outcome->ended_torn = false;
     while (status == FKV_OK && offset < port->sector_size_bytes) {
         struct fkv_record record = {0};
         enum fkv_slot_class slot_class = FKV_SLOT_EMPTY;
@@ -239,70 +254,82 @@ static enum fkv_status scan_sector(struct scan_context *context, size_t sector, 
 
         status = read_slot(context->store, address, port->sector_size_bytes - offset, slot,
                            &slot_class, &record);
-        if (status != FKV_OK || slot_class != FKV_SLOT_VALID) {
+        if (status != FKV_OK) {
+            break;
+        }
+        if (slot_class != FKV_SLOT_VALID) {
+            outcome->ended_torn = slot_class == FKV_SLOT_TORN;
             break;
         }
         offset += fkv_round_up(fkv_record_size_bytes(record.key_length, record.value_length),
                                port->program_unit_bytes);
         status = read_record(context, &scan, &record);
     }
-    if (candidate) {
-        *accepted_out = scan.accepted;
-    }
+    outcome->accepted = scan.accepted;
     return status;
 }
 
-/* Scans the snapshot sectors from the newest to the oldest. Stores in position_out the position in
- * order of the first one whose snapshot is acknowledged, or the valid count when none is. */
-static enum fkv_status find_start(struct scan_context *context, size_t *position_out)
+/* Searches the snapshot sectors from the newest to the oldest. The first one whose snapshot is
+ * acknowledged is the starting sector; its records are applied as they are read. */
+static enum fkv_status find_start(struct scan_context *context, struct chain_start *start_out)
 {
-    *position_out = context->valid_count;
+    start_out->found = false;
+    start_out->position = 0U;
+    start_out->ended_torn = false;
     for (size_t position = context->valid_count; position > 0U; --position) {
         size_t sector = context->order[position - 1U];
-        bool accepted = false;
+        struct sector_outcome outcome = {false, false};
         enum fkv_status status = FKV_OK;
 
         if (!context->headers[sector].snapshot) {
             continue;
         }
-        status = scan_sector(context, sector, true, &accepted);
+        status = scan_sector(context, sector, true, &outcome);
         if (status != FKV_OK) {
             return status;
         }
-        if (accepted) {
-            *position_out = position - 1U;
+        if (outcome.accepted) {
+            start_out->found = true;
+            start_out->position = position - 1U;
+            start_out->ended_torn = outcome.ended_torn;
             return FKV_OK;
         }
     }
     return FKV_OK;
 }
 
+/* Joins the valid non-snapshot sectors after the starting sector, and applies them. */
+static enum fkv_status join_chain(struct scan_context *context, const struct chain_start *start)
+{
+    enum fkv_status status = FKV_OK;
+
+    context->store->sector_in_chain[context->order[start->position]] = true;
+    for (size_t position = start->position + 1U;
+         position < context->valid_count && status == FKV_OK; ++position) {
+        size_t sector = context->order[position];
+        struct sector_outcome outcome = {false, false};
+
+        if (!context->headers[sector].snapshot) {
+            context->store->sector_in_chain[sector] = true;
+            status = scan_sector(context, sector, false, &outcome);
+        }
+    }
+    return status;
+}
+
 enum fkv_status recovery_run(struct fkv_store *store)
 {
     struct scan_context context = {.store = store};
-    size_t start_position = 0U;
+    struct chain_start start = {0U, false, false};
     enum fkv_status status = classify_sectors(&context);
 
     if (status != FKV_OK || context.valid_count == 0U) {
         return status;
     }
     store->next_sequence = context.headers[context.order[context.valid_count - 1U]].sequence + 1U;
-    status = find_start(&context, &start_position);
-    if (status != FKV_OK) {
-        return status;
-    }
-    if (start_position == context.valid_count) {
-        start_position = 0U;
-    }
-    store->sector_in_chain[context.order[start_position]] = true;
-    for (size_t position = start_position; position < context.valid_count && status == FKV_OK;
-         ++position) {
-        size_t sector = context.order[position];
-
-        if (!context.headers[sector].snapshot) {
-            store->sector_in_chain[sector] = true;
-            status = scan_sector(&context, sector, false, NULL);
-        }
+    status = find_start(&context, &start);
+    if (status == FKV_OK && start.found) {
+        status = join_chain(&context, &start);
     }
     if (status == FKV_OK) {
         store->next_transaction = context.largest_transaction + 1U;
