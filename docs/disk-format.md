@@ -60,7 +60,8 @@ Record types:
 | COMMIT | `0x03` | 0 | 4 | number of PUT and DELETE records of the transaction in this sector (u32) |
 | SEAL | `0x04` | 0 | 0 | none; the transaction number is that of the last committed transaction |
 
-A slot whose first 12 bytes are `0xFF` is **empty**: the clean end of the log.
+A slot whose first 12 bytes are `0xFF` is **empty**: the clean end of the log. A slot with fewer than
+12 bytes left in the sector is empty when all of those bytes are `0xFF`, and torn otherwise.
 
 A record is **valid** when all of these hold: its type is defined; its lengths are within the limits
 of its type; it fits in the sector; its CRC matches. Any other record is **torn**: the unclean end of

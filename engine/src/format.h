@@ -2,20 +2,42 @@
 #define FLASHKV_SRC_FORMAT_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
-/* Disk format v1 (docs/disk-format.md): the sector header and the classification of the bytes that
- * stand for a sector header on flash. Every multi-byte field is little-endian. */
+#include "flashkv/status.h"
+
+/* Disk format v1 (docs/disk-format.md): the sector header, the record header, and the
+ * classification of the bytes read from flash. Every multi-byte field is little-endian. */
 
 #define FKV_SECTOR_HEADER_BYTES  16U
+#define FKV_RECORD_HEADER_BYTES  12U
 #define FKV_FORMAT_VERSION       1U
 #define FKV_SECTOR_FLAG_SNAPSHOT 0x01U
 
 enum fkv_sector_class { FKV_SECTOR_ERASED, FKV_SECTOR_VALID, FKV_SECTOR_GARBAGE };
 
+enum fkv_record_type {
+    FKV_RECORD_PUT = 0x01,
+    FKV_RECORD_DELETE = 0x02,
+    FKV_RECORD_COMMIT = 0x03,
+    FKV_RECORD_SEAL = 0x04
+};
+
+enum fkv_slot_class { FKV_SLOT_EMPTY, FKV_SLOT_VALID, FKV_SLOT_TORN };
+
 struct fkv_sector_header {
     uint32_t sequence;
     bool snapshot;
+};
+
+struct fkv_record {
+    uint8_t type;
+    uint32_t transaction;
+    uint8_t key_length;
+    uint16_t value_length;
+    const uint8_t *key;
+    const uint8_t *value;
 };
 
 /* Writes the FKV_SECTOR_HEADER_BYTES header bytes of a sector, CRC included. bytes must point to
@@ -27,5 +49,28 @@ void fkv_sector_header_encode(const struct fkv_sector_header *header, uint8_t *b
  * not be NULL. */
 enum fkv_sector_class fkv_sector_header_parse(const uint8_t *bytes,
                                               struct fkv_sector_header *header_out);
+
+/* Returns true when type, one of the FKV_RECORD_* codes, may have these key and value lengths. A
+ * code that is not defined yields false. */
+bool fkv_record_lengths_are_valid(uint8_t type, uint8_t key_length, uint16_t value_length);
+
+/* Returns the size of a record with these lengths, before padding to a program unit. */
+size_t fkv_record_size_bytes(uint8_t key_length, uint16_t value_length);
+
+/* Writes the record, CRC included, to bytes. bytes must hold fkv_record_size_bytes bytes for the
+ * record's lengths. key must point to key_length bytes and value to value_length bytes, unless the
+ * length is zero. Returns FKV_INVALID_ARGUMENT, writing nothing, when the lengths are not valid
+ * for the type. */
+enum fkv_status fkv_record_encode(const struct fkv_record *record,
+                                  uint8_t *bytes) FKV_WARN_UNUSED_RESULT;
+
+/* Classifies the slot at bytes as empty, valid or torn. available_bytes is the distance from bytes
+ * to the end of the sector and is at least 1. A valid record fills record_out, and its key and
+ * value point into bytes. */
+enum fkv_slot_class fkv_record_parse(const uint8_t *bytes, size_t available_bytes,
+                                     struct fkv_record *record_out);
+
+/* Returns size_bytes rounded up to a multiple of unit_bytes, which must not be zero. */
+size_t fkv_round_up(size_t size_bytes, size_t unit_bytes);
 
 #endif

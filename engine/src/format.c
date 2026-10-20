@@ -5,6 +5,7 @@
 
 #include "codec.h"
 #include "crc32c.h"
+#include "flashkv/config.h"
 
 /* ASCII "FKV1" at the start of every valid sector header. */
 static const uint8_t sector_magic[4] = {0x46U, 0x4BU, 0x56U, 0x31U};
@@ -17,6 +18,15 @@ enum {
     FKV_SECTOR_PADDING_BYTES = 2,
     FKV_SECTOR_SEQUENCE_OFFSET = 8,
     FKV_SECTOR_CRC_OFFSET = 12
+};
+
+enum {
+    FKV_RECORD_TYPE_OFFSET = 0,
+    FKV_RECORD_KEY_LENGTH_OFFSET = 1,
+    FKV_RECORD_VALUE_LENGTH_OFFSET = 2,
+    FKV_RECORD_TRANSACTION_OFFSET = 4,
+    FKV_RECORD_CRC_OFFSET = 8,
+    FKV_COMMIT_VALUE_BYTES = 4
 };
 
 /* The CRC covers every header byte before the CRC field. */
@@ -66,4 +76,117 @@ enum fkv_sector_class fkv_sector_header_parse(const uint8_t *bytes,
     header_out->sequence = fkv_load_u32(bytes + FKV_SECTOR_SEQUENCE_OFFSET);
     header_out->snapshot = (bytes[FKV_SECTOR_FLAGS_OFFSET] & FKV_SECTOR_FLAG_SNAPSHOT) != 0U;
     return FKV_SECTOR_VALID;
+}
+
+bool fkv_record_lengths_are_valid(uint8_t type, uint8_t key_length, uint16_t value_length)
+{
+    switch (type) {
+    case FKV_RECORD_PUT:
+        return key_length >= 1U && key_length <= FKV_MAX_KEY_BYTES &&
+               value_length <= FKV_MAX_VALUE_BYTES;
+    case FKV_RECORD_DELETE:
+        return key_length >= 1U && key_length <= FKV_MAX_KEY_BYTES && value_length == 0U;
+    case FKV_RECORD_COMMIT:
+        return key_length == 0U && value_length == FKV_COMMIT_VALUE_BYTES;
+    case FKV_RECORD_SEAL:
+        return key_length == 0U && value_length == 0U;
+    default:
+        return false;
+    }
+}
+
+size_t fkv_record_size_bytes(uint8_t key_length, uint16_t value_length)
+{
+    return (size_t)FKV_RECORD_HEADER_BYTES + (size_t)key_length + (size_t)value_length;
+}
+
+/* The CRC covers the first FKV_RECORD_CRC_OFFSET header bytes and the payload that follows the
+ * header. */
+static uint32_t record_checksum(const uint8_t *bytes, size_t payload_bytes)
+{
+    uint32_t running = fkv_crc32c_update(FKV_CRC32C_INITIAL, bytes, FKV_RECORD_CRC_OFFSET);
+
+    running = fkv_crc32c_update(running, bytes + FKV_RECORD_HEADER_BYTES, payload_bytes);
+    return fkv_crc32c_finish(running);
+}
+
+enum fkv_status fkv_record_encode(const struct fkv_record *record, uint8_t *bytes)
+{
+    size_t payload_bytes = (size_t)record->key_length + (size_t)record->value_length;
+
+    if (!fkv_record_lengths_are_valid(record->type, record->key_length, record->value_length)) {
+        return FKV_INVALID_ARGUMENT;
+    }
+    bytes[FKV_RECORD_TYPE_OFFSET] = record->type;
+    bytes[FKV_RECORD_KEY_LENGTH_OFFSET] = record->key_length;
+    fkv_store_u16(bytes + FKV_RECORD_VALUE_LENGTH_OFFSET, record->value_length);
+    fkv_store_u32(bytes + FKV_RECORD_TRANSACTION_OFFSET, record->transaction);
+    if (record->key_length > 0U) {
+        memcpy(bytes + FKV_RECORD_HEADER_BYTES, record->key, record->key_length);
+    }
+    if (record->value_length > 0U) {
+        memcpy(bytes + FKV_RECORD_HEADER_BYTES + record->key_length, record->value,
+               record->value_length);
+    }
+    fkv_store_u32(bytes + FKV_RECORD_CRC_OFFSET, record_checksum(bytes, payload_bytes));
+    return FKV_OK;
+}
+
+/* A slot is empty when every byte it has, up to the header size, is erased. A slot shorter than a
+ * header is therefore empty only when its bytes are erased, which is the clean end of a sector. */
+static bool slot_is_erased(const uint8_t *bytes, size_t available_bytes)
+{
+    size_t checked_bytes =
+        available_bytes < FKV_RECORD_HEADER_BYTES ? available_bytes : FKV_RECORD_HEADER_BYTES;
+
+    for (size_t index = 0U; index < checked_bytes; ++index) {
+        if (bytes[index] != 0xFFU) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Checks the record at bytes in the order that keeps every read inside the available bytes: the
+ * type and lengths first, then the fit in the sector, then the CRC over the payload. */
+static bool record_is_valid(const uint8_t *bytes, size_t available_bytes)
+{
+    uint8_t type = bytes[FKV_RECORD_TYPE_OFFSET];
+    uint8_t key_length = bytes[FKV_RECORD_KEY_LENGTH_OFFSET];
+    uint16_t value_length = fkv_load_u16(bytes + FKV_RECORD_VALUE_LENGTH_OFFSET);
+    size_t payload_bytes = (size_t)key_length + (size_t)value_length;
+
+    return fkv_record_lengths_are_valid(type, key_length, value_length) &&
+           FKV_RECORD_HEADER_BYTES + payload_bytes <= available_bytes &&
+           fkv_load_u32(bytes + FKV_RECORD_CRC_OFFSET) == record_checksum(bytes, payload_bytes);
+}
+
+static void record_fill(const uint8_t *bytes, struct fkv_record *record_out)
+{
+    record_out->type = bytes[FKV_RECORD_TYPE_OFFSET];
+    record_out->transaction = fkv_load_u32(bytes + FKV_RECORD_TRANSACTION_OFFSET);
+    record_out->key_length = bytes[FKV_RECORD_KEY_LENGTH_OFFSET];
+    record_out->value_length = fkv_load_u16(bytes + FKV_RECORD_VALUE_LENGTH_OFFSET);
+    record_out->key = bytes + FKV_RECORD_HEADER_BYTES;
+    record_out->value = record_out->key + record_out->key_length;
+}
+
+enum fkv_slot_class fkv_record_parse(const uint8_t *bytes, size_t available_bytes,
+                                     struct fkv_record *record_out)
+{
+    if (slot_is_erased(bytes, available_bytes)) {
+        return FKV_SLOT_EMPTY;
+    }
+    if (available_bytes < FKV_RECORD_HEADER_BYTES || !record_is_valid(bytes, available_bytes)) {
+        return FKV_SLOT_TORN;
+    }
+    record_fill(bytes, record_out);
+    return FKV_SLOT_VALID;
+}
+
+size_t fkv_round_up(size_t size_bytes, size_t unit_bytes)
+{
+    size_t remainder = size_bytes % unit_bytes;
+
+    return remainder == 0U ? size_bytes : size_bytes + (unit_bytes - remainder);
 }
