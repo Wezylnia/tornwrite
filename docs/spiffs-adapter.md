@@ -84,7 +84,8 @@ not report on it.
 
 - `tests/adapters/spiffs/test_crc32c.c`: the check values of CRC32C and piecewise updates.
 - `tests/adapters/spiffs/test_spiffs_kv.c`: round trips, reopen, deletes, mounting an existing image,
-  mounting an unformatted device, geometry and key limits, the single-adapter rule, the exact bytes of
+  mounting an unformatted device, two adapters on two devices at the same time, geometry and key
+  limits, the exact bytes of
   a first record, a corrupt newer slot falling back to the older value, the power cut during a
   replacement, the value length limit, the generation limit, and 10,000 seeded operations compared
   with the reference model after every step.

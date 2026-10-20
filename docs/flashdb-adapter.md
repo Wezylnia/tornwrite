@@ -50,36 +50,36 @@ supports only the layout above. The campaign for the common geometry is run with
 
 ## Known candidate
 
-With the seeds `0x20261018` and `0x20261020`, one torn program during an update of an existing key leaves
-a recovered store that matches neither complete state (`cut_partial_value`). The update was never
-acknowledged. The recorded choice sequences replay to that outcome with `replay_scan`, and
+With the seeds `0x20261018` and `0x20261020`, one torn program during an update of an existing key
+leaves a recovered store that matches neither complete state (`cut_partial_value`). The update was
+never acknowledged. The recorded choice sequences replay to that outcome with `replay_scan`, and
 `tests/regressions/flashdb/test_flashdb_recorded_cuts.c` pins them. In both records one choice is
 unstable; replacing it with 0 or 1 changes the outcome or runs the replay out of choices.
 
 The mechanism is in the recovery reads. The cut draws its choices, then the recovery mount reads the
-status bits of the records, and each read of an unstable bit draws a fresh value. For the cut image of
-seed `0x20261018`, the first three mount draws decide the outcome: `0,0,0` and `1,1,1` keep the old
-value, and `0,1,1` hides the key. The draws of a later `get` did not change the outcome in the cases
-tried. `tests/regressions/flashdb/test_flashdb_recovery_draws.c` pins these outcomes, with draw lists
-that the reads never exhaust. The earlier characterization that observed a missing key through `reopen`
-is one of these outcomes, not a different path: `reopen` and the cold restart perform the same device
-operations. The decision is made during the mount; the functions on that path that read the statuses are
-`_fdb_kv_load` and `read_kv` in `third_party/flashdb/src/fdb_kvdb.c`. The exact decision point is not
-located yet.
+status bits of the records, and each read of an unstable bit draws a fresh value. For the cut image
+of seed `0x20261018`, the first three mount draws decide the outcome: `0,0,0` and `1,1,1` keep the
+old value, and `0,1,1` hides the key. The draws of a later `get` did not change the outcome in the
+cases tried. `tests/regressions/flashdb/test_flashdb_recovery_draws.c` pins these outcomes, with
+draw lists that the reads never exhaust. A missing key observed through `reopen` is one of these
+outcomes, not a different path: `reopen` and the cold restart perform the same device operations.
+The decision is made during the mount; the functions on that path that read the statuses are
+`_fdb_kv_load` and `read_kv` in `third_party/flashdb/src/fdb_kvdb.c`. The exact decision point is
+not located.
 
-The library's update path first marks the old record as pre-deleted, then writes the new record, then
-completes the deletion (`set_kv` in `third_party/flashdb/src/fdb_kvdb.c`). The fault model allows an
-unstable value in the interrupted program, and the sources cited in `docs/fault-model.md` describe such
-bits. The root cause in the library is not located to a function yet, so the outcome is a candidate and
-not a confirmed library defect.
+The library's update path first marks the old record as pre-deleted, then writes the new record,
+then completes the deletion (`set_kv` in `third_party/flashdb/src/fdb_kvdb.c`). The fault model
+allows an unstable value in the interrupted program, and the sources cited in `docs/fault-model.md`
+describe such bits. The root cause in the library is not located to a function, so the outcome is a
+candidate and not a confirmed library defect.
 
-A separate finding is latent. `read_kv` in `third_party/flashdb/src/fdb_kvdb.c` ignores the result of
-its header read and then decodes the status table from that header. When the read fails, the status table
-is uninitialized. MemorySanitizer reports the use in `_fdb_get_status` (`third_party/flashdb/src/fdb_utils.c`)
-through `read_kv` at line 357. The scanner's torn-program cases draw from random choices that never run out, and a
-clean cut leaves no unstable bits to draw from, so the campaign does not reach a failed read; a replay
-whose draws run out does. The finding is a candidate for
-the library's read-error handling and is not classified yet.
+A separate finding is latent. `read_kv` in `third_party/flashdb/src/fdb_kvdb.c` ignores the result
+of its header read and then decodes the status table from that header. When the read fails, the
+status table is uninitialized. MemorySanitizer reports the use in `_fdb_get_status`
+(`third_party/flashdb/src/fdb_utils.c`) through `read_kv` at line 357. The scanner's torn-program
+cases draw from random choices that never run out, and a clean cut leaves no unstable bits to draw
+from, so the campaign does not reach a failed read; a replay whose draws run out does. The finding
+is a candidate for the library's read-error handling and is not classified.
 
 ## Tests
 
