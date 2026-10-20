@@ -74,7 +74,7 @@ static enum fkv_status allocate_sector(struct fkv_store *store, bool snapshot)
     struct fkv_sector_header header = {store->next_sequence, snapshot};
     enum fkv_status status;
 
-    if (sector == store->port.sector_count) {
+    if (sector == store->port.sector_count || store->next_sequence == FKV_NUMBER_EXHAUSTED) {
         return FKV_NO_SPACE;
     }
     status = store_log_erase_sector(store, sector);
@@ -88,7 +88,7 @@ static enum fkv_status allocate_sector(struct fkv_store *store, bool snapshot)
     if (status != FKV_OK) {
         return status;
     }
-    store->next_sequence += 1U;
+    store->next_sequence = fkv_next_number(store->next_sequence);
     store->active_sector = sector;
     store->active_offset_bytes = header_slot_bytes(store);
     return FKV_OK;
@@ -158,10 +158,22 @@ static enum fkv_status write_snapshot(struct fkv_store *store)
     if (status == FKV_OK) {
         memset(store->sector_in_chain, 0, sizeof(store->sector_in_chain));
         store->sector_in_chain[store->active_sector] = true;
-        store->next_transaction = transaction + 1U;
+        store->next_transaction = fkv_next_number(transaction);
         store->session_started = true;
     }
     return status;
+}
+
+/* A transaction takes one transaction number. The first write of a session also numbers the
+ * snapshot that starts it. */
+#define FKV_TRANSACTION_NUMBERS 1U
+#define FKV_FIRST_WRITE_NUMBERS 2U
+
+/* Returns true when the transaction counter still holds count numbers. */
+static bool transaction_numbers_remain(const struct fkv_store *store, uint32_t count)
+{
+    return store->next_transaction != FKV_NUMBER_EXHAUSTED &&
+           UINT32_MAX - store->next_transaction >= count - 1U;
 }
 
 static size_t transaction_bytes(const struct fkv_store *store, const struct fkv_record *operations,
@@ -182,6 +194,10 @@ enum fkv_status store_log_write_transaction(struct fkv_store *store,
     uint32_t transaction;
     enum fkv_status status = FKV_OK;
 
+    if (!transaction_numbers_remain(store, store->session_started ? FKV_TRANSACTION_NUMBERS
+                                                                  : FKV_FIRST_WRITE_NUMBERS)) {
+        return FKV_NO_SPACE;
+    }
     if (!store->session_started) {
         status = write_snapshot(store);
     }
@@ -203,14 +219,22 @@ enum fkv_status store_log_write_transaction(struct fkv_store *store,
         status = append_commit(store, transaction, operation_count);
     }
     if (status == FKV_OK) {
-        store->next_transaction = transaction + 1U;
+        store->next_transaction = fkv_next_number(transaction);
     }
     return status;
 }
 
+/* Returns the number of the last committed transaction: UINT32_MAX when the counter is
+ * exhausted. */
+static uint32_t last_transaction(const struct fkv_store *store)
+{
+    return store->next_transaction == FKV_NUMBER_EXHAUSTED ? UINT32_MAX
+                                                           : store->next_transaction - 1U;
+}
+
 enum fkv_status store_log_write_seal(struct fkv_store *store)
 {
-    struct fkv_record seal = {.type = FKV_RECORD_SEAL, .transaction = store->next_transaction - 1U};
+    struct fkv_record seal = {.type = FKV_RECORD_SEAL, .transaction = last_transaction(store)};
     enum fkv_status status = FKV_OK;
 
     if (record_slot_bytes(store, &seal) >

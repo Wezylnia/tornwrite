@@ -51,8 +51,8 @@ static void reset_state(struct fkv_store *store)
     store->active_sector = 0U;
     store->active_offset_bytes = store->port.sector_size_bytes;
     store->session_started = false;
-    store->next_sequence = 1U;
-    store->next_transaction = 1U;
+    store->next_sequence = FKV_FIRST_NUMBER;
+    store->next_transaction = FKV_FIRST_NUMBER;
     store->last_record_is_seal = false;
     store->transaction_open = false;
     store->operation_count = 0U;

@@ -393,6 +393,35 @@ static void test_record_longer_than_the_bytes_left_in_the_sector_is_torn(void)
                       fkv_record_parse(put_record_abc, sizeof(put_record_abc), &record));
 }
 
+/* Sequence numbers start at 1, so a header with sequence 0 is garbage even with a matching CRC. */
+static void test_header_with_sequence_zero_is_garbage(void)
+{
+    expect_garbage_with_byte(8U, 0x00U);
+}
+
+/* Transaction numbers start at 1, so a record with transaction 0 is torn even with a matching CRC.
+ */
+static void test_record_with_transaction_zero_is_torn(void)
+{
+    uint8_t bytes[FKV_RECORD_HEADER_BYTES + 1U];
+    struct fkv_record record;
+
+    craft_record(bytes, FKV_RECORD_PUT, 1U, 0U, 0U, key_k);
+    TEST_ASSERT_EQUAL(FKV_SLOT_TORN, fkv_record_parse(bytes, sizeof(bytes), &record));
+    craft_record(bytes, FKV_RECORD_PUT, 1U, 0U, 1U, key_k);
+    TEST_ASSERT_EQUAL(FKV_SLOT_VALID, fkv_record_parse(bytes, sizeof(bytes), &record));
+}
+
+/* The number after the largest is the exhausted marker, 0; every other number is followed by the
+ * next one. */
+static void test_next_number_stops_at_the_largest_number(void)
+{
+    TEST_ASSERT_EQUAL_UINT32(2U, fkv_next_number(1U));
+    TEST_ASSERT_EQUAL_UINT32(1U, fkv_next_number(0U));
+    TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, fkv_next_number(UINT32_MAX - 1U));
+    TEST_ASSERT_EQUAL_UINT32(0U, fkv_next_number(UINT32_MAX));
+}
+
 static void test_round_up_gives_the_next_multiple_of_the_program_unit(void)
 {
     static const struct {
@@ -459,6 +488,7 @@ int main(void)
     RUN_TEST(test_header_with_a_wrong_magic_version_padding_or_flag_is_garbage);
     RUN_TEST(test_header_with_a_wrong_crc_is_garbage);
     RUN_TEST(test_partly_erased_header_is_garbage);
+    RUN_TEST(test_header_with_sequence_zero_is_garbage);
     RUN_TEST(test_put_record_encodes_the_literal_bytes);
     RUN_TEST(test_put_record_with_an_empty_value_encodes_the_literal_bytes);
     RUN_TEST(test_delete_record_encodes_the_literal_bytes);
@@ -474,6 +504,8 @@ int main(void)
     RUN_TEST(test_record_lengths_at_their_type_limits_are_valid);
     RUN_TEST(test_record_with_any_flipped_byte_is_torn);
     RUN_TEST(test_record_longer_than_the_bytes_left_in_the_sector_is_torn);
+    RUN_TEST(test_record_with_transaction_zero_is_torn);
+    RUN_TEST(test_next_number_stops_at_the_largest_number);
     RUN_TEST(test_extent_of_a_header_is_its_record_size_or_zero_when_invalid);
     RUN_TEST(test_round_up_gives_the_next_multiple_of_the_program_unit);
     RUN_TEST(test_record_slot_is_rounded_up_to_each_program_unit);

@@ -16,6 +16,12 @@
 #define FKV_SECTOR_FLAG_SNAPSHOT 0x01U
 #define FKV_COMMIT_VALUE_BYTES   4U
 
+/* Sector sequence numbers and transaction numbers run from FKV_FIRST_NUMBER to UINT32_MAX. No
+ * header or record carries 0, so a counter holds FKV_NUMBER_EXHAUSTED once its numbers are used
+ * up. */
+#define FKV_FIRST_NUMBER     1U
+#define FKV_NUMBER_EXHAUSTED 0U
+
 enum fkv_sector_class { FKV_SECTOR_ERASED, FKV_SECTOR_VALID, FKV_SECTOR_GARBAGE };
 
 enum fkv_record_type {
@@ -40,6 +46,9 @@ struct fkv_record {
     uint8_t type;
     uint8_t key_length;
 };
+
+/* Returns the number after number, or FKV_NUMBER_EXHAUSTED when number is UINT32_MAX. */
+uint32_t fkv_next_number(uint32_t number);
 
 /* Writes the FKV_SECTOR_HEADER_BYTES header bytes of a sector, CRC included. bytes must point to
  * FKV_SECTOR_HEADER_BYTES writable bytes. */

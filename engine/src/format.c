@@ -50,7 +50,13 @@ static bool sector_header_is_valid(const uint8_t *bytes)
            bytes[FKV_SECTOR_VERSION_OFFSET] == FKV_FORMAT_VERSION &&
            (bytes[FKV_SECTOR_FLAGS_OFFSET] & ~FKV_SECTOR_FLAG_SNAPSHOT) == 0U &&
            bytes[FKV_SECTOR_PADDING_OFFSET] == 0U && bytes[FKV_SECTOR_PADDING_OFFSET + 1] == 0U &&
+           fkv_load_u32(bytes + FKV_SECTOR_SEQUENCE_OFFSET) >= FKV_FIRST_NUMBER &&
            fkv_load_u32(bytes + FKV_SECTOR_CRC_OFFSET) == sector_header_crc(bytes);
+}
+
+uint32_t fkv_next_number(uint32_t number)
+{
+    return number == UINT32_MAX ? FKV_NUMBER_EXHAUSTED : number + 1U;
 }
 
 void fkv_sector_header_encode(const struct fkv_sector_header *header, uint8_t *bytes)
@@ -159,7 +165,8 @@ static bool slot_is_erased(const uint8_t *bytes, size_t available_bytes)
 }
 
 /* Checks the record at bytes in the order that keeps every read inside the available bytes: the
- * type and lengths first, then the fit in the sector, then the CRC over the payload. */
+ * type, lengths and transaction number first, then the fit in the sector, then the CRC over the
+ * payload. */
 static bool record_is_valid(const uint8_t *bytes, size_t available_bytes)
 {
     uint8_t type = bytes[FKV_RECORD_TYPE_OFFSET];
@@ -168,6 +175,7 @@ static bool record_is_valid(const uint8_t *bytes, size_t available_bytes)
     size_t payload_bytes = (size_t)key_length + (size_t)value_length;
 
     return fkv_record_lengths_are_valid(type, key_length, value_length) &&
+           fkv_load_u32(bytes + FKV_RECORD_TRANSACTION_OFFSET) >= FKV_FIRST_NUMBER &&
            FKV_RECORD_HEADER_BYTES + payload_bytes <= available_bytes &&
            fkv_load_u32(bytes + FKV_RECORD_CRC_OFFSET) == record_checksum(bytes, payload_bytes);
 }

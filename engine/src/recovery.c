@@ -290,14 +290,14 @@ enum fkv_status recovery_run(struct fkv_store *store)
     if (status != FKV_OK || context.table.valid_count == 0U) {
         return status;
     }
-    store->next_sequence =
-        context.table.headers[context.table.order[context.table.valid_count - 1U]].sequence + 1U;
+    store->next_sequence = fkv_next_number(
+        context.table.headers[context.table.order[context.table.valid_count - 1U]].sequence);
     status = find_start(&context, &start);
     if (status == FKV_OK && start.found) {
         status = join_chain(&context, &start);
     }
     if (status == FKV_OK) {
-        store->next_transaction = context.largest_transaction + 1U;
+        store->next_transaction = fkv_next_number(context.largest_transaction);
     }
     return status;
 }

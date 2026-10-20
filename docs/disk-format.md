@@ -36,7 +36,8 @@ Each record is written with one program call.
 A sector is in exactly one class:
 
 - **Erased:** all 16 header bytes are `0xFF`.
-- **Valid:** the magic, the version, the zero padding, the defined flags, and the CRC all match.
+- **Valid:** the magic, the version, the zero padding, the defined flags, a sequence number of at
+  least 1, and the CRC all match.
 - **Garbage:** anything else.
 
 ## Record (12-byte header, then key and value)
@@ -64,7 +65,7 @@ A slot whose first 12 bytes are `0xFF` is **empty**: the clean end of the log. A
 12 bytes left in the sector is empty when all of those bytes are `0xFF`, and torn otherwise.
 
 A record is **valid** when all of these hold: its type is defined; its lengths are within the limits
-of its type; it fits in the sector; its CRC matches. Any other record is **torn**: the unclean end of
+of its type; its transaction number is at least 1; it fits in the sector; its CRC matches. Any other record is **torn**: the unclean end of
 the log.
 
 ## Transactions and commit
@@ -87,9 +88,12 @@ records.
    targets a sector that a previous session wrote.
 4. Sector allocation picks the lowest-indexed sector outside the live chain. The sector is erased
    completely, then its header is written. Its sequence number is one more than the largest sequence
-   number of any valid header read. If no sector is free, the result is `NO_SPACE`.
+   number of any valid header read. If no sector is free, or the sequence number would pass
+   `0xFFFFFFFF`, the result is `NO_SPACE`.
 5. A transaction number is one more than the largest transaction number read. The snapshot is a
-   transaction too.
+   transaction too, so the first write of a session needs two numbers. When the numbers a write needs
+   would pass `0xFFFFFFFF`, the write returns `NO_SPACE` before any program or erase call, and the
+   store stays open. Numbers never wrap.
 6. `close` writes a SEAL record when the session has written to a sector and the last record there is
    not a SEAL. When the active sector has no room for the seal, a new sector is allocated first, as for a
    transaction. The seal carries the number of the last committed transaction.
