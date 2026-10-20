@@ -28,7 +28,9 @@ static void remove_image_file(void)
     }
 }
 
-static bool write_legacy_v1_image(void)
+/* Writes a well-formed image of format version 1: a valid header CRC and body CRC, with no
+ * weak-sector flags or unstable-bit masks in its body. */
+static bool write_version_one_image(void)
 {
     static const uint8_t header[48] = {
         0x46U, 0x53U, 0x44U, 0x49U, 0x01U, 0x00U, 0x30U, 0x00U, 0x04U, 0x00U, 0x00U, 0x00U,
@@ -302,27 +304,21 @@ static void test_image_roundtrip_preserves_bytes_and_stable_counters(void)
     TEST_ASSERT_EQUAL_UINT64(0U, erase_count_one);
 }
 
-static void test_legacy_v1_image_loads_without_fault_markers(void)
+/* The loader reads format version 2 only, so a well-formed version 1 image is an invalid image. */
+static void test_image_of_format_version_one_is_rejected(void)
 {
-    uint8_t actual_data[sizeof(expected_flash_data)] = {0U};
     struct fsim_device *loaded_device = NULL;
-    struct fsim_stats stats = {0U, 0U};
 
     remove_image_file();
-    const bool write_status = write_legacy_v1_image();
+    const bool write_status = write_version_one_image();
     const enum fsim_status load_status = fsim_device_load_image(image_path, &loaded_device);
-    const enum fsim_status stats_status = fsim_device_get_stats(loaded_device, &stats);
-    const enum fsim_status read_status =
-        fsim_read(loaded_device, 0U, actual_data, sizeof(actual_data));
+    const bool load_left_device_null = loaded_device == NULL;
     fsim_device_destroy(loaded_device);
     remove_image_file();
 
     TEST_ASSERT_TRUE(write_status);
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, load_status);
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, read_status);
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, stats_status);
-    TEST_ASSERT_EQUAL_UINT8_ARRAY(expected_flash_data, actual_data, sizeof(actual_data));
-    TEST_ASSERT_EQUAL_UINT64(2U, stats.operation_count);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_IMAGE, load_status);
+    TEST_ASSERT_TRUE(load_left_device_null);
 }
 
 static void test_image_crc_mismatch_is_rejected(void)
@@ -418,7 +414,7 @@ int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_image_roundtrip_preserves_bytes_and_stable_counters);
-    RUN_TEST(test_legacy_v1_image_loads_without_fault_markers);
+    RUN_TEST(test_image_of_format_version_one_is_rejected);
     RUN_TEST(test_invalid_weak_sector_flag_is_rejected_with_valid_crc);
     RUN_TEST(test_image_crc_mismatch_is_rejected);
     RUN_TEST(test_image_header_crc_mismatch_is_rejected);
