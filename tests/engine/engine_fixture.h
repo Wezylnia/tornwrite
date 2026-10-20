@@ -117,7 +117,7 @@ static inline enum fkv_status fixture_open(struct fsim_device *device, struct fk
     return fkv_open(store, &port);
 }
 
-static inline void fixture_expect_value(struct fkv_store *store, const uint8_t *key,
+static inline void fixture_expect_value(const struct fkv_store *store, const uint8_t *key,
                                         size_t key_length, const uint8_t *expected,
                                         size_t expected_length)
 {
@@ -129,7 +129,7 @@ static inline void fixture_expect_value(struct fkv_store *store, const uint8_t *
     TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, value, expected_length);
 }
 
-static inline void fixture_expect_absent(struct fkv_store *store, const uint8_t *key,
+static inline void fixture_expect_absent(const struct fkv_store *store, const uint8_t *key,
                                          size_t key_length)
 {
     uint8_t value[1] = {0U};

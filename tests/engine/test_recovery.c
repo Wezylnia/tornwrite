@@ -3,19 +3,9 @@
 #include <stdint.h>
 #include <string.h>
 
-#include <flashkv/flashkv.h>
-#include <flashkv_kv/flashkv_port.h>
-#include <flashsim/flashsim.h>
 #include <flashsim/trace.h>
-#include <unity.h>
 
-#include "codec.h"
-#include "format.h"
-
-#define TEST_SECTOR_SIZE_BYTES 4096U
-#define TEST_SECTOR_COUNT      16U
-/* Offset of the record checksum inside a record header. */
-#define TEST_RECORD_CHECKSUM_OFFSET 8U
+#include "engine_fixture.h"
 
 static struct fsim_device *test_device;
 
@@ -40,112 +30,17 @@ static const uint8_t value_xyz[3] = {0x78U, 0x79U, 0x7AU};
 
 static void create_test_device(void)
 {
-    const struct fsim_geometry geometry = {.sector_size_bytes = TEST_SECTOR_SIZE_BYTES,
-                                           .sector_count = TEST_SECTOR_COUNT,
-                                           .read_unit_bytes = 1U,
-                                           .program_unit_bytes = 1U};
-
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                          fsim_device_create(&geometry, &fsim_profile_generic_nor, &test_device));
-}
-
-/* The bytes of one sector, built in RAM and programmed in one call. Records are encoded by the
- * engine's encoder, whose byte layout test_format checks. The bytes after length stay erased. */
-struct sector_image {
-    uint8_t bytes[1024];
-    size_t length;
-};
-
-static void image_begin(struct sector_image *image, uint32_t sequence, bool snapshot)
-{
-    struct fkv_sector_header header = {sequence, snapshot};
-
-    memset(image->bytes, 0xFF, sizeof(image->bytes));
-    fkv_sector_header_encode(&header, image->bytes);
-    image->length = FKV_SECTOR_HEADER_BYTES;
-}
-
-static void image_append(struct sector_image *image, const struct fkv_record *record)
-{
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_record_encode(record, image->bytes + image->length));
-    image->length += fkv_record_size_bytes(record->key_length, record->value_length);
-}
-
-static void image_put(struct sector_image *image, uint32_t transaction, const uint8_t *key,
-                      size_t key_length, const uint8_t *value, size_t value_length)
-{
-    struct fkv_record record = {.key = key,
-                                .value = value,
-                                .transaction = transaction,
-                                .value_length = (uint16_t)value_length,
-                                .type = FKV_RECORD_PUT,
-                                .key_length = (uint8_t)key_length};
-
-    image_append(image, &record);
-}
-
-static void image_delete(struct sector_image *image, uint32_t transaction, const uint8_t *key,
-                         size_t key_length)
-{
-    struct fkv_record record = {.key = key,
-                                .transaction = transaction,
-                                .type = FKV_RECORD_DELETE,
-                                .key_length = (uint8_t)key_length};
-
-    image_append(image, &record);
-}
-
-static void image_commit(struct sector_image *image, uint32_t transaction, uint32_t operation_count)
-{
-    uint8_t count[FKV_COMMIT_VALUE_BYTES];
-    struct fkv_record record = {.value = count,
-                                .transaction = transaction,
-                                .value_length = FKV_COMMIT_VALUE_BYTES,
-                                .type = FKV_RECORD_COMMIT};
-
-    fkv_store_u32(count, operation_count);
-    image_append(image, &record);
-}
-
-/* Changes one checksum bit of the record at record_start, so that the record is torn. */
-static void image_damage_record(struct sector_image *image, size_t record_start)
-{
-    image->bytes[record_start + TEST_RECORD_CHECKSUM_OFFSET] ^= 0x01U;
+    test_device = fixture_create_device();
 }
 
 static void program_sector(size_t sector_index, const struct sector_image *image)
 {
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                          fsim_program(test_device, sector_index * TEST_SECTOR_SIZE_BYTES,
-                                       image->bytes, image->length));
+    fixture_program_sector(test_device, sector_index, image);
 }
 
 static enum fkv_status open_store(struct fkv_store *store)
 {
-    struct fkv_flash_port port = {0};
-
-    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
-    return fkv_open(store, &port);
-}
-
-static void expect_value(struct fkv_store *store, const uint8_t *key, size_t key_length,
-                         const uint8_t *expected, size_t expected_length)
-{
-    uint8_t value[FKV_MAX_VALUE_BYTES] = {0U};
-    size_t length = 0U;
-
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_get(store, key, key_length, value, sizeof(value), &length));
-    TEST_ASSERT_EQUAL(expected_length, length);
-    TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, value, expected_length);
-}
-
-static void expect_absent(struct fkv_store *store, const uint8_t *key, size_t key_length)
-{
-    uint8_t value[1] = {0U};
-    size_t length = 0U;
-
-    TEST_ASSERT_EQUAL(FKV_NOT_FOUND,
-                      fkv_get(store, key, key_length, value, sizeof(value), &length));
+    return fixture_open(test_device, store);
 }
 
 static uint64_t flash_operation_count(void)
@@ -168,7 +63,7 @@ static void test_open_applies_an_acknowledged_put_of_the_snapshot(void)
     program_sector(0U, &image);
 
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
-    expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
 }
 
 static void test_open_applies_a_delete_from_a_later_sector(void)
@@ -188,7 +83,7 @@ static void test_open_applies_a_delete_from_a_later_sector(void)
     program_sector(1U, &later);
 
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
-    expect_absent(&store, key_a, sizeof(key_a));
+    fixture_expect_absent(&store, key_a, sizeof(key_a));
 }
 
 /* The sectors are programmed in index order that differs from their sequence order. The records
@@ -215,7 +110,7 @@ static void test_open_applies_sectors_in_sequence_order_not_sector_order(void)
     program_sector(2U, &middle);
 
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
-    expect_absent(&store, key_a, sizeof(key_a));
+    fixture_expect_absent(&store, key_a, sizeof(key_a));
 }
 
 static void test_open_ignores_a_snapshot_whose_commit_is_damaged(void)
@@ -233,7 +128,7 @@ static void test_open_ignores_a_snapshot_whose_commit_is_damaged(void)
     program_sector(0U, &image);
 
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
-    expect_absent(&store, key_k, sizeof(key_k));
+    fixture_expect_absent(&store, key_k, sizeof(key_k));
 }
 
 /* Reading stops at the first torn record. The transaction after it is valid, but it is not read. */
@@ -255,9 +150,9 @@ static void test_open_stops_reading_a_sector_at_the_first_torn_record(void)
     program_sector(0U, &image);
 
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
-    expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
-    expect_absent(&store, key_j, sizeof(key_j));
-    expect_absent(&store, key_l, sizeof(key_l));
+    fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_absent(&store, key_j, sizeof(key_j));
+    fixture_expect_absent(&store, key_l, sizeof(key_l));
 }
 
 static void test_open_discards_puts_without_a_commit(void)
@@ -273,8 +168,8 @@ static void test_open_discards_puts_without_a_commit(void)
     program_sector(0U, &image);
 
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
-    expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
-    expect_absent(&store, key_j, sizeof(key_j));
+    fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_absent(&store, key_j, sizeof(key_j));
 }
 
 static void test_open_discards_puts_when_a_later_transaction_starts(void)
@@ -292,8 +187,8 @@ static void test_open_discards_puts_when_a_later_transaction_starts(void)
     program_sector(0U, &image);
 
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
-    expect_absent(&store, key_j, sizeof(key_j));
-    expect_value(&store, key_l, sizeof(key_l), value_xyz, sizeof(value_xyz));
+    fixture_expect_absent(&store, key_j, sizeof(key_j));
+    fixture_expect_value(&store, key_l, sizeof(key_l), value_xyz, sizeof(value_xyz));
 }
 
 static void test_open_refuses_a_commit_whose_count_does_not_match(void)
@@ -310,8 +205,8 @@ static void test_open_refuses_a_commit_whose_count_does_not_match(void)
     program_sector(0U, &image);
 
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
-    expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
-    expect_absent(&store, key_j, sizeof(key_j));
+    fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_absent(&store, key_j, sizeof(key_j));
 }
 
 /* The newer snapshot has no commit, so it is not acknowledged; the older one is the start. */
@@ -331,7 +226,7 @@ static void test_open_takes_the_newest_acknowledged_snapshot(void)
     program_sector(1U, &newer);
 
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
-    expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
 }
 
 /* Sector 0 is older than the acknowledged snapshot in sector 1, so its records are not read. */
@@ -352,8 +247,8 @@ static void test_open_ignores_sectors_older_than_the_newest_acknowledged_snapsho
     program_sector(1U, &snapshot);
 
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
-    expect_absent(&store, key_j, sizeof(key_j));
-    expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_absent(&store, key_j, sizeof(key_j));
+    fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
 }
 
 /* A header with a damaged checksum is garbage: the sector is free, and the next write erases it. */
@@ -369,11 +264,11 @@ static void test_open_treats_a_damaged_sector_header_as_free_space(void)
     program_sector(0U, &image);
 
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
-    expect_absent(&store, key_k, sizeof(key_k));
+    fixture_expect_absent(&store, key_k, sizeof(key_k));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc)));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&reopened));
-    expect_value(&reopened, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_value(&reopened, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
 }
 
 static void test_round_trip_through_close_and_open(void)
@@ -393,9 +288,9 @@ static void test_round_trip_through_close_and_open(void)
     TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
 
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&reopened));
-    expect_value(&reopened, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
-    expect_value(&reopened, key_b, sizeof(key_b), value_abc, sizeof(value_abc));
-    expect_absent(&reopened, key_j, sizeof(key_j));
+    fixture_expect_value(&reopened, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_value(&reopened, key_b, sizeof(key_b), value_abc, sizeof(value_abc));
+    fixture_expect_absent(&reopened, key_j, sizeof(key_j));
 }
 
 /* The first write after open is a snapshot. It takes the first sector outside the live chain, with
@@ -421,7 +316,7 @@ static void test_first_write_after_open_takes_the_next_sector_and_sequence(void)
 
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_b, sizeof(key_b), value_abc, sizeof(value_abc)));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(test_device, 2U * TEST_SECTOR_SIZE_BYTES,
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(test_device, 2U * FIXTURE_SECTOR_SIZE_BYTES,
                                                     header_bytes, sizeof(header_bytes)));
     TEST_ASSERT_EQUAL(FKV_SECTOR_VALID, fkv_sector_header_parse(header_bytes, &header));
     TEST_ASSERT_EQUAL_UINT32(3U, header.sequence);
@@ -429,9 +324,9 @@ static void test_first_write_after_open_takes_the_next_sector_and_sequence(void)
     TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
 
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&reopened));
-    expect_value(&reopened, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
-    expect_value(&reopened, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
-    expect_value(&reopened, key_b, sizeof(key_b), value_abc, sizeof(value_abc));
+    fixture_expect_value(&reopened, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_value(&reopened, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+    fixture_expect_value(&reopened, key_b, sizeof(key_b), value_abc, sizeof(value_abc));
 }
 
 /* The reads of a get do not reach flash: the operation count of the device does not change. */
@@ -449,9 +344,9 @@ static void test_get_after_open_reads_no_flash(void)
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
 
     operations_before = flash_operation_count();
-    expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
-    expect_absent(&store, key_a, sizeof(key_a));
-    TEST_ASSERT_TRUE(operations_before == flash_operation_count());
+    fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_absent(&store, key_a, sizeof(key_a));
+    TEST_ASSERT_EQUAL_UINT64(operations_before, flash_operation_count());
 }
 
 /* A transaction with 33 puts holds more operations than the queue of an open transaction. */
@@ -520,7 +415,7 @@ static void test_open_reports_a_read_failure_and_stays_closed(void)
 {
     struct sector_image image;
     struct fkv_store store;
-    struct limited_port limited = {.reads_allowed = TEST_SECTOR_COUNT};
+    struct limited_port limited = {.reads_allowed = FIXTURE_SECTOR_COUNT};
     struct fkv_flash_port port = {0};
     uint8_t value[1] = {0U};
     size_t length = 0U;
@@ -555,7 +450,7 @@ static void test_open_without_an_acknowledged_snapshot_opens_empty(void)
     program_sector(0U, &image);
 
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
-    expect_absent(&store, key_j, sizeof(key_j));
+    fixture_expect_absent(&store, key_j, sizeof(key_j));
 }
 
 /* The chain stops at the first missing sequence number. Sequence 3 is absent, so the sector with
@@ -582,9 +477,9 @@ static void test_chain_stops_at_a_gap_in_sequence_numbers(void)
     program_sector(2U, &after_gap);
 
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
-    expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
-    expect_value(&store, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
-    expect_absent(&store, key_l, sizeof(key_l));
+    fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_value(&store, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+    fixture_expect_absent(&store, key_l, sizeof(key_l));
 }
 
 /* A sector that ends in a torn record is the last sector of the chain. The sector after it is not
@@ -615,9 +510,9 @@ static void test_chain_stops_after_a_sector_that_ends_torn(void)
     program_sector(2U, &next);
 
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
-    expect_value(&store, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
-    expect_absent(&store, key_l, sizeof(key_l));
-    expect_absent(&store, key_b, sizeof(key_b));
+    fixture_expect_value(&store, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+    fixture_expect_absent(&store, key_l, sizeof(key_l));
+    fixture_expect_absent(&store, key_b, sizeof(key_b));
 }
 
 /* Programs a snapshot sector at index 0 with the given sequence number that puts key k in the
@@ -633,7 +528,7 @@ static void open_snapshot_with_numbers(struct fkv_store *store, uint32_t sequenc
     image_commit(&image, transaction, 1U);
     program_sector(0U, &image);
     TEST_ASSERT_EQUAL(FKV_OK, open_store(store));
-    expect_value(store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_value(store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
 }
 
 /* After a sector with the largest sequence number, no sector can be numbered: a put returns
@@ -648,7 +543,7 @@ static void test_put_after_the_largest_sequence_number_is_refused_without_writin
     TEST_ASSERT_EQUAL(FKV_NO_SPACE,
                       fkv_put(&store, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz)));
     TEST_ASSERT_EQUAL_UINT64(before, flash_operation_count());
-    expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
 }
 
 /* After a transaction with the largest transaction number, a put returns NO_SPACE before any flash
@@ -692,9 +587,9 @@ static void test_the_last_two_transaction_numbers_are_used_before_writes_stop(vo
     TEST_ASSERT_EQUAL(FKV_NO_SPACE,
                       fkv_put(&store, key_l, sizeof(key_l), value_xyz, sizeof(value_xyz)));
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&reopened));
-    expect_value(&reopened, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
-    expect_value(&reopened, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
-    expect_absent(&reopened, key_l, sizeof(key_l));
+    fixture_expect_value(&reopened, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_value(&reopened, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+    fixture_expect_absent(&reopened, key_l, sizeof(key_l));
 }
 
 /* A sector header with sequence 0 is garbage, so a snapshot behind it is never read. */
@@ -709,14 +604,14 @@ static void test_open_ignores_a_sector_with_sequence_zero(void)
     image_commit(&image, 1U, 1U);
     program_sector(0U, &image);
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
-    expect_absent(&store, key_k, sizeof(key_k));
+    fixture_expect_absent(&store, key_k, sizeof(key_k));
 }
 
 /* Counts the bytes that a run reads, and the bytes that a second read of the run reads again. */
 struct read_counter {
     uint64_t bytes;
     uint64_t overlapping_bytes;
-    uint8_t marked[TEST_SECTOR_COUNT * TEST_SECTOR_SIZE_BYTES];
+    uint8_t marked[FIXTURE_SECTOR_COUNT * FIXTURE_SECTOR_SIZE_BYTES];
 };
 
 static struct read_counter test_read_counter;

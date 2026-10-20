@@ -5,10 +5,11 @@
 #include <choice/choice.h>
 #include <flashsim/flashsim.h>
 #include <littlefs_kv/littlefs_kv.h>
-#include <oracle/oracle.h>
 #include <refmodel/refmodel.h>
 #include <unity.h>
 #include <workload/workload.h>
+
+#include "adapter_workload.h"
 
 static struct fsim_device *test_device;
 static struct lfs_kv *test_adapter;
@@ -227,92 +228,6 @@ static void test_weak_sector_writes_use_the_supplied_choice_driver(void)
     TEST_ASSERT_TRUE(recorded_count > 0U);
 }
 
-struct workload_test_context {
-    const struct kv_store *store;
-    struct ref_model *model;
-    uint8_t key[WL_KEY_BYTES];
-    uint8_t value[WL_VALUE_BYTES];
-    uint8_t observed[WL_VALUE_BYTES];
-    uint8_t expected[WL_VALUE_BYTES];
-};
-
-static bool apply_workload_put(struct workload_test_context *context,
-                               const struct wl_operation *operation)
-{
-    if (wl_encode_value(operation->key_id, operation->generation, context->value) != WL_STATUS_OK) {
-        return false;
-    }
-    return context->store->put(context->store->context, context->key, sizeof(context->key),
-                               context->value, sizeof(context->value)) == KV_STATUS_OK &&
-           ref_model_put(context->model, context->key, sizeof(context->key), context->value,
-                         sizeof(context->value)) == REF_STATUS_OK;
-}
-
-static bool apply_workload_delete(struct workload_test_context *context)
-{
-    const enum kv_status actual =
-        context->store->remove(context->store->context, context->key, sizeof(context->key));
-    const enum ref_status expected =
-        ref_model_delete(context->model, context->key, sizeof(context->key));
-    return (expected == REF_STATUS_OK && actual == KV_STATUS_OK) ||
-           (expected == REF_STATUS_NOT_FOUND && actual == KV_STATUS_NOT_FOUND);
-}
-
-static bool apply_workload_get(struct workload_test_context *context)
-{
-    size_t expected_length = 0U;
-    size_t observed_length = 0U;
-    const enum ref_status expected =
-        ref_model_get(context->model, context->key, sizeof(context->key), context->expected,
-                      sizeof(context->expected), &expected_length);
-    const enum kv_status actual =
-        context->store->get(context->store->context, context->key, sizeof(context->key),
-                            context->observed, sizeof(context->observed), &observed_length);
-    if (expected == REF_STATUS_NOT_FOUND) {
-        return actual == KV_STATUS_NOT_FOUND;
-    }
-    return expected == REF_STATUS_OK && actual == KV_STATUS_OK &&
-           expected_length == observed_length &&
-           memcmp(context->expected, context->observed, expected_length) == 0;
-}
-
-static bool apply_workload_operation(struct workload_test_context *context,
-                                     const struct wl_operation *operation)
-{
-    struct oracle_result result = {ORACLE_RULE_NONE, KV_STATUS_OK};
-    if (wl_encode_key(operation->key_id, context->key) != WL_STATUS_OK ||
-        ref_model_track_key(context->model, context->key, sizeof(context->key)) != REF_STATUS_OK) {
-        return false;
-    }
-    if (operation->kind == WL_OPERATION_PUT) {
-        return apply_workload_put(context, operation) &&
-               oracle_check_committed_state(context->store, context->model, &result) ==
-                   ORACLE_STATUS_OK;
-    }
-    if (operation->kind == WL_OPERATION_DELETE) {
-        return apply_workload_delete(context) &&
-               oracle_check_committed_state(context->store, context->model, &result) ==
-                   ORACLE_STATUS_OK;
-    }
-    if (operation->kind == WL_OPERATION_GET) {
-        return apply_workload_get(context) &&
-               oracle_check_committed_state(context->store, context->model, &result) ==
-                   ORACLE_STATUS_OK;
-    }
-    return false;
-}
-
-static bool apply_workload_sequence(struct workload_test_context *context,
-                                    const struct wl_operation *operations, size_t operation_count)
-{
-    for (size_t index = 0U; index < operation_count; ++index) {
-        if (!apply_workload_operation(context, &operations[index])) {
-            return false;
-        }
-    }
-    return true;
-}
-
 static void test_ten_thousand_seeded_operations_match_reference_after_each_step(void)
 {
     const size_t operation_count = 10000U;
@@ -324,10 +239,10 @@ static void test_ten_thousand_seeded_operations_match_reference_after_each_step(
     TEST_ASSERT_NOT_NULL(test_operations);
     TEST_ASSERT_EQUAL_INT(WL_STATUS_OK,
                           wl_generate(UINT64_C(0x7A11CE), 24U, test_operations, operation_count));
-    struct workload_test_context context = {.model = test_model};
+    struct adapter_workload workload = {.model = test_model};
     const struct kv_store store = lfs_kv_as_store(test_adapter);
-    context.store = &store;
-    TEST_ASSERT_TRUE(apply_workload_sequence(&context, test_operations, operation_count));
+    workload.store = &store;
+    TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_count));
 }
 
 int main(void)

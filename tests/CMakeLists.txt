@@ -33,9 +33,11 @@ flash_durability_add_test(scan.replay
 flash_durability_add_test(littlefs.kv
     SOURCE adapters/littlefs/test_littlefs_kv.c
     LIBRARIES littlefs_kv workload refmodel oracle flashsim)
+target_include_directories(test_littlefs_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters)
 flash_durability_add_test(flashdb.kv
     SOURCE adapters/flashdb/test_flashdb_kv.c
     LIBRARIES flashdb_kv workload refmodel oracle flashsim)
+target_include_directories(test_flashdb_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters)
 flash_durability_add_test(flashdb.scan
     SOURCE adapters/flashdb/test_flashdb_scan.c
     LIBRARIES flashdb_scan_target)
@@ -71,6 +73,7 @@ flash_durability_add_test(spiffs.crc32c
 flash_durability_add_test(spiffs.kv
     SOURCE adapters/spiffs/test_spiffs_kv.c
     LIBRARIES spiffs_kv workload refmodel oracle flashsim)
+target_include_directories(test_spiffs_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters)
 target_include_directories(test_spiffs_kv PRIVATE ${PROJECT_SOURCE_DIR}/adapters/spiffs/src)
 flash_durability_add_test(spiffs.scan
     SOURCE adapters/spiffs/test_spiffs_scan.c
