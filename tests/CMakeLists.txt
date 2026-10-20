@@ -40,9 +40,12 @@ flash_durability_add_test(flashdb.scan
 flash_durability_add_test(regressions.flashdb.unstable_status
     SOURCE regressions/flashdb/test_flashdb_unstable_status.c
     LIBRARIES flashdb_kv workload choice flashsim)
+flash_durability_add_test(spiffs.crc32c
+    SOURCE adapters/spiffs/test_crc32c.c LIBRARIES spiffs_kv)
 flash_durability_add_test(spiffs.kv
     SOURCE adapters/spiffs/test_spiffs_kv.c
     LIBRARIES spiffs_kv workload refmodel oracle flashsim)
+target_include_directories(test_spiffs_kv PRIVATE ${PROJECT_SOURCE_DIR}/adapters/spiffs/src)
 flash_durability_add_test(spiffs.scan
     SOURCE adapters/spiffs/test_spiffs_scan.c
     LIBRARIES spiffs_scan_target)
