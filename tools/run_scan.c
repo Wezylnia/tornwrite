@@ -1,5 +1,6 @@
 #include <errno.h>
 #include <inttypes.h>
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -27,16 +28,19 @@ static bool parse_seed(const char *text, uint64_t *seed_out)
     return true;
 }
 
-static void print_summary(const struct scan_summary *summary)
+/* Prints the summary to standard output. Returns false when either line cannot be written. */
+static bool print_summary(const struct scan_summary *summary)
 {
-    (void)printf("records=%" PRIu64 " violations=%" PRIu64 " skipped=%" PRIu64 "\n",
-                 summary->record_count, summary->violation_count, summary->skipped_target_count);
-    (void)printf("clean_cut=%" PRIu64 " torn_program=%" PRIu64 " torn_erase=%" PRIu64
-                 " weak_sector=%" PRIu64 " nested_recovery=%" PRIu64
-                 " operations_per_update=%" PRIu64 "\n",
-                 summary->clean_cut_cases, summary->torn_program_cases, summary->torn_erase_cases,
-                 summary->weak_sector_cases, summary->nested_recovery_cases,
-                 summary->flash_operations_per_update);
+    const int first_line =
+        printf("records=%" PRIu64 " violations=%" PRIu64 " skipped=%" PRIu64 "\n",
+               summary->record_count, summary->violation_count, summary->skipped_target_count);
+    const int second_line = printf(
+        "clean_cut=%" PRIu64 " torn_program=%" PRIu64 " torn_erase=%" PRIu64 " weak_sector=%" PRIu64
+        " nested_recovery=%" PRIu64 " operations_per_update=%" PRIu64 "\n",
+        summary->clean_cut_cases, summary->torn_program_cases, summary->torn_erase_cases,
+        summary->weak_sector_cases, summary->nested_recovery_cases,
+        summary->flash_operations_per_update);
+    return first_line >= 0 && second_line >= 0;
 }
 
 struct scan_geometry_choice {
@@ -84,23 +88,35 @@ static const struct scan_target *find_target(const char *library_name)
     return NULL;
 }
 
+/* Writes a diagnostic to standard error. When the text cannot be written, the failure is reported
+ * with perror, which needs no further output. The caller's exit status is unaffected either way. */
+static void diagnose(const char *format, ...)
+{
+    va_list arguments;
+    va_start(arguments, format);
+    if (vfprintf(stderr, format, arguments) < 0) {
+        perror("could not write a diagnostic");
+    }
+    va_end(arguments);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 5) {
-        (void)fprintf(stderr, "Usage: %s <library> <geometry> <output.jsonl> <seed>\n", argv[0]);
+        diagnose("Usage: %s <library> <geometry> <output.jsonl> <seed>\n", argv[0]);
         return EXIT_FAILURE;
     }
 
     const struct scan_target *target = find_target(argv[1]);
     const struct fsim_geometry *geometry = find_geometry(argv[2]);
     if (target == NULL || geometry == NULL) {
-        (void)fprintf(stderr, "Unknown library or geometry: %s %s\n", argv[1], argv[2]);
+        diagnose("Unknown library or geometry: %s %s\n", argv[1], argv[2]);
         return EXIT_FAILURE;
     }
 
     uint64_t seed = 0U;
     if (!parse_seed(argv[4], &seed)) {
-        (void)fprintf(stderr, "Invalid seed: %s\n", argv[4]);
+        diagnose("Invalid seed: %s\n", argv[4]);
         return EXIT_FAILURE;
     }
 
@@ -115,10 +131,12 @@ int main(int argc, char **argv)
     const int flush_status = fflush(output);
     const int close_status = fclose(output);
     if (status != SCAN_STATUS_OK || flush_status != 0 || close_status != 0) {
-        (void)fprintf(stderr, "Scan failed (status=%d, flush=%d, close=%d)\n", status, flush_status,
-                      close_status);
+        diagnose("Scan failed (status=%d, flush=%d, close=%d)\n", status, flush_status,
+                 close_status);
         return EXIT_FAILURE;
     }
-    print_summary(&summary);
+    if (!print_summary(&summary)) {
+        return EXIT_FAILURE;
+    }
     return summary.violation_count == 0U ? EXIT_SUCCESS : EXIT_FAILURE;
 }
