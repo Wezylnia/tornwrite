@@ -20,6 +20,9 @@ struct lfs_kv {
     struct lfs_config config;
     lfs_t filesystem;
     bool mounted;
+    uint8_t read_buffer[LFS_KV_CACHE_SIZE_BYTES];
+    uint8_t program_buffer[LFS_KV_CACHE_SIZE_BYTES];
+    uint8_t lookahead_buffer[LFS_KV_LOOKAHEAD_SIZE_BYTES];
 };
 
 static struct lfs_kv *lfs_kv_from_config(const struct lfs_config *config)
@@ -135,6 +138,9 @@ LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_create(struct fsim_device *d
     adapter->config.cache_size = LFS_KV_CACHE_SIZE_BYTES;
     adapter->config.lookahead_size = LFS_KV_LOOKAHEAD_SIZE_BYTES;
     adapter->config.name_max = LFS_KV_MAX_KEY_LENGTH_BYTES * 2U + 1U;
+    adapter->config.read_buffer = adapter->read_buffer;
+    adapter->config.prog_buffer = adapter->program_buffer;
+    adapter->config.lookahead_buffer = adapter->lookahead_buffer;
     *adapter_out = adapter;
     return LFS_KV_STATUS_OK;
 }
@@ -170,15 +176,10 @@ LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_mount(struct lfs_kv *adapter
     return LFS_KV_STATUS_OK;
 }
 
+/* The library's caches live in the adapter and every file is closed before its call returns, so a
+ * mounted filesystem holds no other memory and freeing the adapter releases it all. */
 void lfs_kv_destroy(struct lfs_kv *adapter)
 {
-    if (adapter == NULL) {
-        return;
-    }
-    if (adapter->mounted) {
-        const int unmount_status = lfs_unmount(&adapter->filesystem);
-        (void)unmount_status;
-    }
     free(adapter);
 }
 
@@ -197,6 +198,15 @@ static enum kv_status lfs_kv_map_error(int error)
         return KV_STATUS_NO_MEMORY;
     }
     return KV_STATUS_IO_ERROR;
+}
+
+/* Closes a file after a call on it failed. Returns the close error when the close fails, and the
+ * call's failure otherwise. */
+static enum kv_status lfs_kv_close_after_failure(struct lfs_kv *adapter, lfs_file_t *file,
+                                                 enum kv_status failure)
+{
+    const int close_error = lfs_file_close(&adapter->filesystem, file);
+    return close_error < 0 ? lfs_kv_map_error(close_error) : failure;
 }
 
 static bool lfs_kv_make_path(const uint8_t *key, size_t key_length_bytes, char prefix,
@@ -219,17 +229,17 @@ static enum kv_status lfs_kv_put(void *context, const uint8_t *key, size_t key_l
                                  const uint8_t *value, size_t value_length_bytes)
 {
     struct lfs_kv *adapter = context;
-    char final_path[LFS_KV_PATH_BYTES];
-    char temporary_path[LFS_KV_PATH_BYTES];
+    char key_path[LFS_KV_PATH_BYTES];
+    char staging_path[LFS_KV_PATH_BYTES];
     if (adapter == NULL || !adapter->mounted || value_length_bytes > UINT32_MAX ||
         value_length_bytes == 0U || value == NULL ||
-        !lfs_kv_make_path(key, key_length_bytes, 'k', final_path) ||
-        !lfs_kv_make_path(key, key_length_bytes, 't', temporary_path)) {
+        !lfs_kv_make_path(key, key_length_bytes, 'k', key_path) ||
+        !lfs_kv_make_path(key, key_length_bytes, 't', staging_path)) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
 
     lfs_file_t file;
-    int error = lfs_file_open(&adapter->filesystem, &file, temporary_path,
+    int error = lfs_file_open(&adapter->filesystem, &file, staging_path,
                               LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC);
     if (error < 0) {
         return lfs_kv_map_error(error);
@@ -237,15 +247,14 @@ static enum kv_status lfs_kv_put(void *context, const uint8_t *key, size_t key_l
     const lfs_ssize_t written =
         lfs_file_write(&adapter->filesystem, &file, value, (lfs_size_t)value_length_bytes);
     if (written < 0 || (size_t)written != value_length_bytes) {
-        const int close_status = lfs_file_close(&adapter->filesystem, &file);
-        (void)close_status;
-        return written < 0 ? lfs_kv_map_error((int)written) : KV_STATUS_IO_ERROR;
+        return lfs_kv_close_after_failure(
+            adapter, &file, written < 0 ? lfs_kv_map_error((int)written) : KV_STATUS_IO_ERROR);
     }
     error = lfs_file_close(&adapter->filesystem, &file);
     if (error < 0) {
         return lfs_kv_map_error(error);
     }
-    return lfs_kv_map_error(lfs_rename(&adapter->filesystem, temporary_path, final_path));
+    return lfs_kv_map_error(lfs_rename(&adapter->filesystem, staging_path, key_path));
 }
 
 static enum kv_status lfs_kv_get(void *context, const uint8_t *key, size_t key_length_bytes,
@@ -266,19 +275,14 @@ static enum kv_status lfs_kv_get(void *context, const uint8_t *key, size_t key_l
     }
     const lfs_soff_t file_size = lfs_file_size(&adapter->filesystem, &file);
     if (file_size < 0) {
-        const int close_status = lfs_file_close(&adapter->filesystem, &file);
-        (void)close_status;
-        return lfs_kv_map_error((int)file_size);
+        return lfs_kv_close_after_failure(adapter, &file, lfs_kv_map_error((int)file_size));
     }
     if ((size_t)file_size > value_capacity_bytes) {
-        error = lfs_file_close(&adapter->filesystem, &file);
-        return error < 0 ? lfs_kv_map_error(error) : KV_STATUS_BUFFER_TOO_SMALL;
+        return lfs_kv_close_after_failure(adapter, &file, KV_STATUS_BUFFER_TOO_SMALL);
     }
     uint8_t *staged = file_size == 0 ? NULL : malloc((size_t)file_size);
     if (file_size > 0 && staged == NULL) {
-        const int close_status = lfs_file_close(&adapter->filesystem, &file);
-        (void)close_status;
-        return KV_STATUS_IO_ERROR;
+        return lfs_kv_close_after_failure(adapter, &file, KV_STATUS_IO_ERROR);
     }
     uint8_t empty_value = 0U;
     const lfs_ssize_t read = lfs_file_read(

@@ -40,15 +40,15 @@ LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_create(struct fsim_device *d
                                                            const struct lfs_kv_geometry *geometry,
                                                            struct lfs_kv **adapter_out);
 
-/* Formats the configured blocks and mounts the new filesystem. Returns ALREADY_MOUNTED or
- * LITTLEFS_ERROR when LittleFS fails. */
+/* Formats the configured blocks and mounts the new filesystem. Returns INVALID_ARGUMENT,
+ * ALREADY_MOUNTED, or LITTLEFS_ERROR when LittleFS fails. */
 LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_format_and_mount(struct lfs_kv *adapter);
 
 /* Mounts an existing filesystem. Returns INVALID_ARGUMENT, ALREADY_MOUNTED, or LITTLEFS_ERROR. */
 LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_mount(struct lfs_kv *adapter);
 
-/* Releases the adapter and any mounted LittleFS resources. Accepts NULL; never owns the flash
- * device. */
+/* Releases the adapter, which holds every LittleFS buffer of a mounted filesystem. Accepts NULL;
+ * never owns the flash device. */
 void lfs_kv_destroy(struct lfs_kv *adapter);
 
 /* Returns the KV callbacks backed by this adapter. The returned store does not own the adapter. */
