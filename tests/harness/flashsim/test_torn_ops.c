@@ -1,9 +1,20 @@
+#include <errno.h>
+#include <stdio.h>
+
 #include <choice/choice.h>
 #include <flashsim/flashsim.h>
 
 #include "unity.h"
 
 static const char image_path[] = "flashsim-torn-state-image.bin";
+
+/* Removes the image file when it exists; any other failure fails the test. */
+static void remove_image_file(void)
+{
+    if (remove(image_path) != 0 && errno != ENOENT) {
+        TEST_FAIL_MESSAGE("could not remove the test image file");
+    }
+}
 static const struct fsim_geometry weak_sector_geometry = {1U, 2U, 1U, 1U};
 static const uint32_t torn_erase_states[8] = {0U, 1U, 2U, 0U, 1U, 2U, 0U, 1U};
 static const uint8_t initial_weak_sector_bytes[2] = {0xA5U, 0x5AU};
@@ -422,7 +433,7 @@ static void test_image_roundtrip_preserves_weak_sector_state(void)
     struct choice_driver *after_read_choices = NULL;
     struct fsim_device *loaded_device = NULL;
 
-    (void)remove(image_path);
+    remove_image_file();
     const enum fsim_status setup_status = create_torn_weak_image();
     const enum choice_status program_choice_status =
         choice_create_replay(weak_program_states, 6U, &program_choices);
@@ -444,7 +455,7 @@ static void test_image_roundtrip_preserves_weak_sector_state(void)
     choice_driver_destroy(after_read_choices);
     choice_driver_destroy(before_read_choices);
     choice_driver_destroy(program_choices);
-    (void)remove(image_path);
+    remove_image_file();
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, setup_status);
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, program_choice_status);

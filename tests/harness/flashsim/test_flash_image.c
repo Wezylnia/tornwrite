@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
 
@@ -18,6 +19,14 @@ static const uint8_t expected_body_crc[4] = {0x5EU, 0xA5U, 0x7EU, 0xDFU};
 static const uint8_t unknown_profile_header_tail[4] = {0x86U, 0xDDU, 0xCEU, 0x18U};
 
 static enum fsim_status create_test_image(void);
+
+/* Removes the image file when it exists; any other failure fails the test. */
+static void remove_image_file(void)
+{
+    if (remove(image_path) != 0 && errno != ENOENT) {
+        TEST_FAIL_MESSAGE("could not remove the test image file");
+    }
+}
 
 static bool write_legacy_v1_image(void)
 {
@@ -140,7 +149,7 @@ static void test_invalid_weak_sector_flag_is_rejected_with_valid_crc(void)
     uint8_t image[86] = {0U};
     struct fsim_device *loaded_device = NULL;
 
-    (void)remove(image_path);
+    remove_image_file();
     const enum fsim_status prepare_status = create_test_image();
     const bool read_succeeded = read_whole_image(image_path, image, sizeof(image));
     image[64U] = 2U;
@@ -152,7 +161,7 @@ static void test_invalid_weak_sector_flag_is_rejected_with_valid_crc(void)
     const enum fsim_status load_status = fsim_device_load_image(image_path, &loaded_device);
     const int load_left_device_null = loaded_device == NULL;
     fsim_device_destroy(loaded_device);
-    (void)remove(image_path);
+    remove_image_file();
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, prepare_status);
     TEST_ASSERT_TRUE(read_succeeded);
@@ -172,17 +181,17 @@ static void test_custom_profile_cannot_be_saved_as_generic_image(void)
     struct fsim_profile custom_profile = fsim_profile_generic_nor;
     struct fsim_device *device = NULL;
 
-    (void)remove(image_path);
+    remove_image_file();
     custom_profile.context = &custom_profile;
     const enum fsim_status create_status = fsim_device_create(&geometry, &custom_profile, &device);
     const enum fsim_status save_status = fsim_device_save_image(device, image_path);
     FILE *file = fopen(image_path, "rb");
     const int image_was_not_created = file == NULL;
     if (file != NULL) {
-        (void)fclose(file);
+        TEST_ASSERT_EQUAL_INT(0, fclose(file));
     }
     fsim_device_destroy(device);
-    (void)remove(image_path);
+    remove_image_file();
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_status);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_UNSUPPORTED_PROFILE, save_status);
@@ -206,7 +215,7 @@ static void test_unknown_profile_id_is_reported_as_unsupported(void)
     const enum fsim_status load_status = fsim_device_load_image(image_path, &loaded_device);
     const int load_left_device_null = loaded_device == NULL;
     fsim_device_destroy(loaded_device);
-    (void)remove(image_path);
+    remove_image_file();
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, prepare_status);
     TEST_ASSERT_TRUE(header_was_updated);
@@ -227,7 +236,7 @@ static enum fsim_status create_test_image(void)
     const uint8_t program_data[4] = {0x12U, 0x34U, 0x56U, 0x78U};
     struct fsim_device *device = NULL;
 
-    (void)remove(image_path);
+    remove_image_file();
     const enum fsim_status create_status =
         fsim_device_create(&geometry, &fsim_profile_generic_nor, &device);
     if (create_status != FSIM_STATUS_OK) {
@@ -273,7 +282,7 @@ static void test_image_roundtrip_preserves_bytes_and_stable_counters(void)
     const enum fsim_status read_status =
         fsim_read(loaded_device, 0U, actual_data, sizeof(actual_data));
     fsim_device_destroy(loaded_device);
-    (void)remove(image_path);
+    remove_image_file();
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, prepare_status);
     TEST_ASSERT_TRUE(header_read);
@@ -299,14 +308,14 @@ static void test_legacy_v1_image_loads_without_fault_markers(void)
     struct fsim_device *loaded_device = NULL;
     struct fsim_stats stats = {0U, 0U};
 
-    (void)remove(image_path);
+    remove_image_file();
     const bool write_status = write_legacy_v1_image();
     const enum fsim_status load_status = fsim_device_load_image(image_path, &loaded_device);
     const enum fsim_status stats_status = fsim_device_get_stats(loaded_device, &stats);
     const enum fsim_status read_status =
         fsim_read(loaded_device, 0U, actual_data, sizeof(actual_data));
     fsim_device_destroy(loaded_device);
-    (void)remove(image_path);
+    remove_image_file();
 
     TEST_ASSERT_TRUE(write_status);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, load_status);
@@ -328,7 +337,7 @@ static void test_image_crc_mismatch_is_rejected(void)
     struct fsim_device *loaded_device = NULL;
     int corruption_succeeded = 0;
 
-    (void)remove(image_path);
+    remove_image_file();
     const enum fsim_status create_status =
         fsim_device_create(&geometry, &fsim_profile_generic_nor, &device);
     if (create_status != FSIM_STATUS_OK) {
@@ -350,7 +359,7 @@ static void test_image_crc_mismatch_is_rejected(void)
     const int load_left_device_null = loaded_device == NULL;
     fsim_device_destroy(loaded_device);
     fsim_device_destroy(device);
-    (void)remove(image_path);
+    remove_image_file();
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, save_status);
     TEST_ASSERT_TRUE(corruption_succeeded);
@@ -373,7 +382,7 @@ static void test_image_header_crc_mismatch_is_rejected(void)
     const enum fsim_status load_status = fsim_device_load_image(image_path, &loaded_device);
     const int load_left_device_null = loaded_device == NULL;
     fsim_device_destroy(loaded_device);
-    (void)remove(image_path);
+    remove_image_file();
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, prepare_status);
     TEST_ASSERT_TRUE(header_was_damaged);
@@ -397,7 +406,7 @@ static void test_extended_image_is_rejected(void)
     const enum fsim_status load_status = fsim_device_load_image(image_path, &loaded_device);
     const int load_left_device_null = loaded_device == NULL;
     fsim_device_destroy(loaded_device);
-    (void)remove(image_path);
+    remove_image_file();
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, prepare_status);
     TEST_ASSERT_TRUE(extra_byte_was_appended);

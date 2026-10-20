@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdio.h>
 
 #include <choice/choice.h>
@@ -6,6 +7,14 @@
 #include "unity.h"
 
 static const char image_path[] = "flashsim-clean-cut-test.bin";
+
+/* Removes the image file when it exists; any other failure fails the test. */
+static void remove_image_file(void)
+{
+    if (remove(image_path) != 0 && errno != ENOENT) {
+        TEST_FAIL_MESSAGE("could not remove the test image file");
+    }
+}
 
 void setUp(void)
 {
@@ -92,7 +101,7 @@ static void test_cut_after_operation_keeps_complete_result_in_saved_image(void)
     struct fsim_device *device = NULL;
     struct fsim_device *loaded_device = NULL;
 
-    (void)remove(image_path);
+    remove_image_file();
     enum choice_status choice_status = choice_create_replay(&selected_phase, 1U, &choices);
     enum fsim_status create_status = create_device(&device);
     if (choice_status != CHOICE_STATUS_OK || create_status != FSIM_STATUS_OK) {
@@ -116,7 +125,7 @@ static void test_cut_after_operation_keeps_complete_result_in_saved_image(void)
         fsim_read(loaded_device, 0U, loaded_data, sizeof(loaded_data));
     fsim_device_destroy(loaded_device);
     fsim_device_destroy(device);
-    (void)remove(image_path);
+    remove_image_file();
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, arm_status);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_POWER_CUT, program_status);
@@ -143,7 +152,7 @@ static void test_cut_after_erase_persists_complete_sector_and_erase_count(void)
     struct fsim_device *device = NULL;
     struct fsim_device *loaded_device = NULL;
 
-    (void)remove(image_path);
+    remove_image_file();
     const enum choice_status choice_create_status =
         choice_create_replay(&selected_phase, 1U, &choices);
     const enum fsim_status create_status = create_device(&device);
@@ -161,7 +170,7 @@ static void test_cut_after_erase_persists_complete_sector_and_erase_count(void)
         fsim_get_erase_count(loaded_device, 0U, &loaded_erase_count);
     fsim_device_destroy(loaded_device);
     fsim_device_destroy(device);
-    (void)remove(image_path);
+    remove_image_file();
 
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_status);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_status);

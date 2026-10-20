@@ -253,16 +253,8 @@ static void test_campaign_writes_deterministic_replayable_jsonl(void)
     struct scan_summary second_summary = {0};
     FILE *first_output = tmpfile();
     FILE *second_output = tmpfile();
-    if (first_output == NULL || second_output == NULL) {
-        if (first_output != NULL) {
-            (void)fclose(first_output);
-        }
-        if (second_output != NULL) {
-            (void)fclose(second_output);
-        }
-        TEST_FAIL_MESSAGE("tmpfile failed");
-        return;
-    }
+    TEST_ASSERT_NOT_NULL_MESSAGE(first_output, "tmpfile failed");
+    TEST_ASSERT_NOT_NULL_MESSAGE(second_output, "tmpfile failed");
     const struct scan_config config = littlefs_config();
     const enum scan_status first_status =
         scan_run_campaign(littlefs_scan_target(), &config, first_output, &first_summary);
