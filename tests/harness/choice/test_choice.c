@@ -164,6 +164,28 @@ static void test_replay_rejects_sequence_size_overflow_before_copying(void)
     TEST_ASSERT_NULL(driver);
 }
 
+/* A replay driver reports a request made after its last value. The flag stays clear for requests
+ * the sequence served, and a random driver never sets it. */
+static void test_replay_reports_a_request_past_its_last_value(void)
+{
+    static const uint32_t values[] = {1U};
+    uint32_t value = 0U;
+    struct choice_driver *replay_driver = NULL;
+    struct choice_driver *random_driver = NULL;
+
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(values, 1U, &replay_driver));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_random(7U, &random_driver));
+    TEST_ASSERT_FALSE(choice_replay_exhausted(replay_driver));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_pick(replay_driver, 2U, &value));
+    TEST_ASSERT_FALSE(choice_replay_exhausted(replay_driver));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_EXHAUSTED, choice_pick(replay_driver, 2U, &value));
+    TEST_ASSERT_TRUE(choice_replay_exhausted(replay_driver));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_pick(random_driver, 2U, &value));
+    TEST_ASSERT_FALSE(choice_replay_exhausted(random_driver));
+    choice_driver_destroy(replay_driver);
+    choice_driver_destroy(random_driver);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -173,5 +195,6 @@ int main(void)
     RUN_TEST(test_out_of_range_replay_value_is_not_consumed);
     RUN_TEST(test_invalid_requests_do_not_record_or_change_outputs);
     RUN_TEST(test_replay_rejects_sequence_size_overflow_before_copying);
+    RUN_TEST(test_replay_reports_a_request_past_its_last_value);
     return UNITY_END();
 }

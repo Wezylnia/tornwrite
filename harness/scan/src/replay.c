@@ -32,7 +32,7 @@ scan_replay_case(const struct scan_target *target, const struct scan_config *con
         !target->supports_geometry(&config->flash_geometry)) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
-    *result_out = (struct scan_replay_result){false, NULL, NULL};
+    *result_out = (struct scan_replay_result){0};
     struct choice_driver *driver = NULL;
     if (choice_create_replay(choices, choice_count, &driver) != CHOICE_STATUS_OK) {
         return SCAN_STATUS_NO_MEMORY;
@@ -48,10 +48,12 @@ scan_replay_case(const struct scan_target *target, const struct scan_config *con
         struct scan_fault_outcome outcome = {false, NULL, NULL};
         status = scan_evaluate_fault(&scan_case, driver, cut_operation_index, &outcome);
         if (status == SCAN_STATUS_OK) {
-            *result_out =
-                (struct scan_replay_result){outcome.triggered, outcome.rule, outcome.details};
+            result_out->cut_triggered = outcome.triggered;
+            result_out->violation_rule = outcome.rule;
+            result_out->details = outcome.details;
         }
     }
+    result_out->choices_exhausted = choice_replay_exhausted(driver);
     scan_case_destroy(&scan_case);
     choice_driver_destroy(driver);
     return status;

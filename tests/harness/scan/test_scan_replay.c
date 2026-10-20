@@ -28,7 +28,7 @@ void tearDown(void)
 static void test_replayed_clean_cut_reproduces_the_recorded_outcome(void)
 {
     static const uint32_t choices[] = {1U};
-    struct scan_replay_result result = {false, NULL, NULL};
+    struct scan_replay_result result = {0};
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_replay_case(littlefs_scan_target(), &replay_config,
@@ -36,12 +36,24 @@ static void test_replayed_clean_cut_reproduces_the_recorded_outcome(void)
     TEST_ASSERT_TRUE(result.cut_triggered);
     TEST_ASSERT_NULL(result.violation_rule);
     TEST_ASSERT_EQUAL_STRING("recovered state matches a complete update state", result.details);
+    TEST_ASSERT_FALSE(result.choices_exhausted);
+}
+
+/* A sequence one value short of the case's needs is reported as exhausted. */
+static void test_replay_reports_a_sequence_that_runs_out(void)
+{
+    struct scan_replay_result result = {0};
+
+    TEST_ASSERT_NOT_EQUAL(SCAN_STATUS_INVALID_ARGUMENT,
+                          scan_replay_case(littlefs_scan_target(), &replay_config,
+                                           SCAN_FAULT_CLEAN_CUT, 30U, NULL, 0U, &result));
+    TEST_ASSERT_TRUE(result.choices_exhausted);
 }
 
 static void test_replay_refuses_invalid_arguments(void)
 {
     static const uint32_t choices[] = {1U};
-    struct scan_replay_result result = {false, NULL, NULL};
+    struct scan_replay_result result = {0};
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
                           scan_replay_case(littlefs_scan_target(), &replay_config,
@@ -58,6 +70,7 @@ int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_replayed_clean_cut_reproduces_the_recorded_outcome);
+    RUN_TEST(test_replay_reports_a_sequence_that_runs_out);
     RUN_TEST(test_replay_refuses_invalid_arguments);
     return UNITY_END();
 }

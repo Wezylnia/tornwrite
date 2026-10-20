@@ -1,3 +1,4 @@
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -11,6 +12,7 @@ struct choice_driver {
     uint32_t *replay_values;
     size_t replay_count;
     size_t replay_index;
+    bool replay_exhausted;
     uint32_t *recorded_values;
     size_t recorded_count;
     size_t recorded_capacity;
@@ -132,6 +134,7 @@ CHOICE_WARN_UNUSED_RESULT enum choice_status choice_pick(struct choice_driver *d
     uint32_t value = 0U;
     if (driver->mode == CHOICE_DRIVER_MODE_REPLAY) {
         if (driver->replay_index >= driver->replay_count) {
+            driver->replay_exhausted = true;
             return CHOICE_STATUS_EXHAUSTED;
         }
         value = driver->replay_values[driver->replay_index];
@@ -175,6 +178,11 @@ CHOICE_WARN_UNUSED_RESULT enum choice_status choice_get_recorded(const struct ch
     *values_out = driver->recorded_values;
     *value_count_out = driver->recorded_count;
     return CHOICE_STATUS_OK;
+}
+
+bool choice_replay_exhausted(const struct choice_driver *driver)
+{
+    return driver != NULL && driver->replay_exhausted;
 }
 
 void choice_driver_destroy(struct choice_driver *driver)

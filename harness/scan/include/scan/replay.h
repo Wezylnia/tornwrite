@@ -11,11 +11,14 @@
 struct scan_target;
 
 /* The outcome of one replayed case. `violation_rule` is NULL when the recovered state passed. Both
- * strings are static. */
+ * strings are static. `choices_exhausted` is true when the case asked for a choice after the last
+ * value of the sequence, so the replay is not the recorded case; it is set even when the replay
+ * fails. */
 struct scan_replay_result {
     bool cut_triggered;
     const char *violation_rule;
     const char *details;
+    bool choices_exhausted;
 };
 
 /* Runs one campaign case alone: the update of `config->workload_seed` with a power cut at the

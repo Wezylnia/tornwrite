@@ -115,7 +115,7 @@ int main(int argc, char **argv)
     if (!parse_request(argv, &request)) {
         return EXIT_FAILURE;
     }
-    struct scan_replay_result result = {false, NULL, NULL};
+    struct scan_replay_result result = {0};
     const enum scan_status status =
         scan_replay_case(request.target, &request.config, request.fault_model, request.cut_index,
                          request.choices, request.choice_count, &result);
@@ -125,7 +125,9 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
     const int printed =
-        printf("cut_triggered=%d violation_rule=%s details=%s\n", result.cut_triggered ? 1 : 0,
-               result.violation_rule != NULL ? result.violation_rule : "none", result.details);
+        printf("cut_triggered=%d violation_rule=%s details=%s choices_exhausted=%d\n",
+               result.cut_triggered ? 1 : 0,
+               result.violation_rule != NULL ? result.violation_rule : "none", result.details,
+               result.choices_exhausted ? 1 : 0);
     return printed < 0 ? EXIT_FAILURE : EXIT_SUCCESS;
 }

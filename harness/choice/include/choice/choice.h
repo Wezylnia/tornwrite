@@ -1,6 +1,7 @@
 #ifndef CHOICE_CHOICE_H
 #define CHOICE_CHOICE_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -35,7 +36,8 @@ choice_create_replay(const uint32_t *values, size_t value_count, struct choice_d
 
 /* Returns a recorded value in [0, upper_bound), appending it to the driver's recorded sequence.
  * Requires a nonzero bound and non-NULL output. Returns INVALID_ARGUMENT, EXHAUSTED,
- * VALUE_OUT_OF_RANGE, NO_MEMORY, or COUNTER_OVERFLOW; failures preserve output and driver state. */
+ * VALUE_OUT_OF_RANGE, NO_MEMORY, or COUNTER_OVERFLOW; failures preserve output and recorded state.
+ * EXHAUSTED also marks the driver for choice_replay_exhausted. */
 CHOICE_WARN_UNUSED_RESULT enum choice_status choice_pick(struct choice_driver *driver,
                                                          uint32_t upper_bound, uint32_t *value_out);
 
@@ -44,6 +46,10 @@ CHOICE_WARN_UNUSED_RESULT enum choice_status choice_pick(struct choice_driver *d
 CHOICE_WARN_UNUSED_RESULT enum choice_status choice_get_recorded(const struct choice_driver *driver,
                                                                  const uint32_t **values_out,
                                                                  size_t *value_count_out);
+
+/* Returns true when a replay driver was asked for a value after its last one. Random drivers, and
+ * replay drivers whose requests all fit their sequence, return false. Returns false for NULL. */
+bool choice_replay_exhausted(const struct choice_driver *driver);
 
 /* Releases a driver and all owned sequences. Accepts NULL. */
 void choice_driver_destroy(struct choice_driver *driver);

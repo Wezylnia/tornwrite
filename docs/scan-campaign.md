@@ -53,7 +53,9 @@ build/gcc/tools/replay_scan flashdb 16x4096-prog1 0x20261018 torn_program 156 0,
 The arguments are the library, the geometry, the seed, the fault model (`clean_cut` or `torn_program`),
 the cut index, and the record's `choice_sequence` as comma-separated values (empty for none). The cut
 index is the record's `cut_operation_index`, which counts from the start of the flash. The output has
-one line: whether the cut happened, the violated rule or `none`, and the details. The process exits
+one line: whether the cut happened, the violated rule or `none`, the details, and `choices_exhausted`.
+That last field is 1 when the case asked for a choice after the sequence's last value. Such a replay
+is not the recorded case, because the sequence was shorter than the case needs. The process exits
 successfully when the case ran, whatever it found.
 
 The replay runs the same code as the campaign, so a record replays to the same rule and details. Torn
