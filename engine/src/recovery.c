@@ -298,21 +298,31 @@ static enum fkv_status find_start(struct scan_context *context, struct chain_sta
     return FKV_OK;
 }
 
-/* Joins the valid non-snapshot sectors after the starting sector, and applies them. */
+/* Joins the valid non-snapshot sectors after the starting sector, and applies them. A sector joins
+ * only when its sequence number is one more than that of the previous sector of the chain. The
+ * chain ends at the first sector that does not join, and after a sector that ends in a torn record.
+ */
 static enum fkv_status join_chain(struct scan_context *context, const struct chain_start *start)
 {
+    size_t start_sector = context->order[start->position];
+    uint32_t expected_sequence = context->headers[start_sector].sequence + 1U;
+    bool ended_torn = start->ended_torn;
     enum fkv_status status = FKV_OK;
 
-    context->store->sector_in_chain[context->order[start->position]] = true;
+    context->store->sector_in_chain[start_sector] = true;
     for (size_t position = start->position + 1U;
-         position < context->valid_count && status == FKV_OK; ++position) {
+         position < context->valid_count && !ended_torn && status == FKV_OK; ++position) {
         size_t sector = context->order[position];
         struct sector_outcome outcome = {false, false};
 
-        if (!context->headers[sector].snapshot) {
-            context->store->sector_in_chain[sector] = true;
-            status = scan_sector(context, sector, false, &outcome);
+        if (context->headers[sector].snapshot ||
+            context->headers[sector].sequence != expected_sequence) {
+            break;
         }
+        context->store->sector_in_chain[sector] = true;
+        status = scan_sector(context, sector, false, &outcome);
+        ended_torn = outcome.ended_torn;
+        expected_sequence += 1U;
     }
     return status;
 }

@@ -556,6 +556,68 @@ static void test_open_without_an_acknowledged_snapshot_opens_empty(void)
     expect_absent(&store, key_j, sizeof(key_j));
 }
 
+/* The chain stops at the first missing sequence number. Sequence 3 is absent, so the sector with
+ * sequence 4 is not applied. */
+static void test_chain_stops_at_a_gap_in_sequence_numbers(void)
+{
+    struct sector_image snapshot;
+    struct sector_image middle;
+    struct sector_image after_gap;
+    struct fkv_store store;
+
+    create_test_device();
+    image_begin(&snapshot, 1U, true);
+    image_put(&snapshot, 1U, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    image_commit(&snapshot, 1U, 1U);
+    program_sector(0U, &snapshot);
+    image_begin(&middle, 2U, false);
+    image_put(&middle, 2U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+    image_commit(&middle, 2U, 1U);
+    program_sector(1U, &middle);
+    image_begin(&after_gap, 4U, false);
+    image_put(&after_gap, 4U, key_l, sizeof(key_l), value_xyz, sizeof(value_xyz));
+    image_commit(&after_gap, 4U, 1U);
+    program_sector(2U, &after_gap);
+
+    TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
+    expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    expect_value(&store, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+    expect_absent(&store, key_l, sizeof(key_l));
+}
+
+/* A sector that ends in a torn record is the last sector of the chain. The sector after it is not
+ * applied, even though its sequence number follows on. */
+static void test_chain_stops_after_a_sector_that_ends_torn(void)
+{
+    struct sector_image snapshot;
+    struct sector_image torn;
+    struct sector_image next;
+    struct fkv_store store;
+    size_t torn_start = 0U;
+
+    create_test_device();
+    image_begin(&snapshot, 1U, true);
+    image_put(&snapshot, 1U, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    image_commit(&snapshot, 1U, 1U);
+    program_sector(0U, &snapshot);
+    image_begin(&torn, 2U, false);
+    image_put(&torn, 2U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+    image_commit(&torn, 2U, 1U);
+    torn_start = torn.length;
+    image_put(&torn, 3U, key_l, sizeof(key_l), value_xyz, sizeof(value_xyz));
+    image_damage_record(&torn, torn_start);
+    program_sector(1U, &torn);
+    image_begin(&next, 3U, false);
+    image_put(&next, 4U, key_b, sizeof(key_b), value_abc, sizeof(value_abc));
+    image_commit(&next, 4U, 1U);
+    program_sector(2U, &next);
+
+    TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
+    expect_value(&store, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+    expect_absent(&store, key_l, sizeof(key_l));
+    expect_absent(&store, key_b, sizeof(key_b));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -577,5 +639,7 @@ int main(void)
     RUN_TEST(test_open_refuses_recovered_state_beyond_the_key_limit);
     RUN_TEST(test_open_reports_a_read_failure_and_stays_closed);
     RUN_TEST(test_open_without_an_acknowledged_snapshot_opens_empty);
+    RUN_TEST(test_chain_stops_at_a_gap_in_sequence_numbers);
+    RUN_TEST(test_chain_stops_after_a_sector_that_ends_torn);
     return UNITY_END();
 }
