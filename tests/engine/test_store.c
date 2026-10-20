@@ -674,6 +674,74 @@ static void test_transaction_moves_to_the_next_sector_when_the_active_sector_has
     expect_flash(4096U + FKV_SECTOR_HEADER_BYTES + (8U * 78U), record_commit_type, 1U);
 }
 
+/* Reads the header of the sector at sector_index and checks its sequence number and snapshot flag.
+ */
+static void expect_sector_header(size_t sector_size_bytes, size_t sector_index, uint32_t sequence,
+                                 bool snapshot)
+{
+    uint8_t bytes[FKV_SECTOR_HEADER_BYTES];
+    struct fkv_sector_header header = {0U, false};
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(test_device, sector_index * sector_size_bytes,
+                                                    bytes, sizeof(bytes)));
+    TEST_ASSERT_EQUAL(FKV_SECTOR_VALID, fkv_sector_header_parse(bytes, &header));
+    TEST_ASSERT_EQUAL_UINT32(sequence, header.sequence);
+    TEST_ASSERT_EQUAL(snapshot, header.snapshot);
+}
+
+/* In 3072-byte sectors a full snapshot and the largest transaction each fit, but not together. The
+ * first session fills sector 0 with 32 keys of two bytes and 64-byte values: 32 bytes of snapshot,
+ * 32 puts of 94 bytes and a 12-byte seal, 3052 bytes. The first write of the next session writes
+ * its snapshot, 2528 bytes with sequence 2, into sector 1. Its transaction of eight puts, 640
+ * bytes, does not fit after the snapshot, so it goes into sector 0, which the committed snapshot
+ * has freed, with sequence 3. */
+static void test_first_write_moves_a_transaction_that_does_not_fit_after_its_snapshot(void)
+{
+    const struct fsim_geometry geometry = {.sector_size_bytes = 3072U,
+                                           .sector_count = 16U,
+                                           .read_unit_bytes = 1U,
+                                           .program_unit_bytes = 1U};
+    struct fkv_store store;
+    struct fkv_flash_port port = {0};
+    uint8_t key[2] = {0x01U, 0x00U};
+    uint8_t first_value[FKV_MAX_VALUE_BYTES];
+    uint8_t second_value[FKV_MAX_VALUE_BYTES];
+
+    memset(first_value, 0x58, sizeof(first_value));
+    memset(second_value, 0x59, sizeof(second_value));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(&geometry, &fsim_profile_generic_nor, &test_device));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_format(&store, &port));
+    for (size_t index = 0U; index < FKV_MAX_KEYS; ++index) {
+        key[1] = (uint8_t)index;
+        TEST_ASSERT_EQUAL(FKV_OK,
+                          fkv_put(&store, key, sizeof(key), first_value, sizeof(first_value)));
+    }
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_begin(&store));
+    for (size_t index = 0U; index < FKV_MAX_TRANSACTION_OPERATIONS; ++index) {
+        key[1] = (uint8_t)index;
+        TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_put(&store, key, sizeof(key), second_value,
+                                                      sizeof(second_value)));
+    }
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_commit(&store));
+
+    expect_sector_header(3072U, 1U, 2U, true);
+    expect_sector_header(3072U, 0U, 3U, false);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));
+    for (size_t index = 0U; index < FKV_MAX_KEYS; ++index) {
+        uint8_t out[FKV_MAX_VALUE_BYTES] = {0U};
+        size_t length = 0U;
+
+        key[1] = (uint8_t)index;
+        TEST_ASSERT_EQUAL(FKV_OK, fkv_get(&store, key, sizeof(key), out, sizeof(out), &length));
+        TEST_ASSERT_EQUAL_HEX8_ARRAY(
+            index < FKV_MAX_TRANSACTION_OPERATIONS ? second_value : first_value, out, sizeof(out));
+    }
+}
+
 static void test_close_writes_a_seal_and_refuses_later_calls(void)
 {
     struct fkv_store store;
@@ -742,6 +810,7 @@ int main(void)
     RUN_TEST(test_transaction_delete_needs_the_key_at_that_point);
     RUN_TEST(test_transaction_exceeding_the_key_limit_is_refused_without_writing);
     RUN_TEST(test_transaction_moves_to_the_next_sector_when_the_active_sector_has_no_room);
+    RUN_TEST(test_first_write_moves_a_transaction_that_does_not_fit_after_its_snapshot);
     RUN_TEST(test_close_writes_a_seal_and_refuses_later_calls);
     RUN_TEST(test_close_without_a_session_writes_nothing);
     RUN_TEST(test_close_is_refused_while_a_transaction_is_open);
