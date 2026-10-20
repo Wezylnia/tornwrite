@@ -384,7 +384,7 @@ static void test_accumulated_time_overflow_rejects_program_and_erase(void)
     const enum fsim_status erase_status = fsim_erase_sector(device, 0U);
     const enum fsim_status stats_status = fsim_device_get_stats(device, &stats);
     const enum fsim_status zero_timing_status = fsim_device_set_timing(device, &zero_timing);
-    const enum fsim_status final_read_status = fsim_read(device, 0U, actual, sizeof(actual));
+    const enum fsim_status zero_timing_read_status = fsim_read(device, 0U, actual, sizeof(actual));
     fsim_device_destroy(device);
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, timing_status);
@@ -393,7 +393,7 @@ static void test_accumulated_time_overflow_rejects_program_and_erase(void)
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_COUNTER_OVERFLOW, erase_status);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, stats_status);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, zero_timing_status);
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, final_read_status);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, zero_timing_read_status);
     TEST_ASSERT_EQUAL_UINT8(0xFFU, first_read);
     TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, actual, sizeof(expected));
     TEST_ASSERT_EQUAL_UINT64(1U, stats.operation_count);

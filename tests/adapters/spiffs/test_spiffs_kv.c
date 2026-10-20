@@ -300,6 +300,7 @@ static void write_slot_record(const uint8_t *key, size_t key_length_bytes, char 
     static uint8_t record[16];
     char path[SPIFFS_KV_PATH_CAPACITY];
     const size_t body_length = SPIFFS_KV_RECORD_HEADER_BYTES + value_length;
+    TEST_ASSERT_TRUE(body_length + SPIFFS_KV_RECORD_TRAILER_BYTES <= sizeof(record));
     for (size_t index = 0U; index < 4U; ++index) {
         record[index] = (uint8_t)(generation >> (8U * index));
     }
@@ -378,7 +379,7 @@ static void test_corrupt_newer_slot_falls_back_to_the_older_value(void)
 
 /* A power cut at any operation of a replacement leaves either the old value or the new one, never
  * nothing and never a partial value. The operations of an uncut replacement are counted first, and
- * the loop cuts at each of them, so every cut lands inside the replacement. */
+ * the loop cuts before and after each of them, so every cut lands inside the replacement. */
 static void test_cut_during_replacement_leaves_the_old_or_the_new_value(void)
 {
     static const uint8_t key[] = {0x42U};
@@ -403,10 +404,11 @@ static void test_cut_during_replacement_leaves_the_old_or_the_new_value(void)
     test_device = NULL;
     TEST_ASSERT_TRUE(replacement_operations > 0U);
 
-    for (uint64_t offset = 1U; offset <= replacement_operations; ++offset) {
+    for (uint64_t cut = 0U; cut < replacement_operations * 2U; ++cut) {
+        const uint64_t offset = (cut / 2U) + 1U;
+        const uint32_t phase = (uint32_t)(cut % 2U);
         uint8_t output[3] = {0U};
         size_t output_length = 0U;
-        uint32_t phase = 0U;
         struct choice_driver *choices = NULL;
         struct fsim_stats stats = {0U, 0U};
         TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
