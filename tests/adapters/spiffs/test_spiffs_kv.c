@@ -7,9 +7,12 @@
 #include <flashsim/flashsim.h>
 #include <oracle/oracle.h>
 #include <refmodel/refmodel.h>
+#include <spiffs_kv/crc32c.h>
 #include <spiffs_kv/spiffs_kv.h>
 #include <unity.h>
 #include <workload/workload.h>
+
+#include "spiffs_kv_internal.h"
 
 static struct fsim_device *test_device;
 static struct spiffs_kv *test_adapter;
@@ -353,6 +356,199 @@ static void test_ten_thousand_seeded_operations_match_reference_after_each_step(
     TEST_ASSERT_TRUE(apply_workload_sequence(&context, test_operations, operation_count));
 }
 
+/* Writes one slot file directly with the record layout: generation, value length, value, and the
+ * CRC32C of those bytes. The CRC is flipped when `corrupt_crc` is set. */
+static void write_slot_record(const uint8_t *key, size_t key_length_bytes, char slot,
+                              uint32_t generation, const uint8_t *value, uint16_t value_length,
+                              bool corrupt_crc)
+{
+    static uint8_t record[16];
+    char path[SPIFFS_KV_PATH_CAPACITY];
+    const size_t body_length = SPIFFS_KV_RECORD_HEADER_BYTES + value_length;
+    for (size_t index = 0U; index < 4U; ++index) {
+        record[index] = (uint8_t)(generation >> (8U * index));
+    }
+    record[4U] = (uint8_t)(value_length & 0xFFU);
+    record[5U] = (uint8_t)(value_length >> 8U);
+    memcpy(&record[SPIFFS_KV_RECORD_HEADER_BYTES], value, value_length);
+    uint32_t crc = spiffs_kv_crc32c_finish(
+        spiffs_kv_crc32c_update(SPIFFS_KV_CRC32C_INITIAL, record, body_length));
+    if (corrupt_crc) {
+        crc ^= 1U;
+    }
+    for (size_t index = 0U; index < 4U; ++index) {
+        record[body_length + index] = (uint8_t)(crc >> (8U * index));
+    }
+    TEST_ASSERT_TRUE(spiffs_kv_slot_path(key, key_length_bytes, slot, path));
+    const spiffs_file file = SPIFFS_open(&test_adapter->filesystem, path,
+                                         SPIFFS_CREAT | SPIFFS_TRUNC | SPIFFS_WRONLY, 0U);
+    TEST_ASSERT_TRUE(file >= 0);
+    TEST_ASSERT_EQUAL_INT((int)(body_length + SPIFFS_KV_RECORD_TRAILER_BYTES),
+                          SPIFFS_write(&test_adapter->filesystem, file, record,
+                                       (s32_t)(body_length + SPIFFS_KV_RECORD_TRAILER_BYTES)));
+    TEST_ASSERT_EQUAL_INT(SPIFFS_OK, SPIFFS_close(&test_adapter->filesystem, file));
+}
+
+/* The first put writes generation 1 to slot a: the header, the value, and the CRC32C, all in the
+ * record layout. Slot b does not exist yet. */
+static void test_first_put_writes_the_record_to_slot_a(void)
+{
+    static const uint8_t key[] = {0x12U};
+    static const uint8_t value[] = {0xABU, 0xCDU};
+    static const uint8_t expected_record[] = {0x01U, 0x00U, 0x00U, 0x00U, 0x02U, 0x00U,
+                                              0xABU, 0xCDU, 0xE1U, 0xF4U, 0x6DU, 0x2BU};
+    char path[SPIFFS_KV_PATH_CAPACITY];
+    uint8_t stored[sizeof(expected_record)] = {0U};
+    spiffs_stat status;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+
+    TEST_ASSERT_TRUE(spiffs_kv_slot_path(key, sizeof(key), 'a', path));
+    const spiffs_file file = SPIFFS_open(&test_adapter->filesystem, path, SPIFFS_RDONLY, 0U);
+    TEST_ASSERT_TRUE(file >= 0);
+    TEST_ASSERT_EQUAL_INT((int)sizeof(stored),
+                          SPIFFS_read(&test_adapter->filesystem, file, stored, sizeof(stored)));
+    TEST_ASSERT_EQUAL_INT(SPIFFS_OK, SPIFFS_close(&test_adapter->filesystem, file));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(expected_record, stored, sizeof(expected_record));
+
+    TEST_ASSERT_TRUE(spiffs_kv_slot_path(key, sizeof(key), 'b', path));
+    TEST_ASSERT_EQUAL_INT(SPIFFS_ERR_NOT_FOUND,
+                          SPIFFS_stat(&test_adapter->filesystem, path, &status));
+}
+
+/* A newer slot whose CRC does not match is not a value. The older, valid slot is returned. */
+static void test_corrupt_newer_slot_falls_back_to_the_older_value(void)
+{
+    static const uint8_t key[] = {0x13U};
+    static const uint8_t old_value[] = {0x01U, 0x02U};
+    static const uint8_t newer_value[] = {0x03U, 0x04U};
+    uint8_t output[2] = {0U};
+    size_t output_length = 0U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, key, sizeof(key), old_value, sizeof(old_value)));
+    write_slot_record(key, sizeof(key), 'b', 2U, newer_value, sizeof(newer_value), true);
+
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, sizeof(key), output,
+                                                  sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(old_value, output, sizeof(old_value));
+}
+
+/* A power cut at any operation of a replacement leaves either the old value or the new one, never
+ * nothing and never a partial value. The operations of an uncut replacement are counted first, and
+ * the loop cuts at each of them, so every cut lands inside the replacement. */
+static void test_cut_during_replacement_leaves_the_old_or_the_new_value(void)
+{
+    static const uint8_t key[] = {0x42U};
+    static const uint8_t old_value[] = {0x01U, 0x02U};
+    static const uint8_t new_value[] = {0x03U, 0x04U, 0x05U};
+    struct fsim_stats before = {0U, 0U};
+    struct fsim_stats after = {0U, 0U};
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store counting_store = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, counting_store.put(counting_store.context, key, sizeof(key),
+                                                           old_value, sizeof(old_value)));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &before));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, counting_store.put(counting_store.context, key, sizeof(key),
+                                                           new_value, sizeof(new_value)));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &after));
+    const uint64_t replacement_operations = after.operation_count - before.operation_count;
+    spiffs_kv_destroy(test_adapter);
+    test_adapter = NULL;
+    fsim_device_destroy(test_device);
+    test_device = NULL;
+    TEST_ASSERT_TRUE(replacement_operations > 0U);
+
+    for (uint64_t offset = 1U; offset <= replacement_operations; ++offset) {
+        uint8_t output[3] = {0U};
+        size_t output_length = 0U;
+        uint32_t phase = 0U;
+        struct choice_driver *choices = NULL;
+        struct fsim_stats stats = {0U, 0U};
+        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+        TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+        const struct kv_store store = spiffs_kv_as_store(test_adapter);
+        TEST_ASSERT_EQUAL_INT(
+            KV_STATUS_OK, store.put(store.context, key, sizeof(key), old_value, sizeof(old_value)));
+        TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(&phase, 1U, &choices));
+        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(test_device, choices));
+        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
+        TEST_ASSERT_EQUAL_INT(
+            FSIM_STATUS_OK,
+            fsim_device_arm_clean_cut(test_device, stats.operation_count + offset, choices));
+
+        const enum kv_status put_status =
+            store.put(store.context, key, sizeof(key), new_value, sizeof(new_value));
+        bool interrupted = false;
+        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                              fsim_device_is_interrupted(test_device, &interrupted));
+        TEST_ASSERT_TRUE(interrupted);
+        TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR, put_status);
+        TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.reopen(store.context));
+        const enum kv_status get_status =
+            store.get(store.context, key, sizeof(key), output, sizeof(output), &output_length);
+        TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, get_status);
+        const bool is_old =
+            output_length == sizeof(old_value) && memcmp(output, old_value, sizeof(old_value)) == 0;
+        const bool is_new =
+            output_length == sizeof(new_value) && memcmp(output, new_value, sizeof(new_value)) == 0;
+        TEST_ASSERT_TRUE(is_old || is_new);
+        spiffs_kv_destroy(test_adapter);
+        test_adapter = NULL;
+        fsim_device_destroy(test_device);
+        test_device = NULL;
+        choice_driver_destroy(choices);
+    }
+}
+
+/* The record length field holds 65535 bytes at most; a longer value is refused and nothing is
+ * stored. */
+static void test_value_beyond_the_record_length_limit_is_rejected(void)
+{
+    static const uint8_t key[] = {0x14U};
+    static uint8_t value[SPIFFS_KV_MAX_VALUE_BYTES + 1U];
+    uint8_t output[1] = {0U};
+    size_t output_length = 0U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, key, sizeof(key), output,
+                                                         sizeof(output), &output_length));
+}
+
+/* A valid slot that holds the largest generation makes the next put fail with NO_SPACE, and the
+ * value it holds stays readable. */
+static void test_generation_limit_refuses_the_next_put(void)
+{
+    static const uint8_t key[] = {0x15U};
+    static const uint8_t stored_value[] = {0x05U};
+    static const uint8_t refused_value[] = {0x06U};
+    uint8_t output[1] = {0U};
+    size_t output_length = 0U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    write_slot_record(key, sizeof(key), 'a', UINT32_MAX, stored_value, sizeof(stored_value), false);
+    const struct kv_store store = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NO_SPACE, store.put(store.context, key, sizeof(key),
+                                                        refused_value, sizeof(refused_value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, sizeof(key), output,
+                                                  sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(stored_value, output, sizeof(stored_value));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -365,6 +561,11 @@ int main(void)
     RUN_TEST(test_geometry_must_match_the_flash_layout);
     RUN_TEST(test_key_longer_than_the_name_limit_is_rejected);
     RUN_TEST(test_empty_value_is_rejected_and_stores_no_key);
+    RUN_TEST(test_first_put_writes_the_record_to_slot_a);
+    RUN_TEST(test_corrupt_newer_slot_falls_back_to_the_older_value);
+    RUN_TEST(test_cut_during_replacement_leaves_the_old_or_the_new_value);
+    RUN_TEST(test_value_beyond_the_record_length_limit_is_rejected);
+    RUN_TEST(test_generation_limit_refuses_the_next_put);
     RUN_TEST(test_ten_thousand_seeded_operations_match_reference_after_each_step);
     return UNITY_END();
 }

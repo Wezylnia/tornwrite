@@ -46,13 +46,14 @@ typedef u16_t spiffs_span_ix;
 #define SPIFFS_TEMPORAL_CACHE_HIT_SCORE    4
 #define SPIFFS_IX_MAP                      0
 #define SPIFFS_ALIGNED_OBJECT_INDEX_TABLES 0
-#define SPIFFS_COPY_BUFFER_STACK           0
-#define SPIFFS_BUFFER_HELP                 0
-#define SPIFFS_TEST_VISUALISATION          0
-#define SPIFFS_TEST_VIS_FREE_STR           "_"
-#define SPIFFS_TEST_VIS_DELE_STR           "x"
-#define SPIFFS_TEST_VIS_INDX_STR           "i"
-#define SPIFFS_TEST_VIS_DATA_STR           "d"
+/* Garbage collection copies pages in steps of this many bytes. Zero never finishes a copy. */
+#define SPIFFS_COPY_BUFFER_STACK  64
+#define SPIFFS_BUFFER_HELP        0
+#define SPIFFS_TEST_VISUALISATION 0
+#define SPIFFS_TEST_VIS_FREE_STR  "_"
+#define SPIFFS_TEST_VIS_DELE_STR  "x"
+#define SPIFFS_TEST_VIS_INDX_STR  "i"
+#define SPIFFS_TEST_VIS_DATA_STR  "d"
 
 /* The library is single-threaded here; no locking is needed. */
 #define SPIFFS_LOCK(fs)   ((void)(fs))

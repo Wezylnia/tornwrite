@@ -37,5 +37,5 @@
 - License: MIT, as stated in `third_party/spiffs/LICENSE`
 - Location: `third_party/spiffs` Git submodule
 - Local modifications: none
-- Use: file system used as a key-value store (one file per key) in the SPIFFS adapter; the library's
-  configuration is supplied by `adapters/spiffs/config/spiffs_config.h`.
+- Use: file system used as a key-value store (two slot files per key) in the SPIFFS adapter; the
+  library's configuration is supplied by `adapters/spiffs/config/spiffs_config.h`.

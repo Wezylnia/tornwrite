@@ -1,9 +1,10 @@
 # SPIFFS Adapter
 
 The adapter runs the SPIFFS 0.3.7 file system as a key-value store on a simulated NOR flash
-(`flashsim`) and exposes it through the common `kvapi` interface. Each key is one file. The library
-sources are the pinned submodule in `third_party/spiffs`; the adapter contains the configuration,
-the flash callbacks and the glue.
+(`flashsim`) and exposes it through the common `kvapi` interface. Each key is stored as two slot
+files, and a replacement writes the slot that does not hold the current value. The library sources
+are the pinned submodule in `third_party/spiffs`; the adapter contains the configuration, the flash
+callbacks, the slot records and the glue.
 
 ## Flash layout
 
@@ -15,7 +16,8 @@ geometry is rejected with `SPIFFS_KV_STATUS_INVALID_ARGUMENT`. The constants
 The library configuration is in `adapters/spiffs/config/spiffs_config.h`. It sets the physical size,
 the erase block of 4096 bytes and the logical page of 256 bytes. It also defines the exact-width
 types the library expects, turns caching off so each write reaches the flash before the call returns,
-and enables the magic word check, so a device without a file system is refused at mount.
+and enables the magic word check, so a device without a file system is refused at mount. The
+garbage-collection copy buffer is 64 bytes: a copy step of zero bytes never finishes a page copy.
 
 ## Device binding
 
@@ -30,41 +32,39 @@ The only call that passes no file system is `SPIFFS_probe_fs`, which the adapter
 |---|---|
 | `spiffs_kv_format` | Erases every sector, then creates an empty file system. |
 | `spiffs_kv_mount` | Mounts the file system already stored on the flash. An unformatted device returns `LIBRARY_ERROR`. |
-| `put` | Opens the key's file with create, truncate and write-only flags, writes the value and closes the file. |
-| `get` | Returns `NOT_FOUND` for an absent key and `BUFFER_TOO_SMALL` without changing the output when the value does not fit. |
-| `remove` | Deletes the key's file; `NOT_FOUND` for an absent key. |
+| `put` | Reads both slots, writes the new record to the slot that is not current, and closes the file. |
+| `get` | Returns the value of the current slot. `NOT_FOUND` for a key with no valid slot; `BUFFER_TOO_SMALL` without changing the output when the value does not fit. |
+| `remove` | Deletes the older slot, then the current one; `NOT_FOUND` when neither slot is valid. |
 | `sync` | Returns OK. Each file is closed after its write, so nothing is pending. |
 | `reopen` | Unmounts, reopens the flash if a power cut interrupted it, and mounts the file system again. |
 
-Keys are stored as file names: `/` followed by the lowercase hexadecimal form of the key. A key of 1
-to 16 bytes gives a name of at most 33 characters, within the library's 40-character name limit.
-Empty keys are rejected.
+Slot files are named `/` followed by the lowercase hexadecimal form of the key, then `.a` or `.b`.
+A key of 1 to 16 bytes gives a name of at most 35 characters, within the library's 40-character name
+limit. Empty keys are rejected.
 
-## Put is not atomic under a power cut
+## Slot record
 
-`put` opens an existing file with `SPIFFS_O_TRUNC`. `SPIFFS_open` then calls `spiffs_object_truncate`,
-which deletes the file's data before the new value is written (`third_party/spiffs/src/spiffs_hydrogen.c`).
-A power cut between the deletion and the end of the write leaves the key with no complete value.
+A slot file holds one record: the generation (4 bytes, little-endian), the value length (2 bytes,
+little-endian), the value, and a CRC32C (4 bytes, little-endian) over all the bytes before it. The
+CRC32C is the Castagnoli polynomial, reflected, with initial value and final XOR `0xFFFFFFFF`
+(`adapters/spiffs/src/crc32c.c`). A value length of zero or above 65535 is rejected.
 
-SPIFFS 0.3.7 offers no replacement that avoids this window with its own primitives. `SPIFFS_rename`
-fails with `SPIFFS_ERR_CONFLICTING_NAME` when the destination exists, so a new file cannot take
-the place of the old one in one step. The adapter therefore does not provide the all-or-nothing
-update that the key-value contract requires, and the scan reports it.
+A slot is valid when its file has the size the header announces, its CRC32C matches, and it can be
+read in full. The current slot is the valid slot with the higher generation; slot `a` wins a tie.
 
-Under a power cut in the window, the scan observes two outcomes:
+## Replacement and power cuts
 
-- the recovered store holds a value that matches neither the old nor the new complete value
-  (`cut_partial_value`);
-- a read finds the file's size in its header but its data pages deleted, so the oracle cannot compare
-  the recovered state (`oracle_execution_failed`, with `SPIFFS_ERR_DELETED` from the read).
+`put` writes the record to the slot that is not current, with the next generation. The current slot is
+not touched until the new record is complete, so a power cut at any flash operation of the write
+leaves either the old value (the new slot is invalid or missing) or the new value (the new slot is
+complete). A slot cut in the middle fails its CRC and is ignored. When the current generation is
+`UINT32_MAX`, `put` returns `NO_SPACE` and leaves the value readable.
 
-For the seed `0x20261018` the campaign records 55 cases and 34 violations: 20 `cut_partial_value` and
-14 `oracle_execution_failed`. `tests/adapters/spiffs/test_spiffs_scan.c` characterizes these counts. A
-change to `put` or to the flash model changes them and must update that test on purpose.
+`remove` deletes the older slot first and the current one last. A cut between the two leaves the value
+in place and the remove unacknowledged.
 
-This is a limitation of the adapter's design with the library's primitives, not a claim about a
-defect in the library. Closing it needs a different storage scheme in the adapter, for example
-versioned files with a checksum in each value, and that is a design decision outside this adapter.
+The cut test in `tests/adapters/spiffs/test_spiffs_kv.c` cuts at every flash operation of one
+replacement and checks that the recovered store holds the old or the new value.
 
 ## Scan target
 
@@ -72,10 +72,17 @@ versioned files with a checksum in each value, and that is a design decision out
 only the layout above. The campaign for the common geometry is run with
 `build/gcc/tools/run_scan spiffs 16x4096-prog1 <output.jsonl> <seed>`.
 
+For the seed `0x20261018` the campaign records 166 cases and no violations.
+`tests/adapters/spiffs/test_spiffs_scan.c` pins these counts; a change to `put` or to the flash model
+changes the record count and must update that test on purpose.
+
 ## Tests
 
+- `tests/adapters/spiffs/test_crc32c.c`: the check values of CRC32C and piecewise updates.
 - `tests/adapters/spiffs/test_spiffs_kv.c`: round trips, reopen, deletes, mounting an existing image,
-  mounting an unformatted device, geometry and key limits, the single-adapter rule, and 10,000 seeded
-  operations compared with the reference model after every step.
+  mounting an unformatted device, geometry and key limits, the single-adapter rule, the exact bytes of
+  a first record, a corrupt newer slot falling back to the older value, the power cut during a
+  replacement, the value length limit, the generation limit, and 10,000 seeded operations compared
+  with the reference model after every step.
 - `tests/adapters/spiffs/test_spiffs_scan.c`: the target name and layout, and the campaign for the
-  seed 0x20261018, with the counts above.
+  seed `0x20261018`, with the counts above.

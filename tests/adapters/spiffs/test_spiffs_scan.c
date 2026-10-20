@@ -63,11 +63,10 @@ static void test_scan_target_supports_only_the_flash_layout(void)
     TEST_ASSERT_FALSE(target->supports_geometry(&word_program));
 }
 
-/* Characterizes the known behavior for seed 0x20261018. The adapter's put opens the file with
- * truncation, which deletes the old value before the new one is written, so a cut in between
- * leaves no complete value. Both rules below come from that window. The counts change only when the
- * adapter's put or the flash model changes; such a change must update this test on purpose. */
-static void test_campaign_reports_the_known_put_window_violations(void)
+/* Pins the campaign result for seed 0x20261018: every cut leaves the old value or the new one, so
+ * no rule is violated. The record count follows the number of flash operations in a put, so a
+ * change in the adapter's put or in the flash model updates it on purpose. */
+static void test_campaign_finds_no_violations_for_the_seed(void)
 {
     const struct scan_config config = {
         .flash_geometry = {.sector_size_bytes = 4096U,
@@ -87,10 +86,10 @@ static void test_campaign_reports_the_known_put_window_violations(void)
         count_occurrences(output, "\"violation_rule\":\"oracle_execution_failed\"");
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
-    TEST_ASSERT_EQUAL_UINT64(55U, summary.record_count);
-    TEST_ASSERT_EQUAL_UINT64(34U, summary.violation_count);
-    TEST_ASSERT_EQUAL_UINT(20U, partial_value);
-    TEST_ASSERT_EQUAL_UINT(14U, execution_failed);
+    TEST_ASSERT_EQUAL_UINT64(166U, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
+    TEST_ASSERT_EQUAL_UINT(0U, partial_value);
+    TEST_ASSERT_EQUAL_UINT(0U, execution_failed);
 }
 
 int main(void)
@@ -98,6 +97,6 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_scan_target_is_named_spiffs);
     RUN_TEST(test_scan_target_supports_only_the_flash_layout);
-    RUN_TEST(test_campaign_reports_the_known_put_window_violations);
+    RUN_TEST(test_campaign_finds_no_violations_for_the_seed);
     return UNITY_END();
 }
