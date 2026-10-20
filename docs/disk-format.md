@@ -106,10 +106,12 @@ records.
 2. The starting sector is the valid snapshot sector with the largest sequence number whose snapshot
    transaction is acknowledged. Snapshot sectors are tried from the newest. Each one is read to its end.
    When its first transaction is acknowledged, its records are applied from there on. If none is
-   acknowledged, the valid sector with the smallest sequence number starts the chain.
-3. The live chain is the starting sector and the valid non-snapshot sectors after it in sequence order.
-   A snapshot sector other than the starting sector does not join the chain. Sectors older than the
-   starting sector are not read.
+   acknowledged, the store opens empty: no sector is applied and no sector is in the live chain.
+3. The live chain is the starting sector, then each valid non-snapshot sector whose sequence number is
+   one more than that of the last sector of the chain. The chain ends at the first sequence gap and
+   after a sector that ends in a torn record; the sectors after that end are not applied and are free
+   for allocation. A snapshot sector other than the starting sector does not join the chain. Sectors
+   older than the starting sector are not read.
 4. The acknowledged transactions of the chain are applied to RAM in sequence order, and in record order
    within a sector. Verified bytes are copied into RAM; flash is not read again.
 5. A record is read at its exact size, so every byte of a record is read once. Reading a sector stops at
@@ -123,10 +125,14 @@ records.
 9. Recovery writes nothing. `open` returns `CAPACITY` and leaves the store closed when a transaction holds
    more PUT and DELETE records than an open transaction can queue, or when the recovered state holds more
    than `FKV_MAX_KEYS` keys. The engine's own writes never produce either.
-10. Not yet implemented: making the decision durable on open and the clean or
-    unclean mark of a sector's end.
+10. Because recovery writes nothing, an open does not record its reading on flash. When the last
+    COMMIT of the chain holds unstable bits, two opens can read it differently.
 
-Points 2, 3, 6, 7 and 9 are the rules of the recovery chain and its read order.
+## Format
+
+`format` reads every sector header first. It erases the valid sectors in ascending order of sequence
+number, then sector index, and then every other sector. A cut at any erase therefore leaves either
+the old state or no acknowledged snapshot, which opens as the empty store.
 
 ## Geometry validation
 
@@ -137,7 +143,8 @@ Points 2, 3, 6, 7 and 9 are the rules of the recovery chain and its read order.
 - `2 <= sector_count <= FKV_MAX_SECTORS`;
 - a full snapshot (header, `FKV_MAX_KEYS` largest PUT records, and a COMMIT) and the largest
   transaction (`FKV_MAX_TRANSACTION_OPERATIONS` largest records, and a COMMIT) each fit in one sector
-  together with the sector header.
+  together with the sector header. They do not have to fit together: when they do not, the first
+  write of a session puts its transaction into a new sector after the snapshot sector.
 
 With the default capacities, 4096-byte sectors are accepted and 256-byte sectors are refused.
 
