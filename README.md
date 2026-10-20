@@ -8,6 +8,7 @@ is recorded and replayed exactly.
 ## Layout
 
 ```
+engine/             the flashkv storage engine: formats, transactions and recovery, no dependency on other modules
 harness/            simulator and checking infrastructure, one module per directory
   choice/           choice drivers: seeded random, replay of a recorded sequence
   jsonl/            JSON Lines record builder used by every record writer
@@ -19,6 +20,7 @@ harness/            simulator and checking infrastructure, one module per direct
   scan/             power-cut scan campaigns and their scan_result records
 adapters/           one directory per storage library, binding it to flashsim and kvapi
   flashdb/
+  flashkv/
   littlefs/
   spiffs/
 tools/              command-line programs built on the harness
@@ -58,7 +60,7 @@ scripts/check.sh format build    # selected steps
 | `build` | all four test presets build without warnings and pass every test |
 | `tidy` | `clang-tidy` reports nothing for production sources |
 | `cppcheck` | `cppcheck` reports nothing for production sources |
-| `coverage` | `choice`, `flashsim`, `oracle` and `refmodel` each keep at least 90% line coverage |
+| `coverage` | `choice`, `flashsim`, `oracle`, `refmodel` and `engine` each keep at least 90% line coverage; `engine` keeps at least 80% branch coverage |
 
 Additional tools: clang-format, clang-tidy, cppcheck and gcovr.
 

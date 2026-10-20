@@ -4,6 +4,7 @@
 
 | Module | Directory | Responsibility | Depends on |
 |---|---|---|---|
+| `flashkv` | `engine` | Storage engine: sector and record formats, transactions, recovery, values kept in RAM. Depends on no other module | none |
 | `choice` | `harness/choice` | Source of every nondeterministic decision; records and replays choice sequences | none |
 | `jsonl` | `harness/jsonl` | JSON Lines record builder: UTF-8 checked strings, escaping, placement checks, one-line output | none |
 | `flashsim` | `harness/flashsim` | NOR flash model, chip profile, timing, erase counters, fault injection, flash operation records and image files | `jsonl`, `choice` |
@@ -17,6 +18,7 @@
 | `flashdb_kv` | `adapters/flashdb` | FlashDB key-value database in FAL mode on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, `flashdb_vendor` |
 | `flashdb_scan_target` | `adapters/flashdb` (`src/scan_target.c`) | Scan target that runs FlashDB for `scan` | `flashdb_kv`, `scan` |
 | `spiffs_kv` | `adapters/spiffs` | SPIFFS file system used as a key-value store on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, `spiffs_vendor` |
+| `flashkv_kv` | `adapters/flashkv` | Binds a flashsim device to the engine's flash port (`flashkv_port_from_device`) | `flashsim`, `flashkv` |
 | `spiffs_scan_target` | `adapters/spiffs` (`src/scan_target.c`) | Scan target that runs SPIFFS for `scan` | `spiffs_kv`, `scan` |
 
 Each module is one CMake library target. A dependency exists only when it is listed in the

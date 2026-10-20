@@ -5,7 +5,8 @@
 #   build     every test preset configures, builds without warnings and passes all tests
 #   tidy      clang-tidy reports nothing for production sources
 #   cppcheck  cppcheck reports nothing for production sources
-#   coverage  each listed module keeps its minimum line coverage
+#   coverage  each listed module keeps its minimum line coverage, and the engine its minimum branch
+#             coverage
 # Exits non-zero at the first failing step.
 set -euo pipefail
 
@@ -14,8 +15,10 @@ cd "$(dirname "$0")/.."
 readonly ALL_STEPS=(format build tidy cppcheck coverage)
 readonly TEST_PRESETS=(gcc clang gcc-sanitizers clang-sanitizers)
 readonly ANALYSIS_PRESET=clang
-readonly COVERAGE_MODULES=(harness/choice harness/flashsim harness/jsonl harness/oracle harness/refmodel)
+readonly COVERAGE_MODULES=(harness/choice harness/flashsim harness/jsonl harness/oracle harness/refmodel
+    engine)
 readonly COVERAGE_MIN_LINE_PERCENT=90
+readonly ENGINE_MIN_BRANCH_PERCENT=80
 
 # Prints every project C source and header, excluding vendored code and build output.
 project_files() {
@@ -79,6 +82,8 @@ step_coverage() {
         gcovr --root . --filter "${module}/src/" --fail-under-line "${COVERAGE_MIN_LINE_PERCENT}" \
             build/coverage
     done
+    gcovr --root . --filter "engine/src/" --branches --fail-under-branch "${ENGINE_MIN_BRANCH_PERCENT}" \
+        build/coverage
 }
 
 main() {

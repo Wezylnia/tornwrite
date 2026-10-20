@@ -45,6 +45,15 @@ flash_durability_add_test(regressions.flashdb.recorded_cuts
 flash_durability_add_test(regressions.flashdb.recovery_draws
     SOURCE regressions/flashdb/test_flashdb_recovery_draws.c
     LIBRARIES flashdb_kv workload choice flashsim)
+
+flash_durability_add_test(engine.crc32c
+    SOURCE engine/test_engine_crc32c.c LIBRARIES flashkv)
+target_include_directories(test_engine_crc32c PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+flash_durability_add_test(engine.codec
+    SOURCE engine/test_codec.c LIBRARIES flashkv)
+target_include_directories(test_codec PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+flash_durability_add_test(flashkv.port
+    SOURCE adapters/flashkv/test_flashkv_port.c LIBRARIES flashkv_kv)
 flash_durability_add_test(spiffs.crc32c
     SOURCE adapters/spiffs/test_crc32c.c LIBRARIES spiffs_kv)
 flash_durability_add_test(spiffs.kv

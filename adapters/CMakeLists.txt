@@ -2,3 +2,4 @@
 add_subdirectory(littlefs)
 add_subdirectory(flashdb)
 add_subdirectory(spiffs)
+add_subdirectory(flashkv)

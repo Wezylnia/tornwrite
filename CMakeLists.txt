@@ -10,6 +10,7 @@ include(cmake/build-options.cmake)
 include(cmake/third-party.cmake)
 include(CTest)
 
+add_subdirectory(engine)
 add_subdirectory(harness)
 add_subdirectory(adapters)
 add_subdirectory(tools)
