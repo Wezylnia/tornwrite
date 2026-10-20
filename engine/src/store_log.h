@@ -4,6 +4,7 @@
 #include <stddef.h>
 
 #include "flashkv/flashkv.h"
+#include "format.h"
 
 /* Writes to the flash log of a store: sector allocation, records, transactions and the closing
  * seal. Each function that programs or erases flash closes the store when a port call fails. */
