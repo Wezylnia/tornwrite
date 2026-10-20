@@ -76,6 +76,10 @@ For the seed `0x20261018` the campaign records 166 cases and no violations.
 `tests/adapters/spiffs/test_spiffs_scan.c` pins these counts; a change to `put` or to the flash model
 changes the record count and must update that test on purpose.
 
+The adapter never calls `SPIFFS_check`. The scan measures the mount and read path that the store uses
+after a power cut. The library's optional consistency check is not part of that path, so the scan does
+not report on it.
+
 ## Tests
 
 - `tests/adapters/spiffs/test_crc32c.c`: the check values of CRC32C and piecewise updates.
