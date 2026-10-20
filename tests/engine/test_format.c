@@ -145,6 +145,7 @@ static void test_header_with_a_wrong_magic_version_padding_or_flag_is_garbage(vo
     expect_garbage_with_byte(0U, 0x47U);
     expect_garbage_with_byte(4U, 0x02U);
     expect_garbage_with_byte(6U, 0x01U);
+    expect_garbage_with_byte(7U, 0x01U);
     expect_garbage_with_byte(5U, 0x02U);
 }
 
@@ -321,6 +322,7 @@ static void test_record_lengths_outside_their_type_limits_are_torn(void)
         {FKV_RECORD_PUT, FKV_MAX_KEY_BYTES + 1U, 0U},
         {FKV_RECORD_PUT, 1U, FKV_MAX_VALUE_BYTES + 1U},
         {FKV_RECORD_DELETE, 0U, 0U},
+        {FKV_RECORD_DELETE, FKV_MAX_KEY_BYTES + 1U, 0U},
         {FKV_RECORD_DELETE, 1U, 1U},
         {FKV_RECORD_COMMIT, 1U, 4U},
         {FKV_RECORD_COMMIT, 0U, 3U},
