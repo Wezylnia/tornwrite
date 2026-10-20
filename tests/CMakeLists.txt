@@ -61,6 +61,9 @@ target_include_directories(test_store PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 flash_durability_add_test(engine.recovery
     SOURCE engine/test_recovery.c LIBRARIES flashkv_kv flashsim)
 target_include_directories(test_recovery PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+flash_durability_add_test(engine.power_cut
+    SOURCE engine/test_power_cut.c LIBRARIES flashkv_kv flashsim choice)
+target_include_directories(test_power_cut PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 flash_durability_add_test(flashkv.port
     SOURCE adapters/flashkv/test_flashkv_port.c LIBRARIES flashkv_kv)
 flash_durability_add_test(spiffs.crc32c

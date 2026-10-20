@@ -6,6 +6,7 @@
 #include "codec.h"
 #include "entries.h"
 #include "format.h"
+#include "sector_table.h"
 
 /* Operations held until the commit of their transaction is read. A snapshot holds up to
  * FKV_MAX_KEYS puts; any other transaction holds up to FKV_MAX_TRANSACTION_OPERATIONS operations.
@@ -19,11 +20,7 @@
  * transaction and the largest transaction number. */
 struct scan_context {
     struct fkv_store *store;
-    bool valid[FKV_MAX_SECTORS];
-    struct fkv_sector_header headers[FKV_MAX_SECTORS];
-    /* Indexes of the valid sectors in ascending order of (sequence, index). */
-    size_t order[FKV_MAX_SECTORS];
-    size_t valid_count;
+    struct sector_table table;
     struct fkv_operation pending[FKV_PENDING_CAPACITY];
     size_t pending_count;
     uint32_t pending_transaction;
@@ -57,49 +54,6 @@ static enum fkv_status read_flash(const struct fkv_store *store, size_t address_
 {
     if (store->port.read(store->port.context, address_bytes, buffer, length_bytes) != FKV_PORT_OK) {
         return FKV_FLASH_ERROR;
-    }
-    return FKV_OK;
-}
-
-/* Reports whether sector left comes before sector right in ascending (sequence, index) order. */
-static bool sector_precedes(const struct scan_context *context, size_t left, size_t right)
-{
-    uint32_t left_sequence = context->headers[left].sequence;
-    uint32_t right_sequence = context->headers[right].sequence;
-
-    return left_sequence < right_sequence || (left_sequence == right_sequence && left < right);
-}
-
-static void insert_sorted(struct scan_context *context, size_t sector)
-{
-    size_t position = context->valid_count;
-
-    while (position > 0U && sector_precedes(context, sector, context->order[position - 1U])) {
-        context->order[position] = context->order[position - 1U];
-        --position;
-    }
-    context->order[position] = sector;
-    context->valid_count += 1U;
-}
-
-/* Reads the header of every sector once, and records the valid sectors in ascending order. */
-static enum fkv_status classify_sectors(struct scan_context *context)
-{
-    uint8_t header_bytes[FKV_SECTOR_HEADER_BYTES];
-    size_t sector_bytes = context->store->port.sector_size_bytes;
-
-    for (size_t sector = 0U; sector < context->store->port.sector_count; ++sector) {
-        enum fkv_status status =
-            read_flash(context->store, sector * sector_bytes, header_bytes, sizeof(header_bytes));
-
-        if (status != FKV_OK) {
-            return status;
-        }
-        context->valid[sector] =
-            fkv_sector_header_parse(header_bytes, &context->headers[sector]) == FKV_SECTOR_VALID;
-        if (context->valid[sector]) {
-            insert_sorted(context, sector);
-        }
     }
     return FKV_OK;
 }
@@ -276,12 +230,12 @@ static enum fkv_status find_start(struct scan_context *context, struct chain_sta
     start_out->found = false;
     start_out->position = 0U;
     start_out->ended_torn = false;
-    for (size_t position = context->valid_count; position > 0U; --position) {
-        size_t sector = context->order[position - 1U];
+    for (size_t position = context->table.valid_count; position > 0U; --position) {
+        size_t sector = context->table.order[position - 1U];
         struct sector_outcome outcome = {false, false};
         enum fkv_status status = FKV_OK;
 
-        if (!context->headers[sector].snapshot) {
+        if (!context->table.headers[sector].snapshot) {
             continue;
         }
         status = scan_sector(context, sector, true, &outcome);
@@ -304,19 +258,19 @@ static enum fkv_status find_start(struct scan_context *context, struct chain_sta
  */
 static enum fkv_status join_chain(struct scan_context *context, const struct chain_start *start)
 {
-    size_t start_sector = context->order[start->position];
-    uint32_t expected_sequence = context->headers[start_sector].sequence + 1U;
+    size_t start_sector = context->table.order[start->position];
+    uint32_t expected_sequence = context->table.headers[start_sector].sequence + 1U;
     bool ended_torn = start->ended_torn;
     enum fkv_status status = FKV_OK;
 
     context->store->sector_in_chain[start_sector] = true;
     for (size_t position = start->position + 1U;
-         position < context->valid_count && !ended_torn && status == FKV_OK; ++position) {
-        size_t sector = context->order[position];
+         position < context->table.valid_count && !ended_torn && status == FKV_OK; ++position) {
+        size_t sector = context->table.order[position];
         struct sector_outcome outcome = {false, false};
 
-        if (context->headers[sector].snapshot ||
-            context->headers[sector].sequence != expected_sequence) {
+        if (context->table.headers[sector].snapshot ||
+            context->table.headers[sector].sequence != expected_sequence) {
             break;
         }
         context->store->sector_in_chain[sector] = true;
@@ -331,12 +285,13 @@ enum fkv_status recovery_run(struct fkv_store *store)
 {
     struct scan_context context = {.store = store};
     struct chain_start start = {0U, false, false};
-    enum fkv_status status = classify_sectors(&context);
+    enum fkv_status status = sector_table_read(store, &context.table);
 
-    if (status != FKV_OK || context.valid_count == 0U) {
+    if (status != FKV_OK || context.table.valid_count == 0U) {
         return status;
     }
-    store->next_sequence = context.headers[context.order[context.valid_count - 1U]].sequence + 1U;
+    store->next_sequence =
+        context.table.headers[context.table.order[context.table.valid_count - 1U]].sequence + 1U;
     status = find_start(&context, &start);
     if (status == FKV_OK && start.found) {
         status = join_chain(&context, &start);

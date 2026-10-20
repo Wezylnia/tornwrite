@@ -5,6 +5,7 @@
 #include "flashkv/flashkv.h"
 #include "format.h"
 #include "recovery.h"
+#include "sector_table.h"
 #include "store_log.h"
 
 static bool program_unit_is_supported(size_t program_unit_bytes)
@@ -100,12 +101,34 @@ static enum fkv_status check_key_access(const struct fkv_store *store, const uin
     return FKV_OK;
 }
 
+/* Erases the valid sectors in ascending (sequence, index) order, then the other sectors in index
+ * order. A cut during the erases leaves either the older state, whose snapshot is still
+ * acknowledged, or no acknowledged snapshot, which opens as the empty store. */
+static enum fkv_status erase_for_format(struct fkv_store *store, const struct sector_table *table)
+{
+    enum fkv_status status = FKV_OK;
+
+    for (size_t position = 0U; status == FKV_OK && position < table->valid_count; ++position) {
+        status = store_log_erase_sector(store, table->order[position]);
+    }
+    for (size_t sector = 0U; status == FKV_OK && sector < store->port.sector_count; ++sector) {
+        if (!table->valid[sector]) {
+            status = store_log_erase_sector(store, sector);
+        }
+    }
+    return status;
+}
+
 enum fkv_status fkv_format(struct fkv_store *store, const struct fkv_flash_port *port)
 {
+    struct sector_table table;
     enum fkv_status status = begin_store(store, port);
 
-    for (size_t sector = 0U; status == FKV_OK && sector < store->port.sector_count; ++sector) {
-        status = store_log_erase_sector(store, sector);
+    if (status == FKV_OK) {
+        status = sector_table_read(store, &table);
+    }
+    if (status == FKV_OK) {
+        status = erase_for_format(store, &table);
     }
     if (status == FKV_OK) {
         store->open = true;
