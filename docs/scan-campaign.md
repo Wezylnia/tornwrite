@@ -41,3 +41,21 @@ The scan is exhaustive over clean-cut indices and phases for this update. Torn-p
 outcomes use one deterministic choice sequence per applicable target; they do not enumerate every
 possible partial bit result. Each record's choice sequence is the replay input for that particular
 case. The format is documented in [`record-schema.md`](record-schema.md).
+
+## Replaying one case
+
+The `replay_scan` executable runs one clean-cut or torn-program case alone, from a record's fields:
+
+```sh
+build/gcc/tools/replay_scan flashdb 16x4096-prog1 0x20261018 torn_program 156 0,2,0,1,1,0,0
+```
+
+The arguments are the library, the geometry, the seed, the fault model (`clean_cut` or `torn_program`),
+the cut index, and the record's `choice_sequence` as comma-separated values (empty for none). The cut
+index is the record's `cut_operation_index`, which counts from the start of the flash. The output has
+one line: whether the cut happened, the violated rule or `none`, and the details. The process exits
+successfully when the case ran, whatever it found.
+
+The replay runs the same code as the campaign, so a record replays to the same rule and details. Torn
+erases and weak-sector cases need the sector or the weak-sector setup and are not replayable from this
+command.

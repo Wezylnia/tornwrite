@@ -11,7 +11,7 @@
 | `refmodel` | `harness/refmodel` | In-memory reference store and its tracked key universe | `kvapi` |
 | `workload` | `harness/workload` | Seeded operation sequences and self-describing values | `choice` |
 | `oracle` | `harness/oracle` | Durability rules, each with one check function | `kvapi`, `refmodel` |
-| `scan` | `harness/scan` | Power-cut scan campaigns, run against a `struct scan_target`, and their `scan_result` JSON Lines records. `src/scan.c` holds the campaign and its public API, `src/case.c` the case lifecycle, `src/fault_cases.c` the fault cases and their checks | `jsonl`, `choice`, `flashsim`, `kvapi`, `workload`, `refmodel`, `oracle` |
+| `scan` | `harness/scan` | Power-cut scan campaigns, run against a `struct scan_target`, and their `scan_result` JSON Lines records. `src/scan.c` holds the campaign and its public API, `src/case.c` the case lifecycle, `src/fault_cases.c` the fault cases and their checks, `src/replay.c` the replay of one case (`scan_replay_case`) | `jsonl`, `choice`, `flashsim`, `kvapi`, `workload`, `refmodel`, `oracle` |
 | `littlefs_kv` | `adapters/littlefs` | LittleFS on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, LittleFS |
 | `littlefs_scan_target` | `adapters/littlefs` (`src/scan_target.c`) | Scan target that runs LittleFS for `scan` | `littlefs_kv`, `scan` |
 | `flashdb_kv` | `adapters/flashdb` | FlashDB key-value database in FAL mode on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, `flashdb_vendor` |
@@ -47,7 +47,7 @@ A module directory has the same shape everywhere:
 - `harness/` holds host-side simulation and checking modules.
 - `adapters/<library>/` holds one adapter per storage library; its target is `<library>_kv`.
 - `tools/` holds command-line programs; each keeps only argument parsing and output, and calls
-  modules for everything else.
+  modules for everything else. The argument helpers the scan tools share are in `tools/scan_cli.c`.
 - `tests/<group>/<module>/test_<topic>.c` tests one module topic and is registered in
   `tests/CMakeLists.txt` with `flash_durability_add_test(<module>.<topic> ...)`.
 - `docs/` holds one specification per interface, format or rule set.
@@ -66,7 +66,7 @@ A module directory has the same shape everywhere:
 | Test file | `test_<topic>.c` | `test_torn_ops.c` |
 | Test function | `test_<unit>_<expected_behavior>` | `test_program_cannot_set_bits_from_zero_to_one` |
 | CTest name | `<module>.<topic>` | `flashsim.torn_ops` |
-| Tool | verb and object | `run_scan` |
+| Tool | verb and object | `run_scan`, `replay_scan` |
 
 Module prefixes: `jsonl_`, `choice_`, `fsim_`, `kv_`, `ref_`, `wl_`, `oracle_`, `scan_`, `lfs_kv_`.
 
