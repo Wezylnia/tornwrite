@@ -97,22 +97,32 @@ records.
 
 ## Recovery (open)
 
-1. Every sector header is read and classified.
-2. Each valid sector is read from its first record. A record is read once. Reading stops at an empty
-   slot, at the end of the sector, or at the first torn record; the sector's end is then **clean** or
-   **unclean** accordingly.
-3. The starting sector is the valid sector with the snapshot flag and the largest sequence number whose
-   snapshot transaction is committed; if there is none, the valid sector with the smallest sequence
-   number. The live chain holds the valid, non-snapshot sectors whose sequence number is larger than the
-   starting sector's.
-4. The committed transactions of the chain are applied to RAM in sequence and record order. Verified
-   bytes are copied into RAM; flash is not read again.
-5. When the last sector of the chain ends clean and its last valid record is SEAL, nothing else is done.
-   Otherwise, if the chain is not empty, the snapshot of step 3 of the write protocol is written before
-   `open` returns. If that snapshot cannot be written, `open` fails and the store stays closed.
-6. With no valid sector, the store opens empty. Garbage sectors count as free and are erased before use.
-7. Recovery writes nothing except in step 5. An interrupted snapshot leaves the old chain intact, and
-   the next open reaches the same decision or a completed snapshot.
+1. Every sector header is read once and classified. The valid sectors are ordered by sequence number; the
+   sector index breaks ties.
+2. The starting sector is the valid snapshot sector with the largest sequence number whose snapshot
+   transaction is acknowledged. Snapshot sectors are tried from the newest. Each one is read to its end.
+   When its first transaction is acknowledged, its records are applied from there on. If none is
+   acknowledged, the valid sector with the smallest sequence number starts the chain.
+3. The live chain is the starting sector and the valid non-snapshot sectors after it in sequence order.
+   A snapshot sector other than the starting sector does not join the chain. Sectors older than the
+   starting sector are not read.
+4. The acknowledged transactions of the chain are applied to RAM in sequence order, and in record order
+   within a sector. Verified bytes are copied into RAM; flash is not read again.
+5. A record is read at its exact size, so every byte of a record is read once. Reading a sector stops at
+   an empty slot, at the end of the sector, or at the first torn record.
+6. A transaction is acknowledged when its COMMIT is read and the count in the COMMIT equals the number of
+   PUT and DELETE records of that transaction read so far. A record of another transaction, or a SEAL,
+   discards the records read without a COMMIT.
+7. The next sequence number is one more than the largest sequence number of a valid sector. The next
+   transaction number is one more than the largest transaction number of the records read.
+8. With no valid sector, the store opens empty. Garbage sectors count as free and are erased before use.
+9. Recovery writes nothing. `open` returns `CAPACITY` and leaves the store closed when a transaction holds
+   more PUT and DELETE records than an open transaction can queue, or when the recovered state holds more
+   than `FKV_MAX_KEYS` keys. The engine's own writes never produce either.
+10. Not yet implemented: making the decision durable on open and the clean or
+    unclean mark of a sector's end.
+
+Points 2, 3, 6, 7 and 9 are the rules of the recovery chain and its read order.
 
 ## Geometry validation
 
