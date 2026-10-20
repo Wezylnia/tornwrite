@@ -207,6 +207,22 @@ static void test_key_longer_than_the_name_limit_is_rejected(void)
                           store.put(store.context, key, sizeof(key), value, sizeof(value)));
 }
 
+static void test_empty_value_is_rejected_and_stores_no_key(void)
+{
+    static const uint8_t key[] = {0x21U};
+    static const uint8_t value[] = {0x01U};
+    uint8_t output[1] = {0xEEU};
+    size_t output_length = 0U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.put(store.context, key, sizeof(key), value, 0U));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, key, sizeof(key), output,
+                                                         sizeof(output), &output_length));
+}
+
 struct workload_test_context {
     const struct kv_store *store;
     struct ref_model *model;
@@ -321,6 +337,7 @@ int main(void)
     RUN_TEST(test_only_one_adapter_may_drive_the_flash_at_a_time);
     RUN_TEST(test_geometry_must_match_the_flash_layout);
     RUN_TEST(test_key_longer_than_the_name_limit_is_rejected);
+    RUN_TEST(test_empty_value_is_rejected_and_stores_no_key);
     RUN_TEST(test_ten_thousand_seeded_operations_match_reference_after_each_step);
     return UNITY_END();
 }

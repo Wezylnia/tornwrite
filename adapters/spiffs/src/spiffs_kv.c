@@ -189,7 +189,7 @@ static enum kv_status spiffs_kv_put(void *context, const uint8_t *key, size_t ke
     struct spiffs_kv *adapter = context;
     char path[SPIFFS_KV_PATH_CAPACITY];
     if (!spiffs_kv_encode_path(key, key_length_bytes, path) || !adapter->mounted ||
-        (value == NULL && value_length_bytes != 0U)) {
+        value_length_bytes == 0U || value == NULL) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
     const spiffs_file file =

@@ -222,7 +222,7 @@ static enum kv_status lfs_kv_put(void *context, const uint8_t *key, size_t key_l
     char final_path[LFS_KV_PATH_BYTES];
     char temporary_path[LFS_KV_PATH_BYTES];
     if (adapter == NULL || !adapter->mounted || value_length_bytes > UINT32_MAX ||
-        (value_length_bytes > 0U && value == NULL) ||
+        value_length_bytes == 0U || value == NULL ||
         !lfs_kv_make_path(key, key_length_bytes, 'k', final_path) ||
         !lfs_kv_make_path(key, key_length_bytes, 't', temporary_path)) {
         return KV_STATUS_INVALID_ARGUMENT;

@@ -31,7 +31,8 @@ struct kv_store {
     enum kv_status (*reopen)(void *context);
 };
 
-/* `put` atomically replaces one key. `get` returns NOT_FOUND for an absent key and leaves outputs
+/* `put` atomically replaces one key. A value of zero length is INVALID_ARGUMENT and leaves the key
+ * unchanged. `get` returns NOT_FOUND for an absent key and leaves outputs
  * unchanged on errors. `remove` returns NOT_FOUND for an absent key. `sync` establishes the store's
  * durability boundary. `reopen` drops volatile state and recovers the same backing image. The
  * caller owns `context` and keeps it valid while the store is used. */
