@@ -22,10 +22,12 @@ extern struct fal_flash_dev flashdb_fal_flash_device;
  */
 #define FAL_PRINTF(...) ((void)0)
 
+/* FAL_PART_MAGIC_WORD is defined in the library's fal_partition.c, the only file that expands the
+ * partition table. */
 #define FAL_PART_HAS_TABLE_CFG
 #define FAL_PART_TABLE                                                                             \
     {                                                                                              \
-        {0x45503130, FLASHDB_KV_PARTITION_NAME, FLASHDB_KV_FLASH_DEVICE_NAME, 0,                   \
+        {FAL_PART_MAGIC_WORD, FLASHDB_KV_PARTITION_NAME, FLASHDB_KV_FLASH_DEVICE_NAME, 0,          \
          FLASHDB_KV_PARTITION_LENGTH_BYTES, 0},                                                    \
     }
 

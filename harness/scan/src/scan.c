@@ -3,6 +3,9 @@
 
 #include "scan_internal.h"
 
+/* Each cut point runs in both clean-cut phases: 0 cuts before the operation, 1 after it. */
+#define SCAN_CUT_PHASE_COUNT 2U
+
 /* Appends one completed operation of the measured update. Operations complete in index order, so
  * the order of observation gives each entry its index. */
 static void scan_record_update_operation(void *context, uint64_t operation_index,
@@ -84,7 +87,8 @@ SCAN_WARN_UNUSED_RESULT enum scan_status scan_run_campaign(const struct scan_tar
     }
     for (uint64_t offset = 1U; offset <= trace.count && status == SCAN_STATUS_OK; ++offset) {
         const struct scan_update_operation operation = trace.operations[offset - 1U];
-        for (uint32_t phase = 0U; phase < 2U && status == SCAN_STATUS_OK; ++phase) {
+        for (uint32_t phase = 0U; phase < SCAN_CUT_PHASE_COUNT && status == SCAN_STATUS_OK;
+             ++phase) {
             status = scan_clean_target(&campaign, results_stream, workload_seed, offset, phase,
                                        summary_out);
         }

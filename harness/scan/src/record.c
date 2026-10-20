@@ -6,6 +6,9 @@
 #include <jsonl/jsonl.h>
 #include <scan/record.h>
 
+/* The record schema version of docs/record-schema.md. */
+#define SCAN_RECORD_SCHEMA_VERSION 1U
+
 static const char *scan_fault_model_name(enum scan_fault_model fault_model)
 {
     switch (fault_model) {
@@ -81,7 +84,7 @@ static enum jsonl_status scan_build_record(struct jsonl_record *json,
 {
     enum jsonl_status status = jsonl_begin_object(json);
     if (status == JSONL_STATUS_OK) {
-        status = jsonl_put_uint(json, "schema_version", 1U);
+        status = jsonl_put_uint(json, "schema_version", SCAN_RECORD_SCHEMA_VERSION);
     }
     if (status == JSONL_STATUS_OK) {
         status = jsonl_put_string(json, "record_type", "scan_result");

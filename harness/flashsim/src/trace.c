@@ -6,6 +6,9 @@
 #include <flashsim/trace.h>
 #include <jsonl/jsonl.h>
 
+/* The record schema version of docs/record-schema.md. */
+#define FSIM_TRACE_SCHEMA_VERSION 1U
+
 static const char *fsim_trace_operation_name(enum fsim_trace_operation operation)
 {
     switch (operation) {
@@ -50,7 +53,7 @@ static enum jsonl_status fsim_build_flash_operation(struct jsonl_record *json,
 {
     enum jsonl_status status = jsonl_begin_object(json);
     if (status == JSONL_STATUS_OK) {
-        status = jsonl_put_uint(json, "schema_version", 1U);
+        status = jsonl_put_uint(json, "schema_version", FSIM_TRACE_SCHEMA_VERSION);
     }
     if (status == JSONL_STATUS_OK) {
         status = jsonl_put_string(json, "record_type", "flash_operation");
