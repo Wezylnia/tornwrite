@@ -1,0 +1,20 @@
+#ifndef FLASHKV_SRC_STORE_LOG_H
+#define FLASHKV_SRC_STORE_LOG_H
+
+#include <stddef.h>
+
+#include "flashkv/flashkv.h"
+
+/* Writes to the flash log of a store: sector allocation, records, transactions and the closing
+ * seal. Each function that programs or erases flash closes the store when a port call fails. */
+
+/* Erases the sector at sector_index through the port. */
+enum fkv_status store_log_erase_sector(struct fkv_store *store, size_t sector_index);
+
+/* Writes operation_count records and the commit that ends their transaction. The first write of a
+ * session writes the snapshot before them. operations must hold the keys and values to write. */
+enum fkv_status store_log_write_transaction(struct fkv_store *store,
+                                            const struct fkv_record *operations,
+                                            size_t operation_count);
+
+#endif
