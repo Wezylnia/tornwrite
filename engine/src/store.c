@@ -1,6 +1,7 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "entries.h"
 #include "flashkv/flashkv.h"
 #include "format.h"
 #include "store_log.h"
@@ -67,72 +68,11 @@ static enum fkv_status begin_store(struct fkv_store *store, const struct fkv_fla
     return FKV_OK;
 }
 
-/* Compares two keys byte by byte, a shorter key that is a prefix of a longer one sorting first. */
-static int compare_keys(const uint8_t *left, size_t left_length, const uint8_t *right,
-                        size_t right_length)
+/* Reports whether two keys hold the same bytes. */
+static bool keys_equal(const uint8_t *left, size_t left_length, const uint8_t *right,
+                       size_t right_length)
 {
-    size_t common = left_length < right_length ? left_length : right_length;
-
-    for (size_t index = 0U; index < common; ++index) {
-        if (left[index] != right[index]) {
-            return left[index] < right[index] ? -1 : 1;
-        }
-    }
-    if (left_length == right_length) {
-        return 0;
-    }
-    return left_length < right_length ? -1 : 1;
-}
-
-/* Returns the position of key among the sorted entries, or the position where it would go.
- * found_out tells which. */
-static size_t find_position(const struct fkv_store *store, const uint8_t *key, size_t key_length,
-                            bool *found_out)
-{
-    size_t position = 0U;
-
-    while (position < store->entry_count &&
-           compare_keys(store->entries[position].key, store->entries[position].key_length, key,
-                        key_length) < 0) {
-        ++position;
-    }
-    *found_out = position < store->entry_count &&
-                 compare_keys(store->entries[position].key, store->entries[position].key_length,
-                              key, key_length) == 0;
-    return position;
-}
-
-static void make_room(struct fkv_store *store, size_t position)
-{
-    memmove(&store->entries[position + 1U], &store->entries[position],
-            (store->entry_count - position) * sizeof(store->entries[0]));
-    store->entry_count += 1U;
-}
-
-static void remove_position(struct fkv_store *store, size_t position)
-{
-    memmove(&store->entries[position], &store->entries[position + 1U],
-            (store->entry_count - position - 1U) * sizeof(store->entries[0]));
-    store->entry_count -= 1U;
-}
-
-static void apply_put(struct fkv_store *store, const uint8_t *key, size_t key_length,
-                      const uint8_t *value, size_t value_length)
-{
-    bool found = false;
-    size_t position = find_position(store, key, key_length, &found);
-    struct fkv_entry *entry;
-
-    if (!found) {
-        make_room(store, position);
-        store->entries[position].key_length = (uint8_t)key_length;
-        memcpy(store->entries[position].key, key, key_length);
-    }
-    entry = &store->entries[position];
-    entry->value_length = (uint16_t)value_length;
-    if (value_length > 0U) {
-        memcpy(entry->value, value, value_length);
-    }
+    return left_length == right_length && memcmp(left, right, left_length) == 0;
 }
 
 static enum fkv_status check_open(const struct fkv_store *store)
@@ -217,7 +157,7 @@ enum fkv_status fkv_get(struct fkv_store *store, const uint8_t *key, size_t key_
     if (length_out == NULL) {
         return FKV_INVALID_ARGUMENT;
     }
-    position = find_position(store, key, key_length, &found);
+    position = entries_find(store, key, key_length, &found);
     if (!found) {
         return FKV_NOT_FOUND;
     }
@@ -247,7 +187,7 @@ enum fkv_status fkv_put(struct fkv_store *store, const uint8_t *key, size_t key_
     if (value_length > FKV_MAX_VALUE_BYTES || (value == NULL && value_length > 0U)) {
         return FKV_INVALID_ARGUMENT;
     }
-    find_position(store, key, key_length, &found);
+    entries_find(store, key, key_length, &found);
     if (!found && store->entry_count == FKV_MAX_KEYS) {
         return FKV_CAPACITY;
     }
@@ -258,8 +198,8 @@ enum fkv_status fkv_put(struct fkv_store *store, const uint8_t *key, size_t key_
                                     .value = value};
     status = store_log_write_transaction(store, &operation, 1U);
     if (status == FKV_OK) {
-        apply_put(store, operation.key, operation.key_length, operation.value,
-                  operation.value_length);
+        entries_put(store, operation.key, operation.key_length, operation.value,
+                    operation.value_length);
     }
     return status;
 }
@@ -277,7 +217,7 @@ enum fkv_status fkv_delete(struct fkv_store *store, const uint8_t *key, size_t k
     if (store->transaction_open) {
         return FKV_TRANSACTION_STATE;
     }
-    position = find_position(store, key, key_length, &found);
+    position = entries_find(store, key, key_length, &found);
     if (!found) {
         return FKV_NOT_FOUND;
     }
@@ -285,7 +225,7 @@ enum fkv_status fkv_delete(struct fkv_store *store, const uint8_t *key, size_t k
         .type = FKV_RECORD_DELETE, .key_length = (uint8_t)key_length, .key = key};
     status = store_log_write_transaction(store, &operation, 1U);
     if (status == FKV_OK) {
-        remove_position(store, position);
+        entries_remove_at(store, position);
     }
     return status;
 }
@@ -296,11 +236,11 @@ static bool present_after(const struct fkv_store *store, size_t operations_befor
 {
     bool present = false;
 
-    find_position(store, key, key_length, &present);
+    entries_find(store, key, key_length, &present);
     for (size_t index = 0U; index < operations_before; ++index) {
         const struct fkv_operation *operation = &store->operations[index];
 
-        if (compare_keys(operation->key, operation->key_length, key, key_length) == 0) {
+        if (keys_equal(operation->key, operation->key_length, key, key_length)) {
             present = !operation->is_delete;
         }
     }
@@ -354,16 +294,6 @@ static void queued_records(const struct fkv_store *store, struct fkv_record *rec
         records[index].value_length = operation->value_length;
         records[index].key = operation->key;
         records[index].value = operation->value;
-    }
-}
-
-static void remove_key(struct fkv_store *store, const uint8_t *key, size_t key_length)
-{
-    bool found = false;
-    size_t position = find_position(store, key, key_length, &found);
-
-    if (found) {
-        remove_position(store, position);
     }
 }
 
@@ -449,10 +379,11 @@ enum fkv_status fkv_transaction_commit(struct fkv_store *store)
     }
     for (size_t index = 0U; index < store->operation_count; ++index) {
         if (store->operations[index].is_delete) {
-            remove_key(store, store->operations[index].key, store->operations[index].key_length);
+            entries_remove(store, store->operations[index].key,
+                           store->operations[index].key_length);
         } else {
-            apply_put(store, store->operations[index].key, store->operations[index].key_length,
-                      store->operations[index].value, store->operations[index].value_length);
+            entries_put(store, store->operations[index].key, store->operations[index].key_length,
+                        store->operations[index].value, store->operations[index].value_length);
         }
     }
     store->transaction_open = false;
