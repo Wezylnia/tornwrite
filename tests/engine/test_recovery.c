@@ -6,6 +6,7 @@
 #include <flashkv/flashkv.h>
 #include <flashkv_kv/flashkv_port.h>
 #include <flashsim/flashsim.h>
+#include <flashsim/trace.h>
 #include <unity.h>
 
 #include "codec.h"
@@ -618,6 +619,65 @@ static void test_chain_stops_after_a_sector_that_ends_torn(void)
     expect_absent(&store, key_b, sizeof(key_b));
 }
 
+/* Counts the bytes that a run reads, and the bytes that a second read of the run reads again. */
+struct read_counter {
+    uint64_t bytes;
+    uint64_t overlapping_bytes;
+    uint8_t marked[TEST_SECTOR_COUNT * TEST_SECTOR_SIZE_BYTES];
+};
+
+static struct read_counter test_read_counter;
+
+static void count_reads(void *context, uint64_t operation_index,
+                        enum fsim_trace_operation operation, uint64_t address_bytes,
+                        uint64_t length_bytes)
+{
+    struct read_counter *counter = context;
+
+    (void)operation_index;
+    if (operation != FSIM_TRACE_OPERATION_READ) {
+        return;
+    }
+    for (uint64_t offset = 0U; offset < length_bytes; ++offset) {
+        uint64_t address = address_bytes + offset;
+
+        if (counter->marked[address] != 0U) {
+            counter->overlapping_bytes += 1U;
+        }
+        counter->marked[address] = 1U;
+    }
+    counter->bytes += length_bytes;
+}
+
+/* Opening reads each sector header once and each record once, at its exact size. The one other read
+ * is the 12-byte probe at the end of each scanned sector, which finds the erased slot that ends it.
+ * Sector 0 holds a snapshot with one put and its commit; sector 1 holds the next transaction. The
+ * literal is 16 headers of 16 bytes, 2 records of 16 bytes per sector, and 2 probes of 12 bytes:
+ * 256
+ * + 2 * 32 + 2 * 12 = 344 bytes. */
+static void test_open_reads_each_record_once_and_each_header_once(void)
+{
+    struct sector_image image;
+    struct fkv_store store;
+
+    create_test_device();
+    image_begin(&image, 1U, true);
+    image_put(&image, 1U, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    image_commit(&image, 1U, 1U);
+    program_sector(0U, &image);
+    image_begin(&image, 2U, false);
+    image_put(&image, 2U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+    image_commit(&image, 2U, 1U);
+    program_sector(1U, &image);
+
+    memset(&test_read_counter, 0, sizeof(test_read_counter));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_operation_observer(
+                                              test_device, count_reads, &test_read_counter));
+    TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
+    TEST_ASSERT_EQUAL_UINT64(344U, test_read_counter.bytes);
+    TEST_ASSERT_EQUAL_UINT64(0U, test_read_counter.overlapping_bytes);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -638,6 +698,7 @@ int main(void)
     RUN_TEST(test_open_refuses_a_transaction_with_more_records_than_it_can_hold);
     RUN_TEST(test_open_refuses_recovered_state_beyond_the_key_limit);
     RUN_TEST(test_open_reports_a_read_failure_and_stays_closed);
+    RUN_TEST(test_open_reads_each_record_once_and_each_header_once);
     RUN_TEST(test_open_without_an_acknowledged_snapshot_opens_empty);
     RUN_TEST(test_chain_stops_at_a_gap_in_sequence_numbers);
     RUN_TEST(test_chain_stops_after_a_sector_that_ends_torn);
