@@ -16,23 +16,23 @@ void tearDown(void)
 {
 }
 
-static int stream_contains(FILE *stream, const char *needle)
+static bool stream_contains(FILE *stream, const char *needle)
 {
     char buffer[4352];
     const size_t needle_length = strlen(needle);
     size_t carry_length = 0U;
     if (stream == NULL || fseek(stream, 0L, SEEK_SET) != 0 ||
         needle_length >= sizeof(buffer) - 4096U) {
-        return 0;
+        return false;
     }
     for (;;) {
         const size_t read_length = fread(&buffer[carry_length], 1U, 4096U, stream);
         buffer[carry_length + read_length] = '\0';
         if (strstr(buffer, needle) != NULL) {
-            return 1;
+            return true;
         }
         if (read_length == 0U) {
-            return 0;
+            return false;
         }
         const size_t total_length = carry_length + read_length;
         size_t next_carry_length = needle_length > 1U ? needle_length - 1U : 0U;
@@ -44,19 +44,19 @@ static int stream_contains(FILE *stream, const char *needle)
     }
 }
 
-static int streams_equal(FILE *left, FILE *right)
+static bool streams_equal(FILE *left, FILE *right)
 {
     unsigned char left_buffer[4096];
     unsigned char right_buffer[4096];
     if (left == NULL || right == NULL || fseek(left, 0L, SEEK_SET) != 0 ||
         fseek(right, 0L, SEEK_SET) != 0) {
-        return 0;
+        return false;
     }
     for (;;) {
         const size_t left_count = fread(left_buffer, 1U, sizeof(left_buffer), left);
         const size_t right_count = fread(right_buffer, 1U, sizeof(right_buffer), right);
         if (left_count != right_count || memcmp(left_buffer, right_buffer, left_count) != 0) {
-            return 0;
+            return false;
         }
         if (left_count == 0U) {
             return ferror(left) == 0 && ferror(right) == 0;
@@ -64,13 +64,13 @@ static int streams_equal(FILE *left, FILE *right)
     }
 }
 
-static int stream_line_count(FILE *stream, unsigned long *count_out)
+static bool stream_line_count(FILE *stream, unsigned long *count_out)
 {
     int character = 0;
     int last_character = '\n';
     unsigned long count = 0UL;
     if (stream == NULL || fseek(stream, 0L, SEEK_SET) != 0) {
-        return 0;
+        return false;
     }
     while ((character = fgetc(stream)) != EOF) {
         if (character == '\n') {
@@ -79,13 +79,13 @@ static int stream_line_count(FILE *stream, unsigned long *count_out)
         last_character = character;
     }
     if (ferror(stream) != 0 || last_character != '\n') {
-        return 0;
+        return false;
     }
     *count_out = count;
-    return 1;
+    return true;
 }
 
-static int campaign_counts_are_valid(const struct scan_summary *summary, FILE *output)
+static bool campaign_counts_are_valid(const struct scan_summary *summary, FILE *output)
 {
     unsigned long line_count = 0UL;
     return summary->violation_count == 0U && summary->clean_cut_cases > 0U &&
@@ -94,7 +94,7 @@ static int campaign_counts_are_valid(const struct scan_summary *summary, FILE *o
            stream_line_count(output, &line_count) && summary->record_count == line_count;
 }
 
-static int campaign_records_cover_fault_models(FILE *output)
+static bool campaign_records_cover_fault_models(FILE *output)
 {
     return stream_contains(output, "\"fault_model\":\"clean_cut\"") &&
            stream_contains(output, "\"fault_model\":\"torn_program\"") &&
@@ -268,9 +268,9 @@ static void test_campaign_writes_deterministic_replayable_jsonl(void)
         scan_run_campaign(littlefs_scan_target(), &config, first_output, &first_summary);
     const enum scan_status second_status =
         scan_run_campaign(littlefs_scan_target(), &config, second_output, &second_summary);
-    const int first_summary_valid = campaign_counts_are_valid(&first_summary, first_output);
-    const int records_valid = campaign_records_cover_fault_models(first_output);
-    const int outputs_equal = streams_equal(first_output, second_output);
+    const bool first_summary_valid = campaign_counts_are_valid(&first_summary, first_output);
+    const bool records_valid = campaign_records_cover_fault_models(first_output);
+    const bool outputs_equal = streams_equal(first_output, second_output);
     const int second_close_status = fclose(second_output);
     const int first_close_status = fclose(first_output);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, first_status);
@@ -372,9 +372,9 @@ static void test_campaign_details_do_not_name_the_library(void)
     }
     reset_wrapped_faults(0U, 1U);
     const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
-    const int contains_violation =
+    const bool contains_violation =
         stream_contains(output, "\"violation_rule\":\"recovery_mount_failed\"");
-    const int names_library = stream_contains(output, "LittleFS");
+    const bool names_library = stream_contains(output, "LittleFS");
     const int close_status = fclose(output);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
     TEST_ASSERT_TRUE(summary.violation_count > 0U);

@@ -127,9 +127,9 @@ static void test_clean_cut_restarts_the_library_cold(void)
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
-/* Returns nonzero when the whole stream contains `needle`. The stream must fit the buffer, which
+/* Returns true when the whole stream contains `needle`. The stream must fit the buffer, which
  * the test asserts, so no record can be missed by truncation. */
-static int stream_contains(FILE *stream, const char *needle)
+static bool stream_contains(FILE *stream, const char *needle)
 {
     static char buffer[1U << 16];
     TEST_ASSERT_EQUAL_INT(0, fflush(stream));

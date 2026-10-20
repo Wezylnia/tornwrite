@@ -1,3 +1,4 @@
+#include <stdbool.h>
 #include <stdio.h>
 
 #include <flashsim/flashsim.h>
@@ -18,7 +19,7 @@ static const uint8_t unknown_profile_header_tail[4] = {0x86U, 0xDDU, 0xCEU, 0x18
 
 static enum fsim_status create_test_image(void);
 
-static int write_legacy_v1_image(void)
+static bool write_legacy_v1_image(void)
 {
     static const uint8_t header[48] = {
         0x46U, 0x53U, 0x44U, 0x49U, 0x01U, 0x00U, 0x30U, 0x00U, 0x04U, 0x00U, 0x00U, 0x00U,
@@ -33,11 +34,11 @@ static int write_legacy_v1_image(void)
     };
     FILE *file = fopen(image_path, "wb");
     if (file == NULL) {
-        return 0;
+        return false;
     }
 
-    const int wrote_image = fwrite(header, 1U, sizeof(header), file) == sizeof(header) &&
-                            fwrite(body, 1U, sizeof(body), file) == sizeof(body);
+    const bool wrote_image = fwrite(header, 1U, sizeof(header), file) == sizeof(header) &&
+                             fwrite(body, 1U, sizeof(body), file) == sizeof(body);
     return fclose(file) == 0 && wrote_image;
 }
 
@@ -49,54 +50,54 @@ void tearDown(void)
 {
 }
 
-static int read_image_header(const char *path, uint8_t *header, size_t header_size,
-                             long *file_size_out)
+static bool read_image_header(const char *path, uint8_t *header, size_t header_size,
+                              long *file_size_out)
 {
     FILE *file = fopen(path, "rb");
     if (file == NULL) {
-        return 0;
+        return false;
     }
 
-    int read_successfully = 0;
+    bool read_successfully = false;
     if (fseek(file, 0L, SEEK_END) == 0) {
         const long file_size = ftell(file);
         if (file_size >= 0L && fseek(file, 0L, SEEK_SET) == 0 &&
             fread(header, 1U, header_size, file) == header_size) {
             *file_size_out = file_size;
-            read_successfully = 1;
+            read_successfully = true;
         }
     }
 
     if (fclose(file) != 0) {
-        read_successfully = 0;
+        read_successfully = false;
     }
     return read_successfully;
 }
 
-static int read_image_footer(const char *path, uint8_t footer[4])
+static bool read_image_footer(const char *path, uint8_t footer[4])
 {
     FILE *file = fopen(path, "rb");
     if (file == NULL) {
-        return 0;
+        return false;
     }
 
-    int read_successfully =
+    bool read_successfully =
         fseek(file, -(long)sizeof(expected_body_crc), SEEK_END) == 0 &&
         fread(footer, 1U, sizeof(expected_body_crc), file) == sizeof(expected_body_crc);
     if (fclose(file) != 0) {
-        read_successfully = 0;
+        read_successfully = false;
     }
     return read_successfully;
 }
 
-static int write_bytes_at(const char *path, long offset, const uint8_t *bytes, size_t length_bytes)
+static bool write_bytes_at(const char *path, long offset, const uint8_t *bytes, size_t length_bytes)
 {
     FILE *file = fopen(path, "r+b");
     if (file == NULL) {
-        return 0;
+        return false;
     }
 
-    const int write_successfully =
+    const bool write_successfully =
         fseek(file, offset, SEEK_SET) == 0 && fwrite(bytes, 1U, length_bytes, file) == length_bytes;
     return fclose(file) == 0 && write_successfully;
 }
@@ -114,23 +115,23 @@ static uint32_t test_crc32c(const uint8_t *bytes, size_t length_bytes)
     return crc ^ UINT32_MAX;
 }
 
-static int read_whole_image(const char *path, uint8_t *image, size_t image_size)
+static bool read_whole_image(const char *path, uint8_t *image, size_t image_size)
 {
     FILE *file = fopen(path, "rb");
     if (file == NULL) {
-        return 0;
+        return false;
     }
-    const int read_succeeded = fread(image, 1U, image_size, file) == image_size;
+    const bool read_succeeded = fread(image, 1U, image_size, file) == image_size;
     return fclose(file) == 0 && read_succeeded;
 }
 
-static int write_whole_image(const char *path, const uint8_t *image, size_t image_size)
+static bool write_whole_image(const char *path, const uint8_t *image, size_t image_size)
 {
     FILE *file = fopen(path, "wb");
     if (file == NULL) {
-        return 0;
+        return false;
     }
-    const int write_succeeded = fwrite(image, 1U, image_size, file) == image_size;
+    const bool write_succeeded = fwrite(image, 1U, image_size, file) == image_size;
     return fclose(file) == 0 && write_succeeded;
 }
 
@@ -141,13 +142,13 @@ static void test_invalid_weak_sector_flag_is_rejected_with_valid_crc(void)
 
     (void)remove(image_path);
     const enum fsim_status prepare_status = create_test_image();
-    const int read_succeeded = read_whole_image(image_path, image, sizeof(image));
+    const bool read_succeeded = read_whole_image(image_path, image, sizeof(image));
     image[64U] = 2U;
     const uint32_t body_crc = test_crc32c(&image[48U], 34U);
     for (size_t index = 0U; index < sizeof(body_crc); ++index) {
         image[82U + index] = (uint8_t)(body_crc >> (index * 8U));
     }
-    const int write_succeeded = write_whole_image(image_path, image, sizeof(image));
+    const bool write_succeeded = write_whole_image(image_path, image, sizeof(image));
     const enum fsim_status load_status = fsim_device_load_image(image_path, &loaded_device);
     const int load_left_device_null = loaded_device == NULL;
     fsim_device_destroy(loaded_device);
@@ -192,8 +193,8 @@ static void test_unknown_profile_id_is_reported_as_unsupported(void)
 {
     struct fsim_device *loaded_device = NULL;
     const uint8_t unknown_profile_id[4] = {0x02U, 0x00U, 0x00U, 0x00U};
-    int header_was_updated = 0;
-    int checksum_was_updated = 0;
+    bool header_was_updated = false;
+    bool checksum_was_updated = false;
 
     const enum fsim_status prepare_status = create_test_image();
     if (prepare_status == FSIM_STATUS_OK) {
@@ -260,8 +261,9 @@ static void test_image_roundtrip_preserves_bytes_and_stable_counters(void)
     long image_file_size = -1L;
 
     const enum fsim_status prepare_status = create_test_image();
-    const int header_read = read_image_header(image_path, header, sizeof(header), &image_file_size);
-    const int footer_read = read_image_footer(image_path, footer);
+    const bool header_read =
+        read_image_header(image_path, header, sizeof(header), &image_file_size);
+    const bool footer_read = read_image_footer(image_path, footer);
     const enum fsim_status load_status = fsim_device_load_image(image_path, &loaded_device);
     const enum fsim_status stats_status = fsim_device_get_stats(loaded_device, &loaded_stats);
     const enum fsim_status count_zero_status =
@@ -298,7 +300,7 @@ static void test_legacy_v1_image_loads_without_fault_markers(void)
     struct fsim_stats stats = {0U, 0U};
 
     (void)remove(image_path);
-    const int write_status = write_legacy_v1_image();
+    const bool write_status = write_legacy_v1_image();
     const enum fsim_status load_status = fsim_device_load_image(image_path, &loaded_device);
     const enum fsim_status stats_status = fsim_device_get_stats(loaded_device, &stats);
     const enum fsim_status read_status =
@@ -361,7 +363,7 @@ static void test_image_header_crc_mismatch_is_rejected(void)
 {
     struct fsim_device *loaded_device = NULL;
     const uint8_t damaged_sector_size[1] = {0x08U};
-    int header_was_damaged = 0;
+    bool header_was_damaged = false;
 
     const enum fsim_status prepare_status = create_test_image();
     if (prepare_status == FSIM_STATUS_OK) {

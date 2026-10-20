@@ -8,10 +8,10 @@
 #include <scan/target.h>
 #include <unity.h>
 
-/* Returns nonzero when the whole stream contains `needle`. The stream must fit the buffer, which
+/* Returns true when the whole stream contains `needle`. The stream must fit the buffer, which
  * the test asserts, so no record can be missed by truncation. A weak-sector record carries every
  * replay choice and reaches about one megabyte. */
-static int stream_contains(FILE *stream, const char *needle)
+static bool stream_contains(FILE *stream, const char *needle)
 {
     static char buffer[1U << 23];
     TEST_ASSERT_EQUAL_INT(0, fflush(stream));
@@ -74,7 +74,7 @@ static void test_campaign_reports_only_the_known_candidate_violation(void)
     TEST_ASSERT_NOT_NULL(output);
     const enum scan_status status =
         scan_run_campaign(flashdb_scan_target(), &config, output, &summary);
-    const int candidate = stream_contains(output, "\"violation_rule\":\"cut_partial_value\"");
+    const bool candidate = stream_contains(output, "\"violation_rule\":\"cut_partial_value\"");
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
