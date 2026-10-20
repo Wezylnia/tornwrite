@@ -1,5 +1,6 @@
 #include <stdbool.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <fal_cfg.h>
 #include <flashdb.h>
@@ -110,8 +111,11 @@ enum flashdb_kv_status flashdb_kv_create(struct fsim_device *device,
     return FLASHDB_KV_STATUS_OK;
 }
 
+/* Initializes the database from a zeroed state, so no field left by an earlier open can affect this
+ * one. */
 static enum flashdb_kv_status flashdb_open(struct flashdb_kv *adapter)
 {
+    memset(&adapter->kvdb, 0, sizeof(adapter->kvdb));
     if (fdb_kvdb_init(&adapter->kvdb, FLASHDB_KV_DATABASE_NAME, FLASHDB_KV_PARTITION_NAME, NULL,
                       NULL) != FDB_NO_ERR) {
         return FLASHDB_KV_STATUS_LIBRARY_ERROR;
@@ -146,9 +150,8 @@ void flashdb_kv_destroy(struct flashdb_kv *adapter)
     if (adapter == NULL) {
         return;
     }
-    if (adapter->database_open) {
-        (void)fdb_kvdb_deinit(&adapter->kvdb);
-    }
+    /* The database state lives in the adapter, which is freed here, so the library needs no close.
+     */
     if (flashdb_bound_adapter == adapter) {
         flashdb_bound_adapter = NULL;
     }
@@ -180,9 +183,9 @@ static enum kv_status flashdb_put(void *context, const uint8_t *key, size_t key_
         value_length_bytes == 0U || !adapter->database_open) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
-    struct fdb_blob blob;
-    (void)fdb_blob_make(&blob, value, value_length_bytes);
-    switch (fdb_kv_set_blob(&adapter->kvdb, name, &blob)) {
+    struct fdb_blob blob_storage;
+    fdb_blob_t blob = fdb_blob_make(&blob_storage, value, value_length_bytes);
+    switch (fdb_kv_set_blob(&adapter->kvdb, name, blob)) {
     case FDB_NO_ERR:
         return KV_STATUS_OK;
     case FDB_SAVED_FULL:
@@ -209,9 +212,9 @@ static enum kv_status flashdb_get(void *context, const uint8_t *key, size_t key_
     if (stored.value_len > value_capacity_bytes) {
         return KV_STATUS_BUFFER_TOO_SMALL;
     }
-    struct fdb_blob blob;
-    (void)fdb_blob_make(&blob, value, value_capacity_bytes);
-    const size_t read_length = fdb_kv_get_blob(&adapter->kvdb, name, &blob);
+    struct fdb_blob blob_storage;
+    fdb_blob_t blob = fdb_blob_make(&blob_storage, value, value_capacity_bytes);
+    const size_t read_length = fdb_kv_get_blob(&adapter->kvdb, name, blob);
     if (read_length != stored.value_len) {
         return KV_STATUS_IO_ERROR;
     }
@@ -246,7 +249,9 @@ static enum kv_status flashdb_reopen(void *context)
     if (!adapter->database_open) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
-    (void)fdb_kvdb_deinit(&adapter->kvdb);
+    if (fdb_kvdb_deinit(&adapter->kvdb) != FDB_NO_ERR) {
+        return KV_STATUS_IO_ERROR;
+    }
     adapter->database_open = false;
     bool interrupted = false;
     if (fsim_device_is_interrupted(adapter->device, &interrupted) != FSIM_STATUS_OK) {
