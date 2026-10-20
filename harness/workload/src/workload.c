@@ -4,9 +4,19 @@
 #include <choice/choice.h>
 #include <workload/workload.h>
 
+/* An operation draws its kind from GET, PUT and DELETE. */
+#define WL_OPERATION_KIND_COUNT 3U
+#define WL_U32_BYTES            4U
+/* A value is the magic "WLV1", the key id, the generation and a check word, each four bytes. */
+#define WL_VALUE_KEY_ID_OFFSET     4U
+#define WL_VALUE_GENERATION_OFFSET 8U
+#define WL_VALUE_CHECK_OFFSET      12U
+
+static const uint8_t wl_value_magic[WL_U32_BYTES] = {0x57U, 0x4CU, 0x56U, 0x31U};
+
 static void wl_write_u32_le(uint32_t value, uint8_t *output)
 {
-    for (size_t index = 0U; index < WL_KEY_BYTES; ++index) {
+    for (size_t index = 0U; index < WL_U32_BYTES; ++index) {
         output[index] = (uint8_t)(value & UINT32_C(0xFF));
         value >>= 8U;
     }
@@ -44,7 +54,7 @@ WL_WARN_UNUSED_RESULT enum wl_status wl_generate(uint64_t seed, uint32_t key_cou
     for (size_t index = 0U; index < operation_count && status == WL_STATUS_OK; ++index) {
         uint32_t kind = 0U;
         uint32_t key_id = 0U;
-        status = wl_pick(driver, 3U, &kind);
+        status = wl_pick(driver, WL_OPERATION_KIND_COUNT, &kind);
         if (status == WL_STATUS_OK) {
             status = wl_pick(driver, key_count, &key_id);
         }
@@ -77,12 +87,9 @@ WL_WARN_UNUSED_RESULT enum wl_status wl_encode_value(uint32_t key_id, uint32_t g
     if (output == NULL) {
         return WL_STATUS_INVALID_ARGUMENT;
     }
-    output[0] = (uint8_t)'W';
-    output[1] = (uint8_t)'L';
-    output[2] = (uint8_t)'V';
-    output[3] = (uint8_t)'1';
-    wl_write_u32_le(key_id, output + 4U);
-    wl_write_u32_le(generation, output + 8U);
-    wl_write_u32_le(~(key_id ^ generation), output + 12U);
+    memcpy(output, wl_value_magic, sizeof(wl_value_magic));
+    wl_write_u32_le(key_id, output + WL_VALUE_KEY_ID_OFFSET);
+    wl_write_u32_le(generation, output + WL_VALUE_GENERATION_OFFSET);
+    wl_write_u32_le(~(key_id ^ generation), output + WL_VALUE_CHECK_OFFSET);
     return WL_STATUS_OK;
 }
