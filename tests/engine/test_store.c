@@ -217,6 +217,7 @@ static void test_invalid_arguments_are_refused_before_any_write(void)
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_put(&store, key_a, 1U, NULL, 1U));
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_delete(&store, key_a, 0U));
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_get(&store, key_a, 17U, out, 1U, &length));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_get(&store, key_a, 1U, out, 1U, NULL));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &after));
     TEST_ASSERT_EQUAL_UINT64(before.operation_count, after.operation_count);
 }
@@ -457,6 +458,26 @@ static void test_port_error_on_a_sector_header_closes_the_store(void)
     choice_driver_destroy(driver);
 }
 
+/* A key that is a prefix of another is a different key, found by its full bytes. */
+static void test_keys_that_are_prefixes_of_each_other_stay_distinct(void)
+{
+    struct fkv_store store;
+    const uint8_t short_key[1] = {0x61U};
+    const uint8_t long_key[2] = {0x61U, 0x62U};
+    uint8_t out[3] = {0U};
+    size_t length = 0U;
+
+    format_test_store(&store, 16U);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, long_key, sizeof(long_key), value_xyz, 3U));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, short_key, sizeof(short_key), value_abc, 3U));
+    TEST_ASSERT_EQUAL(FKV_OK,
+                      fkv_get(&store, short_key, sizeof(short_key), out, sizeof(out), &length));
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(value_abc, out, 3U);
+    TEST_ASSERT_EQUAL(FKV_OK,
+                      fkv_get(&store, long_key, sizeof(long_key), out, sizeof(out), &length));
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(value_xyz, out, 3U);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -478,5 +499,6 @@ int main(void)
     RUN_TEST(test_port_error_during_a_write_closes_the_store);
     RUN_TEST(test_port_error_on_a_sector_header_closes_the_store);
     RUN_TEST(test_open_stops_when_a_sector_header_cannot_be_read);
+    RUN_TEST(test_keys_that_are_prefixes_of_each_other_stay_distinct);
     return UNITY_END();
 }
