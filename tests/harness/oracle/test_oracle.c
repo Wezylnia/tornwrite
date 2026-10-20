@@ -324,16 +324,20 @@ static void test_cut_oracle_accepts_models_with_different_capacities(void)
     ref_model_destroy(before);
 }
 
-static void test_recovery_writable_oracle_accepts_an_empty_value(void)
+/* kvapi refuses an empty value, so an empty probe cannot show that a store is writable. */
+static void test_recovery_writable_oracle_refuses_an_empty_probe_value(void)
 {
     struct ref_model *observed = create_model();
     const struct kv_store store = ref_model_as_store(observed);
-    struct oracle_result result;
+    struct oracle_result result = {ORACLE_RULE_NONE, KV_STATUS_OK};
     static const uint8_t probe_key[] = {0xF2U};
-    TEST_ASSERT_EQUAL(ORACLE_STATUS_OK,
+    static const uint8_t probe_value[] = {0xA5U};
+    TEST_ASSERT_EQUAL(ORACLE_STATUS_INVALID_ARGUMENT,
                       oracle_check_writable_after_recovery(&store, probe_key, sizeof(probe_key),
                                                            NULL, 0U, &result));
-    TEST_ASSERT_EQUAL(ORACLE_RULE_NONE, result.rule);
+    TEST_ASSERT_EQUAL(ORACLE_STATUS_INVALID_ARGUMENT,
+                      oracle_check_writable_after_recovery(&store, probe_key, sizeof(probe_key),
+                                                           probe_value, 0U, &result));
     ref_model_destroy(observed);
 }
 
@@ -354,6 +358,6 @@ int main(void)
     RUN_TEST(test_mount_oracle_accepts_matching_absent_keys);
     RUN_TEST(test_mount_oracle_accepts_matching_present_values);
     RUN_TEST(test_cut_oracle_accepts_models_with_different_capacities);
-    RUN_TEST(test_recovery_writable_oracle_accepts_an_empty_value);
+    RUN_TEST(test_recovery_writable_oracle_refuses_an_empty_probe_value);
     return UNITY_END();
 }

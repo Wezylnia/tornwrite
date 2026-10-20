@@ -81,7 +81,8 @@ size_t ref_model_max_key_length(const struct ref_model *model);
 /* Returns configured value capacity, or zero for NULL. */
 size_t ref_model_max_value_length(const struct ref_model *model);
 
-/* Returns a KV interface backed by this model. The returned store does not own `model`. */
+/* Returns a KV interface backed by this model. The returned store does not own `model`. Its `put`
+ * follows the kvapi contract and returns INVALID_ARGUMENT for an empty value. */
 struct kv_store ref_model_as_store(struct ref_model *model);
 
 #endif

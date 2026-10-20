@@ -271,9 +271,13 @@ static enum kv_status ref_map_status(enum ref_status status)
     }
 }
 
+/* The model holds empty values, but kvapi refuses them, so the view does too. */
 static enum kv_status ref_store_put(void *context, const uint8_t *key, size_t key_length_bytes,
                                     const uint8_t *value, size_t value_length_bytes)
 {
+    if (value_length_bytes == 0U) {
+        return KV_STATUS_INVALID_ARGUMENT;
+    }
     return ref_map_status(ref_model_put(context, key, key_length_bytes, value, value_length_bytes));
 }
 

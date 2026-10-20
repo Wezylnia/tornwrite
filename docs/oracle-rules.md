@@ -9,7 +9,7 @@ whether the store violates a rule, returns an operational error, or satisfies th
 | Ghost value | A tracked key absent from the expected model remains absent from the store. |
 | Cut partial value | After one interrupted update, the full store matches either the state before the update or the state after it. |
 | Deleted key resurrected | A deleted key remains absent after recovery. |
-| Recovery not writable | An absent probe key can be written, read back, and removed after recovery. |
+| Recovery not writable | An absent probe key can be written with a value of at least one byte, read back, and removed after recovery. |
 | Mount divergence | Two mounts of the same flash image return the same values for the tracked key universe. |
 
 The reference model owns key and value bytes and preserves absent keys as tracked entries. This lets

@@ -269,7 +269,7 @@ ORACLE_WARN_UNUSED_RESULT enum oracle_status oracle_check_writable_after_recover
     const uint8_t *probe_value, size_t probe_value_length_bytes, struct oracle_result *result_out)
 {
     if (!oracle_store_has_all(store) || probe_key == NULL || probe_key_length_bytes == 0U ||
-        (probe_value_length_bytes > 0U && probe_value == NULL) || result_out == NULL) {
+        probe_value == NULL || probe_value_length_bytes == 0U || result_out == NULL) {
         return ORACLE_STATUS_INVALID_ARGUMENT;
     }
     size_t ignored_length = 0U;
@@ -280,8 +280,8 @@ ORACLE_WARN_UNUSED_RESULT enum oracle_status oracle_check_writable_after_recover
                    ? ORACLE_STATUS_INVALID_ARGUMENT
                    : ORACLE_STATUS_STORE_ERROR;
     }
-    uint8_t *observed = probe_value_length_bytes == 0U ? NULL : malloc(probe_value_length_bytes);
-    if (probe_value_length_bytes > 0U && observed == NULL) {
+    uint8_t *observed = malloc(probe_value_length_bytes);
+    if (observed == NULL) {
         return ORACLE_STATUS_NO_MEMORY;
     }
     store_status = store->put(store->context, probe_key, probe_key_length_bytes, probe_value,
@@ -294,9 +294,9 @@ ORACLE_WARN_UNUSED_RESULT enum oracle_status oracle_check_writable_after_recover
     size_t observed_length = 0U;
     store_status = store->get(store->context, probe_key, probe_key_length_bytes, observed,
                               probe_value_length_bytes, &observed_length);
-    const bool value_matches =
-        store_status == KV_STATUS_OK && observed_length == probe_value_length_bytes &&
-        (observed_length == 0U || memcmp(observed, probe_value, observed_length) == 0);
+    const bool value_matches = store_status == KV_STATUS_OK &&
+                               observed_length == probe_value_length_bytes &&
+                               memcmp(observed, probe_value, observed_length) == 0;
     const enum kv_status remove_status =
         store->remove(store->context, probe_key, probe_key_length_bytes);
     free(observed);

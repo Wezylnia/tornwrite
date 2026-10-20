@@ -100,6 +100,22 @@ static void test_store_adapter_maps_invalid_context_and_unavailable_keys(void)
     ref_model_destroy(model);
 }
 
+/* The model holds empty values, but its kvapi view follows the kvapi contract: an empty value is
+ * INVALID_ARGUMENT and leaves the key absent. */
+static void test_store_view_refuses_an_empty_value(void)
+{
+    static const uint8_t key[] = {0x09U};
+    size_t value_length = 0U;
+    struct ref_model *model = NULL;
+    TEST_ASSERT_EQUAL(REF_STATUS_OK, ref_model_create(1U, 1U, 1U, &model));
+    const struct kv_store store = ref_model_as_store(model);
+    TEST_ASSERT_EQUAL(KV_STATUS_INVALID_ARGUMENT,
+                      store.put(store.context, key, sizeof(key), NULL, 0U));
+    TEST_ASSERT_EQUAL(KV_STATUS_NOT_FOUND,
+                      store.get(store.context, key, sizeof(key), NULL, 0U, &value_length));
+    ref_model_destroy(model);
+}
+
 static void test_put_copies_and_replaces_value(void)
 {
     uint8_t key[] = {0x31U, 0x32U};
@@ -246,6 +262,7 @@ int main(void)
     RUN_TEST(test_mutators_reject_invalid_key_and_value_arguments);
     RUN_TEST(test_key_iteration_reports_range_and_buffer_errors);
     RUN_TEST(test_store_adapter_maps_invalid_context_and_unavailable_keys);
+    RUN_TEST(test_store_view_refuses_an_empty_value);
     RUN_TEST(test_put_copies_and_replaces_value);
     RUN_TEST(test_deleted_key_does_not_release_unique_key_capacity);
     RUN_TEST(test_zero_length_value_is_distinct_from_missing_key);

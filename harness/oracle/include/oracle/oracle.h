@@ -64,8 +64,8 @@ oracle_check_deleted_absent(const struct kv_store *store, const uint8_t *key,
                             size_t key_length_bytes, struct oracle_result *result_out);
 
 /* Writes, reads, and removes a caller-provided absent probe key after recovery. The key must not
- * already exist. Returns VIOLATION with RECOVERY_NOT_WRITABLE, STORE_ERROR, NO_MEMORY, or
- * INVALID_ARGUMENT. */
+ * already exist, and the probe value holds at least one byte, as kvapi requires. Returns VIOLATION
+ * with RECOVERY_NOT_WRITABLE, STORE_ERROR, NO_MEMORY, or INVALID_ARGUMENT. */
 ORACLE_WARN_UNUSED_RESULT enum oracle_status oracle_check_writable_after_recovery(
     const struct kv_store *store, const uint8_t *probe_key, size_t probe_key_length_bytes,
     const uint8_t *probe_value, size_t probe_value_length_bytes, struct oracle_result *result_out);
