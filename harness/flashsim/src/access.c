@@ -1,3 +1,4 @@
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,22 +26,23 @@ static enum fsim_status fsim_validate_read(const struct fsim_device *device, siz
     return FSIM_STATUS_OK;
 }
 
-static int fsim_range_has_unstable_bits(const struct fsim_device *device, size_t address_bytes,
-                                        size_t length_bytes)
+static bool fsim_range_has_unstable_bits(const struct fsim_device *device, size_t address_bytes,
+                                         size_t length_bytes)
 {
     for (size_t index = 0U; index < length_bytes; ++index) {
         if (device->unstable_masks[address_bytes + index] != 0U) {
-            return 1;
+            return true;
         }
     }
-    return 0;
+    return false;
 }
 
 static enum fsim_status fsim_select_unstable_read_bit(uint8_t *observed_byte, uint8_t bit_mask,
                                                       struct choice_driver *choices)
 {
     uint32_t selected_value = 0U;
-    const enum fsim_status status = fsim_pick_value(choices, 2U, &selected_value);
+    const enum fsim_status status =
+        fsim_pick_value(choices, FSIM_UNSTABLE_READ_VALUE_COUNT, &selected_value);
     if (status != FSIM_STATUS_OK) {
         return status;
     }
@@ -57,7 +59,7 @@ static enum fsim_status fsim_materialize_unstable_byte(uint8_t stored_byte, uint
                                                        uint8_t *observed_byte_out)
 {
     uint8_t observed_byte = stored_byte;
-    for (uint32_t bit_index = 0U; bit_index < 8U; ++bit_index) {
+    for (uint32_t bit_index = 0U; bit_index < FSIM_BITS_PER_BYTE; ++bit_index) {
         const uint8_t bit_mask = (uint8_t)(1U << bit_index);
         if ((unstable_mask & bit_mask) == 0U) {
             continue;
@@ -124,9 +126,9 @@ fsim_read_with_driver(struct fsim_device *device, size_t address_bytes, uint8_t 
     if (fsim_torn_operation_is_due(device)) {
         return FSIM_STATUS_INVALID_ARGUMENT;
     }
-    const int clean_cut_is_due = fsim_clean_cut_is_due(device);
+    const bool clean_cut_is_due = fsim_clean_cut_is_due(device);
     if (clean_cut_is_due && device->clean_cut_phase == FSIM_CUT_PHASE_BEFORE) {
-        device->interrupted = 1;
+        device->interrupted = true;
         return FSIM_STATUS_POWER_CUT;
     }
     const enum fsim_status read_status =
@@ -166,18 +168,18 @@ static enum fsim_status fsim_validate_program(const struct fsim_device *device,
     return FSIM_STATUS_OK;
 }
 
-static int fsim_range_touches_weak_sector(const struct fsim_device *device, size_t address_bytes,
-                                          size_t length_bytes)
+static bool fsim_range_touches_weak_sector(const struct fsim_device *device, size_t address_bytes,
+                                           size_t length_bytes)
 {
     const size_t first_sector = address_bytes / device->geometry.sector_size_bytes;
     const size_t last_sector =
         (address_bytes + length_bytes - 1U) / device->geometry.sector_size_bytes;
     for (size_t sector = first_sector; sector <= last_sector; ++sector) {
         if (device->weak_sectors[sector] != 0U) {
-            return 1;
+            return true;
         }
     }
-    return 0;
+    return false;
 }
 
 static enum fsim_status fsim_select_weak_program_bit(uint8_t old_byte, uint8_t desired_byte,
@@ -190,14 +192,15 @@ static enum fsim_status fsim_select_weak_program_bit(uint8_t old_byte, uint8_t d
     }
 
     uint32_t selected_state = 0U;
-    const enum fsim_status status = fsim_pick_value(choices, 3U, &selected_state);
+    const enum fsim_status status =
+        fsim_pick_value(choices, FSIM_PROGRAM_BIT_STATE_COUNT, &selected_state);
     if (status != FSIM_STATUS_OK) {
         return status;
     }
-    if (selected_state != 1U) {
+    if (selected_state != FSIM_PROGRAM_BIT_PROGRAMMED) {
         *stored_byte |= bit_mask;
     }
-    if (selected_state == 2U) {
+    if (selected_state == FSIM_PROGRAM_BIT_UNSTABLE) {
         *unstable_mask |= bit_mask;
     }
     return FSIM_STATUS_OK;
@@ -209,7 +212,7 @@ static enum fsim_status fsim_select_weak_program_byte(uint8_t old_byte, uint8_t 
                                                       uint8_t *stored_byte_out)
 {
     uint8_t stored_byte = desired_byte;
-    for (uint32_t bit_index = 0U; bit_index < 8U; ++bit_index) {
+    for (uint32_t bit_index = 0U; bit_index < FSIM_BITS_PER_BYTE; ++bit_index) {
         const uint8_t bit_mask = (uint8_t)(1U << bit_index);
         const enum fsim_status status = fsim_select_weak_program_bit(
             old_byte, desired_byte, bit_mask, unstable_mask, choices, &stored_byte);
@@ -372,7 +375,7 @@ static enum fsim_status fsim_apply_torn_program(struct fsim_device *device, size
 
 static enum fsim_status fsim_apply_program_request(struct fsim_device *device, size_t address_bytes,
                                                    const uint8_t *buffer, size_t length_bytes,
-                                                   struct choice_driver *choices, int torn_is_due)
+                                                   struct choice_driver *choices, bool torn_is_due)
 {
     if (torn_is_due) {
         if (device->torn_kind != FSIM_TORN_PROGRAM) {
@@ -410,13 +413,13 @@ fsim_program_with_driver(struct fsim_device *device, size_t address_bytes, const
     if (operation_status != FSIM_STATUS_OK) {
         return operation_status;
     }
-    const int clean_cut_is_due = fsim_clean_cut_is_due(device);
+    const bool clean_cut_is_due = fsim_clean_cut_is_due(device);
     if (clean_cut_is_due && device->clean_cut_phase == FSIM_CUT_PHASE_BEFORE) {
-        device->interrupted = 1;
+        device->interrupted = true;
         return FSIM_STATUS_POWER_CUT;
     }
 
-    const int torn_is_due = fsim_torn_operation_is_due(device);
+    const bool torn_is_due = fsim_torn_operation_is_due(device);
     const enum fsim_status apply_status = fsim_apply_program_request(
         device, address_bytes, buffer, length_bytes, choices, torn_is_due);
     if (apply_status != FSIM_STATUS_OK) {
@@ -443,14 +446,15 @@ static enum fsim_status fsim_select_torn_erase_bit(uint8_t *stored_byte, uint8_t
                                                    uint8_t bit_mask, struct choice_driver *choices)
 {
     uint32_t selected_state = 0U;
-    const enum fsim_status status = fsim_pick_value(choices, 3U, &selected_state);
+    const enum fsim_status status =
+        fsim_pick_value(choices, FSIM_ERASE_BIT_STATE_COUNT, &selected_state);
     if (status != FSIM_STATUS_OK) {
         return status;
     }
-    if (selected_state == 0U) {
+    if (selected_state == FSIM_ERASE_BIT_ERASED) {
         *stored_byte |= bit_mask;
         *unstable_mask &= (uint8_t)~bit_mask;
-    } else if (selected_state == 2U) {
+    } else if (selected_state == FSIM_ERASE_BIT_UNSTABLE) {
         *unstable_mask |= bit_mask;
     }
     return FSIM_STATUS_OK;
@@ -459,7 +463,7 @@ static enum fsim_status fsim_select_torn_erase_bit(uint8_t *stored_byte, uint8_t
 static enum fsim_status fsim_select_torn_erase_byte(uint8_t *stored_byte, uint8_t *unstable_mask,
                                                     struct choice_driver *choices)
 {
-    for (uint32_t bit_index = 0U; bit_index < 8U; ++bit_index) {
+    for (uint32_t bit_index = 0U; bit_index < FSIM_BITS_PER_BYTE; ++bit_index) {
         const uint8_t bit_mask = (uint8_t)(1U << bit_index);
         const enum fsim_status status =
             fsim_select_torn_erase_bit(stored_byte, unstable_mask, bit_mask, choices);
@@ -496,14 +500,14 @@ static enum fsim_status fsim_apply_torn_erase(struct fsim_device *device, size_t
 
     memcpy(&device->storage[sector_offset], planned_bytes, sector_size);
     memcpy(&device->unstable_masks[sector_offset], planned_masks, sector_size);
-    device->weak_sectors[sector_index] = 1U;
+    device->weak_sectors[sector_index] = FSIM_WEAK_SECTOR_FLAG;
     free(planned_masks);
     free(planned_bytes);
     return FSIM_STATUS_OK;
 }
 
 static enum fsim_status fsim_apply_erase_state(struct fsim_device *device, size_t sector_index,
-                                               int torn_is_due)
+                                               bool torn_is_due)
 {
     const size_t sector_offset = sector_index * device->geometry.sector_size_bytes;
     if (torn_is_due) {
@@ -547,13 +551,13 @@ enum fsim_status fsim_erase_sector(struct fsim_device *device, size_t sector_ind
     if (operation_status != FSIM_STATUS_OK) {
         return operation_status;
     }
-    const int clean_cut_is_due = fsim_clean_cut_is_due(device);
+    const bool clean_cut_is_due = fsim_clean_cut_is_due(device);
     if (clean_cut_is_due && device->clean_cut_phase == FSIM_CUT_PHASE_BEFORE) {
-        device->interrupted = 1;
+        device->interrupted = true;
         return FSIM_STATUS_POWER_CUT;
     }
 
-    const int torn_is_due = fsim_torn_operation_is_due(device);
+    const bool torn_is_due = fsim_torn_operation_is_due(device);
     const enum fsim_status erase_status = fsim_apply_erase_state(device, sector_index, torn_is_due);
     if (erase_status != FSIM_STATUS_OK) {
         return erase_status;

@@ -57,7 +57,7 @@ void fsim_notify_operation(const struct fsim_device *device, enum fsim_trace_ope
     }
 }
 
-int fsim_torn_operation_is_due(const struct fsim_device *device)
+bool fsim_torn_operation_is_due(const struct fsim_device *device)
 {
     return device->torn_kind != FSIM_TORN_NONE &&
            device->stats.operation_count + 1U == device->torn_operation_index;
@@ -79,18 +79,18 @@ enum fsim_status fsim_pick_value(struct choice_driver *choices, uint32_t upper_b
     return FSIM_STATUS_CHOICE_ERROR;
 }
 
-int fsim_clean_cut_is_due(const struct fsim_device *device)
+bool fsim_clean_cut_is_due(const struct fsim_device *device)
 {
     return device->clean_cut_armed &&
            device->stats.operation_count + 1U == device->clean_cut_operation_index;
 }
 
 FSIM_WARN_UNUSED_RESULT enum fsim_status
-fsim_finish_operation(struct fsim_device *device, uint64_t next_time_ns, int clean_cut_is_due)
+fsim_finish_operation(struct fsim_device *device, uint64_t next_time_ns, bool clean_cut_is_due)
 {
     fsim_complete_operation(device, next_time_ns);
     if (clean_cut_is_due && device->clean_cut_phase == FSIM_CUT_PHASE_AFTER) {
-        device->interrupted = 1;
+        device->interrupted = true;
         return FSIM_STATUS_POWER_CUT;
     }
     return FSIM_STATUS_OK;
@@ -99,7 +99,7 @@ fsim_finish_operation(struct fsim_device *device, uint64_t next_time_ns, int cle
 enum fsim_status fsim_finish_torn_operation(struct fsim_device *device, uint64_t next_time_ns)
 {
     fsim_complete_operation(device, next_time_ns);
-    device->interrupted = 1;
+    device->interrupted = true;
     fsim_clear_torn_fault(device);
     return FSIM_STATUS_POWER_CUT;
 }

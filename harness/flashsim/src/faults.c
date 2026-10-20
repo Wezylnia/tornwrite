@@ -29,7 +29,8 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_arm_clean_cut(struct fsim_d
     }
 
     uint32_t selected_phase = 0U;
-    const enum choice_status choice_status = choice_pick(choices, 2U, &selected_phase);
+    const enum choice_status choice_status =
+        choice_pick(choices, FSIM_CUT_PHASE_COUNT, &selected_phase);
     if (choice_status == CHOICE_STATUS_NO_MEMORY) {
         return FSIM_STATUS_NO_MEMORY;
     }
@@ -42,7 +43,7 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_arm_clean_cut(struct fsim_d
 
     device->clean_cut_operation_index = cut_operation_index;
     device->clean_cut_phase = selected_phase == 0U ? FSIM_CUT_PHASE_BEFORE : FSIM_CUT_PHASE_AFTER;
-    device->clean_cut_armed = 1;
+    device->clean_cut_armed = true;
     return FSIM_STATUS_OK;
 }
 
@@ -103,8 +104,8 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_reopen(struct fsim_device *
         return FSIM_STATUS_INVALID_ARGUMENT;
     }
 
-    device->interrupted = 0;
-    device->clean_cut_armed = 0;
+    device->interrupted = false;
+    device->clean_cut_armed = false;
     device->clean_cut_operation_index = 0U;
     device->clean_cut_phase = FSIM_CUT_PHASE_INVALID;
     fsim_clear_torn_fault(device);

@@ -6,6 +6,9 @@
 
 #include "flashsim_internal.h"
 
+/* The generic NOR profile erases every byte to all ones. */
+#define FSIM_GENERIC_NOR_ERASED_VALUE 0xFFU
+
 static void fsim_generic_nor_program(uint8_t *stored_bytes, const uint8_t *requested_bytes,
                                      size_t length_bytes, void *context)
 {
@@ -19,11 +22,11 @@ static void fsim_generic_nor_program(uint8_t *stored_bytes, const uint8_t *reque
 static void fsim_generic_nor_erase(uint8_t *sector_bytes, size_t sector_size_bytes, void *context)
 {
     (void)context;
-    memset(sector_bytes, 0xFF, sector_size_bytes);
+    memset(sector_bytes, (int)FSIM_GENERIC_NOR_ERASED_VALUE, sector_size_bytes);
 }
 
 const struct fsim_profile fsim_profile_generic_nor = {
-    .erased_value = 0xFFU,
+    .erased_value = FSIM_GENERIC_NOR_ERASED_VALUE,
     .program_bytes = fsim_generic_nor_program,
     .erase_bytes = fsim_generic_nor_erase,
     .context = NULL,
@@ -90,7 +93,7 @@ enum fsim_status fsim_device_is_interrupted(const struct fsim_device *device, bo
     if (device == NULL || interrupted_out == NULL) {
         return FSIM_STATUS_INVALID_ARGUMENT;
     }
-    *interrupted_out = device->interrupted != 0;
+    *interrupted_out = device->interrupted;
     return FSIM_STATUS_OK;
 }
 
@@ -165,8 +168,9 @@ enum fsim_status fsim_device_get_stats(const struct fsim_device *device,
     return FSIM_STATUS_OK;
 }
 
-int fsim_profile_is_generic_nor(const struct fsim_profile *profile)
+bool fsim_profile_is_generic_nor(const struct fsim_profile *profile)
 {
-    return profile->erased_value == 0xFFU && profile->program_bytes == fsim_generic_nor_program &&
+    return profile->erased_value == FSIM_GENERIC_NOR_ERASED_VALUE &&
+           profile->program_bytes == fsim_generic_nor_program &&
            profile->erase_bytes == fsim_generic_nor_erase && profile->context == NULL;
 }
