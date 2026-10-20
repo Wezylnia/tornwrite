@@ -60,7 +60,7 @@ scripts/check.sh format build    # selected steps
 | `build` | all four test presets build without warnings and pass every test |
 | `tidy` | `clang-tidy` reports nothing for production sources |
 | `cppcheck` | `cppcheck` reports nothing for production sources |
-| `coverage` | `choice`, `flashsim`, `oracle`, `refmodel` and `engine` each keep at least 90% line coverage; `engine` keeps at least 80% branch coverage |
+| `coverage` | `choice`, `flashsim`, `jsonl`, `oracle`, `refmodel` and `engine` each keep at least 90% line coverage; `engine` keeps at least 80% branch coverage |
 
 Additional tools: clang-format, clang-tidy, cppcheck and gcovr.
 
@@ -78,5 +78,5 @@ Additional tools: clang-format, clang-tidy, cppcheck and gcovr.
 | [littlefs-adapter.md](docs/littlefs-adapter.md) | LittleFS adapter |
 | [flashdb-adapter.md](docs/flashdb-adapter.md) | FlashDB adapter |
 | [spiffs-adapter.md](docs/spiffs-adapter.md) | SPIFFS adapter |
-| [scan-campaign.md](docs/scan-campaign.md) | Running the LittleFS scan campaign |
+| [scan-campaign.md](docs/scan-campaign.md) | Running a scan campaign for a target, and replaying one case |
 | [third-party.md](docs/third-party.md) | Third-party components, versions and licenses |

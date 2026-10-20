@@ -9,7 +9,7 @@ cmake --build --preset gcc
 build/gcc/tools/run_scan littlefs 8x256-prog16 results.jsonl 0x20261018
 ```
 
-The first argument names a scan target; the available targets are listed in `tools/run_scan.c`. The
+The first argument names a scan target; the available targets are listed in `tools/scan_cli.c`. The
 second argument names a flash geometry from the same file, and the target must support it. `8x256-prog16`
 is 8 sectors of 256 bytes with 16-byte read and program units. Unknown names exit with an error before the
 output file is opened.

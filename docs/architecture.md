@@ -70,7 +70,10 @@ A module directory has the same shape everywhere:
 | CTest name | `<module>.<topic>` | `flashsim.torn_ops` |
 | Tool | verb and object | `run_scan`, `replay_scan` |
 
-Module prefixes: `jsonl_`, `choice_`, `fsim_`, `kv_`, `ref_`, `wl_`, `oracle_`, `scan_`, `lfs_kv_`.
+Module prefixes: `jsonl_`, `choice_`, `fsim_`, `kv_`, `ref_`, `wl_`, `oracle_`, `scan_`, `lfs_kv_`,
+`flashdb_kv_`, `spiffs_kv_`, `flashkv_` (the engine's port adapter) and `fkv_` (the engine). The scan
+targets are `littlefs_scan_target`, `flashdb_scan_target` and `spiffs_scan_target`, and the shared
+argument helpers of the scan tools use `scan_cli_`.
 
 Names describe what a thing is or does. They never carry a sequence number, a work stage, a
 version word such as `new`, `old`, `final` or `fixed`, or the name of a person or tool. Format
