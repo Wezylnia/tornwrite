@@ -1,0 +1,34 @@
+#ifndef SCAN_REPLAY_H
+#define SCAN_REPLAY_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <scan/record.h>
+#include <scan/scan.h>
+
+struct scan_target;
+
+/* The outcome of one replayed case. `violation_rule` is NULL when the recovered state passed. Both
+ * strings are static. */
+struct scan_replay_result {
+    bool cut_triggered;
+    const char *violation_rule;
+    const char *details;
+};
+
+/* Runs one campaign case alone: the update of `config->workload_seed` with a power cut at the
+ * one-based operation `cut_operation_index` under `fault_model`. `choices` is the choice sequence
+ * of a scan record in call order; the case consumes it exactly as the campaign did. Only clean cuts
+ * and torn programs can be replayed. Returns INVALID_ARGUMENT for null arguments, a geometry the
+ * target does not support, a zero cut index, another fault model, or a cut index the flash has
+ * already passed; NO_MEMORY; DEVICE_ERROR; or the status of an update that no power cut
+ * interrupted. */
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_replay_case(const struct scan_target *target, const struct scan_config *config,
+                 enum scan_fault_model fault_model, uint64_t cut_operation_index,
+                 const uint32_t *choices, size_t choice_count,
+                 struct scan_replay_result *result_out);
+
+#endif

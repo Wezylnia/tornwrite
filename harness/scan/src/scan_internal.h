@@ -73,6 +73,15 @@ enum scan_status scan_create_adapter(struct scan_case *scan_case, struct choice_
 enum scan_status scan_restart_library(struct scan_case *scan_case, struct choice_driver *choices);
 
 /* fault_cases.c: the fault cases and the weak-sector choice count. */
+struct scan_fault_outcome {
+    bool triggered;
+    const char *rule;
+    const char *details;
+};
+
+enum scan_status scan_evaluate_fault(struct scan_case *scan_case, struct choice_driver *choices,
+                                     uint64_t target_operation_index,
+                                     struct scan_fault_outcome *outcome_out);
 enum scan_status scan_weak_choice_capacity(const struct fsim_geometry *geometry,
                                            size_t *capacity_out);
 enum scan_status scan_clean_target(const struct scan_campaign *campaign, FILE *stream,

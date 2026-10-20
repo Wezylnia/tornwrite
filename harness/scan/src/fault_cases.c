@@ -163,6 +163,22 @@ static void scan_count_case(struct scan_summary *summary, enum scan_fault_model 
     }
 }
 
+/* Applies the update to a case armed with one fault, then checks the state that recovery finds.
+ * `outcome_out->triggered` tells whether the cut happened; `rule` and `details` describe the check.
+ */
+enum scan_status scan_evaluate_fault(struct scan_case *scan_case, struct choice_driver *choices,
+                                     uint64_t target_operation_index,
+                                     struct scan_fault_outcome *outcome_out)
+{
+    const enum scan_status update_status = scan_apply_update(scan_case);
+    if (update_status != SCAN_STATUS_OK) {
+        return update_status;
+    }
+    return scan_recover_and_check(scan_case, choices, target_operation_index,
+                                  &outcome_out->triggered, &outcome_out->rule,
+                                  &outcome_out->details);
+}
+
 static enum scan_status scan_run_fault_target(const struct scan_campaign *campaign, FILE *stream,
                                               uint64_t seed, uint64_t target_operation_index,
                                               enum scan_fault_model fault_model,
@@ -170,27 +186,21 @@ static enum scan_status scan_run_fault_target(const struct scan_campaign *campai
                                               struct scan_case *scan_case,
                                               struct scan_summary *summary, bool record_untriggered)
 {
-    const enum scan_status update_status = scan_apply_update(scan_case);
-    if (update_status != SCAN_STATUS_OK) {
-        return update_status;
-    }
-    bool triggered = false;
-    const char *rule = NULL;
-    const char *details = NULL;
-    enum scan_status status = scan_recover_and_check(scan_case, choices, target_operation_index,
-                                                     &triggered, &rule, &details);
+    struct scan_fault_outcome outcome = {false, NULL, NULL};
+    enum scan_status status =
+        scan_evaluate_fault(scan_case, choices, target_operation_index, &outcome);
     if (status != SCAN_STATUS_OK) {
         return status;
     }
-    if (!triggered && !record_untriggered) {
+    if (!outcome.triggered && !record_untriggered) {
         ++summary->skipped_target_count;
         return SCAN_STATUS_OK;
     }
     status = scan_write_record(campaign, stream, seed, target_operation_index, fault_model, choices,
-                               rule, details, summary);
+                               outcome.rule, outcome.details, summary);
     if (status == SCAN_STATUS_OK) {
         scan_count_case(summary, fault_model);
-        if (!triggered) {
+        if (!outcome.triggered) {
             ++summary->skipped_target_count;
         }
     }
