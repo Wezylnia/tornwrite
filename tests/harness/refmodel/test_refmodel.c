@@ -83,6 +83,23 @@ static void test_key_iteration_reports_range_and_buffer_errors(void)
     ref_model_destroy(model);
 }
 
+/* A caller that needs only the key passes no presence output. */
+static void test_key_at_accepts_a_missing_presence_output(void)
+{
+    static const uint8_t key[] = {0x61U};
+    static const uint8_t value[] = {0x71U};
+    uint8_t output[1] = {0U};
+    size_t key_length = 0U;
+    struct ref_model *model = NULL;
+    TEST_ASSERT_EQUAL(REF_STATUS_OK, ref_model_create(1U, 1U, 1U, &model));
+    TEST_ASSERT_EQUAL(REF_STATUS_OK, ref_model_put(model, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL(REF_STATUS_OK,
+                      ref_model_key_at(model, 0U, output, sizeof(output), &key_length, NULL));
+    TEST_ASSERT_EQUAL_UINT32(1U, key_length);
+    TEST_ASSERT_EQUAL_HEX8(0x61U, output[0]);
+    ref_model_destroy(model);
+}
+
 static void test_store_adapter_maps_invalid_context_and_unavailable_keys(void)
 {
     static const uint8_t key[] = {0x08U};
@@ -261,6 +278,7 @@ int main(void)
     RUN_TEST(test_create_rejects_size_overflow_before_allocation);
     RUN_TEST(test_mutators_reject_invalid_key_and_value_arguments);
     RUN_TEST(test_key_iteration_reports_range_and_buffer_errors);
+    RUN_TEST(test_key_at_accepts_a_missing_presence_output);
     RUN_TEST(test_store_adapter_maps_invalid_context_and_unavailable_keys);
     RUN_TEST(test_store_view_refuses_an_empty_value);
     RUN_TEST(test_put_copies_and_replaces_value);

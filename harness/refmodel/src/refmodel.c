@@ -221,8 +221,7 @@ REF_WARN_UNUSED_RESULT enum ref_status ref_model_key_at(const struct ref_model *
                                                         uint8_t *key, size_t key_capacity_bytes,
                                                         size_t *key_length_out, bool *present_out)
 {
-    if (model == NULL || key_length_out == NULL || present_out == NULL ||
-        (key_capacity_bytes > 0U && key == NULL)) {
+    if (model == NULL || key_length_out == NULL || (key_capacity_bytes > 0U && key == NULL)) {
         return REF_STATUS_INVALID_ARGUMENT;
     }
     if (index >= model->capacity || !model->entries[index].tracked) {
@@ -234,7 +233,9 @@ REF_WARN_UNUSED_RESULT enum ref_status ref_model_key_at(const struct ref_model *
     }
     memcpy(key, ref_key_bytes(model, index), entry->key_length);
     *key_length_out = entry->key_length;
-    *present_out = entry->present;
+    if (present_out != NULL) {
+        *present_out = entry->present;
+    }
     return REF_STATUS_OK;
 }
 

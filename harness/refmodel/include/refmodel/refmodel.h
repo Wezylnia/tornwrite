@@ -66,8 +66,9 @@ ref_model_track_key(struct ref_model *model, const uint8_t *key, size_t key_leng
 REF_WARN_UNUSED_RESULT enum ref_status ref_model_delete(struct ref_model *model, const uint8_t *key,
                                                         size_t key_length_bytes);
 
-/* Copies the key at insertion index and reports whether it is present. Returns INVALID_ARGUMENT,
- * BUFFER_TOO_SMALL, or OUT_OF_RANGE. Outputs stay unchanged on errors. */
+/* Copies the key at insertion index and reports whether it is present. present_out may be NULL
+ * when the caller needs only the key. Returns INVALID_ARGUMENT, BUFFER_TOO_SMALL, or OUT_OF_RANGE.
+ * Outputs stay unchanged on errors. */
 REF_WARN_UNUSED_RESULT enum ref_status ref_model_key_at(const struct ref_model *model, size_t index,
                                                         uint8_t *key, size_t key_capacity_bytes,
                                                         size_t *key_length_out, bool *present_out);

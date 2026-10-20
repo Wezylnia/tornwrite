@@ -149,8 +149,7 @@ static ORACLE_WARN_UNUSED_RESULT enum oracle_status oracle_model_key_list_equal(
 {
     for (size_t index = 0U; index < ref_model_known_key_count(source) && *equal_out; ++index) {
         size_t key_length = 0U;
-        bool present = false;
-        if (ref_model_key_at(source, index, key, key_capacity, &key_length, &present) !=
+        if (ref_model_key_at(source, index, key, key_capacity, &key_length, NULL) !=
             REF_STATUS_OK) {
             return ORACLE_STATUS_INVALID_ARGUMENT;
         }
@@ -158,7 +157,6 @@ static ORACLE_WARN_UNUSED_RESULT enum oracle_status oracle_model_key_list_equal(
             *equal_out = oracle_model_values_equal(first, second, key, key_length, first_value,
                                                    second_value, value_capacity);
         }
-        (void)present;
     }
     return ORACLE_STATUS_OK;
 }
@@ -360,8 +358,7 @@ ORACLE_WARN_UNUSED_RESULT enum oracle_status oracle_check_mount_determinism(
     for (size_t index = 0U;
          index < ref_model_known_key_count(key_universe) && result == ORACLE_STATUS_OK; ++index) {
         size_t key_length = 0U;
-        bool present = false;
-        if (ref_model_key_at(key_universe, index, key, key_capacity, &key_length, &present) !=
+        if (ref_model_key_at(key_universe, index, key, key_capacity, &key_length, NULL) !=
             REF_STATUS_OK) {
             result = ORACLE_STATUS_INVALID_ARGUMENT;
         } else {
@@ -369,7 +366,6 @@ ORACLE_WARN_UNUSED_RESULT enum oracle_status oracle_check_mount_determinism(
                 oracle_compare_mount_key(first_mount, second_mount, key, key_length, first_value,
                                          second_value, value_capacity, result_out);
         }
-        (void)present;
     }
     free(second_value);
     free(first_value);
