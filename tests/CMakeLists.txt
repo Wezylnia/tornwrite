@@ -55,6 +55,9 @@ target_include_directories(test_codec PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 flash_durability_add_test(engine.format
     SOURCE engine/test_format.c LIBRARIES flashkv)
 target_include_directories(test_format PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+flash_durability_add_test(engine.store
+    SOURCE engine/test_store.c LIBRARIES flashkv_kv flashsim choice)
+target_include_directories(test_store PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 flash_durability_add_test(flashkv.port
     SOURCE adapters/flashkv/test_flashkv_port.c LIBRARIES flashkv_kv)
 flash_durability_add_test(spiffs.crc32c

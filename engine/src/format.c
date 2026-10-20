@@ -25,8 +25,7 @@ enum {
     FKV_RECORD_KEY_LENGTH_OFFSET = 1,
     FKV_RECORD_VALUE_LENGTH_OFFSET = 2,
     FKV_RECORD_TRANSACTION_OFFSET = 4,
-    FKV_RECORD_CRC_OFFSET = 8,
-    FKV_COMMIT_VALUE_BYTES = 4
+    FKV_RECORD_CRC_OFFSET = 8
 };
 
 /* The CRC covers every header byte before the CRC field. */
