@@ -91,7 +91,8 @@ records.
 5. A transaction number is one more than the largest transaction number read. The snapshot is a
    transaction too.
 6. `close` writes a SEAL record when the session has written to a sector and the last record there is
-   not a SEAL.
+   not a SEAL. When the active sector has no room for the seal, a new sector is allocated first, as for a
+   transaction. The seal carries the number of the last committed transaction.
 7. A `program` or `erase` error closes the store.
 
 ## Recovery (open)
