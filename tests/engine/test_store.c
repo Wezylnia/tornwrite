@@ -308,6 +308,32 @@ static void test_get_returns_the_stored_value_and_its_length(void)
     TEST_ASSERT_EQUAL(FKV_NOT_FOUND, fkv_get(&store, key_b, 1U, value, sizeof(value), &length));
 }
 
+/* A null value buffer with a nonzero capacity is an invalid argument, and nothing is copied. */
+static void test_get_refuses_a_null_value_buffer_with_a_capacity(void)
+{
+    struct fkv_store store;
+    size_t length = 0U;
+
+    format_test_store(&store, 16U);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, 1U, value_abc, 3U));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_get(&store, key_k, 1U, NULL, 3U, &length));
+}
+
+/* A get only reads the store, so it takes a const store. */
+static void test_get_takes_a_const_store(void)
+{
+    struct fkv_store store;
+    const struct fkv_store *view = NULL;
+    uint8_t value[16] = {0U};
+    size_t length = 0U;
+
+    format_test_store(&store, 16U);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, 1U, value_abc, 3U));
+    view = &store;
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_get(view, key_k, 1U, value, sizeof(value), &length));
+    TEST_ASSERT_EQUAL_UINT(3U, length);
+}
+
 /* With 64-byte values a sector holds 43 transactions after its snapshot, so the 44th put must move
  * to the next sector. That sector's header has the next sequence number and no snapshot flag. */
 static void test_put_moves_to_the_next_sector_when_the_active_sector_is_full(void)
@@ -693,6 +719,8 @@ int main(void)
     RUN_TEST(test_second_put_in_a_session_writes_no_snapshot);
     RUN_TEST(test_delete_writes_a_delete_record_and_then_the_key_is_absent);
     RUN_TEST(test_get_returns_the_stored_value_and_its_length);
+    RUN_TEST(test_get_refuses_a_null_value_buffer_with_a_capacity);
+    RUN_TEST(test_get_takes_a_const_store);
     RUN_TEST(test_put_moves_to_the_next_sector_when_the_active_sector_is_full);
     RUN_TEST(test_put_refuses_a_new_key_beyond_the_key_limit_without_writing);
     RUN_TEST(test_get_into_a_too_small_buffer_reports_the_length_and_copies_nothing);

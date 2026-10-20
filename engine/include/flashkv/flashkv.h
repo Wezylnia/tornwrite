@@ -58,10 +58,11 @@ FKV_WARN_UNUSED_RESULT enum fkv_status fkv_format(struct fkv_store *store,
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_open(struct fkv_store *store,
                                                 const struct fkv_flash_port *port);
 
-/* Copies the value of key into value and sets length_out to its length. Returns NOT_FOUND when the
- * key is absent, and BUFFER_TOO_SMALL with length_out set, copying nothing, when capacity is below
- * the value length. key_length is 1 to FKV_MAX_KEY_BYTES. */
-FKV_WARN_UNUSED_RESULT enum fkv_status fkv_get(struct fkv_store *store, const uint8_t *key,
+/* Copies the value of key into value and sets length_out to its length. Returns INVALID_ARGUMENT
+ * when value is NULL and capacity is not zero. Returns NOT_FOUND when the key is absent, and
+ * BUFFER_TOO_SMALL with length_out set, copying nothing, when capacity is below the value length.
+ * key_length is 1 to FKV_MAX_KEY_BYTES. */
+FKV_WARN_UNUSED_RESULT enum fkv_status fkv_get(const struct fkv_store *store, const uint8_t *key,
                                                size_t key_length, uint8_t *value, size_t capacity,
                                                size_t *length_out);
 

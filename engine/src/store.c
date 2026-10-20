@@ -149,7 +149,7 @@ enum fkv_status fkv_open(struct fkv_store *store, const struct fkv_flash_port *p
     return status;
 }
 
-enum fkv_status fkv_get(struct fkv_store *store, const uint8_t *key, size_t key_length,
+enum fkv_status fkv_get(const struct fkv_store *store, const uint8_t *key, size_t key_length,
                         uint8_t *value, size_t capacity, size_t *length_out)
 {
     enum fkv_status status = check_key_access(store, key, key_length);
@@ -159,7 +159,7 @@ enum fkv_status fkv_get(struct fkv_store *store, const uint8_t *key, size_t key_
     if (status != FKV_OK) {
         return status;
     }
-    if (length_out == NULL) {
+    if (length_out == NULL || (value == NULL && capacity > 0U)) {
         return FKV_INVALID_ARGUMENT;
     }
     position = entries_find(store, key, key_length, &found);
