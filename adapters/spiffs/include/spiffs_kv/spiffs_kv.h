@@ -50,7 +50,7 @@ SPIFFS_KV_WARN_UNUSED_RESULT enum spiffs_kv_status spiffs_kv_mount(struct spiffs
 void spiffs_kv_destroy(struct spiffs_kv *adapter);
 
 /* Returns the key-value callbacks backed by this adapter. The returned store does not own the
- * adapter. */
+ * adapter. Over a NULL adapter every callback returns INVALID_ARGUMENT. */
 struct kv_store spiffs_kv_as_store(struct spiffs_kv *adapter);
 
 #endif

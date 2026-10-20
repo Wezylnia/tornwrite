@@ -101,6 +101,27 @@ static void test_format_mount_put_get_delete_and_remount(void)
                                                          sizeof(output), &output_length));
 }
 
+/* kvapi leaves context to the caller; a store over no adapter refuses every call instead of
+ * reading through a null pointer. */
+static void test_store_calls_refuse_a_null_adapter(void)
+{
+    static const uint8_t key[] = {0x01U};
+    static const uint8_t value[] = {0x02U};
+    uint8_t output[1] = {0U};
+    size_t output_length = 0U;
+    const struct kv_store store = lfs_kv_as_store(NULL);
+
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_INVALID_ARGUMENT,
+        store.get(store.context, key, sizeof(key), output, sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.remove(store.context, key, sizeof(key)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT, store.sync(store.context));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT, store.reopen(store.context));
+}
+
 static void test_get_too_small_preserves_output(void)
 {
     static const uint8_t key[] = {0x01U};
@@ -250,6 +271,7 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_format_mount_put_get_delete_and_remount);
     RUN_TEST(test_get_too_small_preserves_output);
+    RUN_TEST(test_store_calls_refuse_a_null_adapter);
     RUN_TEST(test_key_too_long_for_littlefs_name_is_rejected);
     RUN_TEST(test_empty_value_is_rejected_and_stores_no_key);
     RUN_TEST(test_geometry_must_match_the_flash_device);

@@ -317,7 +317,7 @@ static enum kv_status lfs_kv_remove(void *context, const uint8_t *key, size_t ke
 static enum kv_status lfs_kv_sync(void *context)
 {
     const struct lfs_kv *adapter = context;
-    return adapter != NULL && adapter->mounted ? KV_STATUS_OK : KV_STATUS_IO_ERROR;
+    return adapter != NULL && adapter->mounted ? KV_STATUS_OK : KV_STATUS_INVALID_ARGUMENT;
 }
 
 static enum kv_status lfs_kv_reopen(void *context)

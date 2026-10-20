@@ -48,7 +48,7 @@ FLASHDB_KV_WARN_UNUSED_RESULT enum flashdb_kv_status flashdb_kv_mount(struct fla
 void flashdb_kv_destroy(struct flashdb_kv *adapter);
 
 /* Returns the key-value callbacks backed by this adapter. The returned store does not own the
- * adapter. */
+ * adapter. Over a NULL adapter every callback returns INVALID_ARGUMENT. */
 struct kv_store flashdb_kv_as_store(struct flashdb_kv *adapter);
 
 #endif

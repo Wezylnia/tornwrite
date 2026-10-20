@@ -179,8 +179,9 @@ static enum kv_status flashdb_put(void *context, const uint8_t *key, size_t key_
 {
     struct flashdb_kv *adapter = context;
     char name[FLASHDB_KV_NAME_CAPACITY];
-    if (!flashdb_encode_name(key, key_length_bytes, name) || value == NULL ||
-        value_length_bytes == 0U || !adapter->database_open) {
+    if (adapter == NULL || !adapter->database_open ||
+        !flashdb_encode_name(key, key_length_bytes, name) || value == NULL ||
+        value_length_bytes == 0U) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
     struct fdb_blob blob_storage;
@@ -201,8 +202,8 @@ static enum kv_status flashdb_get(void *context, const uint8_t *key, size_t key_
 {
     struct flashdb_kv *adapter = context;
     char name[FLASHDB_KV_NAME_CAPACITY];
-    if (!flashdb_encode_name(key, key_length_bytes, name) || value_length_out == NULL ||
-        !adapter->database_open) {
+    if (adapter == NULL || !adapter->database_open ||
+        !flashdb_encode_name(key, key_length_bytes, name) || value_length_out == NULL) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
     struct fdb_kv stored;
@@ -226,7 +227,8 @@ static enum kv_status flashdb_remove(void *context, const uint8_t *key, size_t k
 {
     struct flashdb_kv *adapter = context;
     char name[FLASHDB_KV_NAME_CAPACITY];
-    if (!flashdb_encode_name(key, key_length_bytes, name) || !adapter->database_open) {
+    if (adapter == NULL || !adapter->database_open ||
+        !flashdb_encode_name(key, key_length_bytes, name)) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
     struct fdb_kv stored;
@@ -240,13 +242,13 @@ static enum kv_status flashdb_remove(void *context, const uint8_t *key, size_t k
 static enum kv_status flashdb_sync(void *context)
 {
     const struct flashdb_kv *adapter = context;
-    return adapter->database_open ? KV_STATUS_OK : KV_STATUS_INVALID_ARGUMENT;
+    return adapter != NULL && adapter->database_open ? KV_STATUS_OK : KV_STATUS_INVALID_ARGUMENT;
 }
 
 static enum kv_status flashdb_reopen(void *context)
 {
     struct flashdb_kv *adapter = context;
-    if (!adapter->database_open) {
+    if (adapter == NULL || !adapter->database_open) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
     if (fdb_kvdb_deinit(&adapter->kvdb) != FDB_NO_ERR) {

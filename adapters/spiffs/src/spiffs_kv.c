@@ -340,10 +340,10 @@ static enum kv_status spiffs_kv_put(void *context, const uint8_t *key, size_t ke
     struct spiffs_kv *adapter = context;
     char path_a[SPIFFS_KV_PATH_CAPACITY];
     char path_b[SPIFFS_KV_PATH_CAPACITY];
-    if (!spiffs_kv_slot_path(key, key_length_bytes, 'a', path_a) ||
-        !spiffs_kv_slot_path(key, key_length_bytes, 'b', path_b) || !adapter->mounted ||
-        value == NULL || value_length_bytes == 0U ||
-        value_length_bytes > SPIFFS_KV_MAX_VALUE_BYTES) {
+    if (adapter == NULL || !adapter->mounted ||
+        !spiffs_kv_slot_path(key, key_length_bytes, 'a', path_a) ||
+        !spiffs_kv_slot_path(key, key_length_bytes, 'b', path_b) || value == NULL ||
+        value_length_bytes == 0U || value_length_bytes > SPIFFS_KV_MAX_VALUE_BYTES) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
     const struct spiffs_kv_slot slot_a = spiffs_kv_inspect_slot(adapter, path_a);
@@ -370,9 +370,9 @@ static enum kv_status spiffs_kv_get(void *context, const uint8_t *key, size_t ke
     struct spiffs_kv *adapter = context;
     char path_a[SPIFFS_KV_PATH_CAPACITY];
     char path_b[SPIFFS_KV_PATH_CAPACITY];
-    if (!spiffs_kv_slot_path(key, key_length_bytes, 'a', path_a) ||
-        !spiffs_kv_slot_path(key, key_length_bytes, 'b', path_b) || !adapter->mounted ||
-        value_length_out == NULL) {
+    if (adapter == NULL || !adapter->mounted ||
+        !spiffs_kv_slot_path(key, key_length_bytes, 'a', path_a) ||
+        !spiffs_kv_slot_path(key, key_length_bytes, 'b', path_b) || value_length_out == NULL) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
     const struct spiffs_kv_slot slot_a = spiffs_kv_inspect_slot(adapter, path_a);
@@ -401,8 +401,9 @@ static enum kv_status spiffs_kv_remove(void *context, const uint8_t *key, size_t
     struct spiffs_kv *adapter = context;
     char path_a[SPIFFS_KV_PATH_CAPACITY];
     char path_b[SPIFFS_KV_PATH_CAPACITY];
-    if (!spiffs_kv_slot_path(key, key_length_bytes, 'a', path_a) ||
-        !spiffs_kv_slot_path(key, key_length_bytes, 'b', path_b) || !adapter->mounted) {
+    if (adapter == NULL || !adapter->mounted ||
+        !spiffs_kv_slot_path(key, key_length_bytes, 'a', path_a) ||
+        !spiffs_kv_slot_path(key, key_length_bytes, 'b', path_b)) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
     const struct spiffs_kv_slot slot_a = spiffs_kv_inspect_slot(adapter, path_a);
@@ -429,13 +430,13 @@ static enum kv_status spiffs_kv_remove(void *context, const uint8_t *key, size_t
 static enum kv_status spiffs_kv_sync(void *context)
 {
     const struct spiffs_kv *adapter = context;
-    return adapter->mounted ? KV_STATUS_OK : KV_STATUS_INVALID_ARGUMENT;
+    return adapter != NULL && adapter->mounted ? KV_STATUS_OK : KV_STATUS_INVALID_ARGUMENT;
 }
 
 static enum kv_status spiffs_kv_reopen(void *context)
 {
     struct spiffs_kv *adapter = context;
-    if (!adapter->mounted) {
+    if (adapter == NULL || !adapter->mounted) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
     SPIFFS_unmount(&adapter->filesystem);

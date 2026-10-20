@@ -81,6 +81,27 @@ static void test_format_put_get_and_remove_round_trip(void)
                                                          sizeof(output), &output_length));
 }
 
+/* kvapi leaves context to the caller; a store over no adapter refuses every call instead of
+ * reading through a null pointer. */
+static void test_store_calls_refuse_a_null_adapter(void)
+{
+    static const uint8_t key[] = {0x01U};
+    static const uint8_t value[] = {0x02U};
+    uint8_t output[1] = {0U};
+    size_t output_length = 0U;
+    const struct kv_store store = flashdb_kv_as_store(NULL);
+
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_INVALID_ARGUMENT,
+        store.get(store.context, key, sizeof(key), output, sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.remove(store.context, key, sizeof(key)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT, store.sync(store.context));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT, store.reopen(store.context));
+}
+
 static void test_get_too_small_preserves_output(void)
 {
     static const uint8_t key[] = {0x05U};
@@ -239,6 +260,7 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_format_put_get_and_remove_round_trip);
     RUN_TEST(test_get_too_small_preserves_output);
+    RUN_TEST(test_store_calls_refuse_a_null_adapter);
     RUN_TEST(test_values_survive_reopen_and_deleted_keys_stay_absent);
     RUN_TEST(test_mount_without_format_reads_the_formatted_image);
     RUN_TEST(test_only_one_adapter_may_drive_the_flash_at_a_time);

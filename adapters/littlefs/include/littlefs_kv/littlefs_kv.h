@@ -51,7 +51,8 @@ LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_mount(struct lfs_kv *adapter
  * never owns the flash device. */
 void lfs_kv_destroy(struct lfs_kv *adapter);
 
-/* Returns the KV callbacks backed by this adapter. The returned store does not own the adapter. */
+/* Returns the KV callbacks backed by this adapter. The returned store does not own the adapter.
+ * Over a NULL adapter every callback returns INVALID_ARGUMENT. */
 struct kv_store lfs_kv_as_store(struct lfs_kv *adapter);
 
 #endif
