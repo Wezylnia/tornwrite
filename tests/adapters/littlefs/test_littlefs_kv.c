@@ -200,40 +200,40 @@ static void test_geometry_must_match_the_flash_device(void)
     TEST_ASSERT_NULL(test_adapter);
 }
 
-static void test_weak_sector_writes_use_the_supplied_choice_driver(void)
-{
-    static const uint8_t key[] = {0x0AU};
-    static const uint8_t value[] = {0xF0U, 0x0FU};
-    const size_t erase_choice_count = 4096U * 8U;
-    const size_t write_choice_count = 65536U;
-    test_erase_values = malloc(erase_choice_count * sizeof(*test_erase_values));
-    test_write_values = malloc(write_choice_count * sizeof(*test_write_values));
-    struct fsim_stats stats = {0U, 0U};
-    uint8_t observed[sizeof(value)] = {0U};
-    size_t observed_length = 0U;
-    const uint32_t *recorded = NULL;
-    size_t recorded_count = 0U;
+#define LFS_TEST_DEVICE_BYTES       ((size_t)4096U * 32U)
+#define LFS_TEST_SECTOR_COUNT       32U
+#define LFS_TEST_ERASE_CHOICE_COUNT ((size_t)4096U * 8U)
+#define LFS_TEST_WRITE_CHOICE_COUNT 65536U
 
+static uint8_t test_flash_before[LFS_TEST_DEVICE_BYTES];
+static uint8_t test_flash_after[LFS_TEST_DEVICE_BYTES];
+
+/* Every erase and program choice is 1: an erase keeps each bit, and a weak program clears each bit
+ * that the request clears, as the programmed state. */
+static void prepare_all_one_choices(void)
+{
+    test_erase_values = malloc(LFS_TEST_ERASE_CHOICE_COUNT * sizeof(*test_erase_values));
+    test_write_values = malloc(LFS_TEST_WRITE_CHOICE_COUNT * sizeof(*test_write_values));
     TEST_ASSERT_NOT_NULL(test_erase_values);
     TEST_ASSERT_NOT_NULL(test_write_values);
-    for (size_t index = 0U; index < erase_choice_count; ++index) {
+    for (size_t index = 0U; index < LFS_TEST_ERASE_CHOICE_COUNT; ++index) {
         test_erase_values[index] = 1U;
     }
-    for (size_t index = 0U; index < write_choice_count; ++index) {
+    for (size_t index = 0U; index < LFS_TEST_WRITE_CHOICE_COUNT; ++index) {
         test_write_values[index] = 1U;
     }
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
-    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_OK, create_format_test_store());
-    struct kv_store store = lfs_kv_as_store(test_adapter);
-    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
-                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
-    lfs_kv_destroy(test_adapter);
-    test_adapter = NULL;
-    for (size_t sector = 0U; sector < 32U; ++sector) {
+}
+
+/* Marks every sector weak with a torn erase that keeps each bit. Each erase is cut after it
+ * completes, so the device reopens with the sector's bytes intact. */
+static void mark_every_sector_weak(void)
+{
+    struct fsim_stats stats = {0U, 0U};
+    for (size_t sector = 0U; sector < LFS_TEST_SECTOR_COUNT; ++sector) {
         TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
-        TEST_ASSERT_EQUAL_INT(
-            CHOICE_STATUS_OK,
-            choice_create_replay(test_erase_values, erase_choice_count, &test_erase_choices));
+        TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                              choice_create_replay(test_erase_values, LFS_TEST_ERASE_CHOICE_COUNT,
+                                                   &test_erase_choices));
         TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                               fsim_device_arm_torn_erase(test_device, stats.operation_count + 1U,
                                                          sector, test_erase_choices));
@@ -242,28 +242,94 @@ static void test_weak_sector_writes_use_the_supplied_choice_driver(void)
         test_erase_choices = NULL;
         TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(test_device));
     }
-    TEST_ASSERT_EQUAL_INT(
-        CHOICE_STATUS_OK,
-        choice_create_replay(test_write_values, write_choice_count, &test_write_choices));
+}
+
+/* Mounts the weak store with the write choices attached to the device. */
+static void open_weak_store(void)
+{
     const struct lfs_kv_geometry geometry = {.block_size_bytes = 4096U,
                                              .block_count = 32U,
                                              .read_size_bytes = 16U,
                                              .program_size_bytes = 16U};
+    TEST_ASSERT_EQUAL_INT(
+        CHOICE_STATUS_OK,
+        choice_create_replay(test_write_values, LFS_TEST_WRITE_CHOICE_COUNT, &test_write_choices));
     TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_OK, lfs_kv_create(test_device, &geometry, &test_adapter));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_device_set_choice_driver(test_device, test_write_choices));
     TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_OK, lfs_kv_mount(test_adapter));
-    store = lfs_kv_as_store(test_adapter);
+}
+
+/* The sum of the erase counts of every sector. */
+static uint64_t total_erase_count(void)
+{
+    uint64_t total = 0U;
+    for (size_t sector = 0U; sector < LFS_TEST_SECTOR_COUNT; ++sector) {
+        uint64_t erase_count = 0U;
+        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                              fsim_get_erase_count(test_device, sector, &erase_count));
+        total += erase_count;
+    }
+    return total;
+}
+
+/* The number of bits that are 1 in `before` and 0 in `after`. */
+static uint64_t count_cleared_bits(const uint8_t *before, const uint8_t *after, size_t length_bytes)
+{
+    uint64_t count = 0U;
+    for (size_t index = 0U; index < length_bytes; ++index) {
+        const uint8_t cleared = (uint8_t)(before[index] & (uint8_t)~after[index]);
+        for (uint32_t bit = 0U; bit < 8U; ++bit) {
+            count += (cleared >> bit) & 1U;
+        }
+    }
+    return count;
+}
+
+/* On a weak sector every bit that a program clears is one choice. With every choice 1, the choices
+ * recorded by the put equal the bits it cleared, the value reads back, and the put erases nothing.
+ */
+static void test_weak_sector_writes_use_the_supplied_choice_driver(void)
+{
+    static const uint8_t key[] = {0x0AU};
+    static const uint8_t value[] = {0xF0U, 0x0FU};
+    uint8_t observed[sizeof(value)] = {0U};
+    size_t observed_length = 0U;
+    const uint32_t *recorded = NULL;
+    size_t recorded_count = 0U;
+
+    prepare_all_one_choices();
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store formatted_store = lfs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, formatted_store.put(formatted_store.context, key,
+                                                            sizeof(key), value, sizeof(value)));
+    lfs_kv_destroy(test_adapter);
+    test_adapter = NULL;
+    mark_every_sector_weak();
+    open_weak_store();
+
+    const struct kv_store store = lfs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_read(test_device, 0U, test_flash_before, LFS_TEST_DEVICE_BYTES));
+    const uint64_t erase_count_before_put = total_erase_count();
     TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
                           store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_read(test_device, 0U, test_flash_after, LFS_TEST_DEVICE_BYTES));
+    TEST_ASSERT_EQUAL_UINT64(erase_count_before_put, total_erase_count());
+
     TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, sizeof(key), observed,
                                                   sizeof(observed), &observed_length));
     TEST_ASSERT_EQUAL_UINT32(sizeof(value), observed_length);
     TEST_ASSERT_EQUAL_UINT8_ARRAY(value, observed, sizeof(value));
+    const uint64_t cleared_bits =
+        count_cleared_bits(test_flash_before, test_flash_after, LFS_TEST_DEVICE_BYTES);
+    TEST_ASSERT_TRUE(cleared_bits > 0U);
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
                           choice_get_recorded(test_write_choices, &recorded, &recorded_count));
     TEST_ASSERT_NOT_NULL(recorded);
-    TEST_ASSERT_TRUE(recorded_count > 0U);
+    TEST_ASSERT_EQUAL_UINT64(cleared_bits, recorded_count);
 }
 
 static void test_ten_thousand_seeded_operations_match_reference_after_each_step(void)
@@ -283,11 +349,34 @@ static void test_ten_thousand_seeded_operations_match_reference_after_each_step(
     TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_count));
 }
 
+/* A NULL value buffer is valid only with a zero capacity. With a nonzero capacity the call is
+ * refused before the library reads anything; with a zero capacity it reports that the value does
+ * not fit. Neither call changes the length output. */
+static void test_get_accepts_a_null_buffer_only_with_a_zero_capacity(void)
+{
+    static const uint8_t key[] = {0x01U};
+    static const uint8_t value[] = {0x10U, 0x20U, 0x30U};
+    size_t output_length = 77U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = lfs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_BUFFER_TOO_SMALL,
+                          store.get(store.context, key, sizeof(key), NULL, 0U, &output_length));
+    TEST_ASSERT_EQUAL_UINT32(77U, output_length);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.get(store.context, key, sizeof(key), NULL, 16U, &output_length));
+    TEST_ASSERT_EQUAL_UINT32(77U, output_length);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_format_mount_put_get_delete_and_remount);
     RUN_TEST(test_get_too_small_preserves_output);
+    RUN_TEST(test_get_accepts_a_null_buffer_only_with_a_zero_capacity);
     RUN_TEST(test_store_calls_refuse_a_null_adapter);
     RUN_TEST(test_key_too_long_for_littlefs_name_is_rejected);
     RUN_TEST(test_empty_value_is_rejected_and_stores_no_key);
