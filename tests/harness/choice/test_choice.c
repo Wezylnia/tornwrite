@@ -186,6 +186,75 @@ static void test_replay_reports_a_request_past_its_last_value(void)
     choice_driver_destroy(random_driver);
 }
 
+static void test_recorded_bounds_hold_the_bound_of_each_pick(void)
+{
+    struct choice_driver *driver = NULL;
+    uint32_t value = 0U;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_random(UINT64_C(7), &driver));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_pick(driver, 2U, &value));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_pick(driver, 3U, &value));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_pick(driver, 7U, &value));
+    const uint32_t *bounds = NULL;
+    size_t bound_count = 0U;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_get_bounds(driver, &bounds, &bound_count));
+    TEST_ASSERT_EQUAL_UINT(3U, bound_count);
+    TEST_ASSERT_EQUAL_UINT32(2U, bounds[0]);
+    TEST_ASSERT_EQUAL_UINT32(3U, bounds[1]);
+    TEST_ASSERT_EQUAL_UINT32(7U, bounds[2]);
+    choice_driver_destroy(driver);
+}
+
+static void test_prefix_driver_replays_its_values_then_returns_zero(void)
+{
+    static const uint32_t prefix[] = {1U, 0U};
+    struct choice_driver *driver = NULL;
+    uint32_t value = 9U;
+    const uint32_t *recorded = NULL;
+    size_t recorded_count = 0U;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(prefix, 2U, &driver));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_pick(driver, 2U, &value));
+    TEST_ASSERT_EQUAL_UINT32(1U, value);
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_pick(driver, 2U, &value));
+    TEST_ASSERT_EQUAL_UINT32(0U, value);
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_pick(driver, 5U, &value));
+    TEST_ASSERT_EQUAL_UINT32(0U, value);
+    TEST_ASSERT_FALSE(choice_replay_exhausted(driver));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_get_recorded(driver, &recorded, &recorded_count));
+    TEST_ASSERT_EQUAL_UINT(3U, recorded_count);
+    TEST_ASSERT_EQUAL_UINT32(0U, recorded[2]);
+    choice_driver_destroy(driver);
+}
+
+static void test_prefix_driver_refuses_a_prefix_value_outside_its_bound(void)
+{
+    static const uint32_t prefix[] = {4U};
+    struct choice_driver *driver = NULL;
+    uint32_t value = 9U;
+    const uint32_t *recorded = NULL;
+    size_t recorded_count = 1U;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(prefix, 1U, &driver));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_VALUE_OUT_OF_RANGE, choice_pick(driver, 3U, &value));
+    TEST_ASSERT_EQUAL_UINT32(9U, value);
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_get_recorded(driver, &recorded, &recorded_count));
+    TEST_ASSERT_EQUAL_UINT(0U, recorded_count);
+    choice_driver_destroy(driver);
+}
+
+static void test_prefix_and_bounds_refuse_null_arguments(void)
+{
+    struct choice_driver *driver = NULL;
+    const uint32_t *bounds = NULL;
+    size_t bound_count = 9U;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_INVALID_ARGUMENT, choice_create_prefix(NULL, 1U, &driver));
+    TEST_ASSERT_NULL(driver);
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_INVALID_ARGUMENT,
+                          choice_get_bounds(NULL, &bounds, &bound_count));
+    TEST_ASSERT_NULL(bounds);
+    TEST_ASSERT_EQUAL_UINT(0U, bound_count);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -196,5 +265,9 @@ int main(void)
     RUN_TEST(test_invalid_requests_do_not_record_or_change_outputs);
     RUN_TEST(test_replay_rejects_sequence_size_overflow_before_copying);
     RUN_TEST(test_replay_reports_a_request_past_its_last_value);
+    RUN_TEST(test_recorded_bounds_hold_the_bound_of_each_pick);
+    RUN_TEST(test_prefix_driver_replays_its_values_then_returns_zero);
+    RUN_TEST(test_prefix_driver_refuses_a_prefix_value_outside_its_bound);
+    RUN_TEST(test_prefix_and_bounds_refuse_null_arguments);
     return UNITY_END();
 }

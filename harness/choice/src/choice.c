@@ -4,7 +4,11 @@
 
 #include <choice/choice.h>
 
-enum choice_driver_mode { CHOICE_DRIVER_MODE_RANDOM, CHOICE_DRIVER_MODE_REPLAY };
+enum choice_driver_mode {
+    CHOICE_DRIVER_MODE_RANDOM,
+    CHOICE_DRIVER_MODE_REPLAY,
+    CHOICE_DRIVER_MODE_PREFIX
+};
 
 struct choice_driver {
     enum choice_driver_mode mode;
@@ -14,10 +18,13 @@ struct choice_driver {
     size_t replay_index;
     bool replay_exhausted;
     uint32_t *recorded_values;
+    uint32_t *recorded_bounds;
     size_t recorded_count;
     size_t recorded_capacity;
 };
 
+/* Makes room for one more recorded choice and its bound. Both arrays grow together, and a failed
+ * growth keeps the arrays that the driver already holds. */
 static CHOICE_WARN_UNUSED_RESULT enum choice_status
 choice_reserve_recorded(struct choice_driver *driver)
 {
@@ -47,8 +54,14 @@ choice_reserve_recorded(struct choice_driver *driver)
     if (grown_values == NULL) {
         return CHOICE_STATUS_NO_MEMORY;
     }
+    uint32_t *grown_bounds = realloc(driver->recorded_bounds, capacity * sizeof(*grown_bounds));
+    if (grown_bounds == NULL) {
+        driver->recorded_values = grown_values;
+        return CHOICE_STATUS_NO_MEMORY;
+    }
 
     driver->recorded_values = grown_values;
+    driver->recorded_bounds = grown_bounds;
     driver->recorded_capacity = capacity;
     return CHOICE_STATUS_OK;
 }
@@ -91,8 +104,10 @@ CHOICE_WARN_UNUSED_RESULT enum choice_status choice_create_random(uint64_t seed,
     return CHOICE_STATUS_OK;
 }
 
-CHOICE_WARN_UNUSED_RESULT enum choice_status
-choice_create_replay(const uint32_t *values, size_t value_count, struct choice_driver **driver_out)
+/* Creates a driver of `mode` that copies `values`. Shared by the replay and the prefix drivers. */
+static CHOICE_WARN_UNUSED_RESULT enum choice_status
+choice_create_sequence(const uint32_t *values, size_t value_count, enum choice_driver_mode mode,
+                       struct choice_driver **driver_out)
 {
     if (driver_out == NULL || (value_count > 0U && values == NULL)) {
         if (driver_out != NULL) {
@@ -117,10 +132,40 @@ choice_create_replay(const uint32_t *values, size_t value_count, struct choice_d
         }
         memcpy(driver->replay_values, values, value_count * sizeof(*values));
     }
-    driver->mode = CHOICE_DRIVER_MODE_REPLAY;
+    driver->mode = mode;
     driver->replay_count = value_count;
     *driver_out = driver;
     return CHOICE_STATUS_OK;
+}
+
+CHOICE_WARN_UNUSED_RESULT enum choice_status
+choice_create_replay(const uint32_t *values, size_t value_count, struct choice_driver **driver_out)
+{
+    return choice_create_sequence(values, value_count, CHOICE_DRIVER_MODE_REPLAY, driver_out);
+}
+
+CHOICE_WARN_UNUSED_RESULT enum choice_status
+choice_create_prefix(const uint32_t *values, size_t value_count, struct choice_driver **driver_out)
+{
+    return choice_create_sequence(values, value_count, CHOICE_DRIVER_MODE_PREFIX, driver_out);
+}
+
+/* Produces the value of a sequence driver. A replay driver is exhausted after its last value; a
+ * prefix driver returns 0 from then on. Returns VALUE_OUT_OF_RANGE for a sequence value that does
+ * not fit the bound, which the driver does not consume. */
+static CHOICE_WARN_UNUSED_RESULT enum choice_status
+choice_next_sequence_value(struct choice_driver *driver, uint32_t upper_bound, uint32_t *value_out)
+{
+    if (driver->replay_index >= driver->replay_count) {
+        if (driver->mode == CHOICE_DRIVER_MODE_REPLAY) {
+            driver->replay_exhausted = true;
+            return CHOICE_STATUS_EXHAUSTED;
+        }
+        *value_out = 0U;
+        return CHOICE_STATUS_OK;
+    }
+    *value_out = driver->replay_values[driver->replay_index];
+    return *value_out < upper_bound ? CHOICE_STATUS_OK : CHOICE_STATUS_VALUE_OUT_OF_RANGE;
 }
 
 CHOICE_WARN_UNUSED_RESULT enum choice_status choice_pick(struct choice_driver *driver,
@@ -132,14 +177,12 @@ CHOICE_WARN_UNUSED_RESULT enum choice_status choice_pick(struct choice_driver *d
 
     uint64_t next_random_state = driver->random_state;
     uint32_t value = 0U;
-    if (driver->mode == CHOICE_DRIVER_MODE_REPLAY) {
-        if (driver->replay_index >= driver->replay_count) {
-            driver->replay_exhausted = true;
-            return CHOICE_STATUS_EXHAUSTED;
-        }
-        value = driver->replay_values[driver->replay_index];
-        if (value >= upper_bound) {
-            return CHOICE_STATUS_VALUE_OUT_OF_RANGE;
+    const bool from_sequence = driver->mode != CHOICE_DRIVER_MODE_RANDOM;
+    if (from_sequence) {
+        const enum choice_status sequence_status =
+            choice_next_sequence_value(driver, upper_bound, &value);
+        if (sequence_status != CHOICE_STATUS_OK) {
+            return sequence_status;
         }
     } else {
         value = choice_random_below(&next_random_state, upper_bound);
@@ -151,9 +194,12 @@ CHOICE_WARN_UNUSED_RESULT enum choice_status choice_pick(struct choice_driver *d
     }
 
     driver->recorded_values[driver->recorded_count] = value;
+    driver->recorded_bounds[driver->recorded_count] = upper_bound;
     ++driver->recorded_count;
-    if (driver->mode == CHOICE_DRIVER_MODE_REPLAY) {
-        ++driver->replay_index;
+    if (from_sequence) {
+        if (driver->replay_index < driver->replay_count) {
+            ++driver->replay_index;
+        }
     } else {
         driver->random_state = next_random_state;
     }
@@ -180,6 +226,25 @@ CHOICE_WARN_UNUSED_RESULT enum choice_status choice_get_recorded(const struct ch
     return CHOICE_STATUS_OK;
 }
 
+CHOICE_WARN_UNUSED_RESULT enum choice_status choice_get_bounds(const struct choice_driver *driver,
+                                                               const uint32_t **bounds_out,
+                                                               size_t *bound_count_out)
+{
+    if (bounds_out != NULL) {
+        *bounds_out = NULL;
+    }
+    if (bound_count_out != NULL) {
+        *bound_count_out = 0U;
+    }
+    if (driver == NULL || bounds_out == NULL || bound_count_out == NULL) {
+        return CHOICE_STATUS_INVALID_ARGUMENT;
+    }
+
+    *bounds_out = driver->recorded_bounds;
+    *bound_count_out = driver->recorded_count;
+    return CHOICE_STATUS_OK;
+}
+
 bool choice_replay_exhausted(const struct choice_driver *driver)
 {
     return driver != NULL && driver->replay_exhausted;
@@ -192,6 +257,7 @@ void choice_driver_destroy(struct choice_driver *driver)
     }
 
     free(driver->recorded_values);
+    free(driver->recorded_bounds);
     free(driver->replay_values);
     free(driver);
 }

@@ -34,6 +34,14 @@ choice_create_random(uint64_t seed, struct choice_driver **driver_out);
 CHOICE_WARN_UNUSED_RESULT enum choice_status
 choice_create_replay(const uint32_t *values, size_t value_count, struct choice_driver **driver_out);
 
+/* Creates a prefix driver that copies `values`. It returns the values in order, as a replay driver
+ * does, and then returns 0 for every later request. It never reports exhaustion. A NULL sequence is
+ * valid only when `value_count` is zero. The caller owns the returned driver and destroys it with
+ * `choice_driver_destroy`. Returns INVALID_ARGUMENT, COUNTER_OVERFLOW, or NO_MEMORY when creation
+ * fails. */
+CHOICE_WARN_UNUSED_RESULT enum choice_status
+choice_create_prefix(const uint32_t *values, size_t value_count, struct choice_driver **driver_out);
+
 /* Returns a recorded value in [0, upper_bound), appending it to the driver's recorded sequence.
  * Requires a nonzero bound and non-NULL output. Returns INVALID_ARGUMENT, EXHAUSTED,
  * VALUE_OUT_OF_RANGE, NO_MEMORY, or COUNTER_OVERFLOW; failures preserve output and recorded state.
@@ -47,8 +55,16 @@ CHOICE_WARN_UNUSED_RESULT enum choice_status choice_get_recorded(const struct ch
                                                                  const uint32_t **values_out,
                                                                  size_t *value_count_out);
 
-/* Returns true when a replay driver was asked for a value after its last one. Random drivers, and
- * replay drivers whose requests all fit their sequence, return false. Returns false for NULL. */
+/* Returns the upper bound of each choice produced so far, in the order of choice_get_recorded, so
+ * that bounds_out[i] is the bound of the choice values_out[i]. The pointer has the lifetime of the
+ * recorded values. Returns INVALID_ARGUMENT if the driver or either output is NULL. */
+CHOICE_WARN_UNUSED_RESULT enum choice_status choice_get_bounds(const struct choice_driver *driver,
+                                                               const uint32_t **bounds_out,
+                                                               size_t *bound_count_out);
+
+/* Returns true when a replay driver was asked for a value after its last one. Random drivers,
+ * prefix drivers, and replay drivers whose requests all fit their sequence, return false. Returns
+ * false for NULL. */
 bool choice_replay_exhausted(const struct choice_driver *driver);
 
 /* Releases a driver and all owned sequences. Accepts NULL. */
