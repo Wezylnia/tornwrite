@@ -3,8 +3,9 @@
 # steps run. Steps:
 #   format    clang-format reports no change for any project C file
 #   build     every test preset configures, builds without warnings and passes all tests
-#   tidy      clang-tidy reports nothing for production sources
-#   cppcheck  cppcheck reports nothing for production sources
+#   tidy      clang-tidy reports nothing for production and test sources
+#   cppcheck  cppcheck reports nothing for production and test sources; the test run reads the Unity
+#             library and the suppressions in tests/
 #   misra     cppcheck's MISRA C:2012 addon reports nothing for the engine beyond its recorded
 #             deviations
 #   coverage  each listed module keeps its minimum line coverage, and the engine its minimum branch
@@ -35,6 +36,11 @@ production_sources() {
     project_files | grep '\.c$' | grep -v '^\./tests/'
 }
 
+# Prints the test C sources.
+test_sources() {
+    project_files | grep '\.c$' | grep '^\./tests/'
+}
+
 configure_and_build() {
     cmake --preset "$1" >/dev/null
     cmake --build --preset "$1"
@@ -55,25 +61,38 @@ step_build() {
 
 step_tidy() {
     cmake --preset "${ANALYSIS_PRESET}" >/dev/null
-    production_sources | xargs clang-tidy --quiet -p "build/${ANALYSIS_PRESET}" \
+    { production_sources; test_sources; } | xargs clang-tidy --quiet -p "build/${ANALYSIS_PRESET}" \
         2> >(grep -v 'warnings generated' >&2)
+}
+
+# Runs cppcheck over the sources that the file filters in "$@" select.
+# constParameterCallback is suppressed because interface callbacks such as the kvapi operations take
+# a mutable context pointer by contract, even where one implementation only reads through it.
+run_cppcheck() {
+    cppcheck --project="build/${ANALYSIS_PRESET}/compile_commands.json" \
+        --enable=warning,style,performance,portability --check-level=exhaustive --inline-suppr \
+        --suppress=missingIncludeSystem --suppress=constParameterCallback \
+        --error-exitcode=1 --quiet "$@"
 }
 
 step_cppcheck() {
     cmake --preset "${ANALYSIS_PRESET}" >/dev/null
     local source
-    local filters=()
+    local production_filters=()
+    local test_filters=()
     while IFS= read -r source; do
-        filters+=("--file-filter=${source#./}")
+        production_filters+=("--file-filter=${source#./}")
     done < <(production_sources)
-    # constParameterCallback is suppressed because interface callbacks such as the kvapi
-    # operations take a mutable context pointer by contract, even where one implementation only
-    # reads through it.
-    cppcheck --project="build/${ANALYSIS_PRESET}/compile_commands.json" "${filters[@]}" \
-        --enable=warning,style,performance,portability --check-level=exhaustive --inline-suppr \
-        --suppress=missingIncludeSystem --suppress=constParameterCallback \
-        --error-exitcode=1 --quiet
-    echo "cppcheck: ${#filters[@]} production sources checked"
+    while IFS= read -r source; do
+        test_filters+=("--file-filter=${source#./}")
+    done < <(test_sources)
+    run_cppcheck "${production_filters[@]}"
+    echo "cppcheck: ${#production_filters[@]} production sources checked"
+    # The test run reads the Unity library, which states that a failed assertion does not return, and
+    # the suppressions that tests/cppcheck-suppressions.txt names with their reason.
+    run_cppcheck --library=tests/unity.cfg --suppressions-list=tests/cppcheck-suppressions.txt \
+        "${test_filters[@]}"
+    echo "cppcheck: ${#test_filters[@]} test sources checked"
 }
 
 step_misra() {

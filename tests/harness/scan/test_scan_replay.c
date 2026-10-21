@@ -50,29 +50,31 @@ static char *campaign_output(const struct scan_config *config)
     return text;
 }
 
-/* Finds the record of `text` that contains `marker`, which ends where the record's choice sequence
- * starts. Returns that sequence in an array that the caller frees, and stores its length and the
- * record's cut index. */
-static uint32_t *record_choices(const char *text, const char *marker, size_t *count_out,
-                                uint64_t *index_out)
+/* Returns the first character of the line of `text` that holds `position`. */
+static const char *line_start(const char *text, const char *position)
 {
-    static const char index_field[] = "\"cut_operation_index\":";
-    const char *found = strstr(text, marker);
-    TEST_ASSERT_NOT_NULL(found);
-    const char *line = found;
+    const char *line = position;
     while (line > text && line[-1] != '\n') {
         --line;
     }
-    const char *index_text = strstr(line, index_field);
-    TEST_ASSERT_TRUE(index_text != NULL && index_text <= found);
-    *index_out = strtoull(index_text + sizeof(index_field) - 1U, NULL, 10);
-    const char *cursor = found + strlen(marker);
-    size_t capacity = 0U;
+    return line;
+}
+
+/* Returns the number of separators in the choice sequence that starts at `cursor` and ends at ']'.
+ * A sequence has one more value than separators. */
+static size_t sequence_separator_count(const char *cursor)
+{
+    size_t separators = 0U;
     for (const char *scan = cursor; *scan != ']'; ++scan) {
-        capacity += *scan == ',' ? 1U : 0U;
+        separators += *scan == ',' ? 1U : 0U;
     }
-    uint32_t *choices = malloc((capacity + 1U) * sizeof(*choices));
-    TEST_ASSERT_NOT_NULL(choices);
+    return separators;
+}
+
+/* Parses the values of the choice sequence that starts at `cursor` into `choices`, which holds
+ * `capacity` + 1 values, and returns the number of values. */
+static size_t parse_choice_sequence(const char *cursor, uint32_t *choices, size_t capacity)
+{
     size_t count = 0U;
     while (*cursor != ']') {
         char *end = NULL;
@@ -82,7 +84,26 @@ static uint32_t *record_choices(const char *text, const char *marker, size_t *co
         ++count;
         cursor = *end == ',' ? end + 1 : end;
     }
-    *count_out = count;
+    return count;
+}
+
+/* Finds the record of `text` that contains `marker`, which ends where the record's choice sequence
+ * starts. Returns that sequence in an array that the caller frees, and stores its length and the
+ * record's cut index. */
+static uint32_t *record_choices(const char *text, const char *marker, size_t *count_out,
+                                uint64_t *index_out)
+{
+    static const char index_field[] = "\"cut_operation_index\":";
+    const char *found = strstr(text, marker);
+    TEST_ASSERT_NOT_NULL(found);
+    const char *index_text = strstr(line_start(text, found), index_field);
+    TEST_ASSERT_TRUE(index_text != NULL && index_text <= found);
+    *index_out = strtoull(index_text + sizeof(index_field) - 1U, NULL, 10);
+    const char *cursor = found + strlen(marker);
+    const size_t capacity = sequence_separator_count(cursor);
+    uint32_t *choices = malloc((capacity + 1U) * sizeof(*choices));
+    TEST_ASSERT_NOT_NULL(choices);
+    *count_out = parse_choice_sequence(cursor, choices, capacity);
     return choices;
 }
 

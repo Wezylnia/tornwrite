@@ -110,6 +110,8 @@ static enum kv_status counting_sync(void *context)
     return store.sync(store.context);
 }
 
+/* The store callback takes its context as a mutable pointer by contract. */
+/* cppcheck-suppress constParameterPointer */
 static enum kv_status counting_reopen(void *context)
 {
     const struct kv_store store = counting_inner_store(context);

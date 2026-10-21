@@ -1,0 +1,7 @@
+# Unity's assertion macros expand to do/if blocks, which clang-tidy counts as two extra levels of
+# nesting in every test that asserts. The nesting threshold is raised to 5 for tests only; every
+# other option is inherited from the root configuration.
+InheritParentConfig: true
+CheckOptions:
+  - key: readability-function-size.NestingThreshold
+    value: '5'
