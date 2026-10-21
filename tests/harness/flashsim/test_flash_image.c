@@ -386,6 +386,29 @@ static void test_image_header_crc_mismatch_is_rejected(void)
     TEST_ASSERT_TRUE(load_left_device_null);
 }
 
+/* The test image is 48 + 8 * 2 + 2 + 2 * 8 + 4 = 86 bytes long. One byte less is rejected, and no
+ * device is returned. */
+static void test_truncated_image_is_rejected(void)
+{
+    uint8_t image[86] = {0U};
+    struct fsim_device *loaded_device = NULL;
+
+    const enum fsim_status prepare_status = create_test_image();
+    const bool image_was_read =
+        prepare_status == FSIM_STATUS_OK && read_whole_image(image_path, image, sizeof(image));
+    const bool image_was_truncated =
+        image_was_read && write_whole_image(image_path, image, sizeof(image) - 1U);
+    const enum fsim_status load_status = fsim_device_load_image(image_path, &loaded_device);
+    const bool load_left_device_null = loaded_device == NULL;
+    fsim_device_destroy(loaded_device);
+    remove_image_file();
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, prepare_status);
+    TEST_ASSERT_TRUE(image_was_truncated);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_IMAGE, load_status);
+    TEST_ASSERT_TRUE(load_left_device_null);
+}
+
 static void test_extended_image_is_rejected(void)
 {
     struct fsim_device *loaded_device = NULL;
@@ -418,6 +441,7 @@ int main(void)
     RUN_TEST(test_invalid_weak_sector_flag_is_rejected_with_valid_crc);
     RUN_TEST(test_image_crc_mismatch_is_rejected);
     RUN_TEST(test_image_header_crc_mismatch_is_rejected);
+    RUN_TEST(test_truncated_image_is_rejected);
     RUN_TEST(test_extended_image_is_rejected);
     RUN_TEST(test_custom_profile_cannot_be_saved_as_generic_image);
     RUN_TEST(test_unknown_profile_id_is_reported_as_unsupported);

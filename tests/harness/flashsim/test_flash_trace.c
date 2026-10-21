@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <choice/choice.h>
 #include <flashsim/trace.h>
 
 #include "unity.h"
@@ -161,6 +162,73 @@ static void test_operation_observer_reports_each_completed_operation_in_order(vo
     fsim_device_destroy(device);
 }
 
+/* Interrupts one program with a clean cut whose phase is the driver's single choice, then reopens
+ * the device. */
+static void cut_program(struct fsim_device *device, uint32_t phase, const uint8_t *bytes)
+{
+    struct choice_driver *choices = NULL;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(&phase, 1U, &choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_arm_clean_cut(device, 1U, choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_POWER_CUT, fsim_program(device, 0U, bytes, 4U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(device));
+    choice_driver_destroy(choices);
+}
+
+/* A clean cut before an operation leaves it unreported, because it never runs. A clean cut after
+ * an operation, a torn program and a torn erase count the operation, and the observer reports it.
+ * The torn program chooses 0 completed units, then one state for each of the four bits that 0xAA
+ * clears in byte 4; the torn erase chooses one state for each bit of sector 1. */
+static void test_operation_observer_reports_interrupted_operations_that_ran(void)
+{
+    const struct fsim_geometry geometry = {.sector_size_bytes = 16U,
+                                           .sector_count = 2U,
+                                           .read_unit_bytes = 1U,
+                                           .program_unit_bytes = 1U};
+    const uint8_t program_bytes[4] = {0xAAU, 0xAAU, 0xAAU, 0xAAU};
+    const uint32_t torn_program_states[5] = {0U, 1U, 1U, 1U, 1U};
+    static const uint32_t torn_erase_states[128] = {0U};
+    struct choice_driver *program_choices = NULL;
+    struct choice_driver *erase_choices = NULL;
+    struct fsim_device *device = NULL;
+    observed_operation_count = 0U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(&geometry, &fsim_profile_generic_nor, &device));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_operation_observer(
+                                              device, record_observed_operation, NULL));
+    cut_program(device, 0U, program_bytes);
+    TEST_ASSERT_EQUAL_UINT(0U, observed_operation_count);
+    cut_program(device, 1U, program_bytes);
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_replay(torn_program_states, 5U, &program_choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_arm_torn_program(device, 2U, program_choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_POWER_CUT, fsim_program(device, 4U, program_bytes, 4U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(device));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_replay(torn_erase_states, 128U, &erase_choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_arm_torn_erase(device, 3U, 1U, erase_choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_POWER_CUT, fsim_erase_sector(device, 1U));
+    choice_driver_destroy(erase_choices);
+    choice_driver_destroy(program_choices);
+    fsim_device_destroy(device);
+
+    TEST_ASSERT_EQUAL_UINT(3U, observed_operation_count);
+    TEST_ASSERT_EQUAL_UINT64(1U, observed_operations[0].operation_index);
+    TEST_ASSERT_EQUAL_INT(FSIM_TRACE_OPERATION_PROGRAM, observed_operations[0].operation);
+    TEST_ASSERT_EQUAL_UINT64(0U, observed_operations[0].address_bytes);
+    TEST_ASSERT_EQUAL_UINT64(4U, observed_operations[0].length_bytes);
+    TEST_ASSERT_EQUAL_UINT64(2U, observed_operations[1].operation_index);
+    TEST_ASSERT_EQUAL_INT(FSIM_TRACE_OPERATION_PROGRAM, observed_operations[1].operation);
+    TEST_ASSERT_EQUAL_UINT64(4U, observed_operations[1].address_bytes);
+    TEST_ASSERT_EQUAL_UINT64(4U, observed_operations[1].length_bytes);
+    TEST_ASSERT_EQUAL_UINT64(3U, observed_operations[2].operation_index);
+    TEST_ASSERT_EQUAL_INT(FSIM_TRACE_OPERATION_ERASE, observed_operations[2].operation);
+    TEST_ASSERT_EQUAL_UINT64(16U, observed_operations[2].address_bytes);
+    TEST_ASSERT_EQUAL_UINT64(16U, observed_operations[2].length_bytes);
+}
+
 static void test_operation_observer_rejects_null_device(void)
 {
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT, fsim_device_set_operation_observer(
@@ -175,6 +243,7 @@ int main(void)
     RUN_TEST(test_invalid_flash_operation_record_does_not_write);
     RUN_TEST(test_write_to_read_only_stream_reports_io_error);
     RUN_TEST(test_operation_observer_reports_each_completed_operation_in_order);
+    RUN_TEST(test_operation_observer_reports_interrupted_operations_that_ran);
     RUN_TEST(test_operation_observer_rejects_null_device);
     return UNITY_END();
 }

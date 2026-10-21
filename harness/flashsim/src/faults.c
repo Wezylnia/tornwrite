@@ -29,16 +29,10 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_arm_clean_cut(struct fsim_d
     }
 
     uint32_t selected_phase = 0U;
-    const enum choice_status choice_status =
-        choice_pick(choices, FSIM_CUT_PHASE_COUNT, &selected_phase);
-    if (choice_status == CHOICE_STATUS_NO_MEMORY) {
-        return FSIM_STATUS_NO_MEMORY;
-    }
-    if (choice_status == CHOICE_STATUS_COUNTER_OVERFLOW) {
-        return FSIM_STATUS_COUNTER_OVERFLOW;
-    }
-    if (choice_status != CHOICE_STATUS_OK) {
-        return FSIM_STATUS_CHOICE_ERROR;
+    const enum fsim_status pick_status =
+        fsim_pick_value(choices, FSIM_CUT_PHASE_COUNT, &selected_phase);
+    if (pick_status != FSIM_STATUS_OK) {
+        return pick_status;
     }
 
     device->clean_cut_operation_index = cut_operation_index;

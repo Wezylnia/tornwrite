@@ -354,7 +354,7 @@ enum fsim_status fsim_device_save_image(const struct fsim_device *device, const 
 
 /* Closes the file that a load was reading when the load failed. The load's own error is returned,
  * unless closing the file fails too, in which case the close failure is reported. */
-static enum fsim_status close_after_failed_load(FILE *file, enum fsim_status load_status)
+static enum fsim_status fsim_close_after_failed_load(FILE *file, enum fsim_status load_status)
 {
     if (fclose(file) != 0) {
         return FSIM_STATUS_IO_ERROR;
@@ -375,26 +375,26 @@ enum fsim_status fsim_device_load_image(const char *path, struct fsim_device **d
     }
 
     if (fseek(file, 0L, SEEK_END) != 0) {
-        return close_after_failed_load(file, FSIM_STATUS_IO_ERROR);
+        return fsim_close_after_failed_load(file, FSIM_STATUS_IO_ERROR);
     }
     const long file_size_long = ftell(file);
     if (file_size_long < 0L || (uintmax_t)file_size_long > (uintmax_t)SIZE_MAX) {
-        return close_after_failed_load(file, FSIM_STATUS_IO_ERROR);
+        return fsim_close_after_failed_load(file, FSIM_STATUS_IO_ERROR);
     }
 
     const size_t file_size = (size_t)file_size_long;
     if (file_size < FSIM_IMAGE_HEADER_SIZE + FSIM_IMAGE_TRAILER_SIZE) {
-        return close_after_failed_load(file, FSIM_STATUS_INVALID_IMAGE);
+        return fsim_close_after_failed_load(file, FSIM_STATUS_INVALID_IMAGE);
     }
 
     uint8_t *image = malloc(file_size);
     if (image == NULL) {
-        return close_after_failed_load(file, FSIM_STATUS_NO_MEMORY);
+        return fsim_close_after_failed_load(file, FSIM_STATUS_NO_MEMORY);
     }
 
     if (fseek(file, 0L, SEEK_SET) != 0 || fread(image, 1U, file_size, file) != file_size) {
         free(image);
-        return close_after_failed_load(file, FSIM_STATUS_IO_ERROR);
+        return fsim_close_after_failed_load(file, FSIM_STATUS_IO_ERROR);
     }
     if (fclose(file) != 0) {
         free(image);

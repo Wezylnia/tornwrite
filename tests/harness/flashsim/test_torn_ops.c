@@ -250,6 +250,49 @@ static void test_unstable_read_choice_failure_preserves_buffer_and_counter(void)
     TEST_ASSERT_EQUAL_UINT8_ARRAY(expected_buffer, actual, sizeof(actual));
 }
 
+/* The torn program leaves bit 2 of byte 2 and bit 4 of byte 3 unstable. Completing that unit with a
+ * program outside a weak sector clears its other bits, but the two unstable bits keep choosing
+ * their value on each read, in byte and bit order. */
+static void test_program_does_not_settle_an_unstable_bit(void)
+{
+    const uint8_t completion[2] = {0xF0U, 0xCCU};
+    const uint32_t read_states[4] = {0U, 1U, 1U, 0U};
+    const uint8_t expected_first[8] = {0x00U, 0xFFU, 0xF0U, 0xDCU, 0xFFU, 0xFFU, 0xFFU, 0xFFU};
+    const uint8_t expected_second[8] = {0x00U, 0xFFU, 0xF4U, 0xCCU, 0xFFU, 0xFFU, 0xFFU, 0xFFU};
+    uint8_t first_read[sizeof(expected_first)] = {0U};
+    uint8_t second_read[sizeof(expected_second)] = {0U};
+    const uint32_t *recorded = NULL;
+    size_t recorded_count = 0U;
+    struct choice_driver *choices = NULL;
+    struct fsim_device *device = NULL;
+
+    const enum fsim_status setup_status = prepare_torn_program_device(&device);
+    const enum fsim_status reopen_status = fsim_device_reopen(device);
+    const enum fsim_status program_status =
+        fsim_program(device, 2U, completion, sizeof(completion));
+    const enum choice_status choice_status = choice_create_replay(read_states, 4U, &choices);
+    const enum fsim_status first_status =
+        read_with_driver(device, 0U, first_read, sizeof(first_read), choices);
+    const enum fsim_status second_status =
+        read_with_driver(device, 0U, second_read, sizeof(second_read), choices);
+    const enum choice_status recorded_status =
+        choice_get_recorded(choices, &recorded, &recorded_count);
+
+    choice_driver_destroy(choices);
+    fsim_device_destroy(device);
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_POWER_CUT, setup_status);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, reopen_status);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, program_status);
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_status);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, first_status);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, second_status);
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, recorded_status);
+    TEST_ASSERT_EQUAL_UINT(4U, recorded_count);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(expected_first, first_read, sizeof(first_read));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(expected_second, second_read, sizeof(second_read));
+}
+
 static void test_torn_erase_creates_weak_sector(void)
 {
     const uint32_t weak_program_states[6] = {1U, 2U, 0U, 1U, 2U, 0U};
@@ -540,6 +583,7 @@ int main(void)
     RUN_TEST(test_torn_program_completes_prefix_and_records_partial_bits);
     RUN_TEST(test_unstable_bits_return_fresh_values_on_each_read);
     RUN_TEST(test_unstable_read_choice_failure_preserves_buffer_and_counter);
+    RUN_TEST(test_program_does_not_settle_an_unstable_bit);
     RUN_TEST(test_torn_erase_creates_weak_sector);
     RUN_TEST(test_full_erase_clears_weak_state_and_allows_normal_program);
     RUN_TEST(test_torn_program_choice_exhaustion_preserves_flash);

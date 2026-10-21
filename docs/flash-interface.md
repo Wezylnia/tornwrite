@@ -27,7 +27,9 @@ A choice driver attached with `fsim_device_set_choice_driver` resolves programmi
 `fsim_device_set_operation_observer` attaches a callback that receives every flash operation when it
 completes: its one-based index, its kind (read, program, or erase), and its byte address and length.
 An erase reports the first byte and the size of its sector. The counters already include the operation
-when the callback runs. Rejected calls and operations that fail before completion are not reported. The
+when the callback runs. Rejected calls and operations that fail before completion are not reported. A
+clean cut before an operation leaves it unreported, because it never runs; a clean cut after an
+operation, a torn program and a torn erase count the operation, and the callback reports it. The
 scanner uses the observer to record the operations of an uninterrupted update.
 
 ## Library boundaries
