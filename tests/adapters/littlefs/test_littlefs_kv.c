@@ -170,6 +170,23 @@ static void test_empty_value_is_rejected_and_stores_no_key(void)
                                                          sizeof(output), &output_length));
 }
 
+/* A value holds at most LFS_KV_MAX_VALUE_BYTES; a longer one is refused and stores no key. */
+static void test_value_beyond_the_value_limit_is_rejected(void)
+{
+    static const uint8_t key[] = {0x22U};
+    static const uint8_t value[LFS_KV_MAX_VALUE_BYTES + 1U] = {0x01U};
+    uint8_t output[1] = {0xEEU};
+    size_t output_length = 0U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = lfs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, key, sizeof(key), output,
+                                                         sizeof(output), &output_length));
+}
+
 static void test_geometry_must_match_the_flash_device(void)
 {
     const struct lfs_kv_geometry geometry = {.block_size_bytes = 2048U,
@@ -274,6 +291,7 @@ int main(void)
     RUN_TEST(test_store_calls_refuse_a_null_adapter);
     RUN_TEST(test_key_too_long_for_littlefs_name_is_rejected);
     RUN_TEST(test_empty_value_is_rejected_and_stores_no_key);
+    RUN_TEST(test_value_beyond_the_value_limit_is_rejected);
     RUN_TEST(test_geometry_must_match_the_flash_device);
     RUN_TEST(test_weak_sector_writes_use_the_supplied_choice_driver);
     RUN_TEST(test_ten_thousand_seeded_operations_match_reference_after_each_step);

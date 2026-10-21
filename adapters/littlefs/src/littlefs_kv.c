@@ -23,6 +23,8 @@ struct lfs_kv {
     uint8_t read_buffer[LFS_KV_CACHE_SIZE_BYTES];
     uint8_t program_buffer[LFS_KV_CACHE_SIZE_BYTES];
     uint8_t lookahead_buffer[LFS_KV_LOOKAHEAD_SIZE_BYTES];
+    /* get reads a value here first, so the caller's buffer changes only on success. */
+    uint8_t staged_value[LFS_KV_MAX_VALUE_BYTES];
 };
 
 static struct lfs_kv *lfs_kv_from_config(const struct lfs_config *config)
@@ -231,7 +233,7 @@ static enum kv_status lfs_kv_put(void *context, const uint8_t *key, size_t key_l
     struct lfs_kv *adapter = context;
     char key_path[LFS_KV_PATH_BYTES];
     char staging_path[LFS_KV_PATH_BYTES];
-    if (adapter == NULL || !adapter->mounted || value_length_bytes > UINT32_MAX ||
+    if (adapter == NULL || !adapter->mounted || value_length_bytes > LFS_KV_MAX_VALUE_BYTES ||
         value_length_bytes == 0U || value == NULL ||
         !lfs_kv_make_path(key, key_length_bytes, 'k', key_path) ||
         !lfs_kv_make_path(key, key_length_bytes, 't', staging_path)) {
@@ -280,26 +282,25 @@ static enum kv_status lfs_kv_get(void *context, const uint8_t *key, size_t key_l
     if ((size_t)file_size > value_capacity_bytes) {
         return lfs_kv_close_after_failure(adapter, &file, KV_STATUS_BUFFER_TOO_SMALL);
     }
-    uint8_t *staged = file_size == 0 ? NULL : malloc((size_t)file_size);
-    if (file_size > 0 && staged == NULL) {
+    if ((size_t)file_size > LFS_KV_MAX_VALUE_BYTES) {
         return lfs_kv_close_after_failure(adapter, &file, KV_STATUS_IO_ERROR);
     }
-    uint8_t empty_value = 0U;
-    const lfs_ssize_t read = lfs_file_read(
-        &adapter->filesystem, &file, file_size == 0 ? &empty_value : staged, (lfs_size_t)file_size);
+    const lfs_ssize_t read =
+        lfs_file_read(&adapter->filesystem, &file, adapter->staged_value, (lfs_size_t)file_size);
     error = lfs_file_close(&adapter->filesystem, &file);
-    if (read < 0 || read != file_size || error < 0) {
-        free(staged);
-        if (read < 0) {
-            return lfs_kv_map_error((int)read);
-        }
-        return read != file_size ? KV_STATUS_IO_ERROR : lfs_kv_map_error(error);
+    if (read < 0) {
+        return lfs_kv_map_error((int)read);
+    }
+    if (read != file_size) {
+        return KV_STATUS_IO_ERROR;
+    }
+    if (error < 0) {
+        return lfs_kv_map_error(error);
     }
     if (file_size > 0) {
-        memcpy(value, staged, (size_t)file_size);
+        memcpy(value, adapter->staged_value, (size_t)file_size);
     }
     *value_length_out = (size_t)file_size;
-    free(staged);
     return KV_STATUS_OK;
 }
 

@@ -13,7 +13,10 @@ simulator units, divide the block size, and fit the 256-byte LittleFS cache. The
 
 Binary keys are encoded as lowercase hexadecimal filenames. A key can contain 1–15 bytes: the
 prefix plus two hexadecimal characters per byte must fit LittleFS's configured 31-character name
-limit. A value update writes a temporary file, closes it, and renames it to the key's final path.
+limit. A value holds 1 to 256 bytes (`LFS_KV_MAX_VALUE_BYTES`); `get` reads it into a fixed
+buffer of the adapter and copies it to the caller only when the read and the close succeed, so the
+adapter allocates nothing. A value update writes a staging file, closes it, and renames it to the
+key's path.
 The adapter maps LittleFS callback failures to `KV_STATUS_IO_ERROR` and maps missing files, space
 exhaustion, and allocation errors to the matching KV statuses.
 

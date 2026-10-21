@@ -8,6 +8,8 @@
 #include <kvapi/kvapi.h>
 
 #define LFS_KV_MAX_KEY_LENGTH_BYTES 15U
+/* The longest value of a key. get stages a value in a fixed buffer of the adapter. */
+#define LFS_KV_MAX_VALUE_BYTES 256U
 
 #if defined(__GNUC__) || defined(__clang__)
 #define LFS_KV_WARN_UNUSED_RESULT __attribute__((warn_unused_result))
