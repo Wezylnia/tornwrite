@@ -282,11 +282,34 @@ static void test_ten_thousand_seeded_operations_match_reference_after_each_step(
     TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_total));
 }
 
+/* A NULL value buffer is valid only with a zero capacity. With a nonzero capacity the call is
+ * refused before the library reads anything; with a zero capacity it reports that the value does
+ * not fit. Neither call changes the length output. */
+static void test_get_accepts_a_null_buffer_only_with_a_zero_capacity(void)
+{
+    static const uint8_t value[] = {0x01U, 0x02U, 0x03U};
+    size_t output_length = 7U;
+
+    create_formatted_store();
+    const struct kv_store store = zephyr_nvs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_OK, store.put(store.context, test_key, sizeof(test_key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_BUFFER_TOO_SMALL,
+        store.get(store.context, test_key, sizeof(test_key), NULL, 0U, &output_length));
+    TEST_ASSERT_EQUAL_UINT(7U, output_length);
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_INVALID_ARGUMENT,
+        store.get(store.context, test_key, sizeof(test_key), NULL, 16U, &output_length));
+    TEST_ASSERT_EQUAL_UINT(7U, output_length);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_format_put_get_and_remove_round_trip);
     RUN_TEST(test_get_too_small_preserves_output);
+    RUN_TEST(test_get_accepts_a_null_buffer_only_with_a_zero_capacity);
     RUN_TEST(test_store_calls_refuse_a_null_adapter);
     RUN_TEST(test_empty_value_is_rejected_and_stores_no_key);
     RUN_TEST(test_keys_must_name_an_id_and_values_fit_the_buffer);
