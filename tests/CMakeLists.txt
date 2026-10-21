@@ -30,6 +30,9 @@ target_include_directories(test_scan_arming PRIVATE ${PROJECT_SOURCE_DIR}/harnes
 flash_durability_add_test(scan.replay
     SOURCE harness/scan/test_scan_replay.c LIBRARIES scan littlefs_scan_target)
 
+flash_durability_add_test(scan_cli.arguments
+    SOURCE tools/scan_cli/test_arguments.c LIBRARIES scan_cli)
+
 flash_durability_add_test(littlefs.kv
     SOURCE adapters/littlefs/test_littlefs_kv.c
     LIBRARIES littlefs_kv workload refmodel oracle flashsim)

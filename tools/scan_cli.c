@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <ctype.h>
 #include <flashdb_kv/scan_target.h>
 #include <flashkv_kv/scan_target.h>
 #include <littlefs_kv/scan_target.h>
@@ -62,7 +63,7 @@ const struct fsim_geometry *scan_cli_find_geometry(const char *geometry_name)
 bool scan_cli_parse_uint64(const char *text, uint64_t *value_out)
 {
     char *end = NULL;
-    if (text[0] == '-') {
+    if (isdigit((unsigned char)text[0]) == 0) {
         return false;
     }
     errno = 0;
