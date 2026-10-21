@@ -37,3 +37,5 @@ Every field is required. An erase record uses the first byte address and total e
 | `details` | string | Short explanation of the observed outcome. |
 
 Every field is required. A successful run uses an empty `choice_sequence` only when the selected model makes no choices. Timestamps, machine-local paths, and plan-tracking fields are not part of schema v1.
+
+A campaign writes its records in this order: the clean-cut, torn-program and torn-erase cases of each operation of the update, then the weak-sector case, then the nested recovery case. In schema v1 the nested recovery record has `fault_model` `clean_cut`; its `cut_operation_index` is the first flash operation of the recovery mount, where the second cut is armed, and its `choice_sequence` holds the phase of the update's cut and the phase of the recovery cut. It is recognised by its place, the last record of a campaign. `replay_scan` given its fields runs a plain clean cut, which is a different case.

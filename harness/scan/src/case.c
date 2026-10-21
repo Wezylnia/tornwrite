@@ -56,7 +56,8 @@ static enum scan_status scan_case_mount_empty(const struct scan_campaign *campai
 }
 
 /* Creates a formatted device holding the old value of the one-key update, and records the
- * operation count at which the update starts. */
+ * operation count at which the update starts. The probe key's id follows the workload key's,
+ * modulo 2^32. */
 enum scan_status scan_case_create(const struct scan_campaign *campaign, uint64_t seed,
                                   struct choice_driver *choices, struct scan_case *scan_case)
 {
@@ -71,9 +72,13 @@ enum scan_status scan_case_create(const struct scan_campaign *campaign, uint64_t
             REF_STATUS_OK) {
         return SCAN_STATUS_NO_MEMORY;
     }
+    const uint32_t probe_key_id = key_id + 1U;
     if (wl_encode_key(key_id, scan_case->key) != WL_STATUS_OK ||
         wl_encode_value(key_id, SCAN_VALUE_OLD_GENERATION, scan_case->old_value) != WL_STATUS_OK ||
-        wl_encode_value(key_id, SCAN_VALUE_NEW_GENERATION, scan_case->new_value) != WL_STATUS_OK) {
+        wl_encode_value(key_id, SCAN_VALUE_NEW_GENERATION, scan_case->new_value) != WL_STATUS_OK ||
+        wl_encode_key(probe_key_id, scan_case->probe_key) != WL_STATUS_OK ||
+        wl_encode_value(probe_key_id, SCAN_PROBE_VALUE_GENERATION, scan_case->probe_value) !=
+            WL_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
     if (ref_model_put(scan_case->before, scan_case->key, sizeof(scan_case->key),

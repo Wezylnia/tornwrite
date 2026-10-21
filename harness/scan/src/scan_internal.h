@@ -11,21 +11,25 @@
 #include <flashsim/trace.h>
 #include <kvapi/kvapi.h>
 #include <refmodel/refmodel.h>
+#include <scan/record.h>
 #include <scan/scan.h>
 #include <scan/target.h>
 #include <workload/workload.h>
 
-/* Shared by the campaign (scan.c), the case lifecycle (case.c) and the fault cases (fault_cases.c).
- */
+/* Shared by the campaign (scan.c), the case lifecycle (case.c), the checks of a case's state
+ * (case_checks.c), the fault cases (fault_cases.c) and the weak-sector case (weak_sector.c). */
 
 enum {
     SCAN_VALUE_OLD_GENERATION = 1,
     SCAN_VALUE_NEW_GENERATION = 2,
+    SCAN_PROBE_VALUE_GENERATION = 1,
     SCAN_KEY_CAPACITY = 1,
     SCAN_BITS_PER_BYTE = 8,
-    SCAN_WRITE_CHOICE_CAPACITY = 65536,
     SCAN_INITIAL_TRACE_CAPACITY = 64
 };
+
+/* The torn-erase choice that leaves a bit unchanged, in the numbering of `docs/fault-model.md`. */
+#define SCAN_ERASE_BIT_UNCHANGED 1U
 
 /* One campaign: the library under test and the flash geometry it runs on. */
 struct scan_campaign {
@@ -50,6 +54,9 @@ struct scan_update_trace {
     uint64_t base_operation_count;
 };
 
+/* One case of the one-key update. `key` is the workload key, the whole key universe of `before`
+ * and `after`. `probe_key` is the key after it, which the workload never writes, and
+ * `probe_value` the value of the write probe. */
 struct scan_case {
     struct fsim_device *device;
     const struct scan_target *target;
@@ -60,14 +67,17 @@ struct scan_case {
     uint8_t key[WL_KEY_BYTES];
     uint8_t old_value[WL_VALUE_BYTES];
     uint8_t new_value[WL_VALUE_BYTES];
+    uint8_t probe_key[WL_KEY_BYTES];
+    uint8_t probe_value[WL_VALUE_BYTES];
     uint64_t base_operation_count;
 };
 
 /* scan.c: the measured update. scan_measure_update runs the update once without a fault and
  * records its operations in `trace_out`; the caller frees `trace_out->operations` in every case.
  * scan_operation_sector returns the sector that an erase entry names. */
-enum scan_status scan_measure_update(const struct scan_campaign *campaign, uint64_t seed,
-                                     struct scan_update_trace *trace_out);
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_measure_update(const struct scan_campaign *campaign,
+                                                             uint64_t seed,
+                                                             struct scan_update_trace *trace_out);
 size_t scan_operation_sector(const struct scan_campaign *campaign,
                              const struct scan_update_operation *operation);
 
@@ -75,48 +85,96 @@ size_t scan_operation_sector(const struct scan_campaign *campaign,
  * flash operation. */
 void scan_destroy_adapter(struct scan_case *scan_case);
 struct kv_store scan_case_store(const struct scan_case *scan_case);
-enum scan_status scan_case_mount(const struct scan_case *scan_case);
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_case_mount(const struct scan_case *scan_case);
 void scan_case_destroy(struct scan_case *scan_case);
-enum scan_status scan_case_create(const struct scan_campaign *campaign, uint64_t seed,
-                                  struct choice_driver *choices, struct scan_case *scan_case);
-enum scan_status scan_case_update(struct scan_case *scan_case);
-enum scan_status scan_create_adapter(struct scan_case *scan_case, struct choice_driver *choices);
-enum scan_status scan_restart_library(struct scan_case *scan_case, struct choice_driver *choices);
-enum scan_status scan_next_operation_index(const struct scan_case *scan_case, uint64_t *index_out);
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_case_create(const struct scan_campaign *campaign,
+                                                          uint64_t seed,
+                                                          struct choice_driver *choices,
+                                                          struct scan_case *scan_case);
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_case_update(struct scan_case *scan_case);
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_create_adapter(struct scan_case *scan_case,
+                                                             struct choice_driver *choices);
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_restart_library(struct scan_case *scan_case,
+                                                              struct choice_driver *choices);
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_next_operation_index(const struct scan_case *scan_case, uint64_t *index_out);
 
-/* fault_cases.c: the fault cases and the weak-sector choice count. */
+/* case_checks.c: the checks of a case whose live instance holds the state to check. */
+enum scan_state_rule {
+    /* Cut atomicity: the store holds the complete state before or after the update. */
+    SCAN_STATE_BEFORE_OR_AFTER,
+    /* The committed state: the store holds the state after the update. */
+    SCAN_STATE_AFTER
+};
+
+/* The details a case records for each outcome of its state check. */
+struct scan_check_details {
+    const char *violation;
+    const char *oracle_failure;
+    const char *pass;
+};
+
+/* Checks the live instance with `state_rule`, then mount determinism by a second cold mount, then
+ * the write probe on the instance of the second mount. Sets `*rule_out` to the first check that
+ * fails, or NULL when all pass, and `*details_out` to that check's details, or to `details->pass`.
+ * The second mount replaces the live instance with a new one on the same flash, attached to
+ * `choices`. Returns NO_MEMORY or DEVICE_ERROR when the harness itself fails. */
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_check_case_state(struct scan_case *scan_case, struct choice_driver *choices,
+                      enum scan_state_rule state_rule, const struct scan_check_details *details,
+                      const char **rule_out, const char **details_out);
+
+/* fault_cases.c: the fault cases. scan_write_record writes one record of a case and counts it. */
 struct scan_fault_outcome {
     bool triggered;
     const char *rule;
     const char *details;
 };
 
-enum scan_status scan_evaluate_fault(struct scan_case *scan_case, struct choice_driver *choices,
-                                     uint64_t target_operation_index,
-                                     struct scan_fault_outcome *outcome_out);
-enum scan_status scan_weak_choice_capacity(const struct fsim_geometry *geometry,
-                                           size_t *capacity_out);
-enum scan_status scan_clean_target(const struct scan_campaign *campaign, FILE *stream,
-                                   uint64_t seed, uint64_t offset, uint32_t phase,
-                                   struct scan_summary *summary);
-enum scan_status scan_torn_program_target(const struct scan_campaign *campaign, FILE *stream,
-                                          uint64_t seed, uint64_t offset,
-                                          struct scan_summary *summary);
-enum scan_status scan_torn_erase_target(const struct scan_campaign *campaign, FILE *stream,
-                                        uint64_t seed, uint64_t offset, size_t sector,
-                                        struct scan_summary *summary);
-enum scan_status scan_weak_sector_case(const struct scan_campaign *campaign, FILE *stream,
-                                       uint64_t seed, size_t choice_capacity,
-                                       struct scan_summary *summary);
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_write_record(const struct scan_campaign *campaign, FILE *stream, uint64_t seed,
+                  uint64_t cut_index, enum scan_fault_model fault,
+                  const struct choice_driver *choices, const char *violation_rule,
+                  const char *details, struct scan_summary *summary);
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_evaluate_fault(struct scan_case *scan_case, struct choice_driver *choices,
+                    uint64_t target_operation_index, struct scan_fault_outcome *outcome_out);
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_clean_target(const struct scan_campaign *campaign,
+                                                           FILE *stream, uint64_t seed,
+                                                           uint64_t offset, uint32_t phase,
+                                                           struct scan_summary *summary);
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_torn_program_target(const struct scan_campaign *campaign, FILE *stream, uint64_t seed,
+                         uint64_t offset, struct scan_summary *summary);
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_torn_erase_target(const struct scan_campaign *campaign, FILE *stream, uint64_t seed,
+                       uint64_t offset, size_t sector, struct scan_summary *summary);
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_nested_recovery_case(const struct scan_campaign *campaign, FILE *stream, uint64_t seed,
+                          struct scan_summary *summary);
+
+/* weak_sector.c: the weak-sector case. scan_sector_bit_count returns the number of bits in one
+ * sector, the choices of its marking erase; it returns INVALID_ARGUMENT when that count, or its
+ * allocation size, does not fit in size_t. */
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_sector_bit_count(const struct fsim_geometry *geometry,
+                                                               size_t *count_out);
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_weak_sector_case(const struct scan_campaign *campaign,
+                                                               FILE *stream, uint64_t seed,
+                                                               struct scan_summary *summary);
 
 /* A weak-sector case in two steps. scan_weak_case_prepare stores the old value, marks every sector
- * weak with `choices`, and mounts the library again. scan_weak_case_update applies the update and
- * checks the committed state; `rule_out` is NULL when the state passed. */
-enum scan_status scan_weak_case_prepare(const struct scan_campaign *campaign, uint64_t seed,
-                                        struct choice_driver *choices, struct scan_case *scan_case);
-void scan_weak_case_update(struct scan_case *scan_case, const char **rule_out,
-                           const char **details_out);
-enum scan_status scan_nested_recovery_case(const struct scan_campaign *campaign, FILE *stream,
-                                           uint64_t seed, struct scan_summary *summary);
+ * weak with a torn erase that keeps every bit, attaches `choices`, and mounts a new instance;
+ * `*mounted_out` is false when the library does not mount. scan_weak_case_check applies the update
+ * to a mounted case and checks it with scan_check_case_state: the committed state when the library
+ * accepts the update, cut atomicity when it rejects it. An unmounted case records
+ * `recovery_mount_failed`. */
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_weak_case_prepare(const struct scan_campaign *campaign, uint64_t seed,
+                       struct choice_driver *choices, struct scan_case *scan_case,
+                       bool *mounted_out);
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_weak_case_check(struct scan_case *scan_case,
+                                                              struct choice_driver *choices,
+                                                              bool mounted, const char **rule_out,
+                                                              const char **details_out);
 
 #endif

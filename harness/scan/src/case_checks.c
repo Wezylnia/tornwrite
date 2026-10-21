@@ -1,0 +1,156 @@
+#include <oracle/oracle.h>
+
+#include "scan_internal.h"
+
+static const char *scan_rule_name(enum oracle_rule rule)
+{
+    switch (rule) {
+    case ORACLE_RULE_CONFIRMED_WRITE_MISSING:
+        return "confirmed_write_missing";
+    case ORACLE_RULE_GHOST_VALUE:
+        return "ghost_value";
+    case ORACLE_RULE_CUT_PARTIAL_VALUE:
+        return "cut_partial_value";
+    case ORACLE_RULE_DELETED_KEY_RESURRECTED:
+        return "deleted_key_resurrected";
+    case ORACLE_RULE_RECOVERY_NOT_WRITABLE:
+        return "recovery_not_writable";
+    case ORACLE_RULE_MOUNT_DIVERGENCE:
+        return "mount_divergence";
+    case ORACLE_RULE_NONE:
+    default:
+        return NULL;
+    }
+}
+
+static enum oracle_status scan_apply_state_rule(const struct scan_case *scan_case,
+                                                enum scan_state_rule state_rule,
+                                                struct oracle_result *result_out)
+{
+    const struct kv_store store = scan_case_store(scan_case);
+    if (state_rule == SCAN_STATE_AFTER) {
+        return oracle_check_committed_state(&store, scan_case->after, result_out);
+    }
+    return oracle_check_cut_atomicity(&store, scan_case->before, scan_case->after, scan_case->key,
+                                      sizeof(scan_case->key), result_out);
+}
+
+/* Copies the value that the live instance returns for the workload key into `copy`; an absent key
+ * stays absent. A get that ends with another status is recorded as an oracle failure. */
+static enum scan_status scan_copy_instance_value(const struct scan_case *scan_case,
+                                                 struct ref_model *copy, const char **rule_out,
+                                                 const char **details_out)
+{
+    const struct kv_store store = scan_case_store(scan_case);
+    uint8_t value[WL_VALUE_BYTES];
+    size_t value_length = 0U;
+    const enum kv_status get_status = store.get(
+        store.context, scan_case->key, sizeof(scan_case->key), value, sizeof(value), &value_length);
+    if (get_status == KV_STATUS_NOT_FOUND) {
+        return SCAN_STATUS_OK;
+    }
+    if (get_status != KV_STATUS_OK) {
+        *rule_out = "oracle_execution_failed";
+        *details_out = "oracle could not copy the value of the first mount";
+        return SCAN_STATUS_OK;
+    }
+    return ref_model_put(copy, scan_case->key, sizeof(scan_case->key), value, value_length) ==
+                   REF_STATUS_OK
+               ? SCAN_STATUS_OK
+               : SCAN_STATUS_DEVICE_ERROR;
+}
+
+/* Replaces the live instance with a new one on the same flash and compares the new instance with
+ * `copy`. A second mount that fails after the first one succeeded is a divergence. */
+static enum scan_status scan_compare_second_mount(struct scan_case *scan_case,
+                                                  struct choice_driver *choices,
+                                                  struct ref_model *copy, const char **rule_out,
+                                                  const char **details_out)
+{
+    scan_destroy_adapter(scan_case);
+    if (scan_create_adapter(scan_case, choices) != SCAN_STATUS_OK ||
+        scan_case_mount(scan_case) != SCAN_STATUS_OK) {
+        *rule_out = scan_rule_name(ORACLE_RULE_MOUNT_DIVERGENCE);
+        *details_out = "second cold mount failed after the first one succeeded";
+        return SCAN_STATUS_OK;
+    }
+    const struct kv_store first_mount = ref_model_as_store(copy);
+    const struct kv_store second_mount = scan_case_store(scan_case);
+    struct oracle_result oracle_result = {ORACLE_RULE_NONE, KV_STATUS_OK};
+    const enum oracle_status oracle_status = oracle_check_mount_determinism(
+        &first_mount, &second_mount, scan_case->before, &oracle_result);
+    if (oracle_status == ORACLE_STATUS_VIOLATION) {
+        *rule_out = scan_rule_name(oracle_result.rule);
+        *details_out = "second cold mount differs from the first";
+    } else if (oracle_status != ORACLE_STATUS_OK) {
+        *rule_out = "oracle_execution_failed";
+        *details_out = "oracle could not compare the two mounts";
+    }
+    return SCAN_STATUS_OK;
+}
+
+/* Mount determinism with one instance at a time: the first instance's value is copied before the
+ * instance is destroyed. */
+static enum scan_status scan_check_second_mount(struct scan_case *scan_case,
+                                                struct choice_driver *choices,
+                                                const char **rule_out, const char **details_out)
+{
+    struct ref_model *copy = NULL;
+    if (ref_model_create(SCAN_KEY_CAPACITY, WL_KEY_BYTES, WL_VALUE_BYTES, &copy) != REF_STATUS_OK) {
+        return SCAN_STATUS_NO_MEMORY;
+    }
+    enum scan_status status = scan_copy_instance_value(scan_case, copy, rule_out, details_out);
+    if (status == SCAN_STATUS_OK && *rule_out == NULL) {
+        status = scan_compare_second_mount(scan_case, choices, copy, rule_out, details_out);
+    }
+    ref_model_destroy(copy);
+    return status;
+}
+
+/* The probe's first read applies the never-written rule to the probe key. */
+static void scan_check_write_probe(const struct scan_case *scan_case, const char **rule_out,
+                                   const char **details_out)
+{
+    const struct kv_store store = scan_case_store(scan_case);
+    struct oracle_result oracle_result = {ORACLE_RULE_NONE, KV_STATUS_OK};
+    const enum oracle_status oracle_status = oracle_check_writable_after_recovery(
+        &store, scan_case->probe_key, sizeof(scan_case->probe_key), scan_case->probe_value,
+        sizeof(scan_case->probe_value), &oracle_result);
+    if (oracle_status == ORACLE_STATUS_VIOLATION) {
+        *rule_out = scan_rule_name(oracle_result.rule);
+        *details_out = oracle_result.rule == ORACLE_RULE_GHOST_VALUE
+                           ? "never-written probe key has a value after recovery"
+                           : "store could not write, read back and remove the probe key";
+    } else if (oracle_status != ORACLE_STATUS_OK) {
+        *rule_out = "oracle_execution_failed";
+        *details_out = "oracle could not run the write probe";
+    }
+}
+
+enum scan_status scan_check_case_state(struct scan_case *scan_case, struct choice_driver *choices,
+                                       enum scan_state_rule state_rule,
+                                       const struct scan_check_details *details,
+                                       const char **rule_out, const char **details_out)
+{
+    struct oracle_result oracle_result = {ORACLE_RULE_NONE, KV_STATUS_OK};
+    const enum oracle_status oracle_status =
+        scan_apply_state_rule(scan_case, state_rule, &oracle_result);
+    if (oracle_status == ORACLE_STATUS_VIOLATION) {
+        *rule_out = scan_rule_name(oracle_result.rule);
+        *details_out = details->violation;
+        return SCAN_STATUS_OK;
+    }
+    if (oracle_status != ORACLE_STATUS_OK) {
+        *rule_out = "oracle_execution_failed";
+        *details_out = details->oracle_failure;
+        return SCAN_STATUS_OK;
+    }
+    *rule_out = NULL;
+    *details_out = details->pass;
+    const enum scan_status status =
+        scan_check_second_mount(scan_case, choices, rule_out, details_out);
+    if (status == SCAN_STATUS_OK && *rule_out == NULL) {
+        scan_check_write_probe(scan_case, rule_out, details_out);
+    }
+    return status;
+}

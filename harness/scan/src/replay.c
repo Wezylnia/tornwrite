@@ -103,7 +103,8 @@ static enum scan_status scan_replay_weak_sector(const struct scan_campaign *camp
 {
     struct scan_case scan_case = {0};
     uint64_t next_index = 0U;
-    enum scan_status status = scan_weak_case_prepare(campaign, seed, driver, &scan_case);
+    bool mounted = false;
+    enum scan_status status = scan_weak_case_prepare(campaign, seed, driver, &scan_case, &mounted);
     if (status == SCAN_STATUS_OK) {
         status = scan_next_operation_index(&scan_case, &next_index);
     }
@@ -111,7 +112,8 @@ static enum scan_status scan_replay_weak_sector(const struct scan_campaign *camp
         status = SCAN_STATUS_INVALID_ARGUMENT;
     }
     if (status == SCAN_STATUS_OK) {
-        scan_weak_case_update(&scan_case, &result_out->violation_rule, &result_out->details);
+        status = scan_weak_case_check(&scan_case, driver, mounted, &result_out->violation_rule,
+                                      &result_out->details);
     }
     scan_case_destroy(&scan_case);
     return status;

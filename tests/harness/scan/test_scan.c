@@ -116,24 +116,29 @@ static struct scan_config littlefs_config(void)
     return config;
 }
 
-/* A library wrapper that counts store puts and mounts, and can fail one put or one mount, without
- * touching the flash. The counters are per test and reset by reset_wrapped_faults. */
+/* A library wrapper that counts store puts and mounts. It can fail one put or one mount, and it can
+ * hide every value from the instance of one mount, without touching the flash. The counters are per
+ * test and reset by reset_wrapped_faults; number 0 selects nothing. */
 struct wrapped_adapter {
     const struct scan_target *inner;
     void *inner_adapter;
+    unsigned mount_number;
 };
 
 static unsigned wrapped_put_count;
 static unsigned wrapped_fail_put_number;
 static unsigned wrapped_mount_count;
 static unsigned wrapped_fail_mount_number;
+static unsigned wrapped_empty_mount_number;
 
-static void reset_wrapped_faults(unsigned fail_put_number, unsigned fail_mount_number)
+static void reset_wrapped_faults(unsigned fail_put_number, unsigned fail_mount_number,
+                                 unsigned empty_mount_number)
 {
     wrapped_put_count = 0U;
     wrapped_fail_put_number = fail_put_number;
     wrapped_mount_count = 0U;
     wrapped_fail_mount_number = fail_mount_number;
+    wrapped_empty_mount_number = empty_mount_number;
 }
 
 static bool wrapped_supports_geometry(const struct fsim_geometry *geometry)
@@ -177,6 +182,7 @@ static enum scan_status wrapped_mount(void *adapter_pointer)
 {
     struct wrapped_adapter *adapter = adapter_pointer;
     ++wrapped_mount_count;
+    adapter->mount_number = wrapped_mount_count;
     if (wrapped_mount_count == wrapped_fail_mount_number) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
@@ -200,6 +206,9 @@ static enum kv_status wrapped_get(void *context, const uint8_t *key, size_t key_
                                   size_t *value_length_out)
 {
     struct wrapped_adapter *adapter = context;
+    if (adapter->mount_number != 0U && adapter->mount_number == wrapped_empty_mount_number) {
+        return KV_STATUS_NOT_FOUND;
+    }
     const struct kv_store store = adapter->inner->as_store(adapter->inner_adapter);
     return store.get(store.context, key, key_length_bytes, value, value_capacity_bytes,
                      value_length_out);
@@ -346,7 +355,7 @@ static void test_campaign_reports_update_rejected_without_power_cut(void)
     }
     /* Puts 1 and 2 belong to the measurement case. Put 3 creates the first cut case and put 4 is
      * its update, which the wrapper rejects before any flash operation runs. */
-    reset_wrapped_faults(4U, 0U);
+    reset_wrapped_faults(4U, 0U, 0U);
     const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
     const int close_status = fclose(output);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_IO_ERROR, status);
@@ -363,7 +372,7 @@ static void test_campaign_details_do_not_name_the_library(void)
         return;
     }
     /* The first mount of the campaign is the recovery mount of its first cut case. */
-    reset_wrapped_faults(0U, 1U);
+    reset_wrapped_faults(0U, 1U, 0U);
     const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
     const bool contains_violation =
         stream_contains(output, "\"violation_rule\":\"recovery_mount_failed\"");
@@ -376,6 +385,46 @@ static void test_campaign_details_do_not_name_the_library(void)
     TEST_ASSERT_EQUAL_INT(0, close_status);
 }
 
+/* Runs the wrapped LittleFS campaign with the given faults and checks that it records exactly one
+ * violation, whose record contains `needle`. */
+static void assert_single_violation_with(unsigned fail_put_number, unsigned fail_mount_number,
+                                         unsigned empty_mount_number, const char *needle)
+{
+    const struct scan_config config = littlefs_config();
+    struct scan_summary summary = {0};
+    FILE *output = tmpfile();
+    TEST_ASSERT_NOT_NULL(output);
+    reset_wrapped_faults(fail_put_number, fail_mount_number, empty_mount_number);
+    const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
+    const bool contains_needle = stream_contains(output, needle);
+    TEST_ASSERT_EQUAL_INT(0, fclose(output));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
+    TEST_ASSERT_TRUE(contains_needle);
+}
+
+/* Mount 1 is the recovery mount of the first cut case and mount 2 its second cold mount. A second
+ * mount that fails after the first succeeded is a divergence of two opens of one image. */
+static void test_campaign_reports_a_failed_second_mount_as_mount_divergence(void)
+{
+    assert_single_violation_with(0U, 2U, 0U, "\"violation_rule\":\"mount_divergence\"");
+}
+
+/* The instance of mount 2 finds no value where the recovery mount of the same case found one. */
+static void test_campaign_reports_a_second_mount_that_loses_the_value(void)
+{
+    assert_single_violation_with(0U, 0U, 2U,
+                                 "\"violation_rule\":\"mount_divergence\",\"details\":\"second "
+                                 "cold mount differs from the first\"");
+}
+
+/* Puts 1 and 2 belong to the measurement case and puts 3 and 4 to the first cut case. Put 5 is that
+ * case's write probe after recovery. */
+static void test_campaign_reports_a_rejected_write_probe(void)
+{
+    assert_single_violation_with(5U, 0U, 0U, "\"violation_rule\":\"recovery_not_writable\"");
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -385,5 +434,8 @@ int main(void)
     RUN_TEST(test_campaign_rejects_geometry_whose_choice_count_overflows);
     RUN_TEST(test_campaign_reports_update_rejected_without_power_cut);
     RUN_TEST(test_campaign_details_do_not_name_the_library);
+    RUN_TEST(test_campaign_reports_a_failed_second_mount_as_mount_divergence);
+    RUN_TEST(test_campaign_reports_a_second_mount_that_loses_the_value);
+    RUN_TEST(test_campaign_reports_a_rejected_write_probe);
     return UNITY_END();
 }

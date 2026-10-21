@@ -58,9 +58,11 @@ static void test_scan_target_supports_only_the_flash_layout(void)
     TEST_ASSERT_FALSE(target->supports_geometry(&word_program));
 }
 
-/* The campaign for seed 0x20261018 has exactly one violation: the recovery loss recorded in
- * tests/regressions/flashdb. Any other violation, including a harness-level one, fails the test. */
-static void test_campaign_reports_only_the_recorded_recovery_loss(void)
+/* The campaign for seed 0x20261018 has exactly two violations: the recovery loss recorded in
+ * tests/regressions/flashdb, and the weak-sector case, whose committed-state check fails after
+ * FlashDB accepted the update. Any other violation, including a harness-level one, fails the
+ * test. */
+static void test_campaign_reports_the_recovery_loss_and_the_weak_sector_loss(void)
 {
     const struct scan_config config = {
         .flash_geometry = {.sector_size_bytes = 4096U,
@@ -75,10 +77,14 @@ static void test_campaign_reports_only_the_recorded_recovery_loss(void)
     const enum scan_status status =
         scan_run_campaign(flashdb_scan_target(), &config, output, &summary);
     const bool recovery_loss = stream_contains(output, "\"violation_rule\":\"cut_partial_value\"");
+    const bool weak_sector_loss =
+        stream_contains(output, "\"violation_rule\":\"confirmed_write_missing\",\"details\":"
+                                "\"committed update differs from the expected state\"");
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
-    TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
+    TEST_ASSERT_EQUAL_UINT64(2U, summary.violation_count);
     TEST_ASSERT_TRUE(recovery_loss);
+    TEST_ASSERT_TRUE(weak_sector_loss);
 }
 
 int main(void)
@@ -86,6 +92,6 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_scan_target_is_named_flashdb);
     RUN_TEST(test_scan_target_supports_only_the_flash_layout);
-    RUN_TEST(test_campaign_reports_only_the_recorded_recovery_loss);
+    RUN_TEST(test_campaign_reports_the_recovery_loss_and_the_weak_sector_loss);
     return UNITY_END();
 }

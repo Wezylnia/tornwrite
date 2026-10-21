@@ -23,24 +23,57 @@ operation with the simulator's operation observer. It then tests both clean-cut 
 operation index. A torn program is armed only at indices whose recorded operation is a program, and a
 torn erase only at indices whose recorded operation is an erase of the sector it names. Every target
 is therefore armed on an operation of its own kind, and the summary's `skipped_target_count` stays
-zero. The weak-sector case marks all blocks weak with unchanged-bit torn erase choices, remounts the
-library, and tests one update. Every interrupted update restarts the library cold: the adapter instance
-is destroyed, the flash is reopened, and a new instance mounts the image. Nothing from the interrupted
-instance is reused, and the scanner does not call the store's `reopen` operation. The recovered state is
-then checked against the before and after reference states.
+zero. Every interrupted update restarts the library cold: the adapter instance is destroyed, the flash
+is reopened, and a new instance mounts the image. Nothing from the interrupted instance is reused, and
+the scanner does not call the store's `reopen` operation.
+
+The weak-sector case marks every sector weak with a torn erase that leaves every bit unchanged, so a
+new instance mounts the image the library wrote. The marking draws from a driver of its own, and the
+record does not hold those choices. From the mount on, weak programs and unstable reads draw from a
+random driver seeded with the workload seed, so a weak program can leave each bit old, programmed or
+unstable. The case then runs one update.
 
 An update that the library rejects without a power cut stops the campaign with `IO_ERROR`; it is not
 recorded as a case.
 
 The campaign also tests a nested recovery interruption: it cuts an update, cuts the first mount
-attempt while recovering that update, then reopens and mounts again. The final state must still match
-one of the update's atomic before or after states. This is one recovery interruption, not a sweep
-over arbitrary recovery depth.
+attempt while recovering that update, then reopens and mounts again. This is one recovery
+interruption, not a sweep over arbitrary recovery depth.
+
+## Checks of each case
+
+| Case | State check | Then |
+|---|---|---|
+| Clean cut, torn program or torn erase that interrupts the update | Cut atomicity, after the cold restart | Second cold mount, write probe |
+| Fault target that the update reaches without an interruption | Committed state, on the live instance | Second cold mount, write probe |
+| Fault target that the update never reaches | None | None |
+| Weak sector, update accepted | Committed state | Second cold mount, write probe |
+| Weak sector, update rejected | Cut atomicity | Second cold mount, write probe |
+| Nested recovery | Cut atomicity, after the second recovery mount | Second cold mount, write probe |
+
+The rules are those of [`oracle-rules.md`](oracle-rules.md). Cut atomicity accepts exactly the
+complete state before or after the update; the committed state accepts only the state after it. The
+checks run in the order of the table's columns, and the record names the first one that fails.
+
+- **Second cold mount (mount divergence).** The value that the instance returns for the workload key
+  is copied into a reference model, the instance is destroyed, and a new instance mounts the same
+  flash; `oracle_check_mount_determinism` compares it with the copy. Only one instance exists at a
+  time. A second mount that fails after the first one succeeded is recorded as `mount_divergence`.
+- **Write probe.** On the instance of the second mount, the probe key, whose id follows the workload
+  key's modulo 2^32 and which the workload never writes, must be absent (`ghost_value` otherwise:
+  the never-written rule), and a 16-byte value under it must be written, read back and removed
+  (`recovery_not_writable` otherwise).
+- **Not applied.** The deleted-key rule: the one-key update deletes nothing.
+
+A first mount that fails records `recovery_mount_failed` (`recovery_retry_mount_failed` for the
+second recovery mount of the nested case) and runs no check. A store error during a check is
+recorded as `oracle_execution_failed`.
 
 The scan is exhaustive over clean-cut indices and phases for this update. Torn-program and torn-erase
-outcomes use one deterministic choice sequence per applicable target; they do not enumerate every
-possible partial bit result. Each record's choice sequence is the replay input for that particular
-case. The format is documented in [`record-schema.md`](record-schema.md).
+outcomes use one deterministic choice sequence per applicable target, and the weak-sector case one
+seeded sequence; they do not enumerate every possible partial bit result. Each record's choice
+sequence is the replay input for that particular case, and it includes the draws of the second mount
+and the write probe. The format is documented in [`record-schema.md`](record-schema.md).
 
 ## Replaying one case
 
@@ -53,12 +86,13 @@ build/gcc/tools/replay_scan littlefs 16x4096-prog1 0x20261018 weak_sector 49 @ch
 
 The arguments are the library, the geometry, the seed, the fault model (`clean_cut`, `torn_program`,
 `torn_erase` or `weak_sector`), the cut index, and the record's `choice_sequence` as comma-separated
-values (empty for none). A sequence too long for one command-line argument, such as the half a million
-choices of a weak-sector case in `16x4096-prog1`, is passed as `@` followed by the path of a file that
+values (empty for none). A sequence too long to type, such as the 2,400 choices of the torn erase at
+cut 105 of the LittleFS scan in `8x256-prog16`, is passed as `@` followed by the path of a file that
 holds it. The cut index is the record's `cut_operation_index`, which counts from the start of the
 flash. A torn erase finds its sector from the measured update, as the campaign does, and is refused
-at an index whose operation is not an erase. A weak-sector case marks every sector weak with the
-sequence's first choices, and its index must be the operation where its update starts.
+at an index whose operation is not an erase. A weak-sector case marks every sector weak with its own
+unchanged-bit choices, which are not part of the sequence, and its index must be the operation where
+its update starts.
 
 The output has one line: whether the cut happened (always 0 for a weak-sector case, which has no
 cut), the violated rule or `none`, the details, and `choices_exhausted`. That last field is 1 when the
@@ -66,5 +100,6 @@ case asked for a choice after the sequence's last value. Such a replay is not th
 because the sequence was shorter than the case needs. The process exits successfully when the case
 ran, whatever it found.
 
-The replay runs the same code as the campaign, so a record replays to the same rule and details. The
-nested recovery case is not replayable from this command.
+The replay runs the same code as the campaign, so a record replays to the same rule and details, after
+the same checks. The nested recovery case is not replayable from this command; its record is described
+in [`record-schema.md`](record-schema.md).

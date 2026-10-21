@@ -63,12 +63,12 @@ static void test_scan_target_supports_only_the_flash_layout(void)
     TEST_ASSERT_FALSE(target->supports_geometry(&word_program));
 }
 
-/* Pins the campaign result for seed 0x20261018: every cut leaves the old value or the new one, so
- * no rule is violated. The update makes 73 flash operations, which give 146 clean cuts; with 6 torn
- * programs, one weak-sector case and one nested recovery case that makes 154 records. The count
- * follows the number of flash operations in a put, so a change in the adapter's put or in the
- * flash model updates it on purpose. */
-static void test_campaign_finds_no_violations_for_the_seed(void)
+/* Pins the campaign result for seed 0x20261018: every cut leaves the old value or the new one, and
+ * the one violation is a failed write probe. The update makes 73 flash operations, which give 146
+ * clean cuts; with 6 torn programs, one weak-sector case and one nested recovery case that makes
+ * 154 records. The count follows the number of flash operations in a put, so a change in the
+ * adapter's put or in the flash model updates it on purpose. */
+static void test_campaign_finds_only_a_failed_write_probe(void)
 {
     const struct scan_config config = {
         .flash_geometry = {.sector_size_bytes = 4096U,
@@ -86,12 +86,15 @@ static void test_campaign_finds_no_violations_for_the_seed(void)
         count_occurrences(output, "\"violation_rule\":\"cut_partial_value\"");
     const size_t execution_failed =
         count_occurrences(output, "\"violation_rule\":\"oracle_execution_failed\"");
+    const size_t not_writable =
+        count_occurrences(output, "\"violation_rule\":\"recovery_not_writable\"");
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
     TEST_ASSERT_EQUAL_UINT64(154U, summary.record_count);
-    TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
     TEST_ASSERT_EQUAL_UINT(0U, partial_value);
     TEST_ASSERT_EQUAL_UINT(0U, execution_failed);
+    TEST_ASSERT_EQUAL_UINT(1U, not_writable);
 }
 
 int main(void)
@@ -99,6 +102,6 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_scan_target_is_named_spiffs);
     RUN_TEST(test_scan_target_supports_only_the_flash_layout);
-    RUN_TEST(test_campaign_finds_no_violations_for_the_seed);
+    RUN_TEST(test_campaign_finds_only_a_failed_write_probe);
     return UNITY_END();
 }

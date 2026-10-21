@@ -77,9 +77,8 @@ SCAN_WARN_UNUSED_RESULT enum scan_status scan_run_campaign(const struct scan_tar
     if (!target->supports_geometry(&config->flash_geometry)) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
-    size_t weak_choice_capacity = 0U;
-    if (scan_weak_choice_capacity(&config->flash_geometry, &weak_choice_capacity) !=
-        SCAN_STATUS_OK) {
+    size_t sector_bit_count = 0U;
+    if (scan_sector_bit_count(&config->flash_geometry, &sector_bit_count) != SCAN_STATUS_OK) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
     memset(summary_out, 0, sizeof(*summary_out));
@@ -110,8 +109,7 @@ SCAN_WARN_UNUSED_RESULT enum scan_status scan_run_campaign(const struct scan_tar
     }
     free(trace.operations);
     if (status == SCAN_STATUS_OK) {
-        status = scan_weak_sector_case(&campaign, results_stream, workload_seed,
-                                       weak_choice_capacity, summary_out);
+        status = scan_weak_sector_case(&campaign, results_stream, workload_seed, summary_out);
     }
     if (status == SCAN_STATUS_OK) {
         status = scan_nested_recovery_case(&campaign, results_stream, workload_seed, summary_out);

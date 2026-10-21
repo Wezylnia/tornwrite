@@ -11,10 +11,13 @@
 
 #include "scan_internal.h"
 
-/* A pass-through target that counts the library instances it creates, destroys and mounts. A mount
- * can be made to fail, or to return success without touching the flash. */
+/* A pass-through target that counts the library instances it creates, destroys and mounts. Every
+ * mount can be made to fail, or to return success without touching the flash. Mount number
+ * `fail_mount_number` fails, and the instance of mount number `reject_puts_of_mount` rejects every
+ * put; number 0 selects no mount. setUp resets the mount count and both numbers. */
 struct counting_adapter {
     void *inner_adapter;
+    unsigned mount_number;
 };
 
 enum counting_mount_mode { COUNTING_MOUNT_FORWARD, COUNTING_MOUNT_FAIL, COUNTING_MOUNT_SKIP };
@@ -23,6 +26,8 @@ static unsigned create_calls;
 static unsigned destroy_calls;
 static unsigned mount_calls;
 static enum counting_mount_mode mount_mode;
+static unsigned fail_mount_number;
+static unsigned reject_puts_of_mount;
 
 static enum scan_status counting_create(struct fsim_device *device, void **adapter_out)
 {
@@ -58,7 +63,8 @@ static enum scan_status counting_mount(void *pointer)
 {
     struct counting_adapter *adapter = pointer;
     ++mount_calls;
-    if (mount_mode == COUNTING_MOUNT_FAIL) {
+    adapter->mount_number = mount_calls;
+    if (mount_mode == COUNTING_MOUNT_FAIL || mount_calls == fail_mount_number) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
     if (mount_mode == COUNTING_MOUNT_SKIP) {
@@ -67,10 +73,58 @@ static enum scan_status counting_mount(void *pointer)
     return littlefs_scan_target()->mount(adapter->inner_adapter);
 }
 
+static struct kv_store counting_inner_store(const struct counting_adapter *adapter)
+{
+    return littlefs_scan_target()->as_store(adapter->inner_adapter);
+}
+
+static enum kv_status counting_put(void *context, const uint8_t *key, size_t key_length_bytes,
+                                   const uint8_t *value, size_t value_length_bytes)
+{
+    const struct counting_adapter *adapter = context;
+    if (adapter->mount_number != 0U && adapter->mount_number == reject_puts_of_mount) {
+        return KV_STATUS_IO_ERROR;
+    }
+    const struct kv_store store = counting_inner_store(adapter);
+    return store.put(store.context, key, key_length_bytes, value, value_length_bytes);
+}
+
+static enum kv_status counting_get(void *context, const uint8_t *key, size_t key_length_bytes,
+                                   uint8_t *value, size_t value_capacity_bytes,
+                                   size_t *value_length_out)
+{
+    const struct kv_store store = counting_inner_store(context);
+    return store.get(store.context, key, key_length_bytes, value, value_capacity_bytes,
+                     value_length_out);
+}
+
+static enum kv_status counting_remove(void *context, const uint8_t *key, size_t key_length_bytes)
+{
+    const struct kv_store store = counting_inner_store(context);
+    return store.remove(store.context, key, key_length_bytes);
+}
+
+static enum kv_status counting_sync(void *context)
+{
+    const struct kv_store store = counting_inner_store(context);
+    return store.sync(store.context);
+}
+
+static enum kv_status counting_reopen(void *context)
+{
+    const struct kv_store store = counting_inner_store(context);
+    return store.reopen(store.context);
+}
+
 static struct kv_store counting_as_store(void *pointer)
 {
-    struct counting_adapter *adapter = pointer;
-    return littlefs_scan_target()->as_store(adapter->inner_adapter);
+    const struct kv_store store = {.context = pointer,
+                                   .put = counting_put,
+                                   .get = counting_get,
+                                   .remove = counting_remove,
+                                   .sync = counting_sync,
+                                   .reopen = counting_reopen};
+    return store;
 }
 
 static bool counting_supports_geometry(const struct fsim_geometry *geometry)
@@ -88,8 +142,20 @@ static const struct scan_target counting_target = {
     .as_store = counting_as_store,
 };
 
+/* LittleFS in 8 sectors of 256 bytes with 16-byte read and program units. */
+static const struct scan_campaign counting_campaign = {
+    .target = &counting_target,
+    .geometry = {.sector_size_bytes = 256U,
+                 .sector_count = 8U,
+                 .read_unit_bytes = 16U,
+                 .program_unit_bytes = 16U},
+};
+
 void setUp(void)
 {
+    mount_calls = 0U;
+    fail_mount_number = 0U;
+    reject_puts_of_mount = 0U;
 }
 
 void tearDown(void)
@@ -97,18 +163,12 @@ void tearDown(void)
 }
 
 /* A power cut during the update must be followed by a cold restart: the instance that was running
- * is destroyed, the flash is reopened, and a new instance is created and mounted. The case then
- * destroys that new instance. For one clean cut at the first update operation this is exactly two
- * creations, two destructions and one mount after the cut. */
+ * is destroyed, the flash is reopened, and a new instance is created and mounted. That instance is
+ * then replaced by a second new one, which is compared with it, and the case destroys the second.
+ * For one clean cut at the first update operation this is exactly three creations, three
+ * destructions and two mounts after the cut. */
 static void test_clean_cut_restarts_the_library_cold(void)
 {
-    const struct scan_campaign campaign = {
-        .target = &counting_target,
-        .geometry = {.sector_size_bytes = 256U,
-                     .sector_count = 8U,
-                     .read_unit_bytes = 16U,
-                     .program_unit_bytes = 16U},
-    };
     struct scan_summary summary = {0};
     FILE *stream = tmpfile();
     TEST_ASSERT_NOT_NULL(stream);
@@ -117,13 +177,15 @@ static void test_clean_cut_restarts_the_library_cold(void)
     mount_calls = 0U;
     mount_mode = COUNTING_MOUNT_FORWARD;
 
-    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_clean_target(&campaign, stream, UINT64_C(0x20261018),
-                                                            1U, 0U, &summary));
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK,
+        scan_clean_target(&counting_campaign, stream, UINT64_C(0x20261018), 1U, 0U, &summary));
     TEST_ASSERT_EQUAL_UINT64(1U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.clean_cut_cases);
-    TEST_ASSERT_EQUAL_UINT(2U, create_calls);
-    TEST_ASSERT_EQUAL_UINT(2U, destroy_calls);
-    TEST_ASSERT_EQUAL_UINT(1U, mount_calls);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
+    TEST_ASSERT_EQUAL_UINT(3U, create_calls);
+    TEST_ASSERT_EQUAL_UINT(3U, destroy_calls);
+    TEST_ASSERT_EQUAL_UINT(2U, mount_calls);
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -147,15 +209,8 @@ static bool stream_contains(FILE *stream, const char *needle)
 static void run_nested_recovery_with_mount_mode(enum counting_mount_mode mode,
                                                 struct scan_summary *summary, FILE *stream)
 {
-    const struct scan_campaign campaign = {
-        .target = &counting_target,
-        .geometry = {.sector_size_bytes = 256U,
-                     .sector_count = 8U,
-                     .read_unit_bytes = 16U,
-                     .program_unit_bytes = 16U},
-    };
     mount_mode = mode;
-    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_nested_recovery_case(&campaign, stream,
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_nested_recovery_case(&counting_campaign, stream,
                                                                     UINT64_C(0x20261018), summary));
 }
 
@@ -187,11 +242,86 @@ static void test_nested_mount_success_without_a_cut_is_recorded_as_not_observed(
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
+/* Runs the weak-sector case for seed 0x20261018 with the given mount behavior. */
+static void run_weak_sector_with_mount_mode(enum counting_mount_mode mode,
+                                            struct scan_summary *summary, FILE *stream)
+{
+    mount_mode = mode;
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_weak_sector_case(&counting_campaign, stream,
+                                                                UINT64_C(0x20261018), summary));
+}
+
+/* A library that does not mount on the weak sectors is a recovery failure of that case, not an
+ * error of the campaign. */
+static void test_weak_sector_mount_failure_is_recorded_as_recovery_failure(void)
+{
+    struct scan_summary summary = {0};
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+    run_weak_sector_with_mount_mode(COUNTING_MOUNT_FAIL, &summary, stream);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.weak_sector_cases);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
+    TEST_ASSERT_TRUE(stream_contains(stream, "\"violation_rule\":\"recovery_mount_failed\""));
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* The weak programs draw from a driver seeded with the workload seed, so the record holds old (0)
+ * and unstable (2) program choices as well as programmed (1) ones. */
+static void test_weak_sector_choices_include_old_and_unstable_bits(void)
+{
+    struct scan_summary summary = {0};
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+    run_weak_sector_with_mount_mode(COUNTING_MOUNT_FORWARD, &summary, stream);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.weak_sector_cases);
+    TEST_ASSERT_TRUE(stream_contains(stream, ",0,"));
+    TEST_ASSERT_TRUE(stream_contains(stream, ",2,"));
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* Mount 1 of the nested case is the interrupted recovery mount, mount 2 its retry, and mount 3 the
+ * second cold mount. Its failure after the retry succeeded is a divergence of two opens of one
+ * image. */
+static void test_nested_recovery_reports_a_failed_second_mount(void)
+{
+    struct scan_summary summary = {0};
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+    fail_mount_number = 3U;
+    run_nested_recovery_with_mount_mode(COUNTING_MOUNT_FORWARD, &summary, stream);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
+    TEST_ASSERT_TRUE(stream_contains(stream, "\"violation_rule\":\"mount_divergence\""));
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* Mount 1 of the weak-sector case is its mount on the weak sectors. The library rejects the update
+ * there, so the store must hold a complete update state: the old value passes that check, and the
+ * second mount and the write probe pass as well. */
+static void test_weak_sector_rejected_update_is_checked_for_a_complete_state(void)
+{
+    struct scan_summary summary = {0};
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+    reject_puts_of_mount = 1U;
+    run_weak_sector_with_mount_mode(COUNTING_MOUNT_FORWARD, &summary, stream);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.weak_sector_cases);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
+    TEST_ASSERT_TRUE(stream_contains(
+        stream, "\"details\":\"update rejected with weak-sector choices; a complete update "
+                "state remains\""));
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_clean_cut_restarts_the_library_cold);
     RUN_TEST(test_nested_mount_failure_without_a_cut_is_recorded_as_recovery_failure);
     RUN_TEST(test_nested_mount_success_without_a_cut_is_recorded_as_not_observed);
+    RUN_TEST(test_weak_sector_mount_failure_is_recorded_as_recovery_failure);
+    RUN_TEST(test_weak_sector_choices_include_old_and_unstable_bits);
+    RUN_TEST(test_nested_recovery_reports_a_failed_second_mount);
+    RUN_TEST(test_weak_sector_rejected_update_is_checked_for_a_complete_state);
     return UNITY_END();
 }

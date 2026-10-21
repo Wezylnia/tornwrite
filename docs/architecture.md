@@ -12,7 +12,7 @@
 | `refmodel` | `harness/refmodel` | In-memory reference store and its tracked key universe | `kvapi` |
 | `workload` | `harness/workload` | Seeded operation sequences and self-describing values | `choice` |
 | `oracle` | `harness/oracle` | Durability rules, each with one check function | `kvapi`, `refmodel` |
-| `scan` | `harness/scan` | Power-cut scan campaigns, run against a `struct scan_target`, and their `scan_result` JSON Lines records. `src/scan.c` holds the campaign and its public API, `src/case.c` the case lifecycle, `src/fault_cases.c` the fault cases and their checks, `src/replay.c` the replay of one case (`scan_replay_case`) | `jsonl`, `choice`, `flashsim`, `kvapi`, `workload`, `refmodel`, `oracle` |
+| `scan` | `harness/scan` | Power-cut scan campaigns, run against a `struct scan_target`, and their `scan_result` JSON Lines records. `src/scan.c` holds the campaign and its public API, `src/case.c` the case lifecycle, `src/case_checks.c` the checks of a case's state (the state rule, the second cold mount and the write probe), `src/fault_cases.c` the cut cases and the nested recovery case, `src/weak_sector.c` the weak-sector case, `src/record.c` the `scan_result` record, `src/replay.c` the replay of one case (`scan_replay_case`) | `jsonl`, `choice`, `flashsim`, `kvapi`, `workload`, `refmodel`, `oracle` |
 | `littlefs_kv` | `adapters/littlefs` | LittleFS on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, LittleFS |
 | `littlefs_scan_target` | `adapters/littlefs` (`src/scan_target.c`) | Scan target that runs LittleFS for `scan` | `littlefs_kv`, `scan` |
 | `flashdb_kv` | `adapters/flashdb` | FlashDB key-value database in FAL mode on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, `flashdb_vendor` |

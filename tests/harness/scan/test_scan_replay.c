@@ -1,7 +1,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <littlefs_kv/scan_target.h>
 #include <scan/replay.h>
@@ -27,103 +29,62 @@ static const struct scan_config erase_config = {
     .workload_seed = UINT64_C(0x20261018),
 };
 
-/* The choice sequence of the torn-erase record at cut 105 of the LittleFS scan in that geometry. */
-static const uint32_t recorded_torn_erase_choices[] = {
-    2U, 0U, 1U, 1U, 2U, 1U, 0U, 2U, 0U, 1U, 2U, 2U, 2U, 1U, 0U, 1U, 0U, 1U, 0U, 2U, 2U, 2U, 2U, 0U,
-    2U, 0U, 1U, 0U, 0U, 0U, 1U, 0U, 1U, 2U, 1U, 1U, 1U, 2U, 1U, 2U, 1U, 2U, 2U, 0U, 0U, 1U, 0U, 2U,
-    1U, 2U, 2U, 2U, 0U, 0U, 1U, 1U, 1U, 2U, 1U, 0U, 0U, 2U, 1U, 0U, 1U, 0U, 0U, 1U, 2U, 2U, 2U, 1U,
-    2U, 2U, 0U, 2U, 1U, 2U, 0U, 1U, 0U, 2U, 2U, 0U, 0U, 0U, 1U, 1U, 2U, 0U, 2U, 1U, 1U, 2U, 0U, 1U,
-    2U, 2U, 2U, 2U, 0U, 1U, 2U, 1U, 2U, 2U, 2U, 1U, 2U, 2U, 2U, 2U, 2U, 1U, 2U, 0U, 0U, 1U, 2U, 0U,
-    0U, 2U, 1U, 1U, 0U, 0U, 0U, 1U, 0U, 1U, 1U, 0U, 2U, 1U, 1U, 1U, 2U, 2U, 2U, 1U, 1U, 2U, 2U, 0U,
-    1U, 0U, 0U, 1U, 1U, 1U, 1U, 1U, 2U, 0U, 0U, 2U, 1U, 0U, 0U, 2U, 1U, 0U, 1U, 0U, 1U, 1U, 1U, 2U,
-    0U, 1U, 2U, 1U, 2U, 0U, 2U, 1U, 1U, 2U, 2U, 2U, 1U, 2U, 2U, 0U, 2U, 2U, 0U, 0U, 0U, 2U, 1U, 2U,
-    0U, 0U, 2U, 0U, 1U, 1U, 0U, 1U, 2U, 1U, 2U, 1U, 2U, 0U, 2U, 1U, 1U, 0U, 0U, 0U, 0U, 2U, 1U, 2U,
-    0U, 2U, 1U, 2U, 0U, 1U, 0U, 1U, 2U, 2U, 1U, 1U, 2U, 0U, 1U, 0U, 1U, 2U, 2U, 2U, 0U, 2U, 0U, 1U,
-    2U, 1U, 0U, 0U, 1U, 2U, 0U, 1U, 0U, 0U, 1U, 2U, 0U, 2U, 1U, 1U, 1U, 1U, 0U, 1U, 2U, 2U, 1U, 0U,
-    0U, 0U, 0U, 1U, 2U, 1U, 1U, 2U, 1U, 2U, 1U, 1U, 1U, 2U, 0U, 1U, 2U, 2U, 2U, 0U, 0U, 0U, 0U, 0U,
-    0U, 1U, 0U, 2U, 0U, 1U, 0U, 1U, 1U, 0U, 1U, 2U, 0U, 2U, 0U, 2U, 2U, 2U, 1U, 2U, 2U, 1U, 2U, 2U,
-    2U, 2U, 2U, 1U, 0U, 0U, 0U, 2U, 0U, 0U, 1U, 0U, 2U, 1U, 1U, 1U, 0U, 1U, 1U, 0U, 0U, 2U, 2U, 1U,
-    1U, 1U, 2U, 2U, 2U, 0U, 0U, 2U, 2U, 1U, 2U, 2U, 0U, 0U, 0U, 0U, 2U, 1U, 1U, 2U, 0U, 1U, 0U, 0U,
-    2U, 2U, 1U, 1U, 2U, 1U, 2U, 1U, 0U, 0U, 1U, 0U, 0U, 1U, 2U, 1U, 0U, 2U, 1U, 1U, 2U, 1U, 1U, 1U,
-    2U, 2U, 1U, 0U, 2U, 1U, 2U, 2U, 2U, 0U, 2U, 1U, 2U, 1U, 2U, 1U, 1U, 1U, 0U, 2U, 0U, 0U, 0U, 1U,
-    1U, 2U, 0U, 1U, 0U, 0U, 0U, 2U, 2U, 2U, 2U, 2U, 1U, 0U, 2U, 0U, 1U, 1U, 1U, 2U, 2U, 2U, 0U, 1U,
-    2U, 2U, 2U, 0U, 1U, 2U, 1U, 1U, 0U, 2U, 2U, 2U, 2U, 0U, 0U, 2U, 1U, 0U, 0U, 0U, 0U, 2U, 1U, 1U,
-    0U, 0U, 1U, 0U, 2U, 2U, 1U, 0U, 1U, 1U, 0U, 2U, 0U, 2U, 1U, 1U, 1U, 1U, 0U, 0U, 1U, 0U, 0U, 0U,
-    2U, 1U, 1U, 2U, 0U, 1U, 0U, 2U, 2U, 0U, 0U, 0U, 1U, 1U, 1U, 2U, 0U, 2U, 0U, 1U, 1U, 2U, 2U, 1U,
-    0U, 2U, 2U, 1U, 2U, 0U, 1U, 1U, 1U, 2U, 2U, 2U, 2U, 2U, 2U, 0U, 1U, 2U, 2U, 2U, 2U, 1U, 1U, 2U,
-    0U, 1U, 1U, 0U, 2U, 1U, 2U, 0U, 1U, 0U, 2U, 2U, 0U, 2U, 1U, 2U, 0U, 1U, 2U, 1U, 1U, 1U, 1U, 2U,
-    1U, 2U, 2U, 2U, 1U, 0U, 2U, 2U, 2U, 2U, 1U, 2U, 2U, 1U, 2U, 2U, 1U, 2U, 1U, 1U, 2U, 0U, 1U, 1U,
-    2U, 2U, 0U, 0U, 0U, 2U, 1U, 2U, 2U, 0U, 2U, 2U, 1U, 2U, 0U, 2U, 1U, 0U, 0U, 2U, 1U, 0U, 1U, 0U,
-    0U, 1U, 2U, 2U, 1U, 1U, 0U, 0U, 0U, 1U, 0U, 0U, 0U, 2U, 0U, 0U, 2U, 0U, 1U, 1U, 0U, 2U, 2U, 2U,
-    1U, 0U, 2U, 1U, 2U, 1U, 1U, 2U, 2U, 1U, 1U, 1U, 1U, 0U, 2U, 1U, 1U, 0U, 1U, 0U, 2U, 2U, 0U, 1U,
-    1U, 0U, 2U, 0U, 2U, 1U, 1U, 1U, 0U, 1U, 1U, 0U, 2U, 2U, 1U, 0U, 2U, 0U, 1U, 1U, 2U, 2U, 0U, 2U,
-    0U, 0U, 2U, 0U, 1U, 0U, 0U, 1U, 0U, 0U, 1U, 0U, 1U, 2U, 0U, 2U, 0U, 0U, 2U, 1U, 2U, 0U, 0U, 2U,
-    0U, 1U, 1U, 1U, 1U, 0U, 1U, 0U, 2U, 1U, 2U, 2U, 1U, 2U, 1U, 2U, 2U, 2U, 1U, 0U, 1U, 0U, 0U, 0U,
-    1U, 2U, 0U, 0U, 0U, 0U, 2U, 1U, 1U, 1U, 1U, 0U, 2U, 0U, 2U, 2U, 1U, 2U, 2U, 1U, 2U, 2U, 0U, 2U,
-    2U, 2U, 0U, 0U, 1U, 2U, 2U, 2U, 2U, 1U, 2U, 0U, 0U, 2U, 1U, 2U, 2U, 1U, 2U, 0U, 0U, 1U, 0U, 1U,
-    0U, 2U, 1U, 0U, 1U, 2U, 0U, 0U, 1U, 2U, 2U, 0U, 2U, 2U, 1U, 2U, 2U, 0U, 1U, 1U, 2U, 0U, 2U, 1U,
-    2U, 0U, 1U, 0U, 0U, 1U, 2U, 2U, 0U, 2U, 1U, 2U, 2U, 2U, 1U, 2U, 2U, 0U, 0U, 1U, 1U, 1U, 0U, 0U,
-    2U, 0U, 2U, 2U, 2U, 2U, 1U, 0U, 1U, 1U, 1U, 2U, 1U, 0U, 0U, 1U, 2U, 2U, 0U, 2U, 1U, 0U, 0U, 2U,
-    1U, 1U, 0U, 2U, 0U, 1U, 2U, 1U, 2U, 2U, 1U, 1U, 2U, 2U, 2U, 0U, 1U, 2U, 2U, 2U, 2U, 2U, 1U, 2U,
-    0U, 1U, 2U, 1U, 2U, 1U, 0U, 0U, 1U, 2U, 1U, 2U, 1U, 1U, 0U, 2U, 2U, 0U, 1U, 1U, 2U, 2U, 1U, 1U,
-    1U, 0U, 2U, 1U, 1U, 0U, 1U, 0U, 0U, 2U, 2U, 0U, 2U, 1U, 1U, 1U, 0U, 1U, 0U, 0U, 0U, 1U, 0U, 1U,
-    0U, 2U, 2U, 0U, 0U, 2U, 2U, 0U, 1U, 1U, 0U, 1U, 1U, 2U, 1U, 0U, 2U, 0U, 1U, 1U, 0U, 2U, 0U, 1U,
-    2U, 1U, 0U, 0U, 1U, 2U, 0U, 0U, 1U, 1U, 0U, 0U, 1U, 1U, 1U, 1U, 2U, 2U, 1U, 2U, 0U, 2U, 1U, 2U,
-    2U, 2U, 0U, 0U, 1U, 1U, 0U, 1U, 2U, 1U, 2U, 1U, 1U, 1U, 1U, 1U, 2U, 1U, 1U, 0U, 2U, 0U, 0U, 0U,
-    2U, 1U, 2U, 0U, 0U, 1U, 2U, 2U, 2U, 2U, 1U, 2U, 1U, 1U, 1U, 0U, 1U, 2U, 1U, 1U, 2U, 1U, 1U, 0U,
-    0U, 1U, 1U, 0U, 2U, 0U, 1U, 2U, 1U, 1U, 0U, 2U, 2U, 0U, 2U, 0U, 0U, 0U, 0U, 0U, 0U, 2U, 0U, 1U,
-    2U, 0U, 1U, 1U, 1U, 1U, 0U, 0U, 1U, 2U, 1U, 2U, 2U, 0U, 0U, 0U, 1U, 2U, 2U, 0U, 2U, 0U, 2U, 0U,
-    1U, 1U, 2U, 0U, 0U, 1U, 0U, 0U, 1U, 1U, 1U, 0U, 2U, 0U, 1U, 1U, 0U, 1U, 2U, 0U, 0U, 2U, 0U, 0U,
-    0U, 2U, 0U, 2U, 1U, 2U, 1U, 0U, 2U, 2U, 0U, 0U, 0U, 0U, 2U, 2U, 2U, 0U, 0U, 0U, 0U, 0U, 1U, 0U,
-    1U, 0U, 1U, 2U, 0U, 1U, 1U, 0U, 0U, 1U, 0U, 2U, 0U, 0U, 0U, 0U, 1U, 2U, 1U, 2U, 0U, 2U, 0U, 2U,
-    0U, 0U, 2U, 2U, 2U, 0U, 1U, 2U, 0U, 2U, 2U, 2U, 1U, 0U, 1U, 0U, 2U, 0U, 2U, 0U, 2U, 2U, 2U, 0U,
-    2U, 1U, 0U, 0U, 1U, 0U, 0U, 1U, 2U, 2U, 2U, 1U, 0U, 2U, 2U, 1U, 0U, 2U, 0U, 2U, 0U, 0U, 0U, 0U,
-    1U, 0U, 1U, 1U, 2U, 2U, 2U, 1U, 2U, 2U, 1U, 2U, 1U, 0U, 0U, 1U, 1U, 0U, 0U, 1U, 2U, 0U, 2U, 2U,
-    2U, 0U, 0U, 0U, 2U, 1U, 1U, 2U, 2U, 2U, 2U, 1U, 0U, 1U, 0U, 2U, 0U, 2U, 2U, 0U, 0U, 0U, 2U, 1U,
-    2U, 0U, 2U, 0U, 0U, 1U, 0U, 1U, 0U, 0U, 0U, 0U, 1U, 2U, 0U, 1U, 0U, 0U, 1U, 0U, 0U, 0U, 1U, 2U,
-    0U, 0U, 1U, 1U, 1U, 1U, 1U, 1U, 2U, 2U, 1U, 2U, 2U, 0U, 1U, 0U, 0U, 0U, 2U, 0U, 1U, 2U, 0U, 0U,
-    1U, 2U, 0U, 0U, 2U, 2U, 1U, 2U, 0U, 2U, 0U, 2U, 0U, 1U, 2U, 1U, 2U, 1U, 0U, 0U, 0U, 2U, 2U, 2U,
-    1U, 0U, 2U, 1U, 0U, 1U, 0U, 2U, 1U, 2U, 2U, 0U, 1U, 2U, 2U, 1U, 0U, 2U, 1U, 0U, 1U, 0U, 0U, 1U,
-    1U, 2U, 0U, 2U, 2U, 2U, 1U, 2U, 2U, 0U, 0U, 1U, 0U, 1U, 2U, 1U, 2U, 2U, 2U, 0U, 0U, 0U, 0U, 0U,
-    0U, 1U, 0U, 1U, 2U, 1U, 1U, 0U, 0U, 1U, 1U, 2U, 2U, 2U, 0U, 1U, 1U, 0U, 2U, 2U, 2U, 1U, 2U, 1U,
-    0U, 0U, 2U, 1U, 0U, 2U, 2U, 1U, 0U, 2U, 0U, 1U, 2U, 1U, 2U, 1U, 2U, 2U, 1U, 1U, 2U, 1U, 2U, 1U,
-    0U, 0U, 2U, 0U, 2U, 0U, 1U, 0U, 1U, 2U, 0U, 1U, 2U, 2U, 0U, 1U, 1U, 2U, 1U, 0U, 1U, 0U, 0U, 0U,
-    2U, 2U, 0U, 2U, 1U, 1U, 1U, 0U, 2U, 2U, 1U, 2U, 2U, 0U, 1U, 2U, 0U, 0U, 1U, 2U, 0U, 0U, 2U, 0U,
-    2U, 2U, 1U, 1U, 1U, 0U, 0U, 0U, 1U, 1U, 1U, 2U, 2U, 2U, 0U, 0U, 0U, 1U, 1U, 1U, 0U, 1U, 1U, 1U,
-    2U, 2U, 2U, 0U, 1U, 2U, 2U, 1U, 0U, 1U, 0U, 1U, 1U, 2U, 1U, 0U, 0U, 1U, 0U, 2U, 1U, 2U, 2U, 0U,
-    0U, 2U, 2U, 1U, 0U, 2U, 1U, 1U, 0U, 1U, 0U, 2U, 2U, 0U, 2U, 0U, 1U, 1U, 1U, 1U, 2U, 2U, 1U, 1U,
-    1U, 2U, 0U, 2U, 2U, 1U, 1U, 0U, 0U, 2U, 0U, 1U, 2U, 1U, 0U, 0U, 1U, 1U, 2U, 0U, 2U, 1U, 2U, 0U,
-    0U, 2U, 1U, 0U, 0U, 1U, 1U, 2U, 2U, 0U, 1U, 1U, 0U, 1U, 2U, 0U, 2U, 2U, 1U, 2U, 0U, 1U, 0U, 1U,
-    1U, 1U, 2U, 2U, 1U, 2U, 1U, 0U, 1U, 0U, 2U, 1U, 2U, 2U, 1U, 2U, 2U, 0U, 0U, 2U, 0U, 0U, 0U, 1U,
-    2U, 2U, 2U, 2U, 2U, 2U, 1U, 1U, 0U, 1U, 0U, 1U, 1U, 1U, 1U, 0U, 1U, 1U, 1U, 2U, 2U, 2U, 0U, 2U,
-    0U, 1U, 2U, 0U, 0U, 2U, 2U, 0U, 0U, 0U, 2U, 0U, 2U, 0U, 0U, 0U, 2U, 2U, 0U, 1U, 0U, 2U, 2U, 2U,
-    0U, 0U, 1U, 1U, 0U, 1U, 0U, 0U, 2U, 1U, 1U, 1U, 2U, 2U, 2U, 1U, 2U, 2U, 1U, 2U, 1U, 1U, 1U, 1U,
-    0U, 1U, 0U, 2U, 1U, 2U, 0U, 0U, 0U, 0U, 2U, 0U, 0U, 1U, 2U, 2U, 2U, 1U, 0U, 0U, 1U, 0U, 2U, 1U,
-    1U, 1U, 0U, 0U, 1U, 2U, 1U, 1U, 0U, 1U, 0U, 1U, 1U, 2U, 2U, 2U, 1U, 1U, 2U, 0U, 1U, 0U, 1U, 2U,
-    1U, 1U, 0U, 1U, 0U, 1U, 1U, 2U, 2U, 1U, 0U, 2U, 2U, 1U, 1U, 0U, 2U, 0U, 0U, 0U, 0U, 2U, 2U, 2U,
-    0U, 2U, 0U, 0U, 0U, 0U, 2U, 1U, 0U, 0U, 0U, 2U, 2U, 2U, 2U, 1U, 2U, 2U, 0U, 2U, 0U, 1U, 0U, 1U,
-    1U, 1U, 1U, 1U, 2U, 0U, 0U, 2U, 2U, 2U, 0U, 2U, 2U, 1U, 1U, 0U, 2U, 2U, 0U, 1U, 1U, 0U, 1U, 1U,
-    2U, 1U, 0U, 1U, 2U, 1U, 0U, 0U, 2U, 2U, 1U, 0U, 0U, 0U, 1U, 2U, 1U, 2U, 0U, 1U, 1U, 0U, 2U, 0U,
-    1U, 2U, 0U, 0U, 1U, 2U, 1U, 1U, 0U, 0U, 0U, 1U, 0U, 0U, 0U, 0U, 1U, 2U, 0U, 2U, 2U, 1U, 1U, 1U,
-    0U, 0U, 1U, 1U, 2U, 1U, 1U, 1U, 2U, 1U, 0U, 1U, 0U, 0U, 1U, 1U, 0U, 2U, 1U, 1U, 0U, 2U, 1U, 2U,
-    0U, 0U, 0U, 2U, 1U, 2U, 2U, 1U, 0U, 0U, 2U, 0U, 2U, 1U, 0U, 2U, 2U, 0U, 1U, 0U, 0U, 1U, 0U, 2U,
-    0U, 2U, 2U, 1U, 0U, 2U, 2U, 2U, 2U, 2U, 0U, 2U, 1U, 2U, 0U, 1U, 2U, 2U, 1U, 0U, 2U, 0U, 0U, 0U,
-    2U, 1U, 1U, 1U, 0U, 1U, 2U, 1U, 2U, 2U, 1U, 1U, 1U, 0U, 2U, 2U, 1U, 1U, 2U, 2U, 1U, 2U, 1U, 0U,
-    1U, 0U, 2U, 1U, 0U, 0U, 0U, 1U, 0U, 1U, 1U, 1U, 2U, 0U, 0U, 2U, 1U, 1U, 2U, 0U, 0U, 2U, 2U, 0U,
-    0U, 0U, 1U, 0U, 2U, 2U, 0U, 2U, 1U, 1U, 2U, 1U, 1U, 1U, 2U, 2U, 0U, 1U, 0U, 2U, 0U, 1U, 0U, 2U,
-    1U, 1U, 2U, 1U, 1U, 2U, 1U, 0U, 2U, 1U, 2U, 1U, 0U, 1U, 0U, 0U, 1U, 2U, 2U, 0U, 2U, 1U, 0U, 2U,
-    0U, 1U, 1U, 0U, 2U, 0U, 0U, 0U, 0U, 2U, 1U, 2U, 0U, 2U, 0U, 2U, 0U, 1U, 1U, 0U, 0U, 2U, 2U, 2U,
-    2U, 1U, 0U, 0U, 2U, 0U, 2U, 2U, 2U, 0U, 2U, 2U, 1U, 0U, 2U, 1U, 1U, 0U, 1U, 1U, 2U, 1U, 1U, 2U,
-    1U, 2U, 1U, 2U, 1U, 1U, 1U, 2U, 1U, 1U, 0U, 1U, 1U, 1U, 0U, 0U, 0U, 1U, 0U, 1U, 0U, 1U, 0U, 1U,
-    0U, 0U, 0U, 0U, 1U, 1U, 0U, 1U, 1U, 0U, 1U, 1U, 1U, 1U, 0U, 0U, 0U, 0U, 1U, 0U, 0U, 1U, 1U, 0U,
-    1U, 1U, 1U, 1U, 0U, 1U, 1U, 0U, 1U, 1U, 1U, 1U, 1U, 0U, 0U, 1U, 0U, 1U, 1U, 1U, 0U, 0U, 0U, 1U,
-    0U, 1U, 0U, 0U, 1U, 0U, 0U, 1U, 1U, 1U, 0U, 0U, 0U, 0U, 1U, 1U, 1U, 0U, 1U, 0U, 1U, 1U, 1U, 0U,
-    1U, 1U, 1U, 1U, 0U, 1U, 0U, 0U, 0U, 0U, 0U, 0U,
-};
+/* Returns the whole output of the LittleFS campaign of `config` as a NUL-terminated string that the
+ * caller frees. */
+static char *campaign_output(const struct scan_config *config)
+{
+    struct scan_summary summary = {0};
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_run_campaign(littlefs_scan_target(), config, stream, &summary));
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_END));
+    const long size = ftell(stream);
+    TEST_ASSERT_TRUE(size > 0L);
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
+    char *text = malloc((size_t)size + 1U);
+    TEST_ASSERT_NOT_NULL(text);
+    TEST_ASSERT_EQUAL_UINT((size_t)size, fread(text, 1U, (size_t)size, stream));
+    text[size] = '\0';
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+    return text;
+}
 
-/* The weak-sector record of the LittleFS scan for seed 0x20261018 in 16x4096-prog1 holds this many
- * choices, all 1. */
-#define RECORDED_WEAK_SECTOR_CHOICE_COUNT 525025U
+/* Finds the record of `text` that contains `marker`, which ends where the record's choice sequence
+ * starts. Returns that sequence in an array that the caller frees, and stores its length and the
+ * record's cut index. */
+static uint32_t *record_choices(const char *text, const char *marker, size_t *count_out,
+                                uint64_t *index_out)
+{
+    static const char index_field[] = "\"cut_operation_index\":";
+    const char *found = strstr(text, marker);
+    TEST_ASSERT_NOT_NULL(found);
+    const char *line = found;
+    while (line > text && line[-1] != '\n') {
+        --line;
+    }
+    const char *index_text = strstr(line, index_field);
+    TEST_ASSERT_TRUE(index_text != NULL && index_text <= found);
+    *index_out = strtoull(index_text + sizeof(index_field) - 1U, NULL, 10);
+    const char *cursor = found + strlen(marker);
+    size_t capacity = 0U;
+    for (const char *scan = cursor; *scan != ']'; ++scan) {
+        capacity += *scan == ',' ? 1U : 0U;
+    }
+    uint32_t *choices = malloc((capacity + 1U) * sizeof(*choices));
+    TEST_ASSERT_NOT_NULL(choices);
+    size_t count = 0U;
+    while (*cursor != ']') {
+        char *end = NULL;
+        const unsigned long value = strtoul(cursor, &end, 10);
+        TEST_ASSERT_TRUE(end != cursor && value <= UINT32_MAX && count <= capacity);
+        choices[count] = (uint32_t)value;
+        ++count;
+        cursor = *end == ',' ? end + 1 : end;
+    }
+    *count_out = count;
+    return choices;
+}
 
 void setUp(void)
 {
@@ -177,43 +138,51 @@ static void test_replay_refuses_invalid_arguments(void)
                                            SCAN_FAULT_CLEAN_CUT, 30U, NULL, 1U, &result));
 }
 
-/* The torn-erase record at cut 105 replays to its recorded outcome: the recovered state matches a
- * complete update. */
+/* The torn-erase record at cut 105 of the LittleFS scan in 8x256-prog16 replays to its recorded
+ * outcome: the recovered state matches a complete update, and the two mounts and the write probe
+ * pass. */
 static void test_replayed_torn_erase_reproduces_the_recorded_outcome(void)
 {
+    char *output = campaign_output(&erase_config);
+    size_t choice_count = 0U;
+    uint64_t cut_index = 0U;
+    uint32_t *choices = record_choices(
+        output, "\"cut_operation_index\":105,\"fault_model\":\"torn_erase\",\"choice_sequence\":[",
+        &choice_count, &cut_index);
     struct scan_replay_result result = {0};
-
-    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
-                          scan_replay_case(littlefs_scan_target(), &erase_config,
-                                           SCAN_FAULT_TORN_ERASE, 105U, recorded_torn_erase_choices,
-                                           sizeof(recorded_torn_erase_choices) /
-                                               sizeof(recorded_torn_erase_choices[0]),
-                                           &result));
+    const enum scan_status status =
+        scan_replay_case(littlefs_scan_target(), &erase_config, SCAN_FAULT_TORN_ERASE, cut_index,
+                         choices, choice_count, &result);
+    free(choices);
+    free(output);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
     TEST_ASSERT_TRUE(result.cut_triggered);
     TEST_ASSERT_NULL(result.violation_rule);
     TEST_ASSERT_EQUAL_STRING("recovered state matches a complete update state", result.details);
     TEST_ASSERT_FALSE(result.choices_exhausted);
 }
 
-/* The weak-sector record's update starts at operation 49 and commits. The case has no cut, and it
- * replays only at the index where its update starts. */
+/* The weak-sector record of the same scan starts its update at operation 42 and commits. The case
+ * has no cut, and it replays only at the index where its update starts. */
 static void test_replayed_weak_sector_case_reproduces_the_recorded_outcome(void)
 {
-    uint32_t *choices = malloc(RECORDED_WEAK_SECTOR_CHOICE_COUNT * sizeof(*choices));
+    char *output = campaign_output(&erase_config);
+    size_t choice_count = 0U;
+    uint64_t write_index = 0U;
+    uint32_t *choices =
+        record_choices(output, "\"fault_model\":\"weak_sector\",\"choice_sequence\":[",
+                       &choice_count, &write_index);
     struct scan_replay_result result = {0};
-
-    TEST_ASSERT_NOT_NULL(choices);
-    for (size_t index = 0U; index < RECORDED_WEAK_SECTOR_CHOICE_COUNT; ++index) {
-        choices[index] = 1U;
-    }
     const enum scan_status status =
-        scan_replay_case(littlefs_scan_target(), &replay_config, SCAN_FAULT_WEAK_SECTOR, 49U,
-                         choices, RECORDED_WEAK_SECTOR_CHOICE_COUNT, &result);
+        scan_replay_case(littlefs_scan_target(), &erase_config, SCAN_FAULT_WEAK_SECTOR, 42U,
+                         choices, choice_count, &result);
     struct scan_replay_result other_index_result = {0};
     const enum scan_status other_index_status =
-        scan_replay_case(littlefs_scan_target(), &replay_config, SCAN_FAULT_WEAK_SECTOR, 50U,
-                         choices, RECORDED_WEAK_SECTOR_CHOICE_COUNT, &other_index_result);
+        scan_replay_case(littlefs_scan_target(), &erase_config, SCAN_FAULT_WEAK_SECTOR, 43U,
+                         choices, choice_count, &other_index_result);
     free(choices);
+    free(output);
+    TEST_ASSERT_EQUAL_UINT64(42U, write_index);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT, other_index_status);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
     TEST_ASSERT_FALSE(result.cut_triggered);
