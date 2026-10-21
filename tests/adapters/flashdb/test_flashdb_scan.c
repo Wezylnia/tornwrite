@@ -58,9 +58,9 @@ static void test_scan_target_supports_only_the_flash_layout(void)
     TEST_ASSERT_FALSE(target->supports_geometry(&word_program));
 }
 
-/* The campaign for seed 0x20261018 has exactly one violation: the candidate recorded in
+/* The campaign for seed 0x20261018 has exactly one violation: the recovery loss recorded in
  * tests/regressions/flashdb. Any other violation, including a harness-level one, fails the test. */
-static void test_campaign_reports_only_the_known_candidate_violation(void)
+static void test_campaign_reports_only_the_recorded_recovery_loss(void)
 {
     const struct scan_config config = {
         .flash_geometry = {.sector_size_bytes = 4096U,
@@ -74,11 +74,11 @@ static void test_campaign_reports_only_the_known_candidate_violation(void)
     TEST_ASSERT_NOT_NULL(output);
     const enum scan_status status =
         scan_run_campaign(flashdb_scan_target(), &config, output, &summary);
-    const bool candidate = stream_contains(output, "\"violation_rule\":\"cut_partial_value\"");
+    const bool recovery_loss = stream_contains(output, "\"violation_rule\":\"cut_partial_value\"");
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
-    TEST_ASSERT_TRUE(candidate);
+    TEST_ASSERT_TRUE(recovery_loss);
 }
 
 int main(void)
@@ -86,6 +86,6 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_scan_target_is_named_flashdb);
     RUN_TEST(test_scan_target_supports_only_the_flash_layout);
-    RUN_TEST(test_campaign_reports_only_the_known_candidate_violation);
+    RUN_TEST(test_campaign_reports_only_the_recorded_recovery_loss);
     return UNITY_END();
 }

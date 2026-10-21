@@ -56,30 +56,41 @@ not an adapter read.
 supports only the layout above. The campaign for the common geometry is run with
 `build/gcc/tools/run_scan flashdb 16x4096-prog1 <output.jsonl> <seed>`.
 
-## Known candidate
+## Recovery decisions on separate status reads
 
 With the seeds `0x20261018` and `0x20261020`, one torn program during an update of an existing key
 leaves a recovered store that matches neither complete state (`cut_partial_value`). The update was
 never acknowledged. The recorded choice sequences replay to that outcome with `replay_scan`, and
-`tests/regressions/flashdb/test_flashdb_recorded_cuts.c` pins them. In both records one choice is
-unstable; replacing it with 0 or 1 changes the outcome or runs the replay out of choices.
+`tests/regressions/flashdb/test_flashdb_recorded_cuts.c` pins them.
 
-The mechanism is in the recovery reads. The cut draws its choices, then the recovery mount reads the
-status bits of the records, and each read of an unstable bit draws a fresh value. For the cut image
-of seed `0x20261018`, the first three mount draws decide the outcome: `0,0,0` and `1,1,1` keep the
-old value, and `0,1,1` hides the key. The draws of a later `get` did not change the outcome in the
-cases tried. `tests/regressions/flashdb/test_flashdb_recovery_draws.c` pins these outcomes, with
-draw lists that the reads never exhaust. A missing key observed through `reopen` is one of these
-outcomes, not a different path: `reopen` and the cold restart perform the same device operations.
-The decision is made during the mount; the functions on that path that read the statuses are
-`_fdb_kv_load` and `read_kv` in `third_party/flashdb/src/fdb_kvdb.c`. The exact decision point is
-not located.
+The library's update marks the old record as pre-deleted, writes the new record, then completes the
+deletion (`set_kv`). In both cases the cut stops a one-bit status program, so one status bit is
+unstable and each read of it draws a fresh value. The recovery mount reads that status byte several
+times and takes its decisions on different reads:
 
-The library's update path first marks the old record as pre-deleted, then writes the new record,
-then completes the deletion (`set_kv` in `third_party/flashdb/src/fdb_kvdb.c`). The fault model
-allows an unstable value in the interrupted program, and the sources cited in `docs/fault-model.md`
-describe such bits. The root cause in the library is not located to a function, so the outcome is a
-candidate and not a confirmed library defect.
+- Seed `0x20261018`: the cut stops the old record's PRE_DELETE program (`0x3F` to `0x1F`).
+  `check_and_recovery_kv_cb`, called by `_fdb_kv_load`, reads PRE_DELETE and calls `move_kv`.
+  `move_kv` looks for a completed copy of the key with `find_kv_no_cache`, which reads the same
+  record again. When that read sees WRITE, the old record counts as its own completed copy, `move_kv`
+  skips the copy, and `del_kv` marks the record deleted. The key is gone.
+- Seed `0x20261020`: the cut stops the new record's WRITE program (`0x7F` to `0x3F`) after the old
+  record reached PRE_DELETE. During the recovery of the old record, `find_kv_no_cache` reads the new
+  record as WRITE, and `move_kv` deletes the old record. The iteration of `_fdb_kv_load` then reads
+  the new record as PRE_WRITE, and `check_and_recovery_kv_cb` marks it as a header error. Both
+  records are gone.
+
+The functions are in `third_party/flashdb/src/fdb_kvdb.c`. When the unstable bit keeps one value for
+the whole recovery, as in a model without per-read instability, both cases recover a complete state.
+`tests/regressions/flashdb/test_flashdb_recovery_status_reads.c` records the mount's reads of the
+unstable byte and its programs, changes one draw at a time to show which reads decide, and replays
+both cases with the bit fixed to 0 and to 1. `tests/regressions/flashdb/test_flashdb_recovery_draws.c`
+pins the outcomes of the first case for whole draw lists. A missing key observed through `reopen` is
+one of these outcomes, not a different path: `reopen` and the cold restart perform the same device
+operations.
+
+Under the fault model's unstable-read rule, the loss follows from the library's recovery code. The
+rule rests on the vendor sources in `docs/fault-model.md`, which describe unstable areas after an
+interrupted program; they do not measure how often a NOR bit changes between reads.
 
 A separate finding is latent. `read_kv` in `third_party/flashdb/src/fdb_kvdb.c` ignores the result
 of its header read and then decodes the status table from that header. When the read fails, the
@@ -95,8 +106,11 @@ is a candidate for the library's read-error handling and is not classified.
   geometry and key limits, the single-adapter rule, and 10,000 seeded operations compared with the
   reference model after every step.
 - `tests/adapters/flashdb/test_flashdb_scan.c`: the target name and layout, and the campaign for the
-  seed 0x20261018, which must report only the candidate.
+  seed 0x20261018, which must report only the recorded recovery loss.
 - `tests/regressions/flashdb/test_flashdb_recorded_cuts.c`: the two recorded torn-program sequences,
   replayed with `scan_replay_case`, with the rule and details of the recorded outcome.
 - `tests/regressions/flashdb/test_flashdb_recovery_draws.c`: the cut image of seed `0x20261018` read
   with different recovery draws; the old value, and a missing key.
+- `tests/regressions/flashdb/test_flashdb_recovery_status_reads.c`: the status bytes that the two
+  recorded cuts leave unstable, the mount's reads of them and its programs, the reads that decide the
+  outcome, and the complete state recovered when the bit keeps one value.
