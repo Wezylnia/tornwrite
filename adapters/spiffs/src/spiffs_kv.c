@@ -9,8 +9,6 @@
 
 #include "spiffs_kv_internal.h"
 
-enum { SPIFFS_KV_INSPECT_CHUNK_BYTES = 64 };
-
 /* The library passes the file system it operates on to every flash callback. The adapter is stored
  * as that file system's user data, so each callback reaches the flash of its own adapter only. */
 static struct spiffs_kv *spiffs_kv_from_file_system(const spiffs *file_system)
@@ -207,9 +205,24 @@ static uint32_t spiffs_kv_load_u32(const uint8_t *bytes)
            ((uint32_t)bytes[3] << 24U);
 }
 
-/* Reads a slot file in pieces and checks its length and CRC32C. A slot that cannot be read in full
- * is invalid rather than an error, because the other slot may still hold the value. */
-static struct spiffs_kv_slot spiffs_kv_inspect_slot(struct spiffs_kv *adapter, const char *path)
+/* Reports whether the record_bytes bytes of a record hold a value whose length matches the file and
+ * whose CRC32C matches its trailer. */
+static bool spiffs_kv_record_is_valid(const uint8_t *record, size_t record_bytes)
+{
+    const size_t value_length = spiffs_kv_load_u16(&record[SPIFFS_KV_RECORD_LENGTH_OFFSET]);
+    const size_t body_bytes = record_bytes - SPIFFS_KV_RECORD_TRAILER_BYTES;
+    return value_length > 0U && body_bytes == SPIFFS_KV_RECORD_HEADER_BYTES + value_length &&
+           spiffs_kv_crc32c_finish(
+               spiffs_kv_crc32c_update(SPIFFS_KV_CRC32C_INITIAL, record, body_bytes)) ==
+               spiffs_kv_load_u32(&record[body_bytes]);
+}
+
+/* Reads a slot file once into record, which holds SPIFFS_KV_RECORD_MAX_BYTES, and checks its length
+ * and CRC32C. The value of a valid slot is used from record and never read from flash again. A
+ * slot that cannot be read in full is invalid rather than an error, because the other slot may
+ * still hold the value. */
+static struct spiffs_kv_slot spiffs_kv_inspect_slot(struct spiffs_kv *adapter, const char *path,
+                                                    uint8_t *record)
 {
     struct spiffs_kv_slot slot = {SPIFFS_KV_SLOT_INVALID, 0U, 0U};
     spiffs_stat status;
@@ -218,44 +231,22 @@ static struct spiffs_kv_slot spiffs_kv_inspect_slot(struct spiffs_kv *adapter, c
         slot.state = SPIFFS_KV_SLOT_MISSING;
         return slot;
     }
-    const uint32_t record_overhead =
-        (uint32_t)SPIFFS_KV_RECORD_HEADER_BYTES + (uint32_t)SPIFFS_KV_RECORD_TRAILER_BYTES;
-    if (stat_status != SPIFFS_OK || status.size < record_overhead) {
+    if (stat_status != SPIFFS_OK ||
+        status.size < SPIFFS_KV_RECORD_HEADER_BYTES + SPIFFS_KV_RECORD_TRAILER_BYTES ||
+        status.size > SPIFFS_KV_RECORD_MAX_BYTES) {
         return slot;
     }
     const spiffs_file file = SPIFFS_open(&adapter->filesystem, path, SPIFFS_RDONLY, 0U);
     if (file < 0) {
         return slot;
     }
-    uint8_t header[SPIFFS_KV_RECORD_HEADER_BYTES];
-    bool readable = SPIFFS_read(&adapter->filesystem, file, header, (s32_t)sizeof(header)) ==
-                    (s32_t)sizeof(header);
-    const uint16_t value_length = spiffs_kv_load_u16(&header[4U]);
-    readable =
-        readable && value_length > 0U && status.size == (uint32_t)value_length + record_overhead;
-    uint32_t running = SPIFFS_KV_CRC32C_INITIAL;
-    if (readable) {
-        running = spiffs_kv_crc32c_update(running, header, sizeof(header));
-    }
-    uint8_t chunk[SPIFFS_KV_INSPECT_CHUNK_BYTES];
-    uint32_t remaining = value_length;
-    while (readable && remaining > 0U) {
-        const uint32_t count =
-            remaining < (uint32_t)sizeof(chunk) ? remaining : (uint32_t)sizeof(chunk);
-        readable = SPIFFS_read(&adapter->filesystem, file, chunk, (s32_t)count) == (s32_t)count;
-        if (readable) {
-            running = spiffs_kv_crc32c_update(running, chunk, count);
-        }
-        remaining -= count;
-    }
-    uint8_t trailer[SPIFFS_KV_RECORD_TRAILER_BYTES];
-    readable = readable && SPIFFS_read(&adapter->filesystem, file, trailer,
-                                       (s32_t)sizeof(trailer)) == (s32_t)sizeof(trailer);
+    const bool readable =
+        SPIFFS_read(&adapter->filesystem, file, record, (s32_t)status.size) == (s32_t)status.size;
     const bool closed = SPIFFS_close(&adapter->filesystem, file) == SPIFFS_OK;
-    if (readable && closed && spiffs_kv_crc32c_finish(running) == spiffs_kv_load_u32(trailer)) {
+    if (readable && closed && spiffs_kv_record_is_valid(record, status.size)) {
         slot.state = SPIFFS_KV_SLOT_VALID;
-        slot.generation = spiffs_kv_load_u32(header);
-        slot.value_length = value_length;
+        slot.generation = spiffs_kv_load_u32(record);
+        slot.value_length = spiffs_kv_load_u16(&record[SPIFFS_KV_RECORD_LENGTH_OFFSET]);
     }
     return slot;
 }
@@ -274,50 +265,29 @@ static char spiffs_kv_current_slot(const struct spiffs_kv_slot *slot_a,
 }
 
 /* Writes one slot file in a single write: generation, value length, value, and the CRC32C of the
- * bytes before it. A cut leaves a prefix that fails the CRC, so the slot is then invalid. */
+ * bytes before it. A cut leaves a prefix that fails the CRC, so the slot is then invalid. The value
+ * holds at most SPIFFS_KV_MAX_VALUE_BYTES. */
 static enum kv_status spiffs_kv_write_record(struct spiffs_kv *adapter, const char *path,
                                              uint32_t generation, const uint8_t *value,
                                              uint16_t value_length)
 {
     const size_t body_bytes = (size_t)SPIFFS_KV_RECORD_HEADER_BYTES + value_length;
     const size_t record_bytes = body_bytes + SPIFFS_KV_RECORD_TRAILER_BYTES;
-    uint8_t *record = malloc(record_bytes);
-    if (record == NULL) {
-        return KV_STATUS_NO_MEMORY;
-    }
+    uint8_t *record = adapter->write_record;
     spiffs_kv_store_u32(record, generation);
-    spiffs_kv_store_u16(&record[4U], value_length);
+    spiffs_kv_store_u16(&record[SPIFFS_KV_RECORD_LENGTH_OFFSET], value_length);
     memcpy(&record[SPIFFS_KV_RECORD_HEADER_BYTES], value, value_length);
     spiffs_kv_store_u32(&record[body_bytes], spiffs_kv_crc32c_finish(spiffs_kv_crc32c_update(
                                                  SPIFFS_KV_CRC32C_INITIAL, record, body_bytes)));
     const spiffs_file file =
         SPIFFS_open(&adapter->filesystem, path, SPIFFS_CREAT | SPIFFS_TRUNC | SPIFFS_WRONLY, 0U);
     if (file < 0) {
-        free(record);
         return KV_STATUS_IO_ERROR;
     }
     const s32_t written = SPIFFS_write(&adapter->filesystem, file, record, (s32_t)record_bytes);
     const s32_t closed = SPIFFS_close(&adapter->filesystem, file);
-    free(record);
     return written == (s32_t)record_bytes && closed == SPIFFS_OK ? KV_STATUS_OK
                                                                  : KV_STATUS_IO_ERROR;
-}
-
-/* Copies the value of a valid slot. The header and trailer are checked by spiffs_kv_inspect_slot.
- */
-static enum kv_status spiffs_kv_read_value(struct spiffs_kv *adapter, const char *path,
-                                           uint8_t *value, uint16_t value_length)
-{
-    const spiffs_file file = SPIFFS_open(&adapter->filesystem, path, SPIFFS_RDONLY, 0U);
-    if (file < 0) {
-        return KV_STATUS_IO_ERROR;
-    }
-    const s32_t seeked = SPIFFS_lseek(&adapter->filesystem, file,
-                                      (s32_t)SPIFFS_KV_RECORD_HEADER_BYTES, SPIFFS_SEEK_SET);
-    const s32_t read = SPIFFS_read(&adapter->filesystem, file, value, (s32_t)value_length);
-    const s32_t closed = SPIFFS_close(&adapter->filesystem, file);
-    return seeked >= 0 && read == (s32_t)value_length && closed == SPIFFS_OK ? KV_STATUS_OK
-                                                                             : KV_STATUS_IO_ERROR;
 }
 
 /* Removes a slot file. A missing file, or one that was never found, is already removed. */
@@ -346,8 +316,10 @@ static enum kv_status spiffs_kv_put(void *context, const uint8_t *key, size_t ke
         value_length_bytes == 0U || value_length_bytes > SPIFFS_KV_MAX_VALUE_BYTES) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
-    const struct spiffs_kv_slot slot_a = spiffs_kv_inspect_slot(adapter, path_a);
-    const struct spiffs_kv_slot slot_b = spiffs_kv_inspect_slot(adapter, path_b);
+    const struct spiffs_kv_slot slot_a =
+        spiffs_kv_inspect_slot(adapter, path_a, adapter->slot_records[SPIFFS_KV_SLOT_A]);
+    const struct spiffs_kv_slot slot_b =
+        spiffs_kv_inspect_slot(adapter, path_b, adapter->slot_records[SPIFFS_KV_SLOT_B]);
     const char current = spiffs_kv_current_slot(&slot_a, &slot_b);
     uint32_t generation = 1U;
     char target = 'a';
@@ -375,8 +347,10 @@ static enum kv_status spiffs_kv_get(void *context, const uint8_t *key, size_t ke
         !spiffs_kv_slot_path(key, key_length_bytes, 'b', path_b) || value_length_out == NULL) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
-    const struct spiffs_kv_slot slot_a = spiffs_kv_inspect_slot(adapter, path_a);
-    const struct spiffs_kv_slot slot_b = spiffs_kv_inspect_slot(adapter, path_b);
+    const struct spiffs_kv_slot slot_a =
+        spiffs_kv_inspect_slot(adapter, path_a, adapter->slot_records[SPIFFS_KV_SLOT_A]);
+    const struct spiffs_kv_slot slot_b =
+        spiffs_kv_inspect_slot(adapter, path_b, adapter->slot_records[SPIFFS_KV_SLOT_B]);
     const char current = spiffs_kv_current_slot(&slot_a, &slot_b);
     if (current == '\0') {
         return KV_STATUS_NOT_FOUND;
@@ -385,11 +359,9 @@ static enum kv_status spiffs_kv_get(void *context, const uint8_t *key, size_t ke
     if (current_slot->value_length > value_capacity_bytes) {
         return KV_STATUS_BUFFER_TOO_SMALL;
     }
-    const enum kv_status read_status = spiffs_kv_read_value(
-        adapter, current == 'a' ? path_a : path_b, value, current_slot->value_length);
-    if (read_status != KV_STATUS_OK) {
-        return read_status;
-    }
+    const uint8_t *record =
+        adapter->slot_records[current == 'a' ? SPIFFS_KV_SLOT_A : SPIFFS_KV_SLOT_B];
+    memcpy(value, &record[SPIFFS_KV_RECORD_HEADER_BYTES], current_slot->value_length);
     *value_length_out = current_slot->value_length;
     return KV_STATUS_OK;
 }
@@ -406,8 +378,10 @@ static enum kv_status spiffs_kv_remove(void *context, const uint8_t *key, size_t
         !spiffs_kv_slot_path(key, key_length_bytes, 'b', path_b)) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
-    const struct spiffs_kv_slot slot_a = spiffs_kv_inspect_slot(adapter, path_a);
-    const struct spiffs_kv_slot slot_b = spiffs_kv_inspect_slot(adapter, path_b);
+    const struct spiffs_kv_slot slot_a =
+        spiffs_kv_inspect_slot(adapter, path_a, adapter->slot_records[SPIFFS_KV_SLOT_A]);
+    const struct spiffs_kv_slot slot_b =
+        spiffs_kv_inspect_slot(adapter, path_b, adapter->slot_records[SPIFFS_KV_SLOT_B]);
     const char current = spiffs_kv_current_slot(&slot_a, &slot_b);
     if (current == '\0') {
         if (spiffs_kv_delete_slot(adapter, path_a, slot_a.state) != KV_STATUS_OK ||

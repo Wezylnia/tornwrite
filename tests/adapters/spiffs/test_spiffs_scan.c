@@ -64,8 +64,10 @@ static void test_scan_target_supports_only_the_flash_layout(void)
 }
 
 /* Pins the campaign result for seed 0x20261018: every cut leaves the old value or the new one, so
- * no rule is violated. The record count follows the number of flash operations in a put, so a
- * change in the adapter's put or in the flash model updates it on purpose. */
+ * no rule is violated. The update makes 73 flash operations, which give 146 clean cuts; with 6 torn
+ * programs, one weak-sector case and one nested recovery case that makes 154 records. The count
+ * follows the number of flash operations in a put, so a change in the adapter's put or in the
+ * flash model updates it on purpose. */
 static void test_campaign_finds_no_violations_for_the_seed(void)
 {
     const struct scan_config config = {
@@ -86,7 +88,7 @@ static void test_campaign_finds_no_violations_for_the_seed(void)
         count_occurrences(output, "\"violation_rule\":\"oracle_execution_failed\"");
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
-    TEST_ASSERT_EQUAL_UINT64(166U, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(154U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
     TEST_ASSERT_EQUAL_UINT(0U, partial_value);
     TEST_ASSERT_EQUAL_UINT(0U, execution_failed);

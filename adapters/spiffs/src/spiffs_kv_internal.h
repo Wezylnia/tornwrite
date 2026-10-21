@@ -17,8 +17,16 @@ enum {
     /* A slot record is generation (4 bytes), value length (2 bytes), value, and CRC32C (4 bytes).
      */
     SPIFFS_KV_RECORD_HEADER_BYTES = 6,
+    SPIFFS_KV_RECORD_LENGTH_OFFSET = 4,
     SPIFFS_KV_RECORD_TRAILER_BYTES = 4,
-    SPIFFS_KV_MAX_VALUE_BYTES = 65535,
+    /* The longest value of a slot, so that every record fits a fixed buffer of the adapter. */
+    SPIFFS_KV_MAX_VALUE_BYTES = 256,
+    SPIFFS_KV_RECORD_MAX_BYTES =
+        SPIFFS_KV_RECORD_HEADER_BYTES + SPIFFS_KV_MAX_VALUE_BYTES + SPIFFS_KV_RECORD_TRAILER_BYTES,
+    /* The two slots of a key, a and b, index the slot buffers. */
+    SPIFFS_KV_SLOT_A = 0,
+    SPIFFS_KV_SLOT_B = 1,
+    SPIFFS_KV_SLOT_COUNT = 2,
     /* "/", two hexadecimal digits per key byte, ".", the slot letter, and the terminating NUL. */
     SPIFFS_KV_PATH_CAPACITY = 1 + (2 * SPIFFS_KV_MAX_KEY_BYTES) + 2 + 1
 };
@@ -30,6 +38,10 @@ struct spiffs_kv {
     u8_t work[2 * SPIFFS_KV_PAGE_SIZE_BYTES];
     u8_t fd_space[SPIFFS_KV_OPEN_FILE_LIMIT * sizeof(spiffs_fd)];
     bool mounted;
+    /* Each slot of a key is read once into its own buffer, and get copies the value it checked. */
+    uint8_t slot_records[SPIFFS_KV_SLOT_COUNT][SPIFFS_KV_RECORD_MAX_BYTES];
+    /* The record that put writes. */
+    uint8_t write_record[SPIFFS_KV_RECORD_MAX_BYTES];
 };
 
 /* Writes the file name of one slot of `key`: "/" and the key as lowercase hexadecimal, then "."

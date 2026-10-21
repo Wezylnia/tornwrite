@@ -356,6 +356,76 @@ static void test_first_put_writes_the_record_to_slot_a(void)
                           SPIFFS_stat(&test_adapter->filesystem, path, &status));
 }
 
+/* Returns the address of the first copy of pattern on the test device. */
+static size_t find_on_device(const uint8_t *pattern, size_t length_bytes)
+{
+    static uint8_t flash[16U * 4096U];
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(test_device, 0U, flash, sizeof(flash)));
+    for (size_t address = 0U; address + length_bytes <= sizeof(flash); ++address) {
+        if (memcmp(&flash[address], pattern, length_bytes) == 0) {
+            return address;
+        }
+    }
+    TEST_FAIL_MESSAGE("pattern not on the device");
+    return 0U;
+}
+
+/* get returns the bytes that its CRC32C check read. The first value byte, 0x00, is made unstable:
+ * its sector gets a torn erase that keeps every bit except the eight of that byte, which become
+ * unstable. The first read of the byte sees 0x00, so the CRC32C matches; a second read sees 0xFF.
+ * A get that read the value from flash again after the check would return 0xFF. */
+static void test_get_returns_the_bytes_that_its_crc_check_read(void)
+{
+    static const uint8_t key[] = {0x16U};
+    static const uint8_t value[] = {0x00U, 0x5AU, 0x5AU, 0x5AU};
+    static const uint8_t record_start[] = {0x01U, 0x00U, 0x00U, 0x00U, 0x04U,
+                                           0x00U, 0x00U, 0x5AU, 0x5AU, 0x5AU};
+    static const uint32_t read_values[16] = {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U,
+                                             1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U};
+    static uint32_t erase_values[4096U * 8U];
+    struct choice_driver *erase_choices = NULL;
+    struct choice_driver *read_choices = NULL;
+    struct fsim_stats stats = {0U, 0U};
+    uint8_t output[sizeof(value)] = {0U};
+    size_t output_length = 0U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    const size_t value_address =
+        find_on_device(record_start, sizeof(record_start)) + SPIFFS_KV_RECORD_HEADER_BYTES;
+
+    for (size_t index = 0U; index < 4096U * 8U; ++index) {
+        erase_values[index] = 1U;
+    }
+    for (size_t bit = 0U; bit < 8U; ++bit) {
+        erase_values[((value_address % 4096U) * 8U) + bit] = 2U;
+    }
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_replay(erase_values, 4096U * 8U, &erase_choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_arm_torn_erase(test_device, stats.operation_count + 1U,
+                                                     value_address / 4096U, erase_choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_POWER_CUT,
+                          fsim_erase_sector(test_device, value_address / 4096U));
+    choice_driver_destroy(erase_choices);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(test_device));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(read_values, 16U, &read_choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(test_device, read_choices));
+
+    const enum kv_status get_status =
+        store.get(store.context, key, sizeof(key), output, sizeof(output), &output_length);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(test_device, NULL));
+    choice_driver_destroy(read_choices);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, get_status);
+    TEST_ASSERT_EQUAL_UINT(sizeof(value), output_length);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(value, output, sizeof(value));
+}
+
 /* A newer slot whose CRC does not match is not a value. The older, valid slot is returned. */
 static void test_corrupt_newer_slot_falls_back_to_the_older_value(void)
 {
@@ -447,9 +517,9 @@ static void test_cut_during_replacement_leaves_the_old_or_the_new_value(void)
     }
 }
 
-/* The record length field holds 65535 bytes at most; a longer value is refused and nothing is
- * stored. */
-static void test_value_beyond_the_record_length_limit_is_rejected(void)
+/* A slot holds a value of at most SPIFFS_KV_MAX_VALUE_BYTES; a longer value is refused and nothing
+ * is stored. */
+static void test_value_beyond_the_slot_value_limit_is_rejected(void)
 {
     static const uint8_t key[] = {0x14U};
     static uint8_t value[SPIFFS_KV_MAX_VALUE_BYTES + 1U];
@@ -500,9 +570,10 @@ int main(void)
     RUN_TEST(test_key_longer_than_the_name_limit_is_rejected);
     RUN_TEST(test_empty_value_is_rejected_and_stores_no_key);
     RUN_TEST(test_first_put_writes_the_record_to_slot_a);
+    RUN_TEST(test_get_returns_the_bytes_that_its_crc_check_read);
     RUN_TEST(test_corrupt_newer_slot_falls_back_to_the_older_value);
     RUN_TEST(test_cut_during_replacement_leaves_the_old_or_the_new_value);
-    RUN_TEST(test_value_beyond_the_record_length_limit_is_rejected);
+    RUN_TEST(test_value_beyond_the_slot_value_limit_is_rejected);
     RUN_TEST(test_generation_limit_refuses_the_next_put);
     RUN_TEST(test_ten_thousand_seeded_operations_match_reference_after_each_step);
     return UNITY_END();

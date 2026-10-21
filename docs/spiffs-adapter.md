@@ -33,7 +33,7 @@ The only call that passes no file system is `SPIFFS_probe_fs`, which the adapter
 | `spiffs_kv_format` | Erases every sector, then creates an empty file system. |
 | `spiffs_kv_mount` | Mounts the file system already stored on the flash. An unformatted device returns `LIBRARY_ERROR`. |
 | `put` | Reads both slots, writes the new record to the slot that is not current, and closes the file. |
-| `get` | Returns the value of the current slot. `NOT_FOUND` for a key with no valid slot; `BUFFER_TOO_SMALL` without changing the output when the value does not fit. |
+| `get` | Returns the value of the current slot, copied from the bytes that its check read. `NOT_FOUND` for a key with no valid slot; `BUFFER_TOO_SMALL` without changing the output when the value does not fit. |
 | `remove` | Deletes the older slot, then the current one; `NOT_FOUND` when neither slot is valid. |
 | `sync` | Returns OK. Each file is closed after its write, so nothing is pending. |
 | `reopen` | Unmounts, reopens the flash if a power cut interrupted it, and mounts the file system again. |
@@ -47,10 +47,15 @@ limit. Empty keys are rejected.
 A slot file holds one record: the generation (4 bytes, little-endian), the value length (2 bytes,
 little-endian), the value, and a CRC32C (4 bytes, little-endian) over all the bytes before it. The
 CRC32C is the Castagnoli polynomial, reflected, with initial value and final XOR `0xFFFFFFFF`
-(`adapters/spiffs/src/crc32c.c`). A value length of zero or above 65535 is rejected.
+(`adapters/spiffs/src/crc32c.c`). A value length of zero or above 256 bytes
+(`SPIFFS_KV_MAX_VALUE_BYTES`) is rejected, so every record fits a fixed buffer of the adapter: `put`
+builds its record there, and nothing is allocated.
 
 A slot is valid when its file has the size the header announces, its CRC32C matches, and it can be
 read in full. The current slot is the valid slot with the higher generation; slot `a` wins a tie.
+Each slot file is read once, into its own buffer, and `get` copies the value from the buffer it
+checked. The value is never read from flash a second time, because an interrupted program can leave
+bits that read differently at each read.
 
 ## Replacement and power cuts
 
@@ -72,7 +77,7 @@ replacement and checks that the recovered store holds the old or the new value.
 only the layout above. The campaign for the common geometry is run with
 `build/gcc/tools/run_scan spiffs 16x4096-prog1 <output.jsonl> <seed>`.
 
-For the seed `0x20261018` the campaign records 166 cases and no violations.
+For the seed `0x20261018` the campaign records 154 cases and no violations.
 `tests/adapters/spiffs/test_spiffs_scan.c` pins these counts; a change to `put` or to the flash model
 changes the record count and must update that test on purpose.
 
