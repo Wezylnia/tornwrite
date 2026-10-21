@@ -39,7 +39,10 @@ oracle_compare_one(const struct kv_store *store, const struct ref_model *expecte
         }
         expected_status = store->get(store->context, key, key_length_bytes, observed_value,
                                      value_capacity_bytes, &observed_length);
-        if (expected_status == KV_STATUS_NOT_FOUND) {
+        /* The capacity is the model's largest value, so a stored value that does not fit differs
+         * from the expected one. */
+        if (expected_status == KV_STATUS_NOT_FOUND ||
+            expected_status == KV_STATUS_BUFFER_TOO_SMALL) {
             oracle_set_result(result, mismatch_rule, expected_status);
             return ORACLE_STATUS_VIOLATION;
         }
@@ -214,13 +217,12 @@ oracle_check_cut_atomicity(const struct kv_store *store, const struct ref_model 
         return status == ORACLE_STATUS_OK ? ORACLE_STATUS_INVALID_ARGUMENT : status;
     }
     status = oracle_compare_model(store, before, ORACLE_RULE_CUT_PARTIAL_VALUE, result_out);
-    if (status == ORACLE_STATUS_OK || status == ORACLE_STATUS_STORE_ERROR ||
-        status == ORACLE_STATUS_NO_MEMORY) {
+    if (status != ORACLE_STATUS_VIOLATION) {
         return status;
     }
     status = oracle_compare_model(store, after, ORACLE_RULE_CUT_PARTIAL_VALUE, result_out);
-    if (status == ORACLE_STATUS_VIOLATION) {
-        oracle_set_result(result_out, ORACLE_RULE_CUT_PARTIAL_VALUE, result_out->store_status);
+    if (status == ORACLE_STATUS_OK) {
+        oracle_set_result(result_out, ORACLE_RULE_NONE, KV_STATUS_OK);
     }
     return status;
 }
@@ -270,20 +272,18 @@ ORACLE_WARN_UNUSED_RESULT enum oracle_status oracle_check_writable_after_recover
         probe_value == NULL || probe_value_length_bytes == 0U || result_out == NULL) {
         return ORACLE_STATUS_INVALID_ARGUMENT;
     }
-    size_t ignored_length = 0U;
-    enum kv_status store_status =
-        store->get(store->context, probe_key, probe_key_length_bytes, NULL, 0U, &ignored_length);
-    if (store_status != KV_STATUS_NOT_FOUND) {
-        return store_status == KV_STATUS_OK || store_status == KV_STATUS_BUFFER_TOO_SMALL
-                   ? ORACLE_STATUS_INVALID_ARGUMENT
-                   : ORACLE_STATUS_STORE_ERROR;
+    const enum oracle_status absent_status =
+        oracle_check_never_written_absent(store, probe_key, probe_key_length_bytes, result_out);
+    if (absent_status != ORACLE_STATUS_OK) {
+        return absent_status;
     }
+    oracle_set_result(result_out, ORACLE_RULE_NONE, KV_STATUS_OK);
     uint8_t *observed = malloc(probe_value_length_bytes);
     if (observed == NULL) {
         return ORACLE_STATUS_NO_MEMORY;
     }
-    store_status = store->put(store->context, probe_key, probe_key_length_bytes, probe_value,
-                              probe_value_length_bytes);
+    enum kv_status store_status = store->put(store->context, probe_key, probe_key_length_bytes,
+                                             probe_value, probe_value_length_bytes);
     if (store_status != KV_STATUS_OK) {
         free(observed);
         oracle_set_result(result_out, ORACLE_RULE_RECOVERY_NOT_WRITABLE, store_status);
@@ -307,6 +307,14 @@ ORACLE_WARN_UNUSED_RESULT enum oracle_status oracle_check_writable_after_recover
     return ORACLE_STATUS_OK;
 }
 
+/* Reports whether a get finished its lookup: the key was found, was absent, or holds a value that
+ * does not fit the buffer. */
+static bool oracle_is_lookup_result(enum kv_status status)
+{
+    return status == KV_STATUS_OK || status == KV_STATUS_NOT_FOUND ||
+           status == KV_STATUS_BUFFER_TOO_SMALL;
+}
+
 static ORACLE_WARN_UNUSED_RESULT enum oracle_status
 oracle_compare_mount_key(const struct kv_store *first_mount, const struct kv_store *second_mount,
                          const uint8_t *key, size_t key_length, uint8_t *first_value,
@@ -319,10 +327,15 @@ oracle_compare_mount_key(const struct kv_store *first_mount, const struct kv_sto
         first_mount->context, key, key_length, first_value, value_capacity, &first_length);
     const enum kv_status second_status = second_mount->get(
         second_mount->context, key, key_length, second_value, value_capacity, &second_length);
-    const bool first_valid = first_status == KV_STATUS_OK || first_status == KV_STATUS_NOT_FOUND;
-    const bool second_valid = second_status == KV_STATUS_OK || second_status == KV_STATUS_NOT_FOUND;
+    const bool first_valid = oracle_is_lookup_result(first_status);
+    const bool second_valid = oracle_is_lookup_result(second_status);
     if (!first_valid || !second_valid) {
         oracle_set_result(result_out, ORACLE_RULE_NONE, first_valid ? second_status : first_status);
+        return ORACLE_STATUS_STORE_ERROR;
+    }
+    /* Two values that do not fit are not read, so they cannot be compared. */
+    if (first_status == KV_STATUS_BUFFER_TOO_SMALL && second_status == KV_STATUS_BUFFER_TOO_SMALL) {
+        oracle_set_result(result_out, ORACLE_RULE_NONE, KV_STATUS_BUFFER_TOO_SMALL);
         return ORACLE_STATUS_STORE_ERROR;
     }
     if (first_status != second_status || first_length != second_length ||

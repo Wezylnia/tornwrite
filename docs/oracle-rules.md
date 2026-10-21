@@ -5,12 +5,12 @@ whether the store violates a rule, returns an operational error, or satisfies th
 
 | Rule | Check |
 |---|---|
-| Confirmed write missing | Every key present in the expected model returns the exact expected value. |
+| Confirmed write missing | Every key present in the expected model returns the exact expected value; a stored value longer than the model's largest value is a mismatch. |
 | Ghost value | A tracked key absent from the expected model remains absent from the store. |
 | Cut partial value | After one interrupted update, the full store matches either the state before the update or the state after it. |
 | Deleted key resurrected | A deleted key remains absent after recovery. |
-| Recovery not writable | An absent probe key can be written with a value of at least one byte, read back, and removed after recovery. |
-| Mount divergence | Two mounts of the same flash image return the same values for the tracked key universe. |
+| Recovery not writable | A probe key that the workload never wrote is absent after recovery (otherwise a ghost value), and can be written with a value of at least one byte, read back, and removed. |
+| Mount divergence | Two mounts of the same flash image return the same values for the tracked key universe. A value too long for the universe differs from one that fits; two such values cannot be compared and are a store error. |
 
 The reference model owns key and value bytes and preserves absent keys as tracked entries. This lets
 the ghost-value and deleted-key checks distinguish an unknown key from a previously removed key.

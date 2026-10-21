@@ -37,15 +37,17 @@ struct oracle_result {
 };
 
 /* Compares every tracked key with the expected model. A present expected value must match exactly;
- * tracked absent keys must remain absent. Returns VIOLATION with the failed rule, STORE_ERROR,
- * NO_MEMORY, or INVALID_ARGUMENT. */
+ * a stored value longer than the model's largest value is a mismatch. Tracked absent keys must
+ * remain absent. Returns VIOLATION with the failed rule, STORE_ERROR, NO_MEMORY, or
+ * INVALID_ARGUMENT. On OK the rule is NONE. */
 ORACLE_WARN_UNUSED_RESULT enum oracle_status
 oracle_check_committed_state(const struct kv_store *store, const struct ref_model *expected,
                              struct oracle_result *result_out);
 
-/* Accepts exactly the complete `before` or `after` state after one interrupted update. The models
- * must differ only at `key`. Returns VIOLATION with CUT_PARTIAL_VALUE, STORE_ERROR, NO_MEMORY, or
- * INVALID_ARGUMENT. */
+/* Accepts exactly the complete `before` or `after` state after one interrupted update, compared as
+ * by oracle_check_committed_state. The models must differ only at `key`. Returns VIOLATION with
+ * CUT_PARTIAL_VALUE, STORE_ERROR, NO_MEMORY, or INVALID_ARGUMENT. On OK the rule is NONE and the
+ * store status OK. */
 ORACLE_WARN_UNUSED_RESULT enum oracle_status
 oracle_check_cut_atomicity(const struct kv_store *store, const struct ref_model *before,
                            const struct ref_model *after, const uint8_t *key,
@@ -63,15 +65,19 @@ ORACLE_WARN_UNUSED_RESULT enum oracle_status
 oracle_check_deleted_absent(const struct kv_store *store, const uint8_t *key,
                             size_t key_length_bytes, struct oracle_result *result_out);
 
-/* Writes, reads, and removes a caller-provided absent probe key after recovery. The key must not
- * already exist, and the probe value holds at least one byte, as kvapi requires. Returns VIOLATION
- * with RECOVERY_NOT_WRITABLE, STORE_ERROR, NO_MEMORY, or INVALID_ARGUMENT. */
+/* Writes, reads, and removes a probe key after recovery. The probe key is one that the workload
+ * never wrote, so a value under it is VIOLATION with GHOST_VALUE, and nothing is written. The probe
+ * value holds at least one byte, as kvapi requires. Returns VIOLATION with GHOST_VALUE or
+ * RECOVERY_NOT_WRITABLE, STORE_ERROR, NO_MEMORY, or INVALID_ARGUMENT. Except for INVALID_ARGUMENT,
+ * every return sets `result_out`. */
 ORACLE_WARN_UNUSED_RESULT enum oracle_status oracle_check_writable_after_recovery(
     const struct kv_store *store, const uint8_t *probe_key, size_t probe_key_length_bytes,
     const uint8_t *probe_value, size_t probe_value_length_bytes, struct oracle_result *result_out);
 
-/* Compares mount contents across the expected model's tracked key universe. Returns VIOLATION with
- * MOUNT_DIVERGENCE, STORE_ERROR, NO_MEMORY, or INVALID_ARGUMENT. */
+/* Compares mount contents across the expected model's tracked key universe. A value longer than the
+ * universe's largest value differs from one that fits; two such values cannot be compared, which is
+ * STORE_ERROR with BUFFER_TOO_SMALL. Returns VIOLATION with MOUNT_DIVERGENCE, STORE_ERROR,
+ * NO_MEMORY, or INVALID_ARGUMENT. */
 ORACLE_WARN_UNUSED_RESULT enum oracle_status oracle_check_mount_determinism(
     const struct kv_store *first_mount, const struct kv_store *second_mount,
     const struct ref_model *key_universe, struct oracle_result *result_out);
