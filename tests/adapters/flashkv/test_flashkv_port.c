@@ -80,11 +80,13 @@ static void test_port_program_and_read_map_byte_for_byte_to_the_device(void)
 
     create_test_device();
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
-    TEST_ASSERT_EQUAL_INT(FKV_PORT_OK, port.program(port.context, 4096U * 2U + 7U, pattern, 5U));
+    TEST_ASSERT_EQUAL_INT(FKV_PORT_OK,
+                          port.program(port.context, ((size_t)4096U * 2U) + 7U, pattern, 5U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                          fsim_read(test_device, 4096U * 2U + 7U, through_device, 5U));
+                          fsim_read(test_device, ((size_t)4096U * 2U) + 7U, through_device, 5U));
     TEST_ASSERT_EQUAL_UINT8_ARRAY(pattern, through_device, 5U);
-    TEST_ASSERT_EQUAL_INT(FKV_PORT_OK, port.read(port.context, 4096U * 2U + 7U, through_port, 5U));
+    TEST_ASSERT_EQUAL_INT(FKV_PORT_OK,
+                          port.read(port.context, ((size_t)4096U * 2U) + 7U, through_port, 5U));
     TEST_ASSERT_EQUAL_UINT8_ARRAY(pattern, through_port, 5U);
 }
 
@@ -98,12 +100,13 @@ static void test_port_erase_clears_exactly_one_sector(void)
 
     create_test_device();
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
-    TEST_ASSERT_EQUAL_INT(FKV_PORT_OK, port.program(port.context, 4096U * 3U, marker, 1U));
-    TEST_ASSERT_EQUAL_INT(FKV_PORT_OK, port.program(port.context, 4096U * 4U, marker, 1U));
+    TEST_ASSERT_EQUAL_INT(FKV_PORT_OK, port.program(port.context, (size_t)4096U * 3U, marker, 1U));
+    TEST_ASSERT_EQUAL_INT(FKV_PORT_OK, port.program(port.context, (size_t)4096U * 4U, marker, 1U));
     TEST_ASSERT_EQUAL_INT(FKV_PORT_OK, port.erase(port.context, 3U));
-    TEST_ASSERT_EQUAL_INT(FKV_PORT_OK, port.read(port.context, 4096U * 3U, byte_in_sector, 1U));
+    TEST_ASSERT_EQUAL_INT(FKV_PORT_OK,
+                          port.read(port.context, (size_t)4096U * 3U, byte_in_sector, 1U));
     TEST_ASSERT_EQUAL_UINT8(0xFFU, byte_in_sector[0]);
-    TEST_ASSERT_EQUAL_INT(FKV_PORT_OK, port.read(port.context, 4096U * 4U, byte_after, 1U));
+    TEST_ASSERT_EQUAL_INT(FKV_PORT_OK, port.read(port.context, (size_t)4096U * 4U, byte_after, 1U));
     TEST_ASSERT_EQUAL_UINT8(0x00U, byte_after[0]);
 }
 
@@ -116,8 +119,9 @@ static void test_port_reports_out_of_range_operations_as_errors(void)
 
     create_test_device();
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
-    TEST_ASSERT_EQUAL_INT(FKV_PORT_ERROR, port.read(port.context, 16U * 4096U, buffer, 1U));
-    TEST_ASSERT_EQUAL_INT(FKV_PORT_ERROR, port.program(port.context, 16U * 4096U, byte, 1U));
+    TEST_ASSERT_EQUAL_INT(FKV_PORT_ERROR, port.read(port.context, (size_t)16U * 4096U, buffer, 1U));
+    TEST_ASSERT_EQUAL_INT(FKV_PORT_ERROR,
+                          port.program(port.context, (size_t)16U * 4096U, byte, 1U));
     TEST_ASSERT_EQUAL_INT(FKV_PORT_ERROR, port.erase(port.context, 16U));
 }
 

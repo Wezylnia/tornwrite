@@ -321,11 +321,33 @@ static void test_one_session_ends_in_no_space_when_the_flash_is_full(void)
     TEST_ASSERT_EQUAL_INT(KV_STATUS_NO_SPACE, store.remove(store.context, key, sizeof(key)));
 }
 
+/* A NULL value buffer is valid only with a zero capacity. With a nonzero capacity the call is
+ * refused before the engine reads anything; with a zero capacity it reports that the value does
+ * not fit. Neither call changes the length output. */
+static void test_get_accepts_a_null_buffer_only_with_a_zero_capacity(void)
+{
+    static const uint8_t key[] = {0x6BU};
+    static const uint8_t value[] = {0x01U, 0x02U, 0x03U};
+    size_t output_length = 7U;
+
+    create_formatted_store();
+    const struct kv_store store = flashkv_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_BUFFER_TOO_SMALL,
+                          store.get(store.context, key, sizeof(key), NULL, 0U, &output_length));
+    TEST_ASSERT_EQUAL_UINT(7U, output_length);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.get(store.context, key, sizeof(key), NULL, 16U, &output_length));
+    TEST_ASSERT_EQUAL_UINT(7U, output_length);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_format_put_get_and_remove_round_trip);
     RUN_TEST(test_get_too_small_preserves_output);
+    RUN_TEST(test_get_accepts_a_null_buffer_only_with_a_zero_capacity);
     RUN_TEST(test_store_calls_refuse_a_null_adapter);
     RUN_TEST(test_empty_value_is_rejected_and_stores_no_key);
     RUN_TEST(test_a_key_beyond_the_engine_limit_is_no_space);
