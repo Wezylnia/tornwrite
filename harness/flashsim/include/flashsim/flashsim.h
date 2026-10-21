@@ -156,7 +156,8 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_reopen(struct fsim_device *
 
 /* Saves a versioned image for the generic NOR profile. The caller owns `path`. Returns
  * INVALID_ARGUMENT, UNSUPPORTED_PROFILE, INVALID_GEOMETRY, COUNTER_OVERFLOW, NO_MEMORY, or IO_ERROR
- * when saving fails. */
+ * when saving fails. A device in resolution at first read is refused with INVALID_ARGUMENT,
+ * because the image does not hold its deferred state. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_save_image(const struct fsim_device *device,
                                                                 const char *path);
 
@@ -164,5 +165,19 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_save_image(const struct fsi
  * Returns INVALID_ARGUMENT, IO_ERROR, INVALID_IMAGE, UNSUPPORTED_PROFILE, or NO_MEMORY. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_load_image(const char *path,
                                                                 struct fsim_device **device_out);
+
+/* Switches `device` to resolution at first read. An interrupted program's deferred bits take their
+ * outcome from the attached driver when their byte is first accessed, and a read of an unstable
+ * byte draws one value shared by its bits. A value may change at most `max_value_changes` times
+ * over the life of the device. Returns INVALID_ARGUMENT for a NULL device and for a device that has
+ * run an operation. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_device_resolve_at_first_read(struct fsim_device *device, uint32_t max_value_changes);
+
+/* Writes a 64-bit FNV-1a digest of the stored bytes, the unstable and deferred masks, the last read
+ * values, the weak-sector flags, the value-change count, and the interrupted flag. Operation counts
+ * and simulated time are not included. Returns INVALID_ARGUMENT for NULL inputs. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_device_get_state_digest(const struct fsim_device *device, uint64_t *digest_out);
 
 #endif

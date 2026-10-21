@@ -326,7 +326,7 @@ fsim_decode_image(const uint8_t *image, size_t image_size, struct fsim_device **
 
 enum fsim_status fsim_device_save_image(const struct fsim_device *device, const char *path)
 {
-    if (device == NULL || path == NULL) {
+    if (device == NULL || path == NULL || device->resolve_at_first_read) {
         return FSIM_STATUS_INVALID_ARGUMENT;
     }
 

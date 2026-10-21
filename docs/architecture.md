@@ -7,7 +7,7 @@
 | `flashkv` | `engine` | Storage engine: sector and record formats, transactions, recovery, values kept in RAM. `src/store.c` holds the public API, `src/store_log.c` the writes to the log, `src/recovery.c` recovery on open, `src/format.c` the sector header and record formats, `src/sector_table.c` the table of sector headers, `src/entries.c` the entries in RAM, `src/codec.c` little-endian fields and byte copies, `src/crc32c.c` the checksum. Depends on no other module | none |
 | `choice` | `harness/choice` | Source of every nondeterministic decision; records and replays choice sequences | none |
 | `jsonl` | `harness/jsonl` | JSON Lines record builder: UTF-8 checked strings, escaping, placement checks, one-line output | none |
-| `flashsim` | `harness/flashsim` | NOR flash model, chip profile, timing, erase counters, fault injection, flash operation records and image files | `jsonl`, `choice` |
+| `flashsim` | `harness/flashsim` | NOR flash model, chip profile, timing, erase counters, fault injection, resolution at first read and the state digest, flash operation records and image files | `jsonl`, `choice` |
 | `kvapi` | `harness/kvapi` | Common key-value interface implemented by every store under test (header only) | none |
 | `refmodel` | `harness/refmodel` | In-memory reference store and its tracked key universe | `kvapi` |
 | `workload` | `harness/workload` | Seeded operation sequences and self-describing values | `choice` |

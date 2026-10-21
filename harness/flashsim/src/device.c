@@ -67,8 +67,11 @@ enum fsim_status fsim_device_create(const struct fsim_geometry *geometry,
     device->unstable_masks = calloc(device->size_bytes, sizeof(*device->unstable_masks));
     device->erase_counts = calloc(geometry->sector_count, sizeof(*device->erase_counts));
     device->weak_sectors = calloc(geometry->sector_count, sizeof(*device->weak_sectors));
+    device->deferred_masks = calloc(device->size_bytes, sizeof(*device->deferred_masks));
+    device->last_read_values = calloc(device->size_bytes, sizeof(*device->last_read_values));
     if (device->storage == NULL || device->unstable_masks == NULL || device->erase_counts == NULL ||
-        device->weak_sectors == NULL) {
+        device->weak_sectors == NULL || device->deferred_masks == NULL ||
+        device->last_read_values == NULL) {
         fsim_device_destroy(device);
         return FSIM_STATUS_NO_MEMORY;
     }
@@ -105,6 +108,8 @@ void fsim_device_destroy(struct fsim_device *device)
 
     free(device->erase_counts);
     free(device->weak_sectors);
+    free(device->last_read_values);
+    free(device->deferred_masks);
     free(device->unstable_masks);
     free(device->storage);
     free(device);

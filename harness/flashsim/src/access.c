@@ -132,7 +132,9 @@ fsim_read_with_driver(struct fsim_device *device, size_t address_bytes, uint8_t 
         return FSIM_STATUS_POWER_CUT;
     }
     const enum fsim_status read_status =
-        fsim_materialize_read(device, address_bytes, buffer, length_bytes, choices);
+        device->resolve_at_first_read
+            ? fsim_materialize_resolving_read(device, address_bytes, buffer, length_bytes, choices)
+            : fsim_materialize_read(device, address_bytes, buffer, length_bytes, choices);
     if (read_status != FSIM_STATUS_OK) {
         return read_status;
     }
@@ -299,6 +301,12 @@ static enum fsim_status fsim_stage_interrupted_program_unit(
 {
     for (size_t index = 0U; index < unit_size; ++index) {
         const size_t byte_index = unit_offset + index;
+        /* In resolution mode, a byte outside a weak sector keeps its stored value, and its
+         * eligible bits are deferred once the request commits. */
+        if (device->resolve_at_first_read &&
+            !fsim_address_in_weak_sector(device, address_bytes + byte_index)) {
+            continue;
+        }
         const enum fsim_status status = fsim_select_weak_program_byte(
             device->storage[address_bytes + byte_index], desired_bytes[byte_index],
             &planned_masks[byte_index], device->torn_choices, &planned_bytes[byte_index]);
@@ -312,7 +320,8 @@ static enum fsim_status fsim_stage_interrupted_program_unit(
 static enum fsim_status fsim_prepare_torn_program(struct fsim_device *device, size_t address_bytes,
                                                   const uint8_t *buffer, size_t length_bytes,
                                                   uint8_t *planned_bytes, uint8_t *desired_bytes,
-                                                  uint8_t *planned_masks)
+                                                  uint8_t *planned_masks,
+                                                  size_t *interrupted_offset_out)
 {
     const size_t unit_size = device->geometry.program_unit_bytes;
     const size_t unit_count = length_bytes / unit_size;
@@ -328,6 +337,7 @@ static enum fsim_status fsim_prepare_torn_program(struct fsim_device *device, si
     memcpy(planned_masks, &device->unstable_masks[address_bytes], length_bytes);
     device->profile.program_bytes(desired_bytes, buffer, length_bytes, device->profile.context);
     const size_t completed_bytes = (size_t)completed_units * unit_size;
+    *interrupted_offset_out = completed_bytes;
     status = fsim_stage_torn_prefix(device, address_bytes, completed_bytes, desired_bytes,
                                     planned_bytes, planned_masks);
     if (status != FSIM_STATUS_OK) {
@@ -356,13 +366,19 @@ static enum fsim_status fsim_apply_torn_program(struct fsim_device *device, size
         return FSIM_STATUS_NO_MEMORY;
     }
 
-    const enum fsim_status status = fsim_prepare_torn_program(
-        device, address_bytes, buffer, length_bytes, planned_bytes, desired_bytes, planned_masks);
+    size_t interrupted_offset_bytes = 0U;
+    const enum fsim_status status =
+        fsim_prepare_torn_program(device, address_bytes, buffer, length_bytes, planned_bytes,
+                                  desired_bytes, planned_masks, &interrupted_offset_bytes);
     if (status != FSIM_STATUS_OK) {
         free(planned_masks);
         free(desired_bytes);
         free(planned_bytes);
         return status;
+    }
+    if (device->resolve_at_first_read) {
+        fsim_defer_interrupted_unit(device, address_bytes, interrupted_offset_bytes, unit_size,
+                                    desired_bytes);
     }
 
     memcpy(&device->storage[address_bytes], planned_bytes, length_bytes);
@@ -389,6 +405,35 @@ static enum fsim_status fsim_apply_program_request(struct fsim_device *device, s
     device->profile.program_bytes(&device->storage[address_bytes], buffer, length_bytes,
                                   device->profile.context);
     return FSIM_STATUS_OK;
+}
+
+/* Applies a program request. In resolution mode, the deferred bytes of its range resolve first,
+ * and a request that fails restores the range. */
+static enum fsim_status
+fsim_apply_program_request_resolving(struct fsim_device *device, size_t address_bytes,
+                                     const uint8_t *buffer, size_t length_bytes,
+                                     struct choice_driver *choices, bool torn_is_due)
+{
+    if (!device->resolve_at_first_read) {
+        return fsim_apply_program_request(device, address_bytes, buffer, length_bytes, choices,
+                                          torn_is_due);
+    }
+
+    struct fsim_snapshot snapshot = {0};
+    enum fsim_status status = fsim_snapshot_take(device, address_bytes, length_bytes, &snapshot);
+    if (status != FSIM_STATUS_OK) {
+        return status;
+    }
+    status = fsim_resolve_deferred_range(device, address_bytes, length_bytes, choices);
+    if (status == FSIM_STATUS_OK) {
+        status = fsim_apply_program_request(device, address_bytes, buffer, length_bytes, choices,
+                                            torn_is_due);
+    }
+    if (status != FSIM_STATUS_OK) {
+        fsim_snapshot_restore(device, &snapshot);
+    }
+    fsim_snapshot_free(&snapshot);
+    return status;
 }
 
 static FSIM_WARN_UNUSED_RESULT enum fsim_status
@@ -420,7 +465,7 @@ fsim_program_with_driver(struct fsim_device *device, size_t address_bytes, const
     }
 
     const bool torn_is_due = fsim_torn_operation_is_due(device);
-    const enum fsim_status apply_status = fsim_apply_program_request(
+    const enum fsim_status apply_status = fsim_apply_program_request_resolving(
         device, address_bytes, buffer, length_bytes, choices, torn_is_due);
     if (apply_status != FSIM_STATUS_OK) {
         if (torn_is_due && apply_status == FSIM_STATUS_CHOICE_ERROR) {
@@ -506,6 +551,35 @@ static enum fsim_status fsim_apply_torn_erase(struct fsim_device *device, size_t
     return FSIM_STATUS_OK;
 }
 
+/* Applies a torn erase of one sector. In resolution mode, the deferred bytes of the sector resolve
+ * first. A failed erase restores them, and a completed erase forgets the last read values. */
+static enum fsim_status fsim_apply_torn_erase_resolving(struct fsim_device *device,
+                                                        size_t sector_index)
+{
+    if (!device->resolve_at_first_read) {
+        return fsim_apply_torn_erase(device, sector_index);
+    }
+
+    const size_t sector_size = device->geometry.sector_size_bytes;
+    const size_t sector_offset = sector_index * sector_size;
+    struct fsim_snapshot snapshot = {0};
+    enum fsim_status status = fsim_snapshot_take(device, sector_offset, sector_size, &snapshot);
+    if (status != FSIM_STATUS_OK) {
+        return status;
+    }
+    status = fsim_resolve_deferred_range(device, sector_offset, sector_size, device->choices);
+    if (status == FSIM_STATUS_OK) {
+        status = fsim_apply_torn_erase(device, sector_index);
+    }
+    if (status == FSIM_STATUS_OK) {
+        fsim_clear_resolution_range(device, sector_offset, sector_size);
+    } else {
+        fsim_snapshot_restore(device, &snapshot);
+    }
+    fsim_snapshot_free(&snapshot);
+    return status;
+}
+
 static enum fsim_status fsim_apply_erase_state(struct fsim_device *device, size_t sector_index,
                                                bool torn_is_due)
 {
@@ -514,7 +588,7 @@ static enum fsim_status fsim_apply_erase_state(struct fsim_device *device, size_
         if (device->torn_kind != FSIM_TORN_ERASE || device->torn_sector_index != sector_index) {
             return FSIM_STATUS_INVALID_ARGUMENT;
         }
-        const enum fsim_status status = fsim_apply_torn_erase(device, sector_index);
+        const enum fsim_status status = fsim_apply_torn_erase_resolving(device, sector_index);
         if (status == FSIM_STATUS_CHOICE_ERROR) {
             fsim_clear_torn_fault(device);
         }
@@ -524,6 +598,7 @@ static enum fsim_status fsim_apply_erase_state(struct fsim_device *device, size_
     device->profile.erase_bytes(&device->storage[sector_offset], device->geometry.sector_size_bytes,
                                 device->profile.context);
     memset(&device->unstable_masks[sector_offset], 0, device->geometry.sector_size_bytes);
+    fsim_clear_resolution_range(device, sector_offset, device->geometry.sector_size_bytes);
     device->weak_sectors[sector_index] = 0U;
     return FSIM_STATUS_OK;
 }

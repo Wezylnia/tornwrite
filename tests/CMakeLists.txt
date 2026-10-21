@@ -12,6 +12,8 @@ flash_durability_add_test(flashsim.image
     SOURCE harness/flashsim/test_flash_image.c LIBRARIES flashsim)
 flash_durability_add_test(flashsim.trace
     SOURCE harness/flashsim/test_flash_trace.c LIBRARIES flashsim)
+flash_durability_add_test(flashsim.first_read_resolution
+    SOURCE harness/flashsim/test_first_read_resolution.c LIBRARIES flashsim)
 
 flash_durability_add_test(refmodel.core
     SOURCE harness/refmodel/test_refmodel.c LIBRARIES refmodel)

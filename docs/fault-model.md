@@ -27,12 +27,28 @@ The quantitative power-cut results above are NAND results. They are not used as 
 | Torn erase | Every bit in the selected sector chooses erased (`0`), unchanged (`1`), or unstable (`2`) state in increasing byte order and least-significant-bit-first order. The sector is marked weak until a later complete erase. |
 | Weak sector | Programming a weak sector selects unchanged (`0`), programmed (`1`), or unstable (`2`) for each eligible `1` to `0` transition, in byte and least-significant-bit order. A program that touches a weak sector with eligible transitions requires an explicit choice driver. A complete erase clears the weak marker and all unstable-bit markers for that sector. |
 | Program over an unstable bit | A later program does not settle an unstable bit: the bit keeps its unstable marker, and each read still chooses its value, until a complete erase of its sector. The Infineon NOR FAQ treats an interrupted area as requiring an erase before reuse. |
-| Unstable read | Each read of an unstable bit makes a fresh `choice_pick(..., 2, ...)` call for its observed value: `0` reads as zero and `1` reads as one. Choices are made in increasing byte order and least-significant-bit-first order. Repeating the same read can therefore return a different byte. This abstraction applies only to bits marked by an interrupted operation; the stored flash byte is unchanged. |
+| Unstable read | In the default per-bit mode, each read of an unstable bit makes a fresh `choice_pick(..., 2, ...)` call for its observed value: `0` reads as zero and `1` reads as one. Choices are made in increasing byte order and least-significant-bit-first order. Repeating the same read can therefore return a different byte. This abstraction applies only to bits marked by an interrupted operation; the stored flash byte is unchanged. |
 | Recovery interruption | The clean-cut transition can be selected during recovery operations. The next reopen preserves the flash and fault markers and permits recovery to run again. |
 
 Torn faults target a future one-based operation index and a matching operation type. A mismatched operation at the selected index is rejected without advancing the index. A valid torn program or erase that finishes its choice sequence updates the operation count and simulated time, increments an erase counter for erase, applies the partial state, and returns a power-cut status. A choice sequence that runs out is rejected before changing flash state or counters.
 
 An invalid address, length, or alignment does not change flash state. A rejected operation does not count as a started physical operation. A started erase increments its sector erase counter even if the erase is interrupted, because erase activity has begun. Reads, programs, and erases count as operations only after their arguments pass validation.
+
+## Resolution at first read
+
+`fsim_device_resolve_at_first_read` switches a device, before its first operation, to a second mode that the lazy discovery driver uses. The mode changes the torn program and the unstable reads. The other faults keep the rules above.
+
+| Event | State transition in this mode |
+|---|---|
+| Torn program | The completed units are written as above. Each eligible `1` to `0` transition of the interrupted unit keeps its stored `1` and becomes deferred, unless its byte is in a weak sector; a weak-sector byte draws per bit as above. |
+| First access to a deferred byte | A read, a program or a torn erase that covers the byte first draws one state from the attached driver: unchanged (`0`) leaves the bits at `1`, programmed (`1`) clears them to `0`, and unstable (`2`) marks them unstable. The bits stop being deferred. |
+| Read of an unstable byte | Each read draws one value, `0` or `1`, shared by all unstable bits of the byte. A value that differs from the byte's last value is a value change. Once the device has `max_value_changes` value changes, a byte with a last value keeps that value without a draw. A byte read for the first time draws. |
+| Complete erase | Clears the deferred bits and the last values of the sector without a draw. |
+| Torn erase | Resolves the deferred bytes of the sector first, then draws per bit as above. A completed torn erase clears the last values of the sector. |
+
+A byte's state draw comes before its value draw, and bytes are handled in increasing address order. A request that fails on a draw leaves the stored bytes, the masks, the last values and the value-change count unchanged. The deferred bits of a generic NOR byte are the bits that are one before the program and zero in its requested value, so the target of a deferred byte is its stored value with the deferred bits cleared; the state digest does not store it separately.
+
+Limits: a byte with mixed patterns is not reached; with `max_value_changes` 0, each unstable byte keeps the value of its first read for the whole run; and `fsim_device_save_image` refuses the device, because the image format does not hold the deferred bits.
 
 ## Excluded effects
 

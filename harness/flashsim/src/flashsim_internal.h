@@ -34,6 +34,10 @@ enum fsim_torn_kind { FSIM_TORN_NONE = 0, FSIM_TORN_PROGRAM = 1, FSIM_TORN_ERASE
 #define FSIM_ERASE_BIT_STATE_COUNT 3U
 /* The value of a weak sector's flag; a sector that is not weak has the flag 0. */
 #define FSIM_WEAK_SECTOR_FLAG 1U
+/* The last value that a read of a byte drew: none yet, zero, or one. A zeroed array holds none. */
+#define FSIM_LAST_READ_NONE 0U
+#define FSIM_LAST_READ_ZERO 1U
+#define FSIM_LAST_READ_ONE  2U
 
 struct fsim_device {
     struct fsim_geometry geometry;
@@ -58,6 +62,14 @@ struct fsim_device {
     /* Observer attached by fsim_device_set_operation_observer; NULL when none is attached. */
     fsim_operation_observer operation_observer;
     void *operation_observer_context;
+    /* Resolution at first read; see fsim_device_resolve_at_first_read. */
+    bool resolve_at_first_read;
+    uint32_t max_value_changes;
+    uint32_t value_change_count;
+    /* Deferred bits of each byte, pending until the byte is first accessed. */
+    uint8_t *deferred_masks;
+    /* The last value that a read of each byte drew, encoded with the FSIM_LAST_READ values. */
+    uint8_t *last_read_values;
 };
 
 /* Advances the simulated clock for one operation and reports when it would overflow. */
@@ -98,5 +110,55 @@ bool fsim_profile_is_generic_nor(const struct fsim_profile *profile);
 
 /* Forgets an armed torn fault and its choice driver. */
 void fsim_clear_torn_fault(struct fsim_device *device);
+
+/* Copy of the stored, unstable, deferred and last-read state of a byte range, kept while a
+ * request may still fail. */
+struct fsim_snapshot {
+    size_t address_bytes;
+    size_t length_bytes;
+    uint32_t value_change_count;
+    uint8_t *stored_bytes;
+    uint8_t *unstable_masks;
+    uint8_t *deferred_masks;
+    uint8_t *last_read_values;
+};
+
+/* Returns true when the sector that holds `address_bytes` is weak. */
+bool fsim_address_in_weak_sector(const struct fsim_device *device, size_t address_bytes);
+
+/* Copies the state of a byte range into `snapshot_out`. Returns NO_MEMORY and keeps no copy when
+ * an allocation fails. Release a copy with fsim_snapshot_free. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_snapshot_take(const struct fsim_device *device,
+                                                            size_t address_bytes,
+                                                            size_t length_bytes,
+                                                            struct fsim_snapshot *snapshot_out);
+
+/* Writes a snapshot back to its byte range and to the value-change count. */
+void fsim_snapshot_restore(struct fsim_device *device, const struct fsim_snapshot *snapshot);
+
+/* Releases the copies of a snapshot. Accepts copies that are NULL. */
+void fsim_snapshot_free(struct fsim_snapshot *snapshot);
+
+/* Resolves the deferred bits of each byte in the range, one state draw per deferred byte, in
+ * increasing address order. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_resolve_deferred_range(struct fsim_device *device,
+                                                                     size_t address_bytes,
+                                                                     size_t length_bytes,
+                                                                     struct choice_driver *choices);
+
+/* Marks the eligible bits of the interrupted unit as deferred, for each byte outside a weak
+ * sector. The unit starts `unit_offset_bytes` after `address_bytes`. */
+void fsim_defer_interrupted_unit(struct fsim_device *device, size_t address_bytes,
+                                 size_t unit_offset_bytes, size_t unit_size_bytes,
+                                 const uint8_t *desired_bytes);
+
+/* Reads a byte range in resolution mode. The buffer changes only when every draw succeeds. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_materialize_resolving_read(struct fsim_device *device, size_t address_bytes, uint8_t *buffer,
+                                size_t length_bytes, struct choice_driver *choices);
+
+/* Clears the deferred bits and the last read values of a byte range. */
+void fsim_clear_resolution_range(struct fsim_device *device, size_t address_bytes,
+                                 size_t length_bytes);
 
 #endif
