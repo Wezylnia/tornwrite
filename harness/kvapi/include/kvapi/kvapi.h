@@ -31,10 +31,25 @@ struct kv_store {
     enum kv_status (*reopen)(void *context);
 };
 
-/* `put` atomically replaces one key. A value of zero length is INVALID_ARGUMENT and leaves the key
- * unchanged. `get` returns NOT_FOUND for an absent key and leaves outputs
- * unchanged on errors. `remove` returns NOT_FOUND for an absent key. `sync` establishes the store's
- * durability boundary. `reopen` drops volatile state and recovers the same backing image. The
- * caller owns `context` and keeps it valid while the store is used. */
+/* The contract of every adapter. The caller owns `context` and keeps it valid while the store is
+ * used. Every callback returns INVALID_ARGUMENT for a NULL context, and IO_ERROR when the library
+ * or the flash fails; each callback's other statuses are below.
+ *
+ * `put` atomically replaces one key. It returns INVALID_ARGUMENT, leaving the key unchanged, for a
+ * NULL key or value, a value of zero length, or a key or value longer than the adapter's limit;
+ * NO_SPACE when the store cannot hold the entry, which includes a key beyond the record limit of
+ * the flashkv engine; and NO_MEMORY when an allocation fails.
+ *
+ * `get` copies the value of a key into `value` and its length into `*value_length_out`. A NULL
+ * `value` is valid only with a zero capacity. It returns INVALID_ARGUMENT for a NULL key or
+ * `value_length_out`, a NULL `value` with a nonzero capacity, or a key the adapter does not accept;
+ * NOT_FOUND for an absent key; and BUFFER_TOO_SMALL when the capacity is below the value's length.
+ * On every status other than OK, `value` and `*value_length_out` are unchanged.
+ *
+ * `remove` deletes one key. It returns INVALID_ARGUMENT for a NULL key or one the adapter does not
+ * accept, and NOT_FOUND for an absent key.
+ *
+ * `sync` establishes the store's durability boundary. `reopen` drops volatile state and recovers
+ * the same backing image. */
 
 #endif
