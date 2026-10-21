@@ -95,10 +95,20 @@ interrupted program; they do not measure how often a NOR bit changes between rea
 A separate finding is latent. `read_kv` in `third_party/flashdb/src/fdb_kvdb.c` ignores the result
 of its header read and then decodes the status table from that header. When the read fails, the
 status table is uninitialized. MemorySanitizer reports the use in `_fdb_get_status`
-(`third_party/flashdb/src/fdb_utils.c`) through `read_kv` at line 357. The scanner's torn-program
-cases draw from random choices that never run out, and a clean cut leaves no unstable bits to draw
-from, so the campaign does not reach a failed read; a replay whose draws run out does. The finding
-is a candidate for the library's read-error handling and is not classified.
+(`third_party/flashdb/src/fdb_utils.c`, line 133) through `read_kv` at line 357. The scanner's
+torn-program cases draw from random choices that never run out, and a clean cut leaves no unstable
+bits to draw from, so the campaign does not reach a failed read; a replay whose draws run out does.
+A clang build with MemorySanitizer, which `scripts/check.sh` does not run, shows the report for the
+recorded torn program at operation 156 given one draw less than it needs:
+
+```sh
+cmake -S . -B build/msan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=clang \
+    -DCMAKE_C_FLAGS='-fsanitize=memory -fsanitize-memory-track-origins -fno-omit-frame-pointer'
+cmake --build build/msan --target replay_scan
+build/msan/tools/replay_scan flashdb 16x4096-prog1 0x20261018 torn_program 156 0,2,0,1,1,0
+```
+
+The finding is a candidate for the library's read-error handling and is not classified.
 
 ## Tests
 

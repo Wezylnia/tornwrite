@@ -35,7 +35,7 @@ error closed, are `IO_ERROR`. Every store callback returns `INVALID_ARGUMENT` fo
 The engine reclaims no sector within a session: old sectors become free only when an open writes a
 snapshot. A long session therefore ends in `NO_SPACE` once every sector is in the live chain. In the
 comparison geometry, the seeded workload of the adapter test with 24 keys fills the flash at its
-3,028th operation. Garbage collection is not part of the engine yet.
+3,028th operation. The engine has no garbage collection.
 
 ## Scan target
 

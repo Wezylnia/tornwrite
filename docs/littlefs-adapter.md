@@ -26,13 +26,23 @@ memory. It does not model a separate controller cache or a hardware flush comman
 ## Recovery and choices
 
 After a simulated interruption, `reopen` unmounts LittleFS, reopens the device if needed, and mounts
-the same flash image again. An optional caller-owned choice driver, attached to the flash device with `fsim_device_set_choice_driver`, supplies decisions for writes to
-weak sectors and observations of unstable bits. The driver must remain valid while attached to the device.
+the same flash image again. An optional caller-owned choice driver, attached to the flash device
+with `fsim_device_set_choice_driver`, supplies decisions for writes to weak sectors and observations
+of unstable bits. The driver must remain valid while attached to the device.
+
+## Scan target
+
+`littlefs_scan_target` (in `adapters/littlefs/src/scan_target.c`) names the target `littlefs`. It
+supports a geometry with at least two sectors whose read and program units divide the sector size,
+and builds the LittleFS geometry from it: one block per sector, the read unit as `read_size` and the
+program unit as `prog_size`. The adapter itself then refuses units that do not fit its cache. The
+campaigns run with `build/gcc/tools/run_scan littlefs <geometry> <output.jsonl> <seed>`, for
+example in `8x256-prog16` or `16x4096-prog1`.
 
 ## Tests
 
 `tests/adapters/littlefs/test_littlefs_kv.c` checks format and mount, CRUD across remount, buffer
 preservation on errors, key-length limits, geometry mismatch, weak-sector choices, and 10,000 seeded
-operations against the reference model. `tests/harness/scan/test_scan.c` checks the scan campaign's JSONL
-records, fault-model coverage, zero oracle violations, and byte-for-byte determinism for a fixed
-seed.
+operations against the reference model. `tests/harness/scan/test_scan.c` checks the scan campaign's
+JSONL records, fault-model coverage, zero oracle violations, and byte-for-byte determinism for a
+fixed seed.

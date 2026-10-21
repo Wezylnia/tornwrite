@@ -37,6 +37,13 @@ has no cycles.
 - Durability rules live only in `oracle`. Tests and the scanner call them and never restate them.
 - Workloads use only `kvapi`. A storage library joins the harness through one adapter.
 - `third_party/` is compiled as-is; compatibility code lives in the adapter.
+- No module keeps mutable global state, with one exception: the FlashDB adapter keeps a single
+  static binding to its live adapter, because FAL calls the flash operations without a context
+  pointer. A second `flashdb_kv_create` while one adapter is alive returns `BUSY`.
+- Each CRC32C has one owner and one purpose: the engine's (`engine/src/crc32c.c`) checks its sector
+  headers and records, the SPIFFS adapter's (`adapters/spiffs/src/crc32c.c`) checks its slot
+  records, and `flashsim`'s checks its saved images. None of them is shared, so the engine depends
+  on no other module.
 
 ## Directory conventions
 
