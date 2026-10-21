@@ -60,9 +60,15 @@ target_include_directories(test_format PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 flash_durability_add_test(engine.store
     SOURCE engine/test_store.c LIBRARIES flashkv_kv flashsim choice)
 target_include_directories(test_store PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+flash_durability_add_test(engine.transactions
+    SOURCE engine/test_transactions.c LIBRARIES flashkv_kv flashsim)
+target_include_directories(test_transactions PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 flash_durability_add_test(engine.recovery
     SOURCE engine/test_recovery.c LIBRARIES flashkv_kv flashsim)
 target_include_directories(test_recovery PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+flash_durability_add_test(engine.number_range
+    SOURCE engine/test_number_range.c LIBRARIES flashkv_kv flashsim)
+target_include_directories(test_number_range PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 flash_durability_add_test(engine.power_cut
     SOURCE engine/test_power_cut.c LIBRARIES flashkv_kv flashsim choice)
 target_include_directories(test_power_cut PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)

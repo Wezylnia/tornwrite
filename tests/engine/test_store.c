@@ -4,12 +4,8 @@
 #include <string.h>
 
 #include <choice/choice.h>
-#include <flashkv/flashkv.h>
-#include <flashkv_kv/flashkv_port.h>
-#include <flashsim/flashsim.h>
-#include <unity.h>
 
-#include "format.h"
+#include "engine_fixture.h"
 
 static struct fsim_device *test_device;
 
@@ -23,10 +19,9 @@ void tearDown(void)
     test_device = NULL;
 }
 
-/* Key "a" and key "b", one byte each. */
+/* Keys "a", "b" and "k", one byte each. */
 static const uint8_t key_a[1] = {0x61U};
 static const uint8_t key_b[1] = {0x62U};
-static const uint8_t key_j[1] = {0x6AU};
 static const uint8_t key_k[1] = {0x6BU};
 static const uint8_t value_abc[3] = {0x61U, 0x62U, 0x63U};
 static const uint8_t value_xyz[3] = {0x78U, 0x79U, 0x7AU};
@@ -53,17 +48,6 @@ static const uint8_t delete_records[29] = {0x02U, 0x01U, 0x00U, 0x00U, 0x04U, 0x
                                            0x0CU, 0x49U, 0x42U, 0x07U, 0x6BU, 0x03U, 0x00U, 0x04U,
                                            0x00U, 0x04U, 0x00U, 0x00U, 0x00U, 0x5FU, 0x94U, 0xC7U,
                                            0xA7U, 0x01U, 0x00U, 0x00U, 0x00U};
-
-/* The comparison geometry, 16 sectors of 4096 bytes, programmed one byte at a time. */
-static void create_test_device(size_t sector_count)
-{
-    const struct fsim_geometry geometry = {.sector_size_bytes = 4096U,
-                                           .sector_count = sector_count,
-                                           .read_unit_bytes = 1U,
-                                           .program_unit_bytes = 1U};
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                          fsim_device_create(&geometry, &fsim_profile_generic_nor, &test_device));
-}
 
 /* A port whose reads return erased bytes and whose writes succeed, for geometry checks. */
 static enum fkv_port_status dummy_read(void *context, size_t address_bytes, uint8_t *buffer,
@@ -113,7 +97,7 @@ static void test_format_erases_every_sector_and_opens_an_empty_store(void)
     uint8_t byte_in_sector[1] = {0U};
     size_t length = 0U;
 
-    create_test_device(16U);
+    test_device = fixture_create_device();
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(test_device, 4096U * 5U + 9U, marker, 1U));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_format(&store, &port));
@@ -130,7 +114,7 @@ static void test_open_on_blank_flash_opens_an_empty_store(void)
     uint8_t value[1] = {0U};
     size_t length = 0U;
 
-    create_test_device(16U);
+    test_device = fixture_create_device();
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));
     TEST_ASSERT_EQUAL(FKV_NOT_FOUND, fkv_get(&store, key_a, 1U, value, 1U, &length));
@@ -148,7 +132,7 @@ static void test_open_of_a_valid_header_without_records_opens_empty(void)
     uint8_t value[1] = {0U};
     size_t length = 0U;
 
-    create_test_device(16U);
+    test_device = fixture_create_device();
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(test_device, 0U, plain_sector_header, 16U));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));
@@ -213,7 +197,7 @@ static void test_invalid_arguments_are_refused_before_any_write(void)
     struct fsim_stats before;
     struct fsim_stats after;
 
-    create_test_device(16U);
+    test_device = fixture_create_device();
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_format(&store, &port));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &before));
@@ -230,41 +214,14 @@ static void test_invalid_arguments_are_refused_before_any_write(void)
     TEST_ASSERT_EQUAL_UINT64(before.operation_count, after.operation_count);
 }
 
-static void format_test_store(struct fkv_store *store, size_t sector_count)
-{
-    struct fkv_flash_port port = {0};
-
-    create_test_device(sector_count);
-    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_format(store, &port));
-}
-
-static void expect_flash(size_t address_bytes, const uint8_t *expected, size_t length_bytes)
-{
-    uint8_t actual[FKV_SECTOR_HEADER_BYTES * 8U];
-
-    TEST_ASSERT_TRUE(length_bytes <= sizeof(actual));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                          fsim_read(test_device, address_bytes, actual, length_bytes));
-    TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, actual, length_bytes);
-}
-
-static uint64_t current_operation_count(void)
-{
-    struct fsim_stats stats;
-
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
-    return stats.operation_count;
-}
-
 static void test_first_put_writes_the_snapshot_then_the_transaction(void)
 {
     struct fkv_store store;
 
-    format_test_store(&store, 16U);
+    test_device = fixture_create_formatted_device(16U, &store);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, 1U, value_abc, 3U));
-    expect_flash(0U, first_put_sector, sizeof(first_put_sector));
-    expect_flash(64U, erased_byte, 1U);
+    fixture_expect_flash(test_device, 0U, first_put_sector, sizeof(first_put_sector));
+    fixture_expect_flash(test_device, 64U, erased_byte, 1U);
 }
 
 static void test_second_put_in_a_session_writes_no_snapshot(void)
@@ -273,10 +230,10 @@ static void test_second_put_in_a_session_writes_no_snapshot(void)
     uint8_t value[3] = {0U};
     size_t length = 0U;
 
-    format_test_store(&store, 16U);
+    test_device = fixture_create_formatted_device(16U, &store);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, 1U, value_abc, 3U));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, 1U, value_xyz, 3U));
-    expect_flash(64U, second_put_records, sizeof(second_put_records));
+    fixture_expect_flash(test_device, 64U, second_put_records, sizeof(second_put_records));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_get(&store, key_k, 1U, value, sizeof(value), &length));
     TEST_ASSERT_EQUAL_UINT(3U, length);
     TEST_ASSERT_EQUAL_HEX8_ARRAY(value_xyz, value, 3U);
@@ -289,15 +246,15 @@ static void test_delete_writes_a_delete_record_and_then_the_key_is_absent(void)
     size_t length = 0U;
     struct fsim_stats before;
 
-    format_test_store(&store, 16U);
+    test_device = fixture_create_formatted_device(16U, &store);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, 1U, value_abc, 3U));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, 1U, value_xyz, 3U));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_delete(&store, key_k, 1U));
-    expect_flash(96U, delete_records, sizeof(delete_records));
+    fixture_expect_flash(test_device, 96U, delete_records, sizeof(delete_records));
     TEST_ASSERT_EQUAL(FKV_NOT_FOUND, fkv_get(&store, key_k, 1U, value, sizeof(value), &length));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &before));
     TEST_ASSERT_EQUAL(FKV_NOT_FOUND, fkv_delete(&store, key_k, 1U));
-    TEST_ASSERT_EQUAL_UINT64(before.operation_count, current_operation_count());
+    TEST_ASSERT_EQUAL_UINT64(before.operation_count, fixture_operation_count(test_device));
 }
 
 static void test_get_returns_the_stored_value_and_its_length(void)
@@ -306,7 +263,7 @@ static void test_get_returns_the_stored_value_and_its_length(void)
     uint8_t value[16] = {0U};
     size_t length = 0U;
 
-    format_test_store(&store, 16U);
+    test_device = fixture_create_formatted_device(16U, &store);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, 1U, value_abc, 3U));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_get(&store, key_k, 1U, value, sizeof(value), &length));
     TEST_ASSERT_EQUAL_UINT(3U, length);
@@ -320,7 +277,7 @@ static void test_get_refuses_a_null_value_buffer_with_a_capacity(void)
     struct fkv_store store;
     size_t length = 0U;
 
-    format_test_store(&store, 16U);
+    test_device = fixture_create_formatted_device(16U, &store);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, 1U, value_abc, 3U));
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_get(&store, key_k, 1U, NULL, 3U, &length));
 }
@@ -333,7 +290,7 @@ static void test_get_takes_a_const_store(void)
     uint8_t value[16] = {0U};
     size_t length = 0U;
 
-    format_test_store(&store, 16U);
+    test_device = fixture_create_formatted_device(16U, &store);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, 1U, value_abc, 3U));
     view = &store;
     TEST_ASSERT_EQUAL(FKV_OK, fkv_get(view, key_k, 1U, value, sizeof(value), &length));
@@ -349,12 +306,12 @@ static void test_put_moves_to_the_next_sector_when_the_active_sector_is_full(voi
     uint8_t sector_header[FKV_SECTOR_HEADER_BYTES];
     struct fkv_sector_header header = {0U, false};
 
-    format_test_store(&store, 16U);
+    test_device = fixture_create_formatted_device(16U, &store);
     memset(full_value, 0x58, sizeof(full_value));
     for (size_t index = 0U; index < 50U; ++index) {
         TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, 1U, full_value, sizeof(full_value)));
     }
-    expect_flash(0U, first_put_sector, FKV_SECTOR_HEADER_BYTES);
+    fixture_expect_flash(test_device, 0U, first_put_sector, FKV_SECTOR_HEADER_BYTES);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_read(test_device, 4096U, sector_header, sizeof(sector_header)));
     TEST_ASSERT_EQUAL(FKV_SECTOR_VALID, fkv_sector_header_parse(sector_header, &header));
@@ -369,7 +326,7 @@ static void test_put_refuses_a_new_key_beyond_the_key_limit_without_writing(void
     const uint8_t value[1] = {0x02U};
     struct fsim_stats before;
 
-    format_test_store(&store, 16U);
+    test_device = fixture_create_formatted_device(16U, &store);
     for (size_t index = 0U; index < FKV_MAX_KEYS; ++index) {
         key[1] = (uint8_t)index;
         TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key, sizeof(key), value, sizeof(value)));
@@ -378,7 +335,7 @@ static void test_put_refuses_a_new_key_beyond_the_key_limit_without_writing(void
     key[0] = 0x02U;
     key[1] = 0x00U;
     TEST_ASSERT_EQUAL(FKV_CAPACITY, fkv_put(&store, key, sizeof(key), value, sizeof(value)));
-    TEST_ASSERT_EQUAL_UINT64(before.operation_count, current_operation_count());
+    TEST_ASSERT_EQUAL_UINT64(before.operation_count, fixture_operation_count(test_device));
     key[0] = 0x01U;
     key[1] = 0x05U;
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key, sizeof(key), value, sizeof(value)));
@@ -390,7 +347,7 @@ static void test_get_into_a_too_small_buffer_reports_the_length_and_copies_nothi
     uint8_t out[10];
     size_t length = 0U;
 
-    format_test_store(&store, 16U);
+    test_device = fixture_create_formatted_device(16U, &store);
     memset(out, 0xA5, sizeof(out));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, 1U, value_abc, 3U));
     TEST_ASSERT_EQUAL(FKV_BUFFER_TOO_SMALL, fkv_get(&store, key_k, 1U, out, 2U, &length));
@@ -411,7 +368,7 @@ static void test_put_reports_no_space_when_every_sector_is_in_use_and_stays_open
     size_t length = 0U;
     enum fkv_status status = FKV_OK;
 
-    format_test_store(&store, 2U);
+    test_device = fixture_create_formatted_device(2U, &store);
     memset(full_value, 0x58, sizeof(full_value));
     for (size_t writes = 0U; writes < 200U && status == FKV_OK; ++writes) {
         status = fkv_put(&store, key_k, 1U, full_value, sizeof(full_value));
@@ -434,7 +391,7 @@ static void test_port_error_during_a_write_closes_the_store(void)
     uint8_t out[1] = {0U};
     size_t length = 0U;
 
-    create_test_device(16U);
+    test_device = fixture_create_device();
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_format(&store, &port));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
@@ -480,7 +437,7 @@ static void test_port_error_on_a_sector_header_closes_the_store(void)
     uint8_t out[1] = {0U};
     size_t length = 0U;
 
-    create_test_device(16U);
+    test_device = fixture_create_device();
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_format(&store, &port));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
@@ -501,7 +458,7 @@ static void test_keys_that_are_prefixes_of_each_other_stay_distinct(void)
     uint8_t out[3] = {0U};
     size_t length = 0U;
 
-    format_test_store(&store, 16U);
+    test_device = fixture_create_formatted_device(16U, &store);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, long_key, sizeof(long_key), value_xyz, 3U));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, short_key, sizeof(short_key), value_abc, 3U));
     TEST_ASSERT_EQUAL(FKV_OK,
@@ -510,273 +467,6 @@ static void test_keys_that_are_prefixes_of_each_other_stay_distinct(void)
     TEST_ASSERT_EQUAL(FKV_OK,
                       fkv_get(&store, long_key, sizeof(long_key), out, sizeof(out), &length));
     TEST_ASSERT_EQUAL_HEX8_ARRAY(value_xyz, out, 3U);
-}
-
-/* The bytes after the first 48 of a transaction that puts "k", puts "j", deletes "k" and commits
- * three operations in transaction 2. The CRC bytes were computed outside the engine. */
-static const uint8_t transaction_tail[45] = {
-    0x01U, 0x01U, 0x03U, 0x00U, 0x02U, 0x00U, 0x00U, 0x00U, 0x08U, 0x56U, 0xE9U, 0x37U,
-    0x6AU, 0x78U, 0x79U, 0x7AU, 0x02U, 0x01U, 0x00U, 0x00U, 0x02U, 0x00U, 0x00U, 0x00U,
-    0xE4U, 0x28U, 0x25U, 0x97U, 0x6BU, 0x03U, 0x00U, 0x04U, 0x00U, 0x02U, 0x00U, 0x00U,
-    0x00U, 0xFDU, 0xCFU, 0xC5U, 0xABU, 0x03U, 0x00U, 0x00U, 0x00U};
-
-/* The seal that close writes after transaction 2. */
-static const uint8_t seal_after_transaction_two[12] = {0x04U, 0x00U, 0x00U, 0x00U, 0x02U, 0x00U,
-                                                       0x00U, 0x00U, 0x66U, 0x13U, 0x52U, 0x12U};
-
-static const uint8_t record_put_type[1] = {0x01U};
-static const uint8_t record_commit_type[1] = {0x03U};
-
-static void test_transaction_calls_out_of_order_are_refused(void)
-{
-    struct fkv_store store;
-
-    format_test_store(&store, 16U);
-    TEST_ASSERT_EQUAL(FKV_TRANSACTION_STATE, fkv_transaction_commit(&store));
-    TEST_ASSERT_EQUAL(FKV_TRANSACTION_STATE, fkv_transaction_abort(&store));
-    TEST_ASSERT_EQUAL(FKV_TRANSACTION_STATE, fkv_transaction_put(&store, key_k, 1U, value_abc, 3U));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_begin(&store));
-    TEST_ASSERT_EQUAL(FKV_TRANSACTION_STATE, fkv_transaction_begin(&store));
-    TEST_ASSERT_EQUAL(FKV_TRANSACTION_STATE, fkv_put(&store, key_k, 1U, value_abc, 3U));
-    TEST_ASSERT_EQUAL(FKV_TRANSACTION_STATE, fkv_delete(&store, key_k, 1U));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_commit(&store));
-    TEST_ASSERT_EQUAL(FKV_TRANSACTION_STATE, fkv_transaction_commit(&store));
-}
-
-static void test_transaction_writes_its_operations_and_one_commit(void)
-{
-    struct fkv_store store;
-    uint8_t value[3] = {0U};
-    size_t length = 0U;
-
-    format_test_store(&store, 16U);
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_begin(&store));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_put(&store, key_k, 1U, value_abc, 3U));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_put(&store, key_j, 1U, value_xyz, 3U));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_delete(&store, key_k, 1U));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_commit(&store));
-    expect_flash(0U, first_put_sector, 48U);
-    expect_flash(48U, transaction_tail, sizeof(transaction_tail));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_get(&store, key_j, 1U, value, sizeof(value), &length));
-    TEST_ASSERT_EQUAL_HEX8_ARRAY(value_xyz, value, 3U);
-    TEST_ASSERT_EQUAL(FKV_NOT_FOUND, fkv_get(&store, key_k, 1U, value, sizeof(value), &length));
-}
-
-static void test_transaction_abort_discards_its_operations(void)
-{
-    struct fkv_store store;
-    uint8_t value[3] = {0U};
-    size_t length = 0U;
-    uint64_t before;
-
-    format_test_store(&store, 16U);
-    before = current_operation_count();
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_begin(&store));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_put(&store, key_k, 1U, value_abc, 3U));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_abort(&store));
-    TEST_ASSERT_EQUAL(FKV_NOT_FOUND, fkv_get(&store, key_k, 1U, value, sizeof(value), &length));
-    TEST_ASSERT_EQUAL_UINT64(before, current_operation_count());
-}
-
-static void test_transaction_refuses_more_operations_than_its_limit(void)
-{
-    struct fkv_store store;
-    uint8_t key[2] = {0x01U, 0x00U};
-    const uint8_t value[1] = {0x02U};
-
-    format_test_store(&store, 16U);
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_begin(&store));
-    for (size_t index = 0U; index < FKV_MAX_TRANSACTION_OPERATIONS; ++index) {
-        key[1] = (uint8_t)index;
-        TEST_ASSERT_EQUAL(FKV_OK,
-                          fkv_transaction_put(&store, key, sizeof(key), value, sizeof(value)));
-    }
-    key[1] = 0x20U;
-    TEST_ASSERT_EQUAL(FKV_CAPACITY,
-                      fkv_transaction_put(&store, key, sizeof(key), value, sizeof(value)));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_abort(&store));
-}
-
-/* A delete inside a transaction must name a key that is present at that point of the transaction,
- * counting the earlier operations of the same transaction. */
-static void test_transaction_delete_needs_the_key_at_that_point(void)
-{
-    struct fkv_store store;
-    uint8_t value[3] = {0U};
-    size_t length = 0U;
-
-    format_test_store(&store, 16U);
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_begin(&store));
-    TEST_ASSERT_EQUAL(FKV_NOT_FOUND, fkv_transaction_delete(&store, key_k, 1U));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_put(&store, key_k, 1U, value_abc, 3U));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_delete(&store, key_k, 1U));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_commit(&store));
-    TEST_ASSERT_EQUAL(FKV_NOT_FOUND, fkv_get(&store, key_k, 1U, value, sizeof(value), &length));
-}
-
-/* Counting the operations in order, an intermediate state above the key limit is refused even when
- * the final state fits; the same keys in the order that fits are accepted. */
-static void test_transaction_exceeding_the_key_limit_is_refused_without_writing(void)
-{
-    struct fkv_store store;
-    uint8_t key[2] = {0x01U, 0x00U};
-    const uint8_t existing[2] = {0x01U, 0x00U};
-    const uint8_t fresh[2] = {0x02U, 0x00U};
-    const uint8_t value[1] = {0x02U};
-    uint64_t before;
-
-    format_test_store(&store, 16U);
-    for (size_t index = 0U; index < FKV_MAX_KEYS; ++index) {
-        key[1] = (uint8_t)index;
-        TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key, sizeof(key), value, sizeof(value)));
-    }
-    before = current_operation_count();
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_begin(&store));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_put(&store, fresh, sizeof(fresh), value, 1U));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_delete(&store, existing, sizeof(existing)));
-    TEST_ASSERT_EQUAL(FKV_CAPACITY, fkv_transaction_commit(&store));
-    TEST_ASSERT_EQUAL_UINT64(before, current_operation_count());
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_abort(&store));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_begin(&store));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_delete(&store, existing, sizeof(existing)));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_put(&store, fresh, sizeof(fresh), value, 1U));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_commit(&store));
-}
-
-/* A transaction that does not fit in the rest of the active sector starts a new sector, whose
- * header has the next sequence number and no snapshot flag. */
-static void test_transaction_moves_to_the_next_sector_when_the_active_sector_has_no_room(void)
-{
-    struct fkv_store store;
-    uint8_t full_value[FKV_MAX_VALUE_BYTES];
-    uint8_t sector_header[FKV_SECTOR_HEADER_BYTES];
-    struct fkv_sector_header header = {0U, false};
-    uint8_t key[2] = {0x01U, 0x00U};
-
-    format_test_store(&store, 16U);
-    memset(full_value, 0x58, sizeof(full_value));
-    for (size_t index = 0U; index < 37U; ++index) {
-        TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, 1U, full_value, sizeof(full_value)));
-    }
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_begin(&store));
-    for (size_t index = 0U; index < 8U; ++index) {
-        key[1] = (uint8_t)index;
-        TEST_ASSERT_EQUAL(
-            FKV_OK, fkv_transaction_put(&store, key, sizeof(key), full_value, sizeof(full_value)));
-    }
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_commit(&store));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                          fsim_read(test_device, 4096U, sector_header, sizeof(sector_header)));
-    TEST_ASSERT_EQUAL(FKV_SECTOR_VALID, fkv_sector_header_parse(sector_header, &header));
-    TEST_ASSERT_EQUAL_UINT32(2U, header.sequence);
-    TEST_ASSERT_FALSE(header.snapshot);
-    expect_flash(4096U + FKV_SECTOR_HEADER_BYTES, record_put_type, 1U);
-    expect_flash(4096U + FKV_SECTOR_HEADER_BYTES + (8U * 78U), record_commit_type, 1U);
-}
-
-/* Reads the header of the sector at sector_index and checks its sequence number and snapshot flag.
- */
-static void expect_sector_header(size_t sector_size_bytes, size_t sector_index, uint32_t sequence,
-                                 bool snapshot)
-{
-    uint8_t bytes[FKV_SECTOR_HEADER_BYTES];
-    struct fkv_sector_header header = {0U, false};
-
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(test_device, sector_index * sector_size_bytes,
-                                                    bytes, sizeof(bytes)));
-    TEST_ASSERT_EQUAL(FKV_SECTOR_VALID, fkv_sector_header_parse(bytes, &header));
-    TEST_ASSERT_EQUAL_UINT32(sequence, header.sequence);
-    TEST_ASSERT_EQUAL(snapshot, header.snapshot);
-}
-
-/* In 3072-byte sectors a full snapshot and the largest transaction each fit, but not together. The
- * first session fills sector 0 with 32 keys of two bytes and 64-byte values: 32 bytes of snapshot,
- * 32 puts of 94 bytes and a 12-byte seal, 3052 bytes. The first write of the next session writes
- * its snapshot, 2528 bytes with sequence 2, into sector 1. Its transaction of eight puts, 640
- * bytes, does not fit after the snapshot, so it goes into sector 0, which the committed snapshot
- * has freed, with sequence 3. */
-static void test_first_write_moves_a_transaction_that_does_not_fit_after_its_snapshot(void)
-{
-    const struct fsim_geometry geometry = {.sector_size_bytes = 3072U,
-                                           .sector_count = 16U,
-                                           .read_unit_bytes = 1U,
-                                           .program_unit_bytes = 1U};
-    struct fkv_store store;
-    struct fkv_flash_port port = {0};
-    uint8_t key[2] = {0x01U, 0x00U};
-    uint8_t first_value[FKV_MAX_VALUE_BYTES];
-    uint8_t second_value[FKV_MAX_VALUE_BYTES];
-
-    memset(first_value, 0x58, sizeof(first_value));
-    memset(second_value, 0x59, sizeof(second_value));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                          fsim_device_create(&geometry, &fsim_profile_generic_nor, &test_device));
-    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_format(&store, &port));
-    for (size_t index = 0U; index < FKV_MAX_KEYS; ++index) {
-        key[1] = (uint8_t)index;
-        TEST_ASSERT_EQUAL(FKV_OK,
-                          fkv_put(&store, key, sizeof(key), first_value, sizeof(first_value)));
-    }
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_begin(&store));
-    for (size_t index = 0U; index < FKV_MAX_TRANSACTION_OPERATIONS; ++index) {
-        key[1] = (uint8_t)index;
-        TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_put(&store, key, sizeof(key), second_value,
-                                                      sizeof(second_value)));
-    }
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_commit(&store));
-
-    expect_sector_header(3072U, 1U, 2U, true);
-    expect_sector_header(3072U, 0U, 3U, false);
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));
-    for (size_t index = 0U; index < FKV_MAX_KEYS; ++index) {
-        uint8_t out[FKV_MAX_VALUE_BYTES] = {0U};
-        size_t length = 0U;
-
-        key[1] = (uint8_t)index;
-        TEST_ASSERT_EQUAL(FKV_OK, fkv_get(&store, key, sizeof(key), out, sizeof(out), &length));
-        TEST_ASSERT_EQUAL_HEX8_ARRAY(
-            index < FKV_MAX_TRANSACTION_OPERATIONS ? second_value : first_value, out, sizeof(out));
-    }
-}
-
-static void test_close_writes_a_seal_and_refuses_later_calls(void)
-{
-    struct fkv_store store;
-    uint8_t value[3] = {0U};
-    size_t length = 0U;
-
-    format_test_store(&store, 16U);
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, 1U, value_abc, 3U));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
-    expect_flash(64U, seal_after_transaction_two, sizeof(seal_after_transaction_two));
-    TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_close(&store));
-    TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_put(&store, key_k, 1U, value_abc, 3U));
-    TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_get(&store, key_k, 1U, value, sizeof(value), &length));
-}
-
-static void test_close_without_a_session_writes_nothing(void)
-{
-    struct fkv_store store;
-    uint64_t before;
-
-    format_test_store(&store, 16U);
-    before = current_operation_count();
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
-    TEST_ASSERT_EQUAL_UINT64(before, current_operation_count());
-}
-
-static void test_close_is_refused_while_a_transaction_is_open(void)
-{
-    struct fkv_store store;
-
-    format_test_store(&store, 16U);
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_begin(&store));
-    TEST_ASSERT_EQUAL(FKV_TRANSACTION_STATE, fkv_close(&store));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_abort(&store));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
 }
 
 int main(void)
@@ -803,16 +493,5 @@ int main(void)
     RUN_TEST(test_port_error_on_a_sector_header_closes_the_store);
     RUN_TEST(test_open_stops_when_a_sector_header_cannot_be_read);
     RUN_TEST(test_keys_that_are_prefixes_of_each_other_stay_distinct);
-    RUN_TEST(test_transaction_calls_out_of_order_are_refused);
-    RUN_TEST(test_transaction_writes_its_operations_and_one_commit);
-    RUN_TEST(test_transaction_abort_discards_its_operations);
-    RUN_TEST(test_transaction_refuses_more_operations_than_its_limit);
-    RUN_TEST(test_transaction_delete_needs_the_key_at_that_point);
-    RUN_TEST(test_transaction_exceeding_the_key_limit_is_refused_without_writing);
-    RUN_TEST(test_transaction_moves_to_the_next_sector_when_the_active_sector_has_no_room);
-    RUN_TEST(test_first_write_moves_a_transaction_that_does_not_fit_after_its_snapshot);
-    RUN_TEST(test_close_writes_a_seal_and_refuses_later_calls);
-    RUN_TEST(test_close_without_a_session_writes_nothing);
-    RUN_TEST(test_close_is_refused_while_a_transaction_is_open);
     return UNITY_END();
 }

@@ -14,9 +14,9 @@
 #include "codec.h"
 #include "format.h"
 
-/* Shared helpers of the engine tests. The fixture devices have 16 sectors of 4096 bytes, programmed
- * one byte at a time. Sector images are built in RAM and programmed in one call, and their records
- * are encoded by the engine's encoder, whose byte layout test_format checks. */
+/* Shared helpers of the engine tests. The default fixture device has 16 sectors of 4096 bytes, read
+ * and programmed one byte at a time. Sector images are built in RAM and programmed in one call, and
+ * their records are encoded by the engine's encoder, whose byte layout test_format checks. */
 
 #define FIXTURE_SECTOR_SIZE_BYTES 4096U
 #define FIXTURE_SECTOR_COUNT      16U
@@ -29,10 +29,13 @@ struct sector_image {
     size_t length;
 };
 
-static inline struct fsim_device *fixture_create_device(void)
+/* Creates a device of sector_count sectors of sector_size_bytes, read and programmed one byte at a
+ * time. */
+static inline struct fsim_device *fixture_create_sized_device(size_t sector_size_bytes,
+                                                              size_t sector_count)
 {
-    const struct fsim_geometry geometry = {.sector_size_bytes = FIXTURE_SECTOR_SIZE_BYTES,
-                                           .sector_count = FIXTURE_SECTOR_COUNT,
+    const struct fsim_geometry geometry = {.sector_size_bytes = sector_size_bytes,
+                                           .sector_count = sector_count,
                                            .read_unit_bytes = 1U,
                                            .program_unit_bytes = 1U};
     struct fsim_device *device = NULL;
@@ -40,6 +43,11 @@ static inline struct fsim_device *fixture_create_device(void)
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_device_create(&geometry, &fsim_profile_generic_nor, &device));
     return device;
+}
+
+static inline struct fsim_device *fixture_create_device(void)
+{
+    return fixture_create_sized_device(FIXTURE_SECTOR_SIZE_BYTES, FIXTURE_SECTOR_COUNT);
 }
 
 static inline void image_begin(struct sector_image *image, uint32_t sequence, bool snapshot)
@@ -123,6 +131,55 @@ static inline enum fkv_status fixture_open(struct fsim_device *device, struct fk
 
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(device, &port));
     return fkv_open(store, &port);
+}
+
+/* Creates a device of sector_count sectors of 4096 bytes and formats an empty store on it. */
+static inline struct fsim_device *fixture_create_formatted_device(size_t sector_count,
+                                                                  struct fkv_store *store)
+{
+    struct fsim_device *device =
+        fixture_create_sized_device(FIXTURE_SECTOR_SIZE_BYTES, sector_count);
+    struct fkv_flash_port port = {0};
+
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(device, &port));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_format(store, &port));
+    return device;
+}
+
+/* Returns the number of flash operations that the device has counted. */
+static inline uint64_t fixture_operation_count(const struct fsim_device *device)
+{
+    struct fsim_stats stats = {0U, 0U};
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(device, &stats));
+    return stats.operation_count;
+}
+
+/* Reads length_bytes, at most 128, at address_bytes and compares them with expected. */
+static inline void fixture_expect_flash(struct fsim_device *device, size_t address_bytes,
+                                        const uint8_t *expected, size_t length_bytes)
+{
+    uint8_t actual[FKV_SECTOR_HEADER_BYTES * 8U];
+
+    TEST_ASSERT_TRUE(length_bytes <= sizeof(actual));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(device, address_bytes, actual, length_bytes));
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(expected, actual, length_bytes);
+}
+
+/* Reads the header of the sector at sector_index and checks that it is valid, with the given
+ * sequence number and snapshot flag. */
+static inline void fixture_expect_sector_header(struct fsim_device *device,
+                                                size_t sector_size_bytes, size_t sector_index,
+                                                uint32_t sequence, bool snapshot)
+{
+    uint8_t bytes[FKV_SECTOR_HEADER_BYTES] = {0U};
+    struct fkv_sector_header header = {0U, false};
+
+    TEST_ASSERT_EQUAL_INT(
+        FSIM_STATUS_OK, fsim_read(device, sector_index * sector_size_bytes, bytes, sizeof(bytes)));
+    TEST_ASSERT_EQUAL(FKV_SECTOR_VALID, fkv_sector_header_parse(bytes, &header));
+    TEST_ASSERT_EQUAL_UINT32(sequence, header.sequence);
+    TEST_ASSERT_EQUAL(snapshot, header.snapshot);
 }
 
 static inline void fixture_expect_value(const struct fkv_store *store, const uint8_t *key,

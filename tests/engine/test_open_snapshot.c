@@ -62,24 +62,10 @@ static void start_write_log(void)
         FSIM_STATUS_OK, fsim_device_set_operation_observer(test_device, log_writes, &test_writes));
 }
 
-static uint64_t device_operation_count(void)
-{
-    struct fsim_stats stats = {0U, 0U};
-
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
-    return stats.operation_count;
-}
-
 static void expect_sector_header(size_t sector, uint32_t sequence, bool snapshot)
 {
-    uint8_t bytes[FKV_SECTOR_HEADER_BYTES] = {0U};
-    struct fkv_sector_header header = {0U, false};
-
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(test_device, sector * FIXTURE_SECTOR_SIZE_BYTES,
-                                                    bytes, sizeof(bytes)));
-    TEST_ASSERT_EQUAL(FKV_SECTOR_VALID, fkv_sector_header_parse(bytes, &header));
-    TEST_ASSERT_EQUAL_UINT32(sequence, header.sequence);
-    TEST_ASSERT_EQUAL(snapshot, header.snapshot);
+    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, sector, sequence,
+                                 snapshot);
 }
 
 static void expect_sector_erased(size_t sector)
@@ -97,16 +83,7 @@ static void expect_sector_erased(size_t sector)
  * leaves it. */
 static void format_and_put_k(size_t sector_count, struct fkv_store *store)
 {
-    const struct fsim_geometry geometry = {.sector_size_bytes = FIXTURE_SECTOR_SIZE_BYTES,
-                                           .sector_count = sector_count,
-                                           .read_unit_bytes = 1U,
-                                           .program_unit_bytes = 1U};
-    struct fkv_flash_port port = {0};
-
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                          fsim_device_create(&geometry, &fsim_profile_generic_nor, &test_device));
-    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_format(store, &port));
+    test_device = fixture_create_formatted_device(sector_count, store);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(store, key_k, sizeof(key_k), value_abc, sizeof(value_abc)));
 }
 
@@ -142,7 +119,7 @@ static void attach_reads(const uint32_t *values, size_t value_count)
 static void cut_with_an_unstable_commit(struct fkv_store *store, uint64_t offset)
 {
     struct choice_driver *choices = NULL;
-    uint64_t base = device_operation_count();
+    uint64_t base = fixture_operation_count(test_device);
 
     TEST_ASSERT_EQUAL(CHOICE_STATUS_OK,
                       choice_create_replay(unstable_commit, UNSTABLE_COMMIT_VALUE_COUNT, &choices));
@@ -316,16 +293,11 @@ static void test_open_returns_no_space_when_every_free_sector_is_protected(void)
  * recovers both keys from indexes 0 and 1. */
 static void test_open_protects_every_sector_of_the_older_chain(void)
 {
-    const struct fsim_geometry geometry = {.sector_size_bytes = FIXTURE_SECTOR_SIZE_BYTES,
-                                           .sector_count = 3U,
-                                           .read_unit_bytes = 1U,
-                                           .program_unit_bytes = 1U};
     struct sector_image image;
     struct fkv_store session;
     struct fkv_store store;
 
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                          fsim_device_create(&geometry, &fsim_profile_generic_nor, &test_device));
+    test_device = fixture_create_sized_device(FIXTURE_SECTOR_SIZE_BYTES, 3U);
     image_begin(&image, 1U, true);
     image_put(&image, 1U, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
     image_commit(&image, 1U, 1U);

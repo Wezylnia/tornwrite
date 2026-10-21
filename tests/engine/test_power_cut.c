@@ -229,14 +229,6 @@ static void populate_new_session(struct fsim_device *device, struct fkv_store *s
     TEST_ASSERT_EQUAL(FKV_OK, fixture_open(device, store));
 }
 
-static uint64_t device_operation_count(const struct fsim_device *device)
-{
-    struct fsim_stats stats = {0U, 0U};
-
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(device, &stats));
-    return stats.operation_count;
-}
-
 typedef void (*fixture_populate)(struct fsim_device *device, struct fkv_store *store);
 typedef enum fkv_status (*fixture_operation)(struct fkv_store *store);
 
@@ -280,9 +272,9 @@ static void expect_operation_count(fixture_populate populate, fixture_operation 
 
     test_device = fixture_create_device();
     populate(test_device, &store);
-    base = device_operation_count(test_device);
+    base = fixture_operation_count(test_device);
     TEST_ASSERT_EQUAL(FKV_OK, operation(&store));
-    TEST_ASSERT_EQUAL_UINT64(expected_operations, device_operation_count(test_device) - base);
+    TEST_ASSERT_EQUAL_UINT64(expected_operations, fixture_operation_count(test_device) - base);
     fsim_device_destroy(test_device);
     test_device = NULL;
 }
@@ -306,7 +298,7 @@ static void expect_clean_cut_at_each_operation(fixture_populate populate,
 
             test_device = fixture_create_device();
             populate(test_device, &store);
-            base = device_operation_count(test_device);
+            base = fixture_operation_count(test_device);
             TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_replay(&choice, 1U, &choices));
             TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                                   fsim_device_arm_clean_cut(test_device, base + cut, choices));
@@ -378,7 +370,7 @@ static void test_torn_commit_that_reads_valid_is_acknowledged(void)
 
     test_device = fixture_create_device();
     populate_open_session(test_device, &store);
-    base = device_operation_count(test_device);
+    base = fixture_operation_count(test_device);
     TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_replay(values, COMMIT_VALUE_COUNT, &choices));
     TEST_ASSERT_EQUAL_INT(
         FSIM_STATUS_OK,
@@ -402,7 +394,7 @@ static void test_torn_commit_that_reads_torn_is_not_acknowledged(void)
 
     test_device = fixture_create_device();
     populate_open_session(test_device, &store);
-    base = device_operation_count(test_device);
+    base = fixture_operation_count(test_device);
     TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_replay(values, COMMIT_VALUE_COUNT, &choices));
     TEST_ASSERT_EQUAL_INT(
         FSIM_STATUS_OK,
@@ -426,7 +418,7 @@ static void test_torn_put_record_leaves_the_transaction_unacknowledged(void)
 
     test_device = fixture_create_device();
     populate_open_session(test_device, &store);
-    base = device_operation_count(test_device);
+    base = fixture_operation_count(test_device);
     TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_replay(values, COMMIT_VALUE_COUNT, &choices));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_device_arm_torn_program(test_device, base + 1U, choices));
@@ -466,7 +458,7 @@ static void test_torn_erase_of_a_fresh_sector_keeps_the_old_header_readable(void
     image_commit(&image, 1U, 1U);
     fixture_program_sector(test_device, 1U, &image);
     TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
-    base = device_operation_count(test_device);
+    base = fixture_operation_count(test_device);
 
     for (size_t index = 0U; index < FIXTURE_SECTOR_SIZE_BYTES * 8U; ++index) {
         unchanged_erase_values[index] = 1U;
