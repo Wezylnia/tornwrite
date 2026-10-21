@@ -78,5 +78,6 @@ Additional tools: clang-format, clang-tidy, cppcheck and gcovr.
 | [littlefs-adapter.md](docs/littlefs-adapter.md) | LittleFS adapter |
 | [flashdb-adapter.md](docs/flashdb-adapter.md) | FlashDB adapter |
 | [spiffs-adapter.md](docs/spiffs-adapter.md) | SPIFFS adapter |
+| [flashkv-adapter.md](docs/flashkv-adapter.md) | flashkv engine adapter and scan target |
 | [scan-campaign.md](docs/scan-campaign.md) | Running a scan campaign for a target, and replaying one case |
 | [third-party.md](docs/third-party.md) | Third-party components, versions and licenses |

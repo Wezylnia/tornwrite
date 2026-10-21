@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include <flashdb_kv/scan_target.h>
+#include <flashkv_kv/scan_target.h>
 #include <littlefs_kv/scan_target.h>
 #include <spiffs_kv/scan_target.h>
 
@@ -40,6 +41,9 @@ const struct scan_target *scan_cli_find_target(const char *library_name)
     }
     if (strcmp(library_name, "spiffs") == 0) {
         return spiffs_scan_target();
+    }
+    if (strcmp(library_name, "flashkv") == 0) {
+        return flashkv_scan_target();
     }
     return NULL;
 }

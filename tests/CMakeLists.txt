@@ -80,6 +80,13 @@ flash_durability_add_test(engine.open_snapshot
 target_include_directories(test_open_snapshot PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 flash_durability_add_test(flashkv.port
     SOURCE adapters/flashkv/test_flashkv_port.c LIBRARIES flashkv_kv)
+flash_durability_add_test(flashkv.kv
+    SOURCE adapters/flashkv/test_flashkv_kv.c
+    LIBRARIES flashkv_kv workload refmodel oracle flashsim choice)
+target_include_directories(test_flashkv_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters)
+flash_durability_add_test(flashkv.scan
+    SOURCE adapters/flashkv/test_flashkv_scan.c
+    LIBRARIES flashkv_scan_target)
 flash_durability_add_test(spiffs.crc32c
     SOURCE adapters/spiffs/test_crc32c.c LIBRARIES spiffs_kv)
 flash_durability_add_test(spiffs.kv

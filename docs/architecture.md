@@ -18,7 +18,8 @@
 | `flashdb_kv` | `adapters/flashdb` | FlashDB key-value database in FAL mode on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, `flashdb_vendor` |
 | `flashdb_scan_target` | `adapters/flashdb` (`src/scan_target.c`) | Scan target that runs FlashDB for `scan` | `flashdb_kv`, `scan` |
 | `spiffs_kv` | `adapters/spiffs` | SPIFFS file system used as a key-value store on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, `spiffs_vendor` |
-| `flashkv_kv` | `adapters/flashkv` | Binds a flashsim device that reads single bytes to the engine's flash port (`flashkv_port_from_device`) | `flashsim`, `flashkv` |
+| `flashkv_kv` | `adapters/flashkv` | Binds a flashsim device that reads single bytes to the engine's flash port (`flashkv_port_from_device`) and exposes the engine through `kvapi` | `flashsim`, `kvapi`, `flashkv` |
+| `flashkv_scan_target` | `adapters/flashkv` (`src/scan_target.c`) | Scan target that runs the flashkv engine for `scan` | `flashkv_kv`, `scan` |
 | `spiffs_scan_target` | `adapters/spiffs` (`src/scan_target.c`) | Scan target that runs SPIFFS for `scan` | `spiffs_kv`, `scan` |
 
 Each module is one CMake library target. A dependency exists only when it is listed in the
@@ -71,9 +72,9 @@ A module directory has the same shape everywhere:
 | Tool | verb and object | `run_scan`, `replay_scan` |
 
 Module prefixes: `jsonl_`, `choice_`, `fsim_`, `kv_`, `ref_`, `wl_`, `oracle_`, `scan_`, `lfs_kv_`,
-`flashdb_kv_`, `spiffs_kv_`, `flashkv_` (the engine's port adapter) and `fkv_` (the engine). The scan
-targets are `littlefs_scan_target`, `flashdb_scan_target` and `spiffs_scan_target`, and the shared
-argument helpers of the scan tools use `scan_cli_`.
+`flashdb_kv_`, `spiffs_kv_`, `flashkv_` (the engine's adapter) and `fkv_` (the engine). The scan
+targets are `littlefs_scan_target`, `flashdb_scan_target`, `spiffs_scan_target` and
+`flashkv_scan_target`, and the shared argument helpers of the scan tools use `scan_cli_`.
 
 Names describe what a thing is or does. They never carry a sequence number, a work stage, a
 version word such as `new`, `old`, `final` or `fixed`, or the name of a person or tool. Format

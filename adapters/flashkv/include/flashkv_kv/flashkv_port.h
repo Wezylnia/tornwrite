@@ -11,7 +11,12 @@
 #endif
 
 /* Result of a flashkv adapter call. */
-enum flashkv_kv_status { FLASHKV_KV_STATUS_OK = 0, FLASHKV_KV_STATUS_INVALID_ARGUMENT = -1 };
+enum flashkv_kv_status {
+    FLASHKV_KV_STATUS_OK = 0,
+    FLASHKV_KV_STATUS_INVALID_ARGUMENT = -1,
+    FLASHKV_KV_STATUS_NO_MEMORY = -2,
+    FLASHKV_KV_STATUS_ENGINE_ERROR = -3
+};
 
 /* Binds a flashsim device to the engine's flash port. Reads, programs and erases through the port
  * are the device's own operations, so both paths see the same flash. The engine reads byte ranges
