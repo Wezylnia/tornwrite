@@ -42,3 +42,16 @@ target_include_directories(spiffs_vendor SYSTEM PUBLIC
     ${PROJECT_SOURCE_DIR}/third_party/spiffs/src
     ${PROJECT_SOURCE_DIR}/adapters/spiffs/config
 )
+
+# Zephyr NVS and the CRC8 routine that checks its entries. The Zephyr headers these sources include
+# from outside the checked-out files come from adapters/zephyr_nvs/compat, which is searched before
+# Zephyr's own include directory; the flash driver they call is the zephyr_nvs_flash target.
+add_library(zephyr_nvs_vendor STATIC
+    ${PROJECT_SOURCE_DIR}/third_party/zephyr/subsys/kvss/nvs/nvs.c
+    ${PROJECT_SOURCE_DIR}/third_party/zephyr/subsys/crc/crc8_sw.c
+)
+target_include_directories(zephyr_nvs_vendor SYSTEM PUBLIC
+    ${PROJECT_SOURCE_DIR}/adapters/zephyr_nvs/compat
+    ${PROJECT_SOURCE_DIR}/third_party/zephyr/include
+)
+target_link_libraries(zephyr_nvs_vendor PUBLIC zephyr_nvs_flash)

@@ -23,6 +23,7 @@ adapters/           one directory per storage library, binding it to flashsim an
   flashkv/
   littlefs/
   spiffs/
+  zephyr_nvs/
 tools/              command-line programs built on the harness
 tests/              Unity tests; the tree mirrors the source tree
 docs/               specifications of the interfaces, formats and rules
@@ -81,5 +82,6 @@ Additional tools: clang-format, clang-tidy, cppcheck and gcovr.
 | [flashdb-adapter.md](docs/flashdb-adapter.md) | FlashDB adapter |
 | [spiffs-adapter.md](docs/spiffs-adapter.md) | SPIFFS adapter |
 | [flashkv-adapter.md](docs/flashkv-adapter.md) | flashkv engine adapter and scan target |
+| [zephyr-nvs-adapter.md](docs/zephyr-nvs-adapter.md) | Zephyr NVS adapter, its flash driver and compatibility headers |
 | [scan-campaign.md](docs/scan-campaign.md) | Running a scan campaign for a target, and replaying one case |
 | [third-party.md](docs/third-party.md) | Third-party components, versions and licenses |

@@ -39,3 +39,19 @@
 - Local modifications: none
 - Use: file system used as a key-value store (two slot files per key) in the SPIFFS adapter; the
   library's configuration is supplied by `adapters/spiffs/config/spiffs_config.h`.
+
+## Zephyr
+
+- Repository: [zephyrproject-rtos/zephyr](https://github.com/zephyrproject-rtos/zephyr)
+- Release: `v4.4.2`
+- Pinned commit: `dccb09599635bdff17633fa7e9dab014b91dce90` (tag `v4.4.2`)
+- License: Apache License 2.0, as stated in `third_party/zephyr/LICENSE`
+- Location: `third_party/zephyr` Git submodule, cloned shallow (`shallow = true` in `.gitmodules`)
+- Local modifications: none
+- Use: the NVS key-value store (`subsys/kvss/nvs/nvs.c`) and the CRC8 routine it checks its entries
+  with (`subsys/crc/crc8_sw.c`), compiled by the `zephyr_nvs_vendor` target. The other Zephyr
+  headers these sources include are replaced by the compatibility headers in
+  `adapters/zephyr_nvs/compat`, and the flash driver they call is in
+  `adapters/zephyr_nvs/src/flash_device.c`. The build reads only these two sources and
+  `include/zephyr/kvss/nvs.h` and `include/zephyr/sys/crc.h`, so a sparse checkout of them is
+  enough.
