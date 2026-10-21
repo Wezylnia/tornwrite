@@ -77,7 +77,8 @@ replacement and checks that the recovered store holds the old or the new value.
 only the layout above. The campaign for the common geometry is run with
 `build/gcc/tools/run_scan spiffs 16x4096-prog1 <output.jsonl> <seed>`.
 
-For the seed `0x20261018` the campaign records 154 cases and no violations.
+For the seed `0x20261018` the campaign records 154 cases. Every cut leaves the old value or the new
+one; the one violation is `recovery_not_writable`, a failed write probe of the weak-sector case.
 `tests/adapters/spiffs/test_spiffs_scan.c` pins these counts; a change to `put` or to the flash model
 changes the record count and must update that test on purpose.
 

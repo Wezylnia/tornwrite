@@ -106,7 +106,8 @@ is a candidate for the library's read-error handling and is not classified.
   geometry and key limits, the single-adapter rule, and 10,000 seeded operations compared with the
   reference model after every step.
 - `tests/adapters/flashdb/test_flashdb_scan.c`: the target name and layout, and the campaign for the
-  seed 0x20261018, which must report only the recorded recovery loss.
+  seed 0x20261018, which must report exactly two violations: the recorded recovery loss, and the
+  weak-sector case, whose committed-state check fails after FlashDB accepted the update.
 - `tests/regressions/flashdb/test_flashdb_recorded_cuts.c`: the two recorded torn-program sequences,
   replayed with `scan_replay_case`, with the rule and details of the recorded outcome.
 - `tests/regressions/flashdb/test_flashdb_recovery_draws.c`: the cut image of seed `0x20261018` read
