@@ -187,6 +187,28 @@ static void test_get_too_small_preserves_output(void)
     TEST_ASSERT_EQUAL_UINT(99U, output_length);
 }
 
+/* A NULL value buffer is valid only with a zero capacity. With a nonzero capacity the call is
+ * refused before the library reads anything; with a zero capacity it reports that the value does
+ * not fit. Neither call changes the length output. */
+static void test_get_accepts_a_null_buffer_only_with_a_zero_capacity(void)
+{
+    static const uint8_t key[] = {0x05U};
+    static const uint8_t value[] = {0x11U, 0x22U};
+    size_t output_length = 99U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = flashdb_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.get(store.context, key, sizeof(key), NULL, 16U, &output_length));
+    TEST_ASSERT_EQUAL_UINT(99U, output_length);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_BUFFER_TOO_SMALL,
+                          store.get(store.context, key, sizeof(key), NULL, 0U, &output_length));
+    TEST_ASSERT_EQUAL_UINT(99U, output_length);
+}
+
 static void test_values_survive_reopen_and_deleted_keys_stay_absent(void)
 {
     static const uint8_t kept_key[] = {0x01U, 0x02U};
@@ -325,6 +347,7 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_format_put_get_and_remove_round_trip);
     RUN_TEST(test_get_too_small_preserves_output);
+    RUN_TEST(test_get_accepts_a_null_buffer_only_with_a_zero_capacity);
     RUN_TEST(test_get_makes_one_library_lookup);
     RUN_TEST(test_store_calls_refuse_a_null_adapter);
     RUN_TEST(test_values_survive_reopen_and_deleted_keys_stay_absent);

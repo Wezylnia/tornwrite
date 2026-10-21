@@ -8,6 +8,10 @@
 
 enum { FLASHDB_KV_NAME_CAPACITY = (2 * FLASHDB_KV_MAX_KEY_BYTES) + 1 };
 
+/* A key byte is written as two hexadecimal digits of four bits each. */
+#define FLASHDB_KV_HEX_DIGIT_BITS 4U
+#define FLASHDB_KV_HEX_DIGIT_MASK 0x0FU
+
 #define FLASHDB_KV_DATABASE_NAME "flashdb"
 
 struct flashdb_kv {
@@ -167,8 +171,8 @@ static bool flashdb_encode_name(const uint8_t *key, size_t key_length_bytes,
         return false;
     }
     for (size_t index = 0U; index < key_length_bytes; ++index) {
-        name[2U * index] = digits[(size_t)(key[index] >> 4U)];
-        name[(2U * index) + 1U] = digits[(size_t)(key[index] & 0x0FU)];
+        name[2U * index] = digits[(size_t)(key[index] >> FLASHDB_KV_HEX_DIGIT_BITS)];
+        name[(2U * index) + 1U] = digits[(size_t)(key[index] & FLASHDB_KV_HEX_DIGIT_MASK)];
     }
     name[2U * key_length_bytes] = '\0';
     return true;
@@ -199,6 +203,8 @@ static enum kv_status flashdb_put(void *context, const uint8_t *key, size_t key_
 /* Finds the key with one library lookup and copies the value from the address that the lookup
  * found. The lookup checks the record's CRC32 but keeps none of the bytes it read, so the copy
  * reads the value from flash again; the library offers no call that returns the checked bytes. */
+/* A failed read leaves `value` unchanged: FlashDB reads the value with one flash read, and
+ * fsim_read writes nothing when it fails. */
 static enum kv_status flashdb_get(void *context, const uint8_t *key, size_t key_length_bytes,
                                   uint8_t *value, size_t value_capacity_bytes,
                                   size_t *value_length_out)
@@ -206,7 +212,8 @@ static enum kv_status flashdb_get(void *context, const uint8_t *key, size_t key_
     struct flashdb_kv *adapter = context;
     char name[FLASHDB_KV_NAME_CAPACITY];
     if (adapter == NULL || !adapter->database_open ||
-        !flashdb_encode_name(key, key_length_bytes, name) || value_length_out == NULL) {
+        !flashdb_encode_name(key, key_length_bytes, name) || value_length_out == NULL ||
+        (value == NULL && value_capacity_bytes > 0U)) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
     struct fdb_kv stored;

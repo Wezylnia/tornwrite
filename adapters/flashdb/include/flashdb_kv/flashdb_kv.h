@@ -29,9 +29,10 @@ struct flashdb_kv;
 
 /* Creates an adapter over `device`. The library reaches the flash through one global binding, so
  * only one adapter may exist at a time: BUSY is returned while another adapter is alive. The device
- * must program single bytes, have a power-of-two sector size, and hold at least two sectors;
- * otherwise INVALID_ARGUMENT is returned. Clears `adapter_out` on failure. The caller owns the
- * device and keeps it alive until the adapter is destroyed. */
+ * must match the partition (16 sectors of 4096 bytes, one-byte programming); otherwise
+ * INVALID_ARGUMENT is returned, and DEVICE_ERROR when its geometry cannot be read. Clears
+ * `adapter_out` on failure. The caller owns the device and keeps it alive until the adapter is
+ * destroyed. */
 FLASHDB_KV_WARN_UNUSED_RESULT enum flashdb_kv_status
 flashdb_kv_create(struct fsim_device *device, struct flashdb_kv **adapter_out);
 
