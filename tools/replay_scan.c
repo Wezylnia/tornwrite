@@ -30,6 +30,14 @@ static bool parse_fault_model(const char *text, enum scan_fault_model *model_out
         *model_out = SCAN_FAULT_TORN_PROGRAM;
         return true;
     }
+    if (strcmp(text, "torn_erase") == 0) {
+        *model_out = SCAN_FAULT_TORN_ERASE;
+        return true;
+    }
+    if (strcmp(text, "weak_sector") == 0) {
+        *model_out = SCAN_FAULT_WEAK_SECTOR;
+        return true;
+    }
     return false;
 }
 
@@ -71,6 +79,56 @@ static bool parse_choices(const char *text, uint32_t **values_out, size_t *count
     return true;
 }
 
+/* Reads the file at `path` into a NUL-terminated string without its trailing line ends. Returns
+ * NULL when the file cannot be read; otherwise the caller owns the string. */
+static char *read_choice_file(const char *path)
+{
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) {
+        return NULL;
+    }
+    char *text = NULL;
+    long size = -1L;
+    if (fseek(file, 0L, SEEK_END) == 0) {
+        size = ftell(file);
+    }
+    if (size >= 0L && fseek(file, 0L, SEEK_SET) == 0) {
+        text = malloc((size_t)size + 1U);
+    }
+    if (text != NULL && fread(text, 1U, (size_t)size, file) != (size_t)size) {
+        free(text);
+        text = NULL;
+    }
+    if (fclose(file) != 0 || text == NULL) {
+        free(text);
+        return NULL;
+    }
+    size_t length = (size_t)size;
+    while (length > 0U && (text[length - 1U] == '\n' || text[length - 1U] == '\r')) {
+        --length;
+    }
+    text[length] = '\0';
+    return text;
+}
+
+/* Parses the choice argument: the sequence itself, or `@` followed by the path of a file that
+ * holds it. */
+static bool parse_choice_argument(const char *argument, uint32_t **values_out, size_t *count_out)
+{
+    if (argument[0] != '@') {
+        return parse_choices(argument, values_out, count_out);
+    }
+    char *text = read_choice_file(&argument[1]);
+    if (text == NULL) {
+        *values_out = NULL;
+        *count_out = 0U;
+        return false;
+    }
+    const bool parsed = parse_choices(text, values_out, count_out);
+    free(text);
+    return parsed;
+}
+
 /* Reads the seven command-line words into `request_out`. On failure, a diagnostic is written and
  * `request_out` holds no allocation. */
 static bool parse_request(char **arguments, struct replay_request *request_out)
@@ -87,7 +145,8 @@ static bool parse_request(char **arguments, struct replay_request *request_out)
         return false;
     }
     if (!parse_fault_model(arguments[4], &request_out->fault_model)) {
-        scan_cli_diagnose("Unknown fault model, expected clean_cut or torn_program: %s\n",
+        scan_cli_diagnose("Unknown fault model, expected clean_cut, torn_program, torn_erase or "
+                          "weak_sector: %s\n",
                           arguments[4]);
         return false;
     }
@@ -95,7 +154,7 @@ static bool parse_request(char **arguments, struct replay_request *request_out)
         scan_cli_diagnose("Invalid cut index: %s\n", arguments[5]);
         return false;
     }
-    if (!parse_choices(arguments[6], &request_out->choices, &request_out->choice_count)) {
+    if (!parse_choice_argument(arguments[6], &request_out->choices, &request_out->choice_count)) {
         scan_cli_diagnose("Invalid choice sequence: %s\n", arguments[6]);
         return false;
     }
@@ -105,10 +164,10 @@ static bool parse_request(char **arguments, struct replay_request *request_out)
 int main(int argc, char **argv)
 {
     if (argc != 7) {
-        scan_cli_diagnose(
-            "Usage: %s <library> <geometry> <seed> <clean_cut|torn_program> <cut index> "
-            "<choices, comma-separated, empty for none>\n",
-            argv[0]);
+        scan_cli_diagnose("Usage: %s <library> <geometry> <seed> "
+                          "<clean_cut|torn_program|torn_erase|weak_sector> <cut index> "
+                          "<choices, comma-separated, empty for none, or @file holding them>\n",
+                          argv[0]);
         return EXIT_FAILURE;
     }
     struct replay_request request = {0};

@@ -44,20 +44,27 @@ case. The format is documented in [`record-schema.md`](record-schema.md).
 
 ## Replaying one case
 
-The `replay_scan` executable runs one clean-cut or torn-program case alone, from a record's fields:
+The `replay_scan` executable runs one case alone, from a record's fields:
 
 ```sh
 build/gcc/tools/replay_scan flashdb 16x4096-prog1 0x20261018 torn_program 156 0,2,0,1,1,0,0
+build/gcc/tools/replay_scan littlefs 16x4096-prog1 0x20261018 weak_sector 49 @choices.txt
 ```
 
-The arguments are the library, the geometry, the seed, the fault model (`clean_cut` or `torn_program`),
-the cut index, and the record's `choice_sequence` as comma-separated values (empty for none). The cut
-index is the record's `cut_operation_index`, which counts from the start of the flash. The output has
-one line: whether the cut happened, the violated rule or `none`, the details, and `choices_exhausted`.
-That last field is 1 when the case asked for a choice after the sequence's last value. Such a replay
-is not the recorded case, because the sequence was shorter than the case needs. The process exits
-successfully when the case ran, whatever it found.
+The arguments are the library, the geometry, the seed, the fault model (`clean_cut`, `torn_program`,
+`torn_erase` or `weak_sector`), the cut index, and the record's `choice_sequence` as comma-separated
+values (empty for none). A sequence too long for one command-line argument, such as the half a million
+choices of a weak-sector case in `16x4096-prog1`, is passed as `@` followed by the path of a file that
+holds it. The cut index is the record's `cut_operation_index`, which counts from the start of the
+flash. A torn erase finds its sector from the measured update, as the campaign does, and is refused
+at an index whose operation is not an erase. A weak-sector case marks every sector weak with the
+sequence's first choices, and its index must be the operation where its update starts.
 
-The replay runs the same code as the campaign, so a record replays to the same rule and details. Torn
-erases and weak-sector cases need the sector or the weak-sector setup and are not replayable from this
-command.
+The output has one line: whether the cut happened (always 0 for a weak-sector case, which has no
+cut), the violated rule or `none`, the details, and `choices_exhausted`. That last field is 1 when the
+case asked for a choice after the sequence's last value. Such a replay is not the recorded case,
+because the sequence was shorter than the case needs. The process exits successfully when the case
+ran, whatever it found.
+
+The replay runs the same code as the campaign, so a record replays to the same rule and details. The
+nested recovery case is not replayable from this command.

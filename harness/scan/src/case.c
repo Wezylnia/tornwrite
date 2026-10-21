@@ -126,3 +126,13 @@ enum scan_status scan_restart_library(struct scan_case *scan_case, struct choice
     }
     return scan_case_mount(scan_case);
 }
+
+enum scan_status scan_next_operation_index(const struct scan_case *scan_case, uint64_t *index_out)
+{
+    struct fsim_stats stats = {0U, 0U};
+    if (fsim_device_get_stats(scan_case->device, &stats) != FSIM_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    *index_out = stats.operation_count + 1U;
+    return SCAN_STATUS_OK;
+}

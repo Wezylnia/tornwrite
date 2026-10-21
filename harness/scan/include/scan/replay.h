@@ -11,9 +11,9 @@
 struct scan_target;
 
 /* The outcome of one replayed case. `violation_rule` is NULL when the recovered state passed. Both
- * strings are static. `choices_exhausted` is true when the case asked for a choice after the last
- * value of the sequence, so the replay is not the recorded case; it is set even when the replay
- * fails. */
+ * strings are static. `cut_triggered` is false for a weak-sector case, which has no cut.
+ * `choices_exhausted` is true when the case asked for a choice after the last value of the
+ * sequence, so the replay is not the recorded case; it is set even when the replay fails. */
 struct scan_replay_result {
     bool cut_triggered;
     const char *violation_rule;
@@ -21,13 +21,16 @@ struct scan_replay_result {
     bool choices_exhausted;
 };
 
-/* Runs one campaign case alone: the update of `config->workload_seed` with a power cut at the
- * one-based operation `cut_operation_index` under `fault_model`. `choices` is the choice sequence
- * of a scan record in call order; the case consumes it exactly as the campaign did. Only clean cuts
- * and torn programs can be replayed. Returns INVALID_ARGUMENT for null arguments, a geometry the
- * target does not support, a zero cut index, another fault model, or a cut index the flash has
- * already passed; NO_MEMORY; DEVICE_ERROR; or the status of an update that no power cut
- * interrupted. */
+/* Runs one campaign case alone: the update of `config->workload_seed` under `fault_model`, at the
+ * one-based operation `cut_operation_index` of the flash. `choices` is the choice sequence of a
+ * scan record in call order; the case consumes it exactly as the campaign did. A clean cut, a torn
+ * program or a torn erase cuts that operation; a torn erase finds its sector from the measured
+ * update, as the campaign does. A weak-sector case marks every sector weak, and its update must
+ * start at that operation. Returns INVALID_ARGUMENT for null arguments, a geometry the target does
+ * not support, a zero index, a fault model the campaign does not record, a torn erase at an
+ * operation that is not an erase of the update, a weak-sector update that starts elsewhere, or a
+ * cut index the flash has already passed; NO_MEMORY; DEVICE_ERROR; or the status of an update that
+ * no power cut interrupted. */
 SCAN_WARN_UNUSED_RESULT enum scan_status
 scan_replay_case(const struct scan_target *target, const struct scan_config *config,
                  enum scan_fault_model fault_model, uint64_t cut_operation_index,

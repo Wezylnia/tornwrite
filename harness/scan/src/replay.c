@@ -1,21 +1,120 @@
+#include <stdlib.h>
+
 #include <scan/replay.h>
 
 #include "scan_internal.h"
 
+static bool scan_replay_supports(enum scan_fault_model fault_model)
+{
+    return fault_model == SCAN_FAULT_CLEAN_CUT || fault_model == SCAN_FAULT_TORN_PROGRAM ||
+           fault_model == SCAN_FAULT_TORN_ERASE || fault_model == SCAN_FAULT_WEAK_SECTOR;
+}
+
+/* Returns the entry of `trace` for the absolute operation `operation_index`, or NULL when the
+ * update has no such operation. */
+static const struct scan_update_operation *
+scan_trace_operation(const struct scan_update_trace *trace, uint64_t operation_index)
+{
+    const uint64_t base = trace->base_operation_count;
+    if (operation_index <= base || operation_index - base > trace->count) {
+        return NULL;
+    }
+    return &trace->operations[(size_t)(operation_index - base - 1U)];
+}
+
+/* Finds the sector that the update erases at the absolute operation `cut_operation_index`, from the
+ * measured update as the campaign does. Returns INVALID_ARGUMENT when that operation of the update
+ * is not an erase. */
+static enum scan_status scan_find_erased_sector(const struct scan_campaign *campaign, uint64_t seed,
+                                                uint64_t cut_operation_index, size_t *sector_out)
+{
+    struct scan_update_trace trace = {
+        .operations = NULL, .count = 0U, .capacity = 0U, .growth_failed = false};
+    enum scan_status status = scan_measure_update(campaign, seed, &trace);
+    if (status == SCAN_STATUS_OK) {
+        const struct scan_update_operation *operation =
+            scan_trace_operation(&trace, cut_operation_index);
+        if (operation != NULL && operation->kind == FSIM_TRACE_OPERATION_ERASE) {
+            *sector_out = scan_operation_sector(campaign, operation);
+        } else {
+            status = SCAN_STATUS_INVALID_ARGUMENT;
+        }
+    }
+    free(trace.operations);
+    return status;
+}
+
 /* Arms the cut for the replayed fault. The index is absolute, as in a scan record. */
 static enum scan_status scan_arm_replay_fault(struct scan_case *scan_case,
                                               enum scan_fault_model fault_model,
-                                              uint64_t cut_operation_index,
+                                              uint64_t cut_operation_index, size_t sector,
                                               struct choice_driver *choices)
 {
-    const enum fsim_status armed =
-        fault_model == SCAN_FAULT_CLEAN_CUT
-            ? fsim_device_arm_clean_cut(scan_case->device, cut_operation_index, choices)
-            : fsim_device_arm_torn_program(scan_case->device, cut_operation_index, choices);
+    enum fsim_status armed = FSIM_STATUS_INVALID_ARGUMENT;
+    if (fault_model == SCAN_FAULT_CLEAN_CUT) {
+        armed = fsim_device_arm_clean_cut(scan_case->device, cut_operation_index, choices);
+    } else if (fault_model == SCAN_FAULT_TORN_PROGRAM) {
+        armed = fsim_device_arm_torn_program(scan_case->device, cut_operation_index, choices);
+    } else {
+        armed = fsim_device_arm_torn_erase(scan_case->device, cut_operation_index, sector, choices);
+    }
     if (armed == FSIM_STATUS_INVALID_ARGUMENT) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
     return armed == FSIM_STATUS_OK ? SCAN_STATUS_OK : SCAN_STATUS_DEVICE_ERROR;
+}
+
+/* Replays a clean cut, a torn program or a torn erase. */
+static enum scan_status scan_replay_cut(const struct scan_campaign *campaign, uint64_t seed,
+                                        enum scan_fault_model fault_model,
+                                        uint64_t cut_operation_index, struct choice_driver *driver,
+                                        struct scan_replay_result *result_out)
+{
+    size_t sector = 0U;
+    enum scan_status status =
+        fault_model == SCAN_FAULT_TORN_ERASE
+            ? scan_find_erased_sector(campaign, seed, cut_operation_index, &sector)
+            : SCAN_STATUS_OK;
+    struct scan_case scan_case = {0};
+    if (status == SCAN_STATUS_OK) {
+        status = scan_case_create(campaign, seed, driver, &scan_case);
+    }
+    if (status == SCAN_STATUS_OK) {
+        status =
+            scan_arm_replay_fault(&scan_case, fault_model, cut_operation_index, sector, driver);
+    }
+    if (status == SCAN_STATUS_OK) {
+        struct scan_fault_outcome outcome = {false, NULL, NULL};
+        status = scan_evaluate_fault(&scan_case, driver, cut_operation_index, &outcome);
+        if (status == SCAN_STATUS_OK) {
+            result_out->cut_triggered = outcome.triggered;
+            result_out->violation_rule = outcome.rule;
+            result_out->details = outcome.details;
+        }
+    }
+    scan_case_destroy(&scan_case);
+    return status;
+}
+
+/* Replays a weak-sector case whose update starts at the absolute operation `write_index`. */
+static enum scan_status scan_replay_weak_sector(const struct scan_campaign *campaign, uint64_t seed,
+                                                uint64_t write_index, struct choice_driver *driver,
+                                                struct scan_replay_result *result_out)
+{
+    struct scan_case scan_case = {0};
+    uint64_t next_index = 0U;
+    enum scan_status status = scan_weak_case_prepare(campaign, seed, driver, &scan_case);
+    if (status == SCAN_STATUS_OK) {
+        status = scan_next_operation_index(&scan_case, &next_index);
+    }
+    if (status == SCAN_STATUS_OK && next_index != write_index) {
+        status = SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    if (status == SCAN_STATUS_OK) {
+        scan_weak_case_update(&scan_case, &result_out->violation_rule, &result_out->details);
+    }
+    scan_case_destroy(&scan_case);
+    return status;
 }
 
 SCAN_WARN_UNUSED_RESULT enum scan_status
@@ -28,8 +127,7 @@ scan_replay_case(const struct scan_target *target, const struct scan_config *con
         (choice_count > 0U && choices == NULL)) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
-    if ((fault_model != SCAN_FAULT_CLEAN_CUT && fault_model != SCAN_FAULT_TORN_PROGRAM) ||
-        !target->supports_geometry(&config->flash_geometry)) {
+    if (!scan_replay_supports(fault_model) || !target->supports_geometry(&config->flash_geometry)) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
     *result_out = (struct scan_replay_result){0};
@@ -38,23 +136,13 @@ scan_replay_case(const struct scan_target *target, const struct scan_config *con
         return SCAN_STATUS_NO_MEMORY;
     }
     const struct scan_campaign campaign = {.target = target, .geometry = config->flash_geometry};
-    struct scan_case scan_case = {0};
-    enum scan_status status =
-        scan_case_create(&campaign, config->workload_seed, driver, &scan_case);
-    if (status == SCAN_STATUS_OK) {
-        status = scan_arm_replay_fault(&scan_case, fault_model, cut_operation_index, driver);
-    }
-    if (status == SCAN_STATUS_OK) {
-        struct scan_fault_outcome outcome = {false, NULL, NULL};
-        status = scan_evaluate_fault(&scan_case, driver, cut_operation_index, &outcome);
-        if (status == SCAN_STATUS_OK) {
-            result_out->cut_triggered = outcome.triggered;
-            result_out->violation_rule = outcome.rule;
-            result_out->details = outcome.details;
-        }
-    }
+    const enum scan_status status =
+        fault_model == SCAN_FAULT_WEAK_SECTOR
+            ? scan_replay_weak_sector(&campaign, config->workload_seed, cut_operation_index, driver,
+                                      result_out)
+            : scan_replay_cut(&campaign, config->workload_seed, fault_model, cut_operation_index,
+                              driver, result_out);
     result_out->choices_exhausted = choice_replay_exhausted(driver);
-    scan_case_destroy(&scan_case);
     choice_driver_destroy(driver);
     return status;
 }

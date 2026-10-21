@@ -416,35 +416,47 @@ enum scan_status scan_nested_recovery_case(const struct scan_campaign *campaign,
     return status;
 }
 
-static enum scan_status scan_weak_sector_update(const struct scan_campaign *campaign, FILE *stream,
-                                                uint64_t seed, const struct choice_driver *choices,
-                                                struct scan_case *scan_case,
-                                                struct scan_summary *summary)
+void scan_weak_case_update(struct scan_case *scan_case, const char **rule_out,
+                           const char **details_out)
 {
-    struct fsim_stats stats = {0U, 0U};
-    if (fsim_device_get_stats(scan_case->device, &stats) != FSIM_STATUS_OK) {
-        return SCAN_STATUS_DEVICE_ERROR;
-    }
-    const uint64_t write_index = stats.operation_count + 1U;
     const struct kv_store store = scan_case_store(scan_case);
     const enum kv_status put_status =
         store.put(store.context, scan_case->key, sizeof(scan_case->key), scan_case->new_value,
                   sizeof(scan_case->new_value));
-    const char *rule = put_status == KV_STATUS_OK ? NULL : "weak_sector_update_failed";
-    const char *details = put_status == KV_STATUS_OK ? "update committed with weak-sector choices"
-                                                     : "update failed with weak sectors present";
-    if (put_status == KV_STATUS_OK) {
-        struct oracle_result oracle_result = {ORACLE_RULE_NONE, KV_STATUS_OK};
-        const enum oracle_status oracle_status =
-            oracle_check_committed_state(&store, scan_case->after, &oracle_result);
-        if (oracle_status == ORACLE_STATUS_VIOLATION) {
-            rule = scan_rule_name(oracle_result.rule);
-            details = "committed update differs from the expected state";
-        } else if (oracle_status != ORACLE_STATUS_OK) {
-            rule = "oracle_execution_failed";
-            details = "oracle could not compare weak-sector result";
-        }
+    if (put_status != KV_STATUS_OK) {
+        *rule_out = "weak_sector_update_failed";
+        *details_out = "update failed with weak sectors present";
+        return;
     }
+    struct oracle_result oracle_result = {ORACLE_RULE_NONE, KV_STATUS_OK};
+    const enum oracle_status oracle_status =
+        oracle_check_committed_state(&store, scan_case->after, &oracle_result);
+    if (oracle_status == ORACLE_STATUS_VIOLATION) {
+        *rule_out = scan_rule_name(oracle_result.rule);
+        *details_out = "committed update differs from the expected state";
+    } else if (oracle_status != ORACLE_STATUS_OK) {
+        *rule_out = "oracle_execution_failed";
+        *details_out = "oracle could not compare weak-sector result";
+    } else {
+        *rule_out = NULL;
+        *details_out = "update committed with weak-sector choices";
+    }
+}
+
+/* Runs the update of a prepared weak-sector case and writes its record. The record's index is the
+ * update's first operation. */
+static enum scan_status scan_weak_sector_record(const struct scan_campaign *campaign, FILE *stream,
+                                                uint64_t seed, const struct choice_driver *choices,
+                                                struct scan_case *scan_case,
+                                                struct scan_summary *summary)
+{
+    uint64_t write_index = 0U;
+    if (scan_next_operation_index(scan_case, &write_index) != SCAN_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    const char *rule = NULL;
+    const char *details = NULL;
+    scan_weak_case_update(scan_case, &rule, &details);
     const enum scan_status status =
         scan_write_record(campaign, stream, seed, write_index, SCAN_FAULT_WEAK_SECTOR, choices,
                           rule, details, summary);
@@ -452,6 +464,21 @@ static enum scan_status scan_weak_sector_update(const struct scan_campaign *camp
         ++summary->weak_sector_cases;
     }
     return status;
+}
+
+enum scan_status scan_weak_case_prepare(const struct scan_campaign *campaign, uint64_t seed,
+                                        struct choice_driver *choices, struct scan_case *scan_case)
+{
+    enum scan_status status = scan_case_create(campaign, seed, NULL, scan_case);
+    if (status != SCAN_STATUS_OK) {
+        return status;
+    }
+    scan_destroy_adapter(scan_case);
+    status = scan_mark_all_sectors_weak(scan_case, choices);
+    if (status != SCAN_STATUS_OK) {
+        return status;
+    }
+    return scan_mount_weak_device(scan_case, choices);
 }
 
 /* Returns how many replay choices a weak-sector case may draw: one per flash bit for erase, plus
@@ -486,7 +513,6 @@ enum scan_status scan_weak_sector_case(const struct scan_campaign *campaign, FIL
     uint32_t *choice_values = malloc(choice_capacity * sizeof(*choice_values));
     struct choice_driver *choices = NULL;
     struct scan_case scan_case = {0};
-    enum scan_status status = SCAN_STATUS_OK;
     if (choice_values == NULL) {
         return SCAN_STATUS_NO_MEMORY;
     }
@@ -498,21 +524,10 @@ enum scan_status scan_weak_sector_case(const struct scan_campaign *campaign, FIL
         return SCAN_STATUS_NO_MEMORY;
     }
     free(choice_values);
-    status = scan_case_create(campaign, seed, NULL, &scan_case);
-    if (status != SCAN_STATUS_OK) {
-        goto cleanup;
-    }
-    scan_destroy_adapter(&scan_case);
-    status = scan_mark_all_sectors_weak(&scan_case, choices);
-    if (status != SCAN_STATUS_OK) {
-        goto cleanup;
-    }
-    status = scan_mount_weak_device(&scan_case, choices);
+    enum scan_status status = scan_weak_case_prepare(campaign, seed, choices, &scan_case);
     if (status == SCAN_STATUS_OK) {
-        status = scan_weak_sector_update(campaign, stream, seed, choices, &scan_case, summary);
+        status = scan_weak_sector_record(campaign, stream, seed, choices, &scan_case, summary);
     }
-
-cleanup:
     scan_case_destroy(&scan_case);
     choice_driver_destroy(choices);
     return status;

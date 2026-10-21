@@ -34,10 +34,14 @@ static void scan_record_update_operation(void *context, uint64_t operation_index
     ++trace->count;
 }
 
-/* Runs the update once without a fault and records its operations in `trace_out`. The caller frees
- * `trace_out->operations` in every case. */
-static enum scan_status scan_measure_update(const struct scan_campaign *campaign, uint64_t seed,
-                                            struct scan_update_trace *trace_out)
+size_t scan_operation_sector(const struct scan_campaign *campaign,
+                             const struct scan_update_operation *operation)
+{
+    return (size_t)(operation->address_bytes / (uint64_t)campaign->geometry.sector_size_bytes);
+}
+
+enum scan_status scan_measure_update(const struct scan_campaign *campaign, uint64_t seed,
+                                     struct scan_update_trace *trace_out)
 {
     struct scan_case scan_case = {0};
     enum scan_status status = scan_case_create(campaign, seed, NULL, &scan_case);
@@ -45,6 +49,7 @@ static enum scan_status scan_measure_update(const struct scan_campaign *campaign
         scan_case_destroy(&scan_case);
         return status;
     }
+    trace_out->base_operation_count = scan_case.base_operation_count;
     if (fsim_device_set_operation_observer(scan_case.device, scan_record_update_operation,
                                            trace_out) != FSIM_STATUS_OK) {
         scan_case_destroy(&scan_case);
@@ -80,7 +85,8 @@ SCAN_WARN_UNUSED_RESULT enum scan_status scan_run_campaign(const struct scan_tar
     memset(summary_out, 0, sizeof(*summary_out));
     const struct scan_campaign campaign = {.target = target, .geometry = config->flash_geometry};
     const uint64_t workload_seed = config->workload_seed;
-    struct scan_update_trace trace = {NULL, 0U, 0U, false};
+    struct scan_update_trace trace = {
+        .operations = NULL, .count = 0U, .capacity = 0U, .growth_failed = false};
     enum scan_status status = scan_measure_update(&campaign, workload_seed, &trace);
     if (status == SCAN_STATUS_OK) {
         summary_out->flash_operations_per_update = trace.count;
@@ -97,10 +103,9 @@ SCAN_WARN_UNUSED_RESULT enum scan_status scan_run_campaign(const struct scan_tar
                                               summary_out);
         }
         if (status == SCAN_STATUS_OK && operation.kind == FSIM_TRACE_OPERATION_ERASE) {
-            const size_t sector =
-                (size_t)(operation.address_bytes / (uint64_t)campaign.geometry.sector_size_bytes);
-            status = scan_torn_erase_target(&campaign, results_stream, workload_seed, offset,
-                                            sector, summary_out);
+            status =
+                scan_torn_erase_target(&campaign, results_stream, workload_seed, offset,
+                                       scan_operation_sector(&campaign, &operation), summary_out);
         }
     }
     free(trace.operations);
