@@ -15,6 +15,8 @@
 #define SPIFFS_KV_SECTOR_SIZE_BYTES  4096U
 #define SPIFFS_KV_SECTOR_COUNT       16U
 #define SPIFFS_KV_PROGRAM_UNIT_BYTES 1U
+/* The size of the whole flash that the layout describes. */
+#define SPIFFS_KV_DEVICE_SIZE_BYTES (SPIFFS_KV_SECTOR_SIZE_BYTES * SPIFFS_KV_SECTOR_COUNT)
 
 #if defined(__GNUC__) || defined(__clang__)
 #define SPIFFS_KV_WARN_UNUSED_RESULT __attribute__((warn_unused_result))
@@ -26,8 +28,8 @@ enum spiffs_kv_status {
     SPIFFS_KV_STATUS_OK = 0,
     SPIFFS_KV_STATUS_INVALID_ARGUMENT = -1,
     SPIFFS_KV_STATUS_NO_MEMORY = -2,
-    SPIFFS_KV_STATUS_DEVICE_ERROR = -4,
-    SPIFFS_KV_STATUS_LIBRARY_ERROR = -5
+    SPIFFS_KV_STATUS_DEVICE_ERROR = -3,
+    SPIFFS_KV_STATUS_LIBRARY_ERROR = -4
 };
 
 struct spiffs_kv;
@@ -39,11 +41,12 @@ struct spiffs_kv;
 SPIFFS_KV_WARN_UNUSED_RESULT enum spiffs_kv_status spiffs_kv_create(struct fsim_device *device,
                                                                     struct spiffs_kv **adapter_out);
 
-/* Erases every sector and creates an empty file system. */
+/* Erases every sector, creates an empty file system, and mounts it. Returns INVALID_ARGUMENT for a
+ * NULL or already mounted adapter, and LIBRARY_ERROR when the library cannot format or mount. */
 SPIFFS_KV_WARN_UNUSED_RESULT enum spiffs_kv_status spiffs_kv_format(struct spiffs_kv *adapter);
 
-/* Mounts the file system already stored on the flash. Returns LIBRARY_ERROR when the flash holds no
- * file system. */
+/* Mounts the file system already stored on the flash. Returns INVALID_ARGUMENT for a NULL or
+ * already mounted adapter, and LIBRARY_ERROR when the flash holds no file system. */
 SPIFFS_KV_WARN_UNUSED_RESULT enum spiffs_kv_status spiffs_kv_mount(struct spiffs_kv *adapter);
 
 /* Unmounts and releases the adapter. Accepts NULL. Never owns the device. */

@@ -383,7 +383,7 @@ static void test_get_returns_the_bytes_that_its_crc_check_read(void)
                                            0x00U, 0x00U, 0x5AU, 0x5AU, 0x5AU};
     static const uint32_t read_values[16] = {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U,
                                              1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U};
-    static uint32_t erase_values[4096U * 8U];
+    static uint32_t erase_values[(size_t)4096U * 8U];
     struct choice_driver *erase_choices = NULL;
     struct choice_driver *read_choices = NULL;
     struct fsim_stats stats = {0U, 0U};
@@ -398,14 +398,14 @@ static void test_get_returns_the_bytes_that_its_crc_check_read(void)
     const size_t value_address =
         find_on_device(record_start, sizeof(record_start)) + SPIFFS_KV_RECORD_HEADER_BYTES;
 
-    for (size_t index = 0U; index < 4096U * 8U; ++index) {
+    for (size_t index = 0U; index < (size_t)4096U * 8U; ++index) {
         erase_values[index] = 1U;
     }
     for (size_t bit = 0U; bit < 8U; ++bit) {
         erase_values[((value_address % 4096U) * 8U) + bit] = 2U;
     }
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
-                          choice_create_replay(erase_values, 4096U * 8U, &erase_choices));
+                          choice_create_replay(erase_values, (size_t)4096U * 8U, &erase_choices));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_device_arm_torn_erase(test_device, stats.operation_count + 1U,
@@ -450,22 +450,72 @@ static void test_corrupt_newer_slot_falls_back_to_the_older_value(void)
 /* A power cut at any operation of a replacement leaves either the old value or the new one, never
  * nothing and never a partial value. The operations of an uncut replacement are counted first, and
  * the loop cuts before and after each of them, so every cut lands inside the replacement. */
+static const uint8_t replacement_key[] = {0x42U};
+static const uint8_t replacement_old_value[] = {0x01U, 0x02U};
+static const uint8_t replacement_new_value[] = {0x03U, 0x04U, 0x05U};
+
+/* Cuts the replacement of the key's old value at the operation `offset` after its first operation,
+ * in `phase` (0 before that operation, 1 after it). After the reopen the key reads the old or the
+ * new value, and nothing else. */
+static void check_cut_of_replacement(uint64_t offset, uint32_t phase)
+{
+    uint8_t output[sizeof(replacement_new_value)] = {0U};
+    size_t output_length = 0U;
+    struct choice_driver *choices = NULL;
+    struct fsim_stats stats = {0U, 0U};
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, replacement_key, sizeof(replacement_key),
+                                    replacement_old_value, sizeof(replacement_old_value)));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(&phase, 1U, &choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(test_device, choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
+    TEST_ASSERT_EQUAL_INT(
+        FSIM_STATUS_OK,
+        fsim_device_arm_clean_cut(test_device, stats.operation_count + offset, choices));
+
+    const enum kv_status put_status =
+        store.put(store.context, replacement_key, sizeof(replacement_key), replacement_new_value,
+                  sizeof(replacement_new_value));
+    bool interrupted = false;
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_is_interrupted(test_device, &interrupted));
+    TEST_ASSERT_TRUE(interrupted);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR, put_status);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.reopen(store.context));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.get(store.context, replacement_key, sizeof(replacement_key), output,
+                                    sizeof(output), &output_length));
+    const bool is_old = output_length == sizeof(replacement_old_value) &&
+                        memcmp(output, replacement_old_value, sizeof(replacement_old_value)) == 0;
+    const bool is_new = output_length == sizeof(replacement_new_value) &&
+                        memcmp(output, replacement_new_value, sizeof(replacement_new_value)) == 0;
+    TEST_ASSERT_TRUE(is_old || is_new);
+    spiffs_kv_destroy(test_adapter);
+    test_adapter = NULL;
+    fsim_device_destroy(test_device);
+    test_device = NULL;
+    choice_driver_destroy(choices);
+}
+
 static void test_cut_during_replacement_leaves_the_old_or_the_new_value(void)
 {
-    static const uint8_t key[] = {0x42U};
-    static const uint8_t old_value[] = {0x01U, 0x02U};
-    static const uint8_t new_value[] = {0x03U, 0x04U, 0x05U};
     struct fsim_stats before = {0U, 0U};
     struct fsim_stats after = {0U, 0U};
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
     TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
     const struct kv_store counting_store = spiffs_kv_as_store(test_adapter);
-    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, counting_store.put(counting_store.context, key, sizeof(key),
-                                                           old_value, sizeof(old_value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          counting_store.put(counting_store.context, replacement_key,
+                                             sizeof(replacement_key), replacement_old_value,
+                                             sizeof(replacement_old_value)));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &before));
-    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, counting_store.put(counting_store.context, key, sizeof(key),
-                                                           new_value, sizeof(new_value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          counting_store.put(counting_store.context, replacement_key,
+                                             sizeof(replacement_key), replacement_new_value,
+                                             sizeof(replacement_new_value)));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &after));
     const uint64_t replacement_operations = after.operation_count - before.operation_count;
     spiffs_kv_destroy(test_adapter);
@@ -475,45 +525,7 @@ static void test_cut_during_replacement_leaves_the_old_or_the_new_value(void)
     TEST_ASSERT_TRUE(replacement_operations > 0U);
 
     for (uint64_t cut = 0U; cut < replacement_operations * 2U; ++cut) {
-        const uint64_t offset = (cut / 2U) + 1U;
-        const uint32_t phase = (uint32_t)(cut % 2U);
-        uint8_t output[3] = {0U};
-        size_t output_length = 0U;
-        struct choice_driver *choices = NULL;
-        struct fsim_stats stats = {0U, 0U};
-        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
-        TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
-        const struct kv_store store = spiffs_kv_as_store(test_adapter);
-        TEST_ASSERT_EQUAL_INT(
-            KV_STATUS_OK, store.put(store.context, key, sizeof(key), old_value, sizeof(old_value)));
-        TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(&phase, 1U, &choices));
-        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(test_device, choices));
-        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
-        TEST_ASSERT_EQUAL_INT(
-            FSIM_STATUS_OK,
-            fsim_device_arm_clean_cut(test_device, stats.operation_count + offset, choices));
-
-        const enum kv_status put_status =
-            store.put(store.context, key, sizeof(key), new_value, sizeof(new_value));
-        bool interrupted = false;
-        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                              fsim_device_is_interrupted(test_device, &interrupted));
-        TEST_ASSERT_TRUE(interrupted);
-        TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR, put_status);
-        TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.reopen(store.context));
-        const enum kv_status get_status =
-            store.get(store.context, key, sizeof(key), output, sizeof(output), &output_length);
-        TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, get_status);
-        const bool is_old =
-            output_length == sizeof(old_value) && memcmp(output, old_value, sizeof(old_value)) == 0;
-        const bool is_new =
-            output_length == sizeof(new_value) && memcmp(output, new_value, sizeof(new_value)) == 0;
-        TEST_ASSERT_TRUE(is_old || is_new);
-        spiffs_kv_destroy(test_adapter);
-        test_adapter = NULL;
-        fsim_device_destroy(test_device);
-        test_device = NULL;
-        choice_driver_destroy(choices);
+        check_cut_of_replacement((cut / 2U) + 1U, (uint32_t)(cut % 2U));
     }
 }
 
@@ -556,6 +568,55 @@ static void test_generation_limit_refuses_the_next_put(void)
     TEST_ASSERT_EQUAL_UINT8_ARRAY(stored_value, output, sizeof(stored_value));
 }
 
+/* The erase callback refuses a range that is not whole sectors of the device, or that does not fit
+ * in it, before it erases anything. The library never passes such a range, so the test calls the
+ * callback directly. */
+static void test_erase_callback_refuses_a_range_outside_the_device_before_any_erase(void)
+{
+    struct fsim_stats stats = {0U, 0U};
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
+    const uint64_t operations_before_refusals = stats.operation_count;
+
+    TEST_ASSERT_EQUAL_INT32(SPIFFS_ERR_INTERNAL,
+                            spiffs_kv_hal_erase(&test_adapter->filesystem, 65536U, 4096U));
+    TEST_ASSERT_EQUAL_INT32(SPIFFS_ERR_INTERNAL,
+                            spiffs_kv_hal_erase(&test_adapter->filesystem, 0U, 65536U + 4096U));
+    TEST_ASSERT_EQUAL_INT32(SPIFFS_ERR_INTERNAL,
+                            spiffs_kv_hal_erase(&test_adapter->filesystem, 0xFFFFF000U, 4096U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
+    TEST_ASSERT_EQUAL_UINT64(operations_before_refusals, stats.operation_count);
+
+    TEST_ASSERT_EQUAL_INT32(SPIFFS_OK,
+                            spiffs_kv_hal_erase(&test_adapter->filesystem, 4096U, 4096U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
+    TEST_ASSERT_EQUAL_UINT64(operations_before_refusals + 1U, stats.operation_count);
+}
+
+/* A NULL value buffer is valid only with a zero capacity. With a nonzero capacity the call is
+ * refused before the library reads anything; with a zero capacity it reports that the value does
+ * not fit. Neither call changes the length output. */
+static void test_get_accepts_a_null_buffer_only_with_a_zero_capacity(void)
+{
+    static const uint8_t key[] = {0x05U};
+    static const uint8_t value[] = {0x11U, 0x22U};
+    size_t output_length = 99U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_BUFFER_TOO_SMALL,
+                          store.get(store.context, key, sizeof(key), NULL, 0U, &output_length));
+    TEST_ASSERT_EQUAL_UINT(99U, output_length);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.get(store.context, key, sizeof(key), NULL, 16U, &output_length));
+    TEST_ASSERT_EQUAL_UINT(99U, output_length);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -575,6 +636,8 @@ int main(void)
     RUN_TEST(test_cut_during_replacement_leaves_the_old_or_the_new_value);
     RUN_TEST(test_value_beyond_the_slot_value_limit_is_rejected);
     RUN_TEST(test_generation_limit_refuses_the_next_put);
+    RUN_TEST(test_erase_callback_refuses_a_range_outside_the_device_before_any_erase);
+    RUN_TEST(test_get_accepts_a_null_buffer_only_with_a_zero_capacity);
     RUN_TEST(test_ten_thousand_seeded_operations_match_reference_after_each_step);
     return UNITY_END();
 }

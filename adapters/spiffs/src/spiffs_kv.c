@@ -9,6 +9,14 @@
 
 #include "spiffs_kv_internal.h"
 
+/* A key byte is written as two hexadecimal digits of four bits each. */
+#define SPIFFS_KV_HEX_DIGIT_BITS 4U
+#define SPIFFS_KV_HEX_DIGIT_MASK 0x0FU
+/* The little-endian fields of a slot record. */
+#define SPIFFS_KV_BITS_PER_BYTE 8U
+#define SPIFFS_KV_LOW_BYTE_MASK 0xFFU
+#define SPIFFS_KV_U32_BYTES     4U
+
 /* The library passes the file system it operates on to every flash callback. The adapter is stored
  * as that file system's user data, so each callback reaches the flash of its own adapter only. */
 static struct spiffs_kv *spiffs_kv_from_file_system(const spiffs *file_system)
@@ -38,12 +46,15 @@ static s32_t spiffs_kv_hal_write(spiffs *file_system, u32_t address, u32_t size,
                : SPIFFS_ERR_INTERNAL;
 }
 
-/* Erases every sector covered by the range. The library always passes whole sectors. */
-static s32_t spiffs_kv_hal_erase(spiffs *file_system, u32_t address, u32_t size)
+/* Erases every sector covered by the range. The library passes whole sectors. A range that is not
+ * whole sectors, or whose end lies beyond the device, is refused before any sector is erased. The
+ * end is compared with the device size before it is computed, so it cannot wrap. */
+s32_t spiffs_kv_hal_erase(spiffs *file_system, u32_t address, u32_t size)
 {
     const struct spiffs_kv *adapter = spiffs_kv_from_file_system(file_system);
     if (adapter == NULL || address % SPIFFS_KV_SECTOR_SIZE_BYTES != 0U ||
-        size % SPIFFS_KV_SECTOR_SIZE_BYTES != 0U) {
+        size % SPIFFS_KV_SECTOR_SIZE_BYTES != 0U || address > SPIFFS_KV_DEVICE_SIZE_BYTES ||
+        size > SPIFFS_KV_DEVICE_SIZE_BYTES - address) {
         return SPIFFS_ERR_INTERNAL;
     }
     for (u32_t sector = address / SPIFFS_KV_SECTOR_SIZE_BYTES;
@@ -68,7 +79,7 @@ static void spiffs_kv_configure(struct spiffs_kv *adapter)
         .hal_read_f = spiffs_kv_hal_read,
         .hal_write_f = spiffs_kv_hal_write,
         .hal_erase_f = spiffs_kv_hal_erase,
-        .phys_size = SPIFFS_KV_SECTOR_SIZE_BYTES * SPIFFS_KV_SECTOR_COUNT,
+        .phys_size = SPIFFS_KV_DEVICE_SIZE_BYTES,
         .phys_addr = 0U,
         .phys_erase_block = SPIFFS_KV_SECTOR_SIZE_BYTES,
         .log_block_size = SPIFFS_KV_SECTOR_SIZE_BYTES,
@@ -162,8 +173,8 @@ bool spiffs_kv_slot_path(const uint8_t *key, size_t key_length_bytes, char slot,
     }
     path[0] = '/';
     for (size_t index = 0U; index < key_length_bytes; ++index) {
-        path[1U + (2U * index)] = digits[(size_t)(key[index] >> 4U)];
-        path[1U + (2U * index) + 1U] = digits[(size_t)(key[index] & 0x0FU)];
+        path[1U + (2U * index)] = digits[(size_t)(key[index] >> SPIFFS_KV_HEX_DIGIT_BITS)];
+        path[1U + (2U * index) + 1U] = digits[(size_t)(key[index] & SPIFFS_KV_HEX_DIGIT_MASK)];
     }
     path[1U + (2U * key_length_bytes)] = '.';
     path[2U + (2U * key_length_bytes)] = slot;
@@ -183,26 +194,30 @@ struct spiffs_kv_slot {
 
 static void spiffs_kv_store_u16(uint8_t *bytes, uint16_t value)
 {
-    bytes[0] = (uint8_t)(value & 0xFFU);
-    bytes[1] = (uint8_t)(value >> 8U);
+    bytes[0] = (uint8_t)(value & SPIFFS_KV_LOW_BYTE_MASK);
+    bytes[1] = (uint8_t)(value >> SPIFFS_KV_BITS_PER_BYTE);
 }
 
 static void spiffs_kv_store_u32(uint8_t *bytes, uint32_t value)
 {
-    for (size_t index = 0U; index < 4U; ++index) {
-        bytes[index] = (uint8_t)(value >> (8U * index));
+    for (size_t index = 0U; index < SPIFFS_KV_U32_BYTES; ++index) {
+        bytes[index] = (uint8_t)(value >> (SPIFFS_KV_BITS_PER_BYTE * index));
     }
 }
 
 static uint16_t spiffs_kv_load_u16(const uint8_t *bytes)
 {
-    return (uint16_t)((uint16_t)bytes[0] | (uint16_t)((uint16_t)bytes[1] << 8U));
+    return (uint16_t)((uint16_t)bytes[0] |
+                      (uint16_t)((uint16_t)bytes[1] << SPIFFS_KV_BITS_PER_BYTE));
 }
 
 static uint32_t spiffs_kv_load_u32(const uint8_t *bytes)
 {
-    return (uint32_t)bytes[0] | ((uint32_t)bytes[1] << 8U) | ((uint32_t)bytes[2] << 16U) |
-           ((uint32_t)bytes[3] << 24U);
+    uint32_t value = 0U;
+    for (size_t index = 0U; index < SPIFFS_KV_U32_BYTES; ++index) {
+        value |= (uint32_t)((uint32_t)bytes[index] << (SPIFFS_KV_BITS_PER_BYTE * index));
+    }
+    return value;
 }
 
 /* Reports whether the record_bytes bytes of a record hold a value whose length matches the file and
@@ -344,7 +359,8 @@ static enum kv_status spiffs_kv_get(void *context, const uint8_t *key, size_t ke
     char path_b[SPIFFS_KV_PATH_CAPACITY];
     if (adapter == NULL || !adapter->mounted ||
         !spiffs_kv_slot_path(key, key_length_bytes, 'a', path_a) ||
-        !spiffs_kv_slot_path(key, key_length_bytes, 'b', path_b) || value_length_out == NULL) {
+        !spiffs_kv_slot_path(key, key_length_bytes, 'b', path_b) || value_length_out == NULL ||
+        (value == NULL && value_capacity_bytes > 0U)) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
     const struct spiffs_kv_slot slot_a =
@@ -356,7 +372,9 @@ static enum kv_status spiffs_kv_get(void *context, const uint8_t *key, size_t ke
         return KV_STATUS_NOT_FOUND;
     }
     const struct spiffs_kv_slot *current_slot = current == 'a' ? &slot_a : &slot_b;
-    if (current_slot->value_length > value_capacity_bytes) {
+    /* A NULL buffer has capacity zero, which is too small for any stored value, since a valid slot
+     * holds at least one byte. */
+    if (current_slot->value_length > value_capacity_bytes || value == NULL) {
         return KV_STATUS_BUFFER_TOO_SMALL;
     }
     const uint8_t *record =

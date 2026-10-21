@@ -49,4 +49,7 @@ struct spiffs_kv {
 bool spiffs_kv_slot_path(const uint8_t *key, size_t key_length_bytes, char slot,
                          char path[SPIFFS_KV_PATH_CAPACITY]);
 
+/* The erase callback of the library: erases the sectors of a range of `file_system`'s device. */
+s32_t spiffs_kv_hal_erase(spiffs *file_system, u32_t address, u32_t size);
+
 #endif
