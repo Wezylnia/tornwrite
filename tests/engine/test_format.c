@@ -439,6 +439,15 @@ static void test_round_up_gives_the_next_multiple_of_the_program_unit(void)
     }
 }
 
+/* A size whose next multiple does not fit in size_t gives SIZE_MAX, which no sector holds, instead
+ * of a small wrapped size. SIZE_MAX is 3 modulo 4. */
+static void test_round_up_gives_size_max_when_the_multiple_does_not_fit(void)
+{
+    TEST_ASSERT_TRUE(fkv_round_up(SIZE_MAX - 1U, 4U) == SIZE_MAX);
+    TEST_ASSERT_TRUE(fkv_round_up(SIZE_MAX, 2U) == SIZE_MAX);
+    TEST_ASSERT_TRUE(fkv_round_up(SIZE_MAX - 3U, 4U) == SIZE_MAX - 3U);
+}
+
 static void test_record_slot_is_rounded_up_to_each_program_unit(void)
 {
     static const size_t units[] = {1U, 2U, 4U, 8U, 16U, 32U};
@@ -508,6 +517,7 @@ int main(void)
     RUN_TEST(test_next_number_stops_at_the_largest_number);
     RUN_TEST(test_extent_of_a_header_is_its_record_size_or_zero_when_invalid);
     RUN_TEST(test_round_up_gives_the_next_multiple_of_the_program_unit);
+    RUN_TEST(test_round_up_gives_size_max_when_the_multiple_does_not_fit);
     RUN_TEST(test_record_slot_is_rounded_up_to_each_program_unit);
     return UNITY_END();
 }

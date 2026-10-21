@@ -37,7 +37,7 @@ static uint32_t sector_header_crc(const uint8_t *bytes)
 static bool sector_header_is_erased(const uint8_t *bytes)
 {
     for (size_t index = 0U; index < FKV_SECTOR_HEADER_BYTES; ++index) {
-        if (bytes[index] != 0xFFU) {
+        if (bytes[index] != FKV_ERASED_BYTE) {
             return false;
         }
     }
@@ -157,7 +157,7 @@ static bool slot_is_erased(const uint8_t *bytes, size_t available_bytes)
         available_bytes < FKV_RECORD_HEADER_BYTES ? available_bytes : FKV_RECORD_HEADER_BYTES;
 
     for (size_t index = 0U; index < checked_bytes; ++index) {
-        if (bytes[index] != 0xFFU) {
+        if (bytes[index] != FKV_ERASED_BYTE) {
             return false;
         }
     }
@@ -206,6 +206,10 @@ enum fkv_slot_class fkv_record_parse(const uint8_t *bytes, size_t available_byte
 size_t fkv_round_up(size_t size_bytes, size_t unit_bytes)
 {
     size_t remainder = size_bytes % unit_bytes;
+    size_t padding = unit_bytes - remainder;
 
-    return remainder == 0U ? size_bytes : size_bytes + (unit_bytes - remainder);
+    if (remainder == 0U) {
+        return size_bytes;
+    }
+    return size_bytes > SIZE_MAX - padding ? SIZE_MAX : size_bytes + padding;
 }

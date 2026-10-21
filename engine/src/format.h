@@ -10,6 +10,8 @@
 /* Disk format v1 (docs/disk-format.md): the sector header, the record header, and the
  * classification of the bytes read from flash. Every multi-byte field is little-endian. */
 
+/* The value of every byte of an erased sector. */
+#define FKV_ERASED_BYTE          0xFFU
 #define FKV_SECTOR_HEADER_BYTES  16U
 #define FKV_RECORD_HEADER_BYTES  12U
 #define FKV_FORMAT_VERSION       1U
@@ -83,7 +85,8 @@ FKV_WARN_UNUSED_RESULT enum fkv_status fkv_record_encode(const struct fkv_record
 enum fkv_slot_class fkv_record_parse(const uint8_t *bytes, size_t available_bytes,
                                      struct fkv_record *record_out);
 
-/* Returns size_bytes rounded up to a multiple of unit_bytes, which must not be zero. */
+/* Returns size_bytes rounded up to a multiple of unit_bytes, which must not be zero. A multiple
+ * that does not fit in size_t gives SIZE_MAX, which no sector holds. */
 size_t fkv_round_up(size_t size_bytes, size_t unit_bytes);
 
 #endif

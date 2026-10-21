@@ -67,48 +67,57 @@ FKV_WARN_UNUSED_RESULT enum fkv_status fkv_open(struct fkv_store *store,
                                                 const struct fkv_flash_port *port);
 
 /* Copies the value of key into value and sets length_out to its length. Returns INVALID_ARGUMENT
- * when value is NULL and capacity is not zero. Returns NOT_FOUND when the key is absent, and
- * BUFFER_TOO_SMALL with length_out set, copying nothing, when capacity is below the value length.
- * key_length is 1 to FKV_MAX_KEY_BYTES. */
+ * for a NULL store, key or length_out, a key_length outside 1 to FKV_MAX_KEY_BYTES, or a NULL value
+ * with a nonzero capacity. Returns NOT_FOUND when the key is absent, and BUFFER_TOO_SMALL with
+ * length_out set, copying nothing, when capacity is below the value length. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_get(const struct fkv_store *store, const uint8_t *key,
                                                size_t key_length, uint8_t *value, size_t capacity,
                                                size_t *length_out);
 
-/* Stores value under key as one transaction. value_length is at most FKV_MAX_VALUE_BYTES. Returns
- * CAPACITY, writing nothing, for a new key beyond FKV_MAX_KEYS, and NO_SPACE when no sector is
- * free. key_length is 1 to FKV_MAX_KEY_BYTES. */
+/* Stores value under key as one transaction. Returns INVALID_ARGUMENT for a NULL store or key, a
+ * key_length outside 1 to FKV_MAX_KEY_BYTES, a value_length above FKV_MAX_VALUE_BYTES, or a NULL
+ * value with a nonzero length; TRANSACTION_STATE while a transaction is open; CAPACITY, writing
+ * nothing, for a new key beyond FKV_MAX_KEYS; and NO_SPACE when no sector is free. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_put(struct fkv_store *store, const uint8_t *key,
                                                size_t key_length, const uint8_t *value,
                                                size_t value_length);
 
-/* Removes key as one transaction. Returns NOT_FOUND, writing nothing, when the key is absent.
- * key_length is 1 to FKV_MAX_KEY_BYTES. */
+/* Removes key as one transaction. Returns INVALID_ARGUMENT for a NULL store or key or a key_length
+ * outside 1 to FKV_MAX_KEY_BYTES; TRANSACTION_STATE while a transaction is open; NOT_FOUND, writing
+ * nothing, when the key is absent; and NO_SPACE when no sector is free. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_delete(struct fkv_store *store, const uint8_t *key,
                                                   size_t key_length);
 
-/* Opens a transaction. Returns TRANSACTION_STATE when one is already open. */
+/* Opens a transaction. Returns INVALID_ARGUMENT for a NULL store and TRANSACTION_STATE when one is
+ * already open. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_transaction_begin(struct fkv_store *store);
 
-/* Queues a put in the open transaction; nothing is written before the commit. Returns CAPACITY when
- * the transaction already holds FKV_MAX_TRANSACTION_OPERATIONS operations, and TRANSACTION_STATE
- * when no transaction is open. */
+/* Queues a put in the open transaction; nothing is written before the commit. Returns
+ * INVALID_ARGUMENT for the arguments that fkv_put refuses, TRANSACTION_STATE when no transaction is
+ * open, and CAPACITY when the transaction already holds FKV_MAX_TRANSACTION_OPERATIONS operations.
+ */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_transaction_put(struct fkv_store *store,
                                                            const uint8_t *key, size_t key_length,
                                                            const uint8_t *value,
                                                            size_t value_length);
 
 /* Queues a delete in the open transaction. The key must be present at this point of the
- * transaction, counting the operations queued before it; otherwise returns NOT_FOUND. */
+ * transaction, counting the operations queued before it; otherwise returns NOT_FOUND. Returns
+ * INVALID_ARGUMENT for the arguments that fkv_delete refuses, TRANSACTION_STATE when no transaction
+ * is open, and CAPACITY when the transaction already holds FKV_MAX_TRANSACTION_OPERATIONS
+ * operations. */
 FKV_WARN_UNUSED_RESULT enum fkv_status
 fkv_transaction_delete(struct fkv_store *store, const uint8_t *key, size_t key_length);
 
 /* Writes the queued operations as one transaction and applies them to RAM in order. Returns
- * CAPACITY, writing nothing, when an operation would take the store above FKV_MAX_KEYS keys, and
- * NO_SPACE when no sector is free; in both cases the transaction stays open, so the caller may
+ * INVALID_ARGUMENT for a NULL store, TRANSACTION_STATE when no transaction is open, CAPACITY,
+ * writing nothing, when an operation would take the store above FKV_MAX_KEYS keys, and NO_SPACE
+ * when no sector is free; after CAPACITY and NO_SPACE the transaction stays open, so the caller may
  * abort it. An empty transaction writes nothing. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_transaction_commit(struct fkv_store *store);
 
-/* Discards the queued operations and closes the transaction. */
+/* Discards the queued operations and closes the transaction. Returns INVALID_ARGUMENT for a NULL
+ * store and TRANSACTION_STATE when no transaction is open. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_transaction_abort(struct fkv_store *store);
 
 /* Closes the store. The first close of a session writes a seal after the last record, unless the

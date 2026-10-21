@@ -89,7 +89,7 @@ static enum fkv_status allocate_sector(struct fkv_store *store, bool snapshot)
     if (status != FKV_OK) {
         return status;
     }
-    fkv_fill_bytes(slot, 0xFFU, sizeof(slot));
+    fkv_fill_bytes(slot, FKV_ERASED_BYTE, sizeof(slot));
     fkv_sector_header_encode(&header, slot);
     status =
         port_program(store, sector * store->port.sector_size_bytes, slot, header_slot_bytes(store));
@@ -108,7 +108,7 @@ static enum fkv_status program_record(struct fkv_store *store, size_t address_by
     uint8_t slot[FKV_SLOT_BUFFER_BYTES];
     enum fkv_status status;
 
-    fkv_fill_bytes(slot, 0xFFU, sizeof(slot));
+    fkv_fill_bytes(slot, FKV_ERASED_BYTE, sizeof(slot));
     status = fkv_record_encode(record, slot);
     if (status != FKV_OK) {
         return status;

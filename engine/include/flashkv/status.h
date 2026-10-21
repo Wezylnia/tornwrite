@@ -19,7 +19,7 @@ enum fkv_status {
     FKV_NO_SPACE = -5,
     FKV_FLASH_ERROR = -6,
     FKV_NOT_OPEN = -7,
-    FKV_TRANSACTION_STATE = -9
+    FKV_TRANSACTION_STATE = -8
 };
 
 #endif

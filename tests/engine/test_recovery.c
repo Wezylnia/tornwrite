@@ -567,9 +567,8 @@ static void count_reads(void *context, uint64_t operation_index,
 /* Opening reads each sector header once and each record once, at its exact size. The one other read
  * is the 12-byte probe at the end of each scanned sector, which finds the erased slot that ends it.
  * Sector 0 holds a snapshot with one put and its commit; sector 1 holds the next transaction. The
- * literal is 16 headers of 16 bytes, 2 records of 16 bytes per sector, and 2 probes of 12 bytes:
- * 256
- * + 2 * 32 + 2 * 12 = 344 bytes. */
+ * total is 16 headers of 16 bytes, 2 records of 16 bytes in each of the 2 sectors, and 2 probes of
+ * 12 bytes: 256 + 2 * 32 + 2 * 12 = 344 bytes. */
 static void test_open_reads_each_record_once_and_each_header_once(void)
 {
     struct sector_image image;

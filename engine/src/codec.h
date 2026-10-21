@@ -7,6 +7,11 @@
 /* Little-endian encoding of the engine's integer fields. Every field is written and read through
  * these functions, so the layout does not depend on the host byte order. */
 
+#define FKV_BITS_PER_BYTE 8U
+/* The low byte of an integer. */
+#define FKV_LOW_BYTE_MASK 0xFFU
+#define FKV_U32_BYTES     4U
+
 void fkv_store_u16(uint8_t *bytes, uint16_t value);
 void fkv_store_u32(uint8_t *bytes, uint32_t value);
 uint16_t fkv_load_u16(const uint8_t *bytes);
