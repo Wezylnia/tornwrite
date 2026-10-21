@@ -48,6 +48,7 @@ static void reset_state(struct fkv_store *store)
     store->open = false;
     store->entry_count = 0U;
     memset(store->sector_in_chain, 0, sizeof(store->sector_in_chain));
+    memset(store->sector_protected, 0, sizeof(store->sector_protected));
     store->active_sector = 0U;
     store->active_offset_bytes = store->port.sector_size_bytes;
     store->session_started = false;

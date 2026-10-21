@@ -53,13 +53,14 @@ static size_t commit_slot_bytes(const struct fkv_store *store)
                         store->port.program_unit_bytes);
 }
 
-/* Returns the lowest-indexed sector that the live chain does not use, or the sector count when
- * every sector is in use. */
+/* Returns the lowest-indexed sector that is neither in the live chain nor protected, or the sector
+ * count when every sector is in use. */
 static size_t first_free_sector(const struct fkv_store *store)
 {
     size_t sector = 0U;
 
-    while (sector < store->port.sector_count && store->sector_in_chain[sector]) {
+    while (sector < store->port.sector_count &&
+           (store->sector_in_chain[sector] || store->sector_protected[sector])) {
         ++sector;
     }
     return sector;
@@ -135,7 +136,8 @@ static enum fkv_status append_commit(struct fkv_store *store, uint32_t transacti
 }
 
 /* Writes the snapshot sector that starts a session: every live key as a put, then a commit. The
- * snapshot is a transaction of its own; the old chain stays in use until its commit is written. */
+ * snapshot is a transaction of its own; the old chain and the protected sectors stay in use until
+ * its commit is written. */
 static enum fkv_status write_snapshot(struct fkv_store *store)
 {
     uint32_t transaction = store->next_transaction;
@@ -157,6 +159,7 @@ static enum fkv_status write_snapshot(struct fkv_store *store)
     }
     if (status == FKV_OK) {
         memset(store->sector_in_chain, 0, sizeof(store->sector_in_chain));
+        memset(store->sector_protected, 0, sizeof(store->sector_protected));
         store->sector_in_chain[store->active_sector] = true;
         store->next_transaction = fkv_next_number(transaction);
         store->session_started = true;

@@ -38,6 +38,7 @@ struct fkv_store {
     size_t entry_count;
     struct fkv_entry entries[FKV_MAX_KEYS];
     bool sector_in_chain[FKV_MAX_SECTORS];
+    bool sector_protected[FKV_MAX_SECTORS];
     size_t active_sector;
     size_t active_offset_bytes;
     bool session_started;

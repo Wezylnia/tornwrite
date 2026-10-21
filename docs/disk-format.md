@@ -113,7 +113,8 @@ records.
    one more than that of the last sector of the chain. The chain ends at the first sequence gap and
    after a sector that ends in a torn record; the sectors after that end are not applied and are free
    for allocation. A snapshot sector other than the starting sector does not join the chain. Sectors
-   older than the starting sector are not read.
+   older than the starting sector are not read, except for the chain that point 6 of "Durable
+   decision on open" protects.
 4. The acknowledged transactions of the chain are applied to RAM in sequence order, and in record order
    within a sector. Verified bytes are copied into RAM; flash is not read again.
 5. A record is read at its exact size, so every byte of a record is read once. Reading a sector stops at
@@ -146,9 +147,15 @@ differently. `open` therefore records its reading on cleanly programmed flash be
    or no sector is free, `open` returns `NO_SPACE` before any write and the store stays closed. A
    store whose last session ended with a seal needs neither and opens.
 4. When a write of the snapshot fails, `open` returns `FLASH_ERROR` and the store stays closed.
-   Allocation never takes a sector of the live chain, so a cut during the snapshot leaves the chain
-   that this open read.
+   Allocation never takes a sector of the live chain or a protected sector (point 6), so a cut
+   during the snapshot leaves both the chain that this open read and the chain that a later open
+   may fall back to.
 5. With no acknowledged snapshot the chain is empty, and `open` writes nothing.
+6. When the COMMIT of the starting snapshot is the last valid record of the chain, a later open may
+   read that COMMIT as torn and fall back to the next older acknowledged snapshot and the sectors
+   that join it (recovery points 2 and 3). `open` then reads that chain, applying nothing, and
+   excludes its sectors from allocation until the COMMIT of its own snapshot is written. When no
+   other sector is free, `open` returns `NO_SPACE` before any write and the store stays closed.
 
 ## Format
 

@@ -243,6 +243,111 @@ static void test_a_commit_read_valid_then_torn_gives_the_same_content_at_both_op
     fixture_expect_value(&second, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
 }
 
+/* Session A puts key k and closes, so sector 0 holds a sealed chain. Session B opens, which writes
+ * nothing, and puts key j. That first write erases sector 1, writes its header, the snapshot's put
+ * of k and the snapshot's commit. The commit, the fourth operation, is torn so that its last 8
+ * bits are unstable, and the first read of them sees a valid commit, the second a torn one. */
+static void leave_an_unstable_snapshot_commit(size_t sector_count)
+{
+    struct fkv_store session;
+
+    format_and_put_k(sector_count, &session);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&session));
+    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &session));
+    cut_with_an_unstable_commit(&session, 4U);
+    attach_reads(valid_then_torn_reads, UNSTABLE_READ_VALUE_COUNT);
+}
+
+/* The first open reads the unstable commit as valid and starts from the snapshot in sector 1. That
+ * commit is the last record of the chain, so a later open may read it as torn and fall back to the
+ * chain of sector 0. The open snapshot therefore leaves sector 0 alone and goes to sector 2. A cut
+ * after the erase of sector 2 fails the open. The second open reads the commit as torn, rejects
+ * sector 1, and recovers key k from sector 0. */
+static void test_open_snapshot_keeps_the_chain_that_a_later_open_may_fall_back_to(void)
+{
+    static const uint32_t after_the_erase = 1U;
+    struct fkv_store store;
+    struct choice_driver *choices = NULL;
+    uint64_t first_write = 0U;
+
+    leave_an_unstable_snapshot_commit(FIXTURE_SECTOR_COUNT);
+    start_write_log();
+    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
+    TEST_ASSERT_EQUAL_UINT64(2U * FIXTURE_SECTOR_SIZE_BYTES, test_writes.first_address);
+    first_write = test_writes.first_index;
+    destroy_test_device();
+
+    leave_an_unstable_snapshot_commit(FIXTURE_SECTOR_COUNT);
+    TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_replay(&after_the_erase, 1U, &choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_arm_clean_cut(test_device, first_write, choices));
+    choice_driver_destroy(choices);
+    TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fixture_open(test_device, &store));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(test_device));
+    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
+    fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_absent(&store, key_j, sizeof(key_j));
+}
+
+/* With two sectors, sector 0 holds the sealed chain and sector 1 the snapshot with the unstable
+ * commit. The first open reads that commit as valid; sector 1 is the chain and sector 0 is
+ * protected, so no sector is free: the open returns NO_SPACE and writes nothing. The second open
+ * reads the commit as torn and recovers key k from sector 0, whose seal needs no snapshot. */
+static void test_open_returns_no_space_when_every_free_sector_is_protected(void)
+{
+    struct fkv_store store;
+
+    leave_an_unstable_snapshot_commit(2U);
+    start_write_log();
+    TEST_ASSERT_EQUAL(FKV_NO_SPACE, fixture_open(test_device, &store));
+    TEST_ASSERT_EQUAL_UINT64(0U, test_writes.count);
+    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
+    TEST_ASSERT_EQUAL_UINT64(0U, test_writes.count);
+    fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_absent(&store, key_j, sizeof(key_j));
+}
+
+/* The protected chain includes the sectors that join the older snapshot. With three sectors, index
+ * 0 holds a snapshot of key k with sequence 1, and index 1 a put of key j with sequence 2 and a
+ * seal. The first write of the next session puts its snapshot of j and k into index 2. Its commit,
+ * the fifth operation after the erase, the header and two puts, is torn with unstable bits. The
+ * first open reads that commit as valid: index 2 is the chain and indexes 0 and 1 are protected,
+ * so the open returns NO_SPACE and writes nothing. The second open reads the commit as torn and
+ * recovers both keys from indexes 0 and 1. */
+static void test_open_protects_every_sector_of_the_older_chain(void)
+{
+    const struct fsim_geometry geometry = {.sector_size_bytes = FIXTURE_SECTOR_SIZE_BYTES,
+                                           .sector_count = 3U,
+                                           .read_unit_bytes = 1U,
+                                           .program_unit_bytes = 1U};
+    struct sector_image image;
+    struct fkv_store session;
+    struct fkv_store store;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(&geometry, &fsim_profile_generic_nor, &test_device));
+    image_begin(&image, 1U, true);
+    image_put(&image, 1U, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    image_commit(&image, 1U, 1U);
+    fixture_program_sector(test_device, 0U, &image);
+    image_begin(&image, 2U, false);
+    image_put(&image, 2U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+    image_commit(&image, 2U, 1U);
+    image_seal(&image, 2U);
+    fixture_program_sector(test_device, 1U, &image);
+    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &session));
+    cut_with_an_unstable_commit(&session, 5U);
+    attach_reads(valid_then_torn_reads, UNSTABLE_READ_VALUE_COUNT);
+
+    start_write_log();
+    TEST_ASSERT_EQUAL(FKV_NO_SPACE, fixture_open(test_device, &store));
+    TEST_ASSERT_EQUAL_UINT64(0U, test_writes.count);
+    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
+    TEST_ASSERT_EQUAL_UINT64(0U, test_writes.count);
+    fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_value(&store, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+}
+
 /* The open of an unsealed session writes four operations. A clean cut at any of them, with the
  * write unstarted (choice 0) or completed (choice 1), fails the open, and the next open recovers
  * key k. */
@@ -411,6 +516,9 @@ int main(void)
     RUN_TEST(test_open_of_an_unsealed_store_writes_a_snapshot_that_its_session_continues);
     RUN_TEST(test_open_writes_a_snapshot_when_a_torn_record_follows_the_seal);
     RUN_TEST(test_a_commit_read_valid_then_torn_gives_the_same_content_at_both_opens);
+    RUN_TEST(test_open_snapshot_keeps_the_chain_that_a_later_open_may_fall_back_to);
+    RUN_TEST(test_open_returns_no_space_when_every_free_sector_is_protected);
+    RUN_TEST(test_open_protects_every_sector_of_the_older_chain);
     RUN_TEST(test_cut_at_each_write_of_the_open_snapshot_leaves_the_recovered_state);
     RUN_TEST(test_torn_erase_at_open_leaves_an_old_header_that_is_not_read);
     RUN_TEST(test_sectors_of_the_old_chain_are_reused_after_the_open_snapshot);

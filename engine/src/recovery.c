@@ -17,8 +17,8 @@
 #define FKV_MAX_RECORD_BYTES (FKV_RECORD_HEADER_BYTES + FKV_MAX_KEY_BYTES + FKV_MAX_VALUE_BYTES)
 
 /* The sectors of the flash and what recovery has read so far: the operations of the open
- * transaction, the largest transaction number, and whether the last valid record of the chain is
- * a seal. */
+ * transaction, the largest transaction number, whether the last valid record of the chain is a
+ * seal, and whether any valid record of the chain follows the commit of its starting snapshot. */
 struct scan_context {
     struct fkv_store *store;
     struct sector_table table;
@@ -27,11 +27,14 @@ struct scan_context {
     uint32_t pending_transaction;
     uint32_t largest_transaction;
     bool chain_ends_with_seal;
+    bool record_after_snapshot;
 };
 
 /* How a sector is read. A candidate starting sector applies nothing until its first commit shows
- * whether its snapshot is acknowledged. */
+ * whether its snapshot is acknowledged. A live read recovers the state; any other read finds the
+ * sectors to protect, applies nothing, and leaves the record of the chain's end unchanged. */
 struct sector_scan {
+    bool live;
     bool apply;
     bool undecided;
     bool accepted;
@@ -166,7 +169,7 @@ static enum fkv_status read_commit(struct scan_context *context, struct sector_s
     if (scan->undecided) {
         scan->undecided = false;
         scan->accepted = acknowledged;
-        scan->apply = acknowledged;
+        scan->apply = acknowledged && scan->live;
     }
     if (acknowledged && scan->apply && same_transaction) {
         status = apply_pending(context);
@@ -181,7 +184,10 @@ static enum fkv_status read_record(struct scan_context *context, struct sector_s
     if (record->transaction > context->largest_transaction) {
         context->largest_transaction = record->transaction;
     }
-    context->chain_ends_with_seal = record->type == FKV_RECORD_SEAL;
+    if (scan->live) {
+        context->record_after_snapshot = context->record_after_snapshot || scan->apply;
+        context->chain_ends_with_seal = record->type == FKV_RECORD_SEAL;
+    }
     if (record->type == FKV_RECORD_COMMIT) {
         return read_commit(context, scan, record);
     }
@@ -193,20 +199,20 @@ static enum fkv_status read_record(struct scan_context *context, struct sector_s
 }
 
 /* Reads the records of a sector in order, up to its first empty slot, its end, or its first torn
- * record. A candidate reports in outcome whether its first transaction is acknowledged. A
+ * record. A candidate reports in outcome whether its first transaction is acknowledged. A live
  * candidate starts the chain anew, so the records of an earlier candidate do not count. */
-static enum fkv_status scan_sector(struct scan_context *context, size_t sector, bool candidate,
-                                   struct sector_outcome *outcome)
+static enum fkv_status scan_sector(struct scan_context *context, size_t sector,
+                                   struct sector_scan scan, struct sector_outcome *outcome)
 {
     const struct fkv_flash_port *port = &context->store->port;
-    struct sector_scan scan = {.apply = !candidate, .undecided = candidate, .accepted = false};
     size_t offset = fkv_round_up(FKV_SECTOR_HEADER_BYTES, port->program_unit_bytes);
     uint8_t slot[FKV_MAX_RECORD_BYTES];
     enum fkv_status status = FKV_OK;
 
     outcome->ended_torn = false;
-    if (candidate) {
+    if (scan.live && scan.undecided) {
         context->chain_ends_with_seal = false;
+        context->record_after_snapshot = false;
     }
     while (status == FKV_OK && offset < port->sector_size_bytes) {
         struct fkv_record record = {0};
@@ -230,14 +236,19 @@ static enum fkv_status scan_sector(struct scan_context *context, size_t sector, 
     return status;
 }
 
-/* Searches the snapshot sectors from the newest to the oldest. The first one whose snapshot is
- * acknowledged is the starting sector; its records are applied as they are read. */
-static enum fkv_status find_start(struct scan_context *context, struct chain_start *start_out)
+/* Searches the snapshot sectors below position end in the order, from the newest to the oldest.
+ * The first one whose snapshot is acknowledged is the starting sector; a live search applies its
+ * records as they are read. */
+static enum fkv_status find_start(struct scan_context *context, size_t end, bool live,
+                                  struct chain_start *start_out)
 {
+    const struct sector_scan candidate = {
+        .live = live, .apply = false, .undecided = true, .accepted = false};
+
     start_out->found = false;
     start_out->position = 0U;
     start_out->ended_torn = false;
-    for (size_t position = context->table.valid_count; position > 0U; --position) {
+    for (size_t position = end; position > 0U; --position) {
         size_t sector = context->table.order[position - 1U];
         struct sector_outcome outcome = {false, false};
         enum fkv_status status = FKV_OK;
@@ -245,7 +256,7 @@ static enum fkv_status find_start(struct scan_context *context, struct chain_sta
         if (!context->table.headers[sector].snapshot) {
             continue;
         }
-        status = scan_sector(context, sector, true, &outcome);
+        status = scan_sector(context, sector, candidate, &outcome);
         if (status != FKV_OK) {
             return status;
         }
@@ -259,19 +270,23 @@ static enum fkv_status find_start(struct scan_context *context, struct chain_sta
     return FKV_OK;
 }
 
-/* Joins the valid non-snapshot sectors after the starting sector, and applies them. A sector joins
- * only when its sequence number is one more than that of the previous sector of the chain. The
- * chain ends at the first sector that does not join, and after a sector that ends in a torn record.
- * ended_torn_out tells whether the last sector of the chain ends in a torn record. */
+/* Joins the valid non-snapshot sectors after the starting sector. A sector joins only when its
+ * sequence number is one more than that of the previous sector of the chain. The chain ends at the
+ * first sector that does not join, and after a sector that ends in a torn record. A live chain is
+ * applied and marked as the live chain; any other chain is marked as protected. ended_torn_out
+ * tells whether the last sector of the chain ends in a torn record. */
 static enum fkv_status join_chain(struct scan_context *context, const struct chain_start *start,
-                                  bool *ended_torn_out)
+                                  bool live, bool *ended_torn_out)
 {
+    const struct sector_scan member = {
+        .live = live, .apply = live, .undecided = false, .accepted = false};
+    bool *marks = live ? context->store->sector_in_chain : context->store->sector_protected;
     size_t start_sector = context->table.order[start->position];
     uint32_t expected_sequence = context->table.headers[start_sector].sequence + 1U;
     bool ended_torn = start->ended_torn;
     enum fkv_status status = FKV_OK;
 
-    context->store->sector_in_chain[start_sector] = true;
+    marks[start_sector] = true;
     for (size_t position = start->position + 1U;
          position < context->table.valid_count && !ended_torn && status == FKV_OK; ++position) {
         size_t sector = context->table.order[position];
@@ -281,13 +296,30 @@ static enum fkv_status join_chain(struct scan_context *context, const struct cha
             context->table.headers[sector].sequence != expected_sequence) {
             break;
         }
-        context->store->sector_in_chain[sector] = true;
-        status = scan_sector(context, sector, false, &outcome);
+        marks[sector] = true;
+        status = scan_sector(context, sector, member, &outcome);
         ended_torn = outcome.ended_torn;
         expected_sequence += 1U;
     }
     *ended_torn_out = ended_torn;
     return status;
+}
+
+/* Protects the chain that recovery would choose if the starting snapshot were rejected: the next
+ * older acknowledged snapshot and the sectors that join it. The commit of the starting snapshot is
+ * the last record of the live chain, so a later open may read it as torn and fall back to that
+ * chain; the snapshot that open writes must not erase it. */
+static enum fkv_status protect_fallback_chain(struct scan_context *context,
+                                              const struct chain_start *start)
+{
+    struct chain_start fallback = {0U, false, false};
+    bool ended_torn = false;
+    enum fkv_status status = find_start(context, start->position, false, &fallback);
+
+    if (status != FKV_OK || !fallback.found) {
+        return status;
+    }
+    return join_chain(context, &fallback, false, &ended_torn);
 }
 
 enum fkv_status recovery_run(struct fkv_store *store, bool *snapshot_needed_out)
@@ -303,12 +335,15 @@ enum fkv_status recovery_run(struct fkv_store *store, bool *snapshot_needed_out)
     }
     store->next_sequence = fkv_next_number(
         context.table.headers[context.table.order[context.table.valid_count - 1U]].sequence);
-    status = find_start(&context, &start);
+    status = find_start(&context, context.table.valid_count, true, &start);
     if (status == FKV_OK && start.found) {
-        status = join_chain(&context, &start, &ended_torn);
+        status = join_chain(&context, &start, true, &ended_torn);
     }
     if (status == FKV_OK && start.found) {
         *snapshot_needed_out = ended_torn || !context.chain_ends_with_seal;
+    }
+    if (status == FKV_OK && start.found && !context.record_after_snapshot) {
+        status = protect_fallback_chain(&context, &start);
     }
     if (status == FKV_OK) {
         store->next_transaction = fkv_next_number(context.largest_transaction);
