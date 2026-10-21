@@ -5,7 +5,8 @@ on:
   pull_request:
 
 # Jobs run in the same Debian release as the development environment, so compiler, clang-format,
-# clang-tidy, cppcheck and gcovr versions match local runs of scripts/check.sh.
+# clang-tidy, cppcheck and gcovr versions match local runs of scripts/check.sh. The test matrix is
+# the script's build step, and the analysis job runs its other steps.
 jobs:
   test:
     name: ${{ matrix.preset }}
@@ -16,8 +17,12 @@ jobs:
       matrix:
         preset: [gcc, clang, gcc-sanitizers, clang-sanitizers]
     steps:
+      # libclang-rt-dev holds clang's AddressSanitizer and UndefinedBehaviorSanitizer runtimes,
+      # which --no-install-recommends leaves out.
       - name: Install tools
-        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build gcc clang
+        run: >-
+          apt-get update && apt-get install -y --no-install-recommends ca-certificates git cmake
+          ninja-build gcc clang libclang-rt-dev
       - uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -41,4 +46,4 @@ jobs:
         with:
           submodules: recursive
       - name: Check
-        run: bash scripts/check.sh format tidy cppcheck coverage
+        run: bash scripts/check.sh format tidy cppcheck misra coverage
