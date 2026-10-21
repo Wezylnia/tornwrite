@@ -77,9 +77,9 @@ JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_put_null(struct jsonl_record *r
                                                           const char *key);
 
 /* Writes the finished record, followed by one LF, to `stream`. The record must hold exactly one
- * complete top-level value. Nothing is written on error. The caller owns and flushes `stream`.
- * Returns INVALID_ARGUMENT for NULL inputs or an incomplete record, and IO_ERROR when the
- * stream rejects the bytes. */
+ * complete top-level value. The caller owns and flushes `stream`. Returns INVALID_ARGUMENT, writing
+ * nothing, for NULL inputs or an incomplete record, and IO_ERROR when the stream rejects the bytes;
+ * the stream may then hold the start of the line. The record is unchanged either way. */
 JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_write_line(struct jsonl_record *record,
                                                             FILE *stream);
 
