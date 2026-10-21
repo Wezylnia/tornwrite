@@ -94,6 +94,9 @@ flash_durability_add_test(zephyr_nvs.kv
     SOURCE adapters/zephyr_nvs/test_zephyr_nvs_kv.c
     LIBRARIES zephyr_nvs_kv workload refmodel oracle flashsim choice)
 target_include_directories(test_zephyr_nvs_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters)
+flash_durability_add_test(zephyr_nvs.scan
+    SOURCE adapters/zephyr_nvs/test_zephyr_nvs_scan.c
+    LIBRARIES zephyr_nvs_scan_target)
 flash_durability_add_test(spiffs.crc32c
     SOURCE adapters/spiffs/test_crc32c.c LIBRARIES spiffs_kv)
 flash_durability_add_test(spiffs.kv

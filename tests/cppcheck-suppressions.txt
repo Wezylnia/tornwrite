@@ -5,6 +5,7 @@
 # it follows the failed branch. A failed assertion stops the test before the pointer is used.
 nullPointerOutOfResources:tests/adapters/flashdb/test_flashdb_scan.c
 nullPointerOutOfResources:tests/adapters/flashkv/test_flashkv_scan.c
+nullPointerOutOfResources:tests/adapters/zephyr_nvs/test_zephyr_nvs_scan.c
 nullPointerOutOfResources:tests/adapters/spiffs/test_spiffs_scan.c
 nullPointerOutOfResources:tests/harness/flashsim/test_flash_trace.c
 nullPointerOutOfResources:tests/harness/jsonl/test_jsonl_record.c

@@ -64,5 +64,18 @@ adapter, the empty value, the key and value limits, values across `reopen`, reco
 cut, a mount by a new adapter and a destroy that writes nothing, a refused device, and 10,000 seeded
 operations compared with the reference model after every step.
 
-The scan campaign derives its key from the seed (`0x20261018` and its neighbours), which does not
-fit a 16-bit id, so the adapter has no scan target.
+## Scan target
+
+`zephyr_nvs_scan_target` (name `zephyr_nvs`, module in `src/scan_target.c`) runs this adapter for the
+scan campaign on the `16x4096-prog1` layout. The campaign's keys are four bytes derived from the seed,
+and NVS addresses an entry by a 16-bit id, so the target's store passes NVS a key whose two low bytes
+are those of the campaign key and whose two high bytes are zero. Keys that differ only in their high
+bytes therefore name the same entry. The limits follow from this mapping:
+
+- The campaign's update and its write probe differ in their low sixteen bits, so both keys always map
+  to different ids.
+- A key whose low sixteen bits are `0xFFFF` is refused with `INVALID_ARGUMENT`, because NVS reserves
+  that id. The campaign stops with `IO_ERROR` at its first put for such a seed.
+
+The seeds `0x20261018`, `0x20261019` and `0x20261020` give ids `0x1018`, `0x1019` and `0x1020`.
+Tests: `tests/adapters/zephyr_nvs/test_zephyr_nvs_scan.c`.

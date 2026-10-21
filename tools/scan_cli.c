@@ -13,6 +13,7 @@
 #include <flashkv_kv/scan_target.h>
 #include <littlefs_kv/scan_target.h>
 #include <spiffs_kv/scan_target.h>
+#include <zephyr_nvs_kv/scan_target.h>
 
 struct scan_cli_geometry_choice {
     const char *name;
@@ -45,6 +46,9 @@ const struct scan_target *scan_cli_find_target(const char *library_name)
     }
     if (strcmp(library_name, "flashkv") == 0) {
         return flashkv_scan_target();
+    }
+    if (strcmp(library_name, "zephyr_nvs") == 0) {
+        return zephyr_nvs_scan_target();
     }
     return NULL;
 }

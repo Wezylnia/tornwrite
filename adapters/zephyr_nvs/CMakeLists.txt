@@ -11,3 +11,9 @@ flash_durability_add_module(zephyr_nvs_kv
     SOURCES src/zephyr_nvs_kv.c
     DEPENDS flashsim kvapi zephyr_nvs_flash zephyr_nvs_vendor
 )
+
+# Scan target: the only part of the Zephyr NVS adapter that knows the scanner.
+flash_durability_add_module(zephyr_nvs_scan_target
+    SOURCES src/scan_target.c
+    DEPENDS zephyr_nvs_kv scan
+)
