@@ -84,8 +84,10 @@ records.
    the durability point.
 3. The first write of a session starts with a snapshot. A session starts at open or format. Before any
    write, the engine allocates a new snapshot sector and writes every live key as a PUT record in
-   ascending key-byte order, then a COMMIT. The requested transaction follows. No program call ever
-   targets a sector that a previous session wrote.
+   ascending key-byte order, then a COMMIT. The requested transaction follows. When the open that
+   started the session wrote a snapshot (see "Durable decision on open"), that snapshot is the
+   session's first write, and later writes append to its sector. No program call ever targets a
+   sector that a previous session wrote.
 4. Sector allocation picks the lowest-indexed sector outside the live chain. The sector is erased
    completely, then its header is written. Its sequence number is one more than the largest sequence
    number of any valid header read. If no sector is free, or the sequence number would pass
@@ -122,11 +124,31 @@ records.
 7. The next sequence number is one more than the largest sequence number of a valid sector. The next
    transaction number is one more than the largest transaction number of the records read.
 8. With no valid sector, the store opens empty. Garbage sectors count as free and are erased before use.
-9. Recovery writes nothing. `open` returns `CAPACITY` and leaves the store closed when a transaction holds
-   more PUT and DELETE records than an open transaction can queue, or when the recovered state holds more
-   than `FKV_MAX_KEYS` keys. The engine's own writes never produce either.
-10. Because recovery writes nothing, an open does not record its reading on flash. When the last
-    COMMIT of the chain holds unstable bits, two opens can read it differently.
+9. `open` returns `CAPACITY` and leaves the store closed when a transaction holds more PUT and DELETE
+   records than an open transaction can queue, or when the recovered state holds more than
+   `FKV_MAX_KEYS` keys. The engine's own writes never produce either.
+10. Recovery itself only reads. What `open` writes after it is described in the next section.
+
+## Durable decision on open
+
+The last COMMIT of the chain may hold unstable bits, and two opens can read such a COMMIT
+differently. `open` therefore records its reading on cleanly programmed flash before it returns:
+
+1. The last valid record of the chain is the last valid record of its last sector that holds one; a
+   sector with only its header holds none. When that record is a SEAL and the last sector of the
+   chain ends at an empty slot or at the end of the sector, the last session ended cleanly and
+   `open` writes nothing.
+2. Otherwise, when the chain is not empty, `open` writes a snapshot of the recovered state, as the
+   first write of a session does (write protocol 3 and 4), and returns only after its COMMIT is
+   written. The snapshot's sector is then the whole live chain, and the session has started: the
+   next write appends to that sector, and `close` seals it.
+3. The snapshot needs a sequence number and a transaction number. When either counter is used up,
+   or no sector is free, `open` returns `NO_SPACE` before any write and the store stays closed. A
+   store whose last session ended with a seal needs neither and opens.
+4. When a write of the snapshot fails, `open` returns `FLASH_ERROR` and the store stays closed.
+   Allocation never takes a sector of the live chain, so a cut during the snapshot leaves the chain
+   that this open read.
+5. With no acknowledged snapshot the chain is empty, and `open` writes nothing.
 
 ## Format
 

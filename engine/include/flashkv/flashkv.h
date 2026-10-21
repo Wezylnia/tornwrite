@@ -57,8 +57,11 @@ FKV_WARN_UNUSED_RESULT enum fkv_status fkv_format(struct fkv_store *store,
 
 /* Opens the store on the flash behind port and recovers its acknowledged state: a transaction is
  * applied when its commit was read, and not otherwise. Flash with no valid sector header opens as
- * an empty store. Returns FLASH_ERROR, or CAPACITY when the state holds more than FKV_MAX_KEYS
- * keys, and leaves the store closed. */
+ * an empty store. When the last session did not end with a seal, writes a snapshot of the
+ * recovered state into a free sector before returning, so that every later open finds the same
+ * content; the session has then started. Returns FLASH_ERROR, NO_SPACE when that snapshot finds no
+ * free sector or cannot be numbered, or CAPACITY when the state holds more than FKV_MAX_KEYS keys,
+ * and leaves the store closed. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_open(struct fkv_store *store,
                                                 const struct fkv_flash_port *port);
 

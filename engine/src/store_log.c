@@ -176,6 +176,14 @@ static bool transaction_numbers_remain(const struct fkv_store *store, uint32_t c
            UINT32_MAX - store->next_transaction >= count - 1U;
 }
 
+enum fkv_status store_log_write_snapshot(struct fkv_store *store)
+{
+    if (!transaction_numbers_remain(store, FKV_TRANSACTION_NUMBERS)) {
+        return FKV_NO_SPACE;
+    }
+    return write_snapshot(store);
+}
+
 static size_t transaction_bytes(const struct fkv_store *store, const struct fkv_record *operations,
                                 size_t operation_count)
 {

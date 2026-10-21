@@ -13,6 +13,11 @@
 FKV_WARN_UNUSED_RESULT enum fkv_status store_log_erase_sector(struct fkv_store *store,
                                                               size_t sector_index);
 
+/* Writes a snapshot of the live entries into a new sector, as the first write of a session does,
+ * and starts the session: the snapshot's sector becomes the whole live chain. Returns NO_SPACE,
+ * writing nothing, when no sector is free or the snapshot cannot be numbered. */
+FKV_WARN_UNUSED_RESULT enum fkv_status store_log_write_snapshot(struct fkv_store *store);
+
 /* Writes operation_count records and the commit that ends their transaction. The first write of a
  * session writes the snapshot before them. operations must hold the keys and values to write. */
 FKV_WARN_UNUSED_RESULT enum fkv_status

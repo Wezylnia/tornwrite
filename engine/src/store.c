@@ -136,12 +136,18 @@ enum fkv_status fkv_format(struct fkv_store *store, const struct fkv_flash_port 
     return status;
 }
 
+/* Recovers the state, then writes the snapshot that makes the recovered reading durable when the
+ * last session did not end cleanly with a seal. */
 enum fkv_status fkv_open(struct fkv_store *store, const struct fkv_flash_port *port)
 {
+    bool snapshot_needed = false;
     enum fkv_status status = begin_store(store, port);
 
     if (status == FKV_OK) {
-        status = recovery_run(store);
+        status = recovery_run(store, &snapshot_needed);
+    }
+    if (status == FKV_OK && snapshot_needed) {
+        status = store_log_write_snapshot(store);
     }
     if (status == FKV_OK) {
         store->open = true;
