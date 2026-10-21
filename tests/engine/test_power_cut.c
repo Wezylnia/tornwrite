@@ -38,7 +38,7 @@ static const uint8_t value_xyz[3] = {0x78U, 0x79U, 0x7AU};
 #define PUT_RECORD_OPERATION 1U
 
 /* Expects exactly the keys named by keys to be present: k and b hold "abc", j and l hold "xyz". */
-static void expect_key_set(struct fkv_store *store, unsigned keys)
+static void expect_key_set(const struct fkv_store *store, unsigned keys)
 {
     if ((keys & KEY_SET_K) != 0U) {
         fixture_expect_value(store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
@@ -178,7 +178,7 @@ static void test_format_cut_at_each_erase_leaves_the_old_state_or_the_empty_stor
  * and the store opens empty instead of applying them. */
 static void test_torn_erase_of_the_snapshot_during_format_opens_empty(void)
 {
-    static uint32_t erase_values[FIXTURE_SECTOR_SIZE_BYTES * 8U];
+    static uint32_t erase_values[FIXTURE_SECTOR_BIT_COUNT];
     struct erase_log log = {{0U}, {0U}, 0U};
     struct fkv_store store;
     struct fkv_flash_port port = {0};
@@ -187,13 +187,13 @@ static void test_torn_erase_of_the_snapshot_during_format_opens_empty(void)
     uint8_t header_bytes[FKV_SECTOR_HEADER_BYTES] = {0U};
 
     log_format_erases(&log);
-    for (size_t index = 0U; index < FIXTURE_SECTOR_SIZE_BYTES * 8U; ++index) {
-        erase_values[index] = index < FKV_SECTOR_HEADER_BYTES * 8U ? 1U : 0U;
+    for (size_t index = 0U; index < FIXTURE_SECTOR_BIT_COUNT; ++index) {
+        erase_values[index] = index < (size_t)FKV_SECTOR_HEADER_BYTES * 8U ? 1U : 0U;
     }
     test_device = fixture_create_device();
     program_chain_with_low_index_successor(test_device);
     TEST_ASSERT_EQUAL(CHOICE_STATUS_OK,
-                      choice_create_replay(erase_values, FIXTURE_SECTOR_SIZE_BYTES * 8U, &choices));
+                      choice_create_replay(erase_values, FIXTURE_SECTOR_BIT_COUNT, &choices));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_arm_torn_erase(
                                               test_device, log.operation_indices[0], 8U, choices));
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
@@ -201,8 +201,9 @@ static void test_torn_erase_of_the_snapshot_during_format_opens_empty(void)
     choice_driver_destroy(choices);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(test_device));
 
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(test_device, 8U * FIXTURE_SECTOR_SIZE_BYTES,
-                                                    header_bytes, sizeof(header_bytes)));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_read(test_device, (size_t)8U * FIXTURE_SECTOR_SIZE_BYTES,
+                                    header_bytes, sizeof(header_bytes)));
     TEST_ASSERT_EQUAL(FKV_SECTOR_VALID, fkv_sector_header_parse(header_bytes, &header));
     TEST_ASSERT_EQUAL_UINT32(5U, header.sequence);
     TEST_ASSERT_TRUE(header.snapshot);
@@ -365,7 +366,7 @@ static void test_torn_commit_that_reads_valid_is_acknowledged(void)
     struct fkv_store store;
     struct fkv_store reopened;
     struct choice_driver *choices = NULL;
-    uint32_t values[COMMIT_VALUE_COUNT] = {15U, 1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U};
+    const uint32_t values[COMMIT_VALUE_COUNT] = {15U, 1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U};
     uint64_t base = 0U;
 
     test_device = fixture_create_device();
@@ -389,7 +390,7 @@ static void test_torn_commit_that_reads_torn_is_not_acknowledged(void)
     struct fkv_store store;
     struct fkv_store reopened;
     struct choice_driver *choices = NULL;
-    uint32_t values[COMMIT_VALUE_COUNT] = {15U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U};
+    const uint32_t values[COMMIT_VALUE_COUNT] = {15U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U};
     uint64_t base = 0U;
 
     test_device = fixture_create_device();
@@ -413,7 +414,7 @@ static void test_torn_put_record_leaves_the_transaction_unacknowledged(void)
     struct fkv_store store;
     struct fkv_store reopened;
     struct choice_driver *choices = NULL;
-    uint32_t values[COMMIT_VALUE_COUNT] = {5U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U};
+    const uint32_t values[COMMIT_VALUE_COUNT] = {5U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U};
     uint64_t base = 0U;
 
     test_device = fixture_create_device();
@@ -435,7 +436,7 @@ static void test_torn_put_record_leaves_the_transaction_unacknowledged(void)
  * Recovery must not read the old sector, so key j stays absent. */
 static void test_torn_erase_of_a_fresh_sector_keeps_the_old_header_readable(void)
 {
-    static uint32_t unchanged_erase_values[FIXTURE_SECTOR_SIZE_BYTES * 8U];
+    static uint32_t unchanged_erase_values[FIXTURE_SECTOR_BIT_COUNT];
     struct sector_image image;
     struct fkv_store store;
     struct fkv_store reopened;
@@ -460,12 +461,11 @@ static void test_torn_erase_of_a_fresh_sector_keeps_the_old_header_readable(void
     TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
     base = fixture_operation_count(test_device);
 
-    for (size_t index = 0U; index < FIXTURE_SECTOR_SIZE_BYTES * 8U; ++index) {
+    for (size_t index = 0U; index < FIXTURE_SECTOR_BIT_COUNT; ++index) {
         unchanged_erase_values[index] = 1U;
     }
-    TEST_ASSERT_EQUAL(
-        CHOICE_STATUS_OK,
-        choice_create_replay(unchanged_erase_values, FIXTURE_SECTOR_SIZE_BYTES * 8U, &choices));
+    TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_replay(unchanged_erase_values,
+                                                             FIXTURE_SECTOR_BIT_COUNT, &choices));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_device_arm_torn_erase(test_device, base + 1U, 1U, choices));
     TEST_ASSERT_EQUAL(FKV_FLASH_ERROR,

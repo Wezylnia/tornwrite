@@ -335,8 +335,9 @@ static void test_first_write_after_open_takes_the_next_sector_and_sequence(void)
 
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_b, sizeof(key_b), value_abc, sizeof(value_abc)));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(test_device, 2U * FIXTURE_SECTOR_SIZE_BYTES,
-                                                    header_bytes, sizeof(header_bytes)));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_read(test_device, (size_t)2U * FIXTURE_SECTOR_SIZE_BYTES,
+                                    header_bytes, sizeof(header_bytes)));
     TEST_ASSERT_EQUAL(FKV_SECTOR_VALID, fkv_sector_header_parse(header_bytes, &header));
     TEST_ASSERT_EQUAL_UINT32(3U, header.sequence);
     TEST_ASSERT_TRUE(header.snapshot);

@@ -20,6 +20,7 @@
 
 #define FIXTURE_SECTOR_SIZE_BYTES 4096U
 #define FIXTURE_SECTOR_COUNT      16U
+#define FIXTURE_SECTOR_BIT_COUNT  ((size_t)FIXTURE_SECTOR_SIZE_BYTES * 8U)
 #define FIXTURE_IMAGE_BYTES       1024U
 /* Offset of the record checksum inside a record header. */
 #define FIXTURE_RECORD_CHECKSUM_OFFSET 8U

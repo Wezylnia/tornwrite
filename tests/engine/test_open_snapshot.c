@@ -377,7 +377,7 @@ static void program_snapshot_and_an_older_sector(void)
  * header stays readable. The next open must not read that sector, so key j stays absent. */
 static void test_torn_erase_at_open_leaves_an_old_header_that_is_not_read(void)
 {
-    static uint32_t unchanged_erase_values[FIXTURE_SECTOR_SIZE_BYTES * 8U];
+    static uint32_t unchanged_erase_values[FIXTURE_SECTOR_BIT_COUNT];
     struct fkv_store store;
     struct choice_driver *choices = NULL;
     uint64_t first_write = 0U;
@@ -390,12 +390,11 @@ static void test_torn_erase_at_open_leaves_an_old_header_that_is_not_read(void)
     destroy_test_device();
 
     program_snapshot_and_an_older_sector();
-    for (size_t index = 0U; index < FIXTURE_SECTOR_SIZE_BYTES * 8U; ++index) {
+    for (size_t index = 0U; index < FIXTURE_SECTOR_BIT_COUNT; ++index) {
         unchanged_erase_values[index] = 1U;
     }
-    TEST_ASSERT_EQUAL(
-        CHOICE_STATUS_OK,
-        choice_create_replay(unchanged_erase_values, FIXTURE_SECTOR_SIZE_BYTES * 8U, &choices));
+    TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_replay(unchanged_erase_values,
+                                                             FIXTURE_SECTOR_BIT_COUNT, &choices));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_device_arm_torn_erase(test_device, first_write, 1U, choices));
     TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fixture_open(test_device, &store));

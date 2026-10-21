@@ -99,10 +99,11 @@ static void test_format_erases_every_sector_and_opens_an_empty_store(void)
 
     test_device = fixture_create_device();
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(test_device, 4096U * 5U + 9U, marker, 1U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_program(test_device, ((size_t)4096U * 5U) + 9U, marker, 1U));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_format(&store, &port));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                          fsim_read(test_device, 4096U * 5U + 9U, byte_in_sector, 1U));
+                          fsim_read(test_device, ((size_t)4096U * 5U) + 9U, byte_in_sector, 1U));
     TEST_ASSERT_EQUAL_UINT8(0xFFU, byte_in_sector[0]);
     TEST_ASSERT_EQUAL(FKV_NOT_FOUND, fkv_get(&store, key_a, 1U, byte_in_sector, 1U, &length));
 }
@@ -405,6 +406,8 @@ static void test_port_error_during_a_write_closes_the_store(void)
     choice_driver_destroy(driver);
 }
 
+/* The read callback of fkv_port takes a non-const buffer, so this parameter cannot be const. */
+/* NOLINTNEXTLINE(readability-non-const-parameter) */
 static enum fkv_port_status failing_read(void *context, size_t address_bytes, uint8_t *buffer,
                                          size_t length_bytes)
 {
