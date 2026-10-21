@@ -6,6 +6,7 @@
 #include <choice/choice.h>
 #include <flashdb_kv/flashdb_kv.h>
 #include <flashsim/flashsim.h>
+#include <flashsim/trace.h>
 #include <refmodel/refmodel.h>
 #include <unity.h>
 #include <workload/workload.h>
@@ -100,6 +101,70 @@ static void test_store_calls_refuse_a_null_adapter(void)
                           store.remove(store.context, key, sizeof(key)));
     TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT, store.sync(store.context));
     TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT, store.reopen(store.context));
+}
+
+/* Counts the reads that cover any byte of the range from first_address to end_address. */
+struct read_range_counter {
+    uint64_t first_address;
+    uint64_t end_address;
+    unsigned reads;
+};
+
+static void count_reads_of_range(void *context, uint64_t operation_index,
+                                 enum fsim_trace_operation operation, uint64_t address_bytes,
+                                 uint64_t length_bytes)
+{
+    struct read_range_counter *counter = context;
+
+    (void)operation_index;
+    if (operation == FSIM_TRACE_OPERATION_READ && address_bytes < counter->end_address &&
+        address_bytes + length_bytes > counter->first_address) {
+        counter->reads += 1U;
+    }
+}
+
+/* Returns the address of the first copy of pattern on the test device. */
+static size_t find_on_device(const uint8_t *pattern, size_t length_bytes)
+{
+    static uint8_t flash[16U * 4096U];
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(test_device, 0U, flash, sizeof(flash)));
+    for (size_t address = 0U; address + length_bytes <= sizeof(flash); ++address) {
+        if (memcmp(&flash[address], pattern, length_bytes) == 0) {
+            return address;
+        }
+    }
+    TEST_FAIL_MESSAGE("pattern not on the device");
+    return 0U;
+}
+
+/* A get makes one library lookup. FlashDB finds a key by reading the header of each record in turn
+ * until the key matches, and the header holds the magic word "KV00". With one record stored, one
+ * lookup reads that magic word once. */
+static void test_get_makes_one_library_lookup(void)
+{
+    static const uint8_t key[] = {0x16U};
+    static const uint8_t value[] = {0xA5U, 0x5AU};
+    static const uint8_t record_magic[] = {0x4BU, 0x56U, 0x30U, 0x30U};
+    struct read_range_counter counter = {0U, 0U, 0U};
+    uint8_t output[sizeof(value)] = {0U};
+    size_t output_length = 0U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = flashdb_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    counter.first_address = find_on_device(record_magic, sizeof(record_magic));
+    counter.end_address = counter.first_address + sizeof(record_magic);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_operation_observer(
+                                              test_device, count_reads_of_range, &counter));
+
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, sizeof(key), output,
+                                                  sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT(1U, counter.reads);
+    TEST_ASSERT_EQUAL_UINT(sizeof(value), output_length);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(value, output, sizeof(value));
 }
 
 static void test_get_too_small_preserves_output(void)
@@ -260,6 +325,7 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_format_put_get_and_remove_round_trip);
     RUN_TEST(test_get_too_small_preserves_output);
+    RUN_TEST(test_get_makes_one_library_lookup);
     RUN_TEST(test_store_calls_refuse_a_null_adapter);
     RUN_TEST(test_values_survive_reopen_and_deleted_keys_stay_absent);
     RUN_TEST(test_mount_without_format_reads_the_formatted_image);

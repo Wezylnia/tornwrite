@@ -196,6 +196,9 @@ static enum kv_status flashdb_put(void *context, const uint8_t *key, size_t key_
     }
 }
 
+/* Finds the key with one library lookup and copies the value from the address that the lookup
+ * found. The lookup checks the record's CRC32 but keeps none of the bytes it read, so the copy
+ * reads the value from flash again; the library offers no call that returns the checked bytes. */
 static enum kv_status flashdb_get(void *context, const uint8_t *key, size_t key_length_bytes,
                                   uint8_t *value, size_t value_capacity_bytes,
                                   size_t *value_length_out)
@@ -214,12 +217,12 @@ static enum kv_status flashdb_get(void *context, const uint8_t *key, size_t key_
         return KV_STATUS_BUFFER_TOO_SMALL;
     }
     struct fdb_blob blob_storage;
-    fdb_blob_t blob = fdb_blob_make(&blob_storage, value, value_capacity_bytes);
-    const size_t read_length = fdb_kv_get_blob(&adapter->kvdb, name, blob);
-    if (read_length != stored.value_len) {
+    fdb_blob_t blob =
+        fdb_kv_to_blob(&stored, fdb_blob_make(&blob_storage, value, stored.value_len));
+    if (fdb_blob_read(&adapter->kvdb.parent, blob) != stored.value_len) {
         return KV_STATUS_IO_ERROR;
     }
-    *value_length_out = read_length;
+    *value_length_out = stored.value_len;
     return KV_STATUS_OK;
 }
 

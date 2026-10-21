@@ -34,13 +34,21 @@ the single live adapter to these operations, so only one adapter may exist at a 
 | `flashdb_kv_format` | Erases every sector, then creates an empty database. |
 | `flashdb_kv_mount` | Opens the database already stored on the flash. |
 | `put` | Stores a value of 1 or more bytes under a key of 1 to 16 bytes. |
-| `get` | Returns `NOT_FOUND` for an absent key, `BUFFER_TOO_SMALL` without changing the output when the value does not fit. |
+| `get` | Makes one library lookup, then copies the value from the address that the lookup found. Returns `NOT_FOUND` for an absent key, `BUFFER_TOO_SMALL` without changing the output when the value does not fit. |
 | `remove` | Deletes a present key; `NOT_FOUND` for an absent key. |
 | `sync` | Returns OK. The library writes each change before the call returns. |
 | `reopen` | Drops the library state, reopens the flash if a power cut interrupted it, and opens the database again. |
 
 Keys are stored as lowercase hexadecimal names, so each key byte uses two characters of the library's
 name limit. Values of zero length are rejected by the adapter.
+
+The library reads a value twice in every get. Its lookup (`fdb_kv_get_obj`, which calls `read_kv` in
+`src/fdb_kvdb.c`) computes the record's CRC32 over the name and the value in 32-byte pieces and keeps
+none of those bytes. The value is then copied with `fdb_blob_read`, which reads it from flash again.
+No call of the library's interface returns the bytes that the CRC32 check read, so the adapter cannot
+avoid this second read. Under the fault model, where an unstable bit takes a new value at each read,
+the copied bytes can differ from the bytes that passed the check. This is the library's behaviour,
+not an adapter read.
 
 ## Scan target
 
