@@ -120,8 +120,8 @@ records.
 5. A record is read at its exact size, so every byte of a record is read once. Reading a sector stops at
    an empty slot, at the end of the sector, or at the first torn record.
 6. A transaction is acknowledged when its COMMIT is read and the count in the COMMIT equals the number of
-   PUT and DELETE records of that transaction read so far. A record of another transaction, or a SEAL,
-   discards the records read without a COMMIT.
+   PUT and DELETE records of that transaction read so far. A record of another transaction, a SEAL,
+   or the end of the sector discards the records read without a COMMIT.
 7. The next sequence number is one more than the largest sequence number of a valid sector. The next
    transaction number is one more than the largest transaction number of the records read.
 8. With no valid sector, the store opens empty. Garbage sectors count as free and are erased before use.

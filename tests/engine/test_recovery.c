@@ -191,6 +191,31 @@ static void test_open_discards_puts_when_a_later_transaction_starts(void)
     fixture_expect_value(&store, key_l, sizeof(key_l), value_xyz, sizeof(value_xyz));
 }
 
+/* A transaction lies in one sector. Sector 0 ends after a put of key j in transaction 2 without its
+ * commit, and sector 1, the next sector of the chain, starts with a commit of transaction 2 for one
+ * operation. The end of sector 0 discards the put, so that commit counts no operation and key j
+ * stays absent. The engine never splits a transaction, so these bytes are programmed by hand. */
+static void test_open_discards_puts_without_a_commit_at_the_end_of_their_sector(void)
+{
+    struct sector_image first;
+    struct sector_image second;
+    struct fkv_store store;
+
+    create_test_device();
+    image_begin(&first, 1U, true);
+    image_put(&first, 1U, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    image_commit(&first, 1U, 1U);
+    image_put(&first, 2U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+    program_sector(0U, &first);
+    image_begin(&second, 2U, false);
+    image_commit(&second, 2U, 1U);
+    program_sector(1U, &second);
+
+    TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
+    fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_absent(&store, key_j, sizeof(key_j));
+}
+
 static void test_open_refuses_a_commit_whose_count_does_not_match(void)
 {
     struct sector_image image;
@@ -682,6 +707,7 @@ int main(void)
     RUN_TEST(test_open_stops_reading_a_sector_at_the_first_torn_record);
     RUN_TEST(test_open_discards_puts_without_a_commit);
     RUN_TEST(test_open_discards_puts_when_a_later_transaction_starts);
+    RUN_TEST(test_open_discards_puts_without_a_commit_at_the_end_of_their_sector);
     RUN_TEST(test_open_refuses_a_commit_whose_count_does_not_match);
     RUN_TEST(test_open_takes_the_newest_acknowledged_snapshot);
     RUN_TEST(test_open_ignores_sectors_older_than_the_newest_acknowledged_snapshot);

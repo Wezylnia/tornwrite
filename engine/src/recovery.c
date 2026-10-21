@@ -199,8 +199,10 @@ static enum fkv_status read_record(struct scan_context *context, struct sector_s
 }
 
 /* Reads the records of a sector in order, up to its first empty slot, its end, or its first torn
- * record. A candidate reports in outcome whether its first transaction is acknowledged. A live
- * candidate starts the chain anew, so the records of an earlier candidate do not count. */
+ * record. A transaction lies in one sector, so the records of an earlier sector that wait for a
+ * commit are discarded first. A candidate reports in outcome whether its first transaction is
+ * acknowledged. A live candidate starts the chain anew, so the records of an earlier candidate do
+ * not count. */
 static enum fkv_status scan_sector(struct scan_context *context, size_t sector,
                                    struct sector_scan scan, struct sector_outcome *outcome)
 {
@@ -209,6 +211,7 @@ static enum fkv_status scan_sector(struct scan_context *context, size_t sector,
     uint8_t slot[FKV_MAX_RECORD_BYTES];
     enum fkv_status status = FKV_OK;
 
+    context->pending_count = 0U;
     outcome->ended_torn = false;
     if (scan.live && scan.undecided) {
         context->chain_ends_with_seal = false;
