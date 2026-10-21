@@ -293,8 +293,9 @@ static void test_round_trip_through_close_and_open(void)
     fixture_expect_absent(&reopened, key_j, sizeof(key_j));
 }
 
-/* The first write after open is a snapshot. It takes the first sector outside the live chain, with
- * the next sequence number, and the recovered records stay readable after it. */
+/* The chain ends with a seal, so the open writes nothing and the first write after it is a
+ * snapshot. It takes the first sector outside the live chain, with the next sequence number, and
+ * the recovered records stay readable after it. */
 static void test_first_write_after_open_takes_the_next_sector_and_sequence(void)
 {
     struct sector_image snapshot;
@@ -312,6 +313,7 @@ static void test_first_write_after_open_takes_the_next_sector_and_sequence(void)
     image_begin(&later, 2U, false);
     image_put(&later, 2U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
     image_commit(&later, 2U, 1U);
+    image_seal(&later, 2U);
     program_sector(1U, &later);
 
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
@@ -515,8 +517,9 @@ static void test_chain_stops_after_a_sector_that_ends_torn(void)
     fixture_expect_absent(&store, key_b, sizeof(key_b));
 }
 
-/* Programs a snapshot sector at index 0 with the given sequence number that puts key k in the
- * given transaction, opens the store and checks key k. */
+/* Programs a sealed snapshot sector at index 0 with the given sequence number that puts key k in
+ * the given transaction, opens the store and checks key k. The seal ends the session, so the open
+ * writes nothing. */
 static void open_snapshot_with_numbers(struct fkv_store *store, uint32_t sequence,
                                        uint32_t transaction)
 {
@@ -526,6 +529,7 @@ static void open_snapshot_with_numbers(struct fkv_store *store, uint32_t sequenc
     image_begin(&image, sequence, true);
     image_put(&image, transaction, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
     image_commit(&image, transaction, 1U);
+    image_seal(&image, transaction);
     program_sector(0U, &image);
     TEST_ASSERT_EQUAL(FKV_OK, open_store(store));
     fixture_expect_value(store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
@@ -575,8 +579,9 @@ static void test_first_write_with_one_transaction_number_left_is_refused_without
 }
 
 /* With two transaction numbers left, the first write of the session takes them both: its snapshot
- * is transaction UINT32_MAX - 1 and its put UINT32_MAX. The next put is refused, and an open reads
- * the last transaction back. */
+ * is transaction UINT32_MAX - 1 and its put UINT32_MAX. The next put is refused. The close needs no
+ * number, because its seal carries the last transaction, and an open reads that transaction back.
+ */
 static void test_the_last_two_transaction_numbers_are_used_before_writes_stop(void)
 {
     struct fkv_store store;
@@ -586,6 +591,7 @@ static void test_the_last_two_transaction_numbers_are_used_before_writes_stop(vo
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz)));
     TEST_ASSERT_EQUAL(FKV_NO_SPACE,
                       fkv_put(&store, key_l, sizeof(key_l), value_xyz, sizeof(value_xyz)));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&reopened));
     fixture_expect_value(&reopened, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
     fixture_expect_value(&reopened, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));

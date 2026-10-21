@@ -437,9 +437,10 @@ static void test_torn_put_record_leaves_the_transaction_unacknowledged(void)
     expect_key_set(&reopened, KEY_SET_K);
 }
 
-/* A new snapshot is written into a free sector that still holds an older valid header, a
- * sequence-1 sector with key j. Its erase is torn with every bit unchanged, so the old header and
- * its record stay readable. Recovery must not read the old sector, so key j stays absent. */
+/* The snapshot at index 0 is sealed, so the open writes nothing. The first write then puts its new
+ * snapshot into a free sector that still holds an older valid header, a sequence-1 sector with key
+ * j. Its erase is torn with every bit unchanged, so the old header and its record stay readable.
+ * Recovery must not read the old sector, so key j stays absent. */
 static void test_torn_erase_of_a_fresh_sector_keeps_the_old_header_readable(void)
 {
     static uint32_t unchanged_erase_values[FIXTURE_SECTOR_SIZE_BYTES * 8U];
@@ -458,6 +459,7 @@ static void test_torn_erase_of_a_fresh_sector_keeps_the_old_header_readable(void
     image_begin(&image, 2U, true);
     image_put(&image, 2U, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
     image_commit(&image, 2U, 1U);
+    image_seal(&image, 2U);
     fixture_program_sector(test_device, 0U, &image);
     image_begin(&image, 1U, false);
     image_put(&image, 1U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));

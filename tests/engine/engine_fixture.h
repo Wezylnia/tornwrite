@@ -94,6 +94,14 @@ static inline void image_commit(struct sector_image *image, uint32_t transaction
     image_append(image, &record);
 }
 
+/* Appends the seal that closes a session; transaction is the last committed transaction. */
+static inline void image_seal(struct sector_image *image, uint32_t transaction)
+{
+    struct fkv_record record = {.transaction = transaction, .type = FKV_RECORD_SEAL};
+
+    image_append(image, &record);
+}
+
 /* Changes one checksum bit of the record that starts at record_start, so that the record is torn.
  */
 static inline void image_damage_record(struct sector_image *image, size_t record_start)
