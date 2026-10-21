@@ -24,12 +24,11 @@
 
 enum fkv_sector_class { FKV_SECTOR_ERASED, FKV_SECTOR_VALID, FKV_SECTOR_GARBAGE };
 
-enum fkv_record_type {
-    FKV_RECORD_PUT = 0x01,
-    FKV_RECORD_DELETE = 0x02,
-    FKV_RECORD_COMMIT = 0x03,
-    FKV_RECORD_SEAL = 0x04
-};
+/* Record types: the first byte of every record. */
+#define FKV_RECORD_PUT    0x01U
+#define FKV_RECORD_DELETE 0x02U
+#define FKV_RECORD_COMMIT 0x03U
+#define FKV_RECORD_SEAL   0x04U
 
 enum fkv_slot_class { FKV_SLOT_EMPTY, FKV_SLOT_VALID, FKV_SLOT_TORN };
 

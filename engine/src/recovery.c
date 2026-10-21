@@ -1,7 +1,6 @@
 #include "recovery.h"
 
 #include <stddef.h>
-#include <string.h>
 
 #include "codec.h"
 #include "entries.h"
@@ -89,7 +88,7 @@ static enum fkv_status read_slot(const struct fkv_store *store, size_t address_b
         return FKV_OK;
     }
     status = read_flash(store, address_bytes + FKV_RECORD_HEADER_BYTES,
-                        slot + FKV_RECORD_HEADER_BYTES, extent_bytes - FKV_RECORD_HEADER_BYTES);
+                        &slot[FKV_RECORD_HEADER_BYTES], extent_bytes - FKV_RECORD_HEADER_BYTES);
     if (status == FKV_OK) {
         *class_out = fkv_record_parse(slot, extent_bytes, record_out);
     }
@@ -98,8 +97,8 @@ static enum fkv_status read_slot(const struct fkv_store *store, size_t address_b
 
 /* Queues a put or delete. The record is copied, because the slot buffer is reused by the next read.
  * A record of another transaction discards the queued operations first. */
-static enum fkv_status queue_operation(struct scan_context *context,
-                                       const struct fkv_record *record)
+static enum fkv_status queue_recovered_operation(struct scan_context *context,
+                                                 const struct fkv_record *record)
 {
     struct fkv_operation *operation = NULL;
 
@@ -115,10 +114,10 @@ static enum fkv_status queue_operation(struct scan_context *context,
     operation = &context->pending[context->pending_count];
     operation->is_delete = record->type == FKV_RECORD_DELETE;
     operation->key_length = record->key_length;
-    memcpy(operation->key, record->key, record->key_length);
+    fkv_copy_bytes(operation->key, record->key, record->key_length);
     operation->value_length = record->value_length;
     if (record->value_length > 0U) {
-        memcpy(operation->value, record->value, record->value_length);
+        fkv_copy_bytes(operation->value, record->value, record->value_length);
     }
     context->pending_count += 1U;
     return FKV_OK;
@@ -127,14 +126,12 @@ static enum fkv_status queue_operation(struct scan_context *context,
 static enum fkv_status apply_operation(struct fkv_store *store,
                                        const struct fkv_operation *operation)
 {
-    bool found = false;
-
     if (operation->is_delete) {
         entries_remove(store, operation->key, operation->key_length);
         return FKV_OK;
     }
-    entries_find(store, operation->key, operation->key_length, &found);
-    if (!found && store->entry_count == FKV_MAX_KEYS) {
+    if (!entries_contains(store, operation->key, operation->key_length) &&
+        store->entry_count == FKV_MAX_KEYS) {
         return FKV_CAPACITY;
     }
     entries_put(store, operation->key, operation->key_length, operation->value,
@@ -195,7 +192,7 @@ static enum fkv_status read_record(struct scan_context *context, struct sector_s
         context->pending_count = 0U;
         return FKV_OK;
     }
-    return queue_operation(context, record);
+    return queue_recovered_operation(context, record);
 }
 
 /* Reads the records of a sector in order, up to its first empty slot, its end, or its first torn
@@ -217,23 +214,22 @@ static enum fkv_status scan_sector(struct scan_context *context, size_t sector,
         context->chain_ends_with_seal = false;
         context->record_after_snapshot = false;
     }
-    while (status == FKV_OK && offset < port->sector_size_bytes) {
+    bool sector_ended = false;
+    while (!sector_ended && status == FKV_OK && offset < port->sector_size_bytes) {
         struct fkv_record record = {0};
         enum fkv_slot_class slot_class = FKV_SLOT_EMPTY;
         size_t address = (sector * port->sector_size_bytes) + offset;
 
         status = read_slot(context->store, address, port->sector_size_bytes - offset, slot,
                            &slot_class, &record);
-        if (status != FKV_OK) {
-            break;
+        if (status == FKV_OK && slot_class == FKV_SLOT_VALID) {
+            offset += fkv_round_up(fkv_record_size_bytes(record.key_length, record.value_length),
+                                   port->program_unit_bytes);
+            status = read_record(context, &scan, &record);
+        } else {
+            outcome->ended_torn = status == FKV_OK && slot_class == FKV_SLOT_TORN;
+            sector_ended = true;
         }
-        if (slot_class != FKV_SLOT_VALID) {
-            outcome->ended_torn = slot_class == FKV_SLOT_TORN;
-            break;
-        }
-        offset += fkv_round_up(fkv_record_size_bytes(record.key_length, record.value_length),
-                               port->program_unit_bytes);
-        status = read_record(context, &scan, &record);
     }
     outcome->accepted = scan.accepted;
     return status;

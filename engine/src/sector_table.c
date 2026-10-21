@@ -1,7 +1,5 @@
 #include "sector_table.h"
 
-#include <string.h>
-
 static enum fkv_status read_header(const struct fkv_store *store, size_t sector,
                                    uint8_t *header_bytes)
 {
@@ -40,7 +38,9 @@ enum fkv_status sector_table_read(const struct fkv_store *store, struct sector_t
 {
     uint8_t header_bytes[FKV_SECTOR_HEADER_BYTES];
 
-    memset(table, 0, sizeof(*table));
+    static const struct sector_table empty_table = {.valid_count = 0U};
+
+    *table = empty_table;
     for (size_t sector = 0U; sector < store->port.sector_count; ++sector) {
         enum fkv_status status = read_header(store, sector, header_bytes);
 

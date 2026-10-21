@@ -1,7 +1,6 @@
 #include "store_log.h"
 
 #include <stddef.h>
-#include <string.h>
 
 #include "codec.h"
 #include "format.h"
@@ -53,6 +52,14 @@ static size_t commit_slot_bytes(const struct fkv_store *store)
                         store->port.program_unit_bytes);
 }
 
+void store_log_clear_sector_marks(struct fkv_store *store)
+{
+    for (size_t sector = 0U; sector < FKV_MAX_SECTORS; ++sector) {
+        store->sector_in_chain[sector] = false;
+        store->sector_protected[sector] = false;
+    }
+}
+
 /* Returns the lowest-indexed sector that is neither in the live chain nor protected, or the sector
  * count when every sector is in use. */
 static size_t first_free_sector(const struct fkv_store *store)
@@ -82,7 +89,7 @@ static enum fkv_status allocate_sector(struct fkv_store *store, bool snapshot)
     if (status != FKV_OK) {
         return status;
     }
-    memset(slot, 0xFF, sizeof(slot));
+    fkv_fill_bytes(slot, 0xFFU, sizeof(slot));
     fkv_sector_header_encode(&header, slot);
     status =
         port_program(store, sector * store->port.sector_size_bytes, slot, header_slot_bytes(store));
@@ -101,7 +108,7 @@ static enum fkv_status program_record(struct fkv_store *store, size_t address_by
     uint8_t slot[FKV_SLOT_BUFFER_BYTES];
     enum fkv_status status;
 
-    memset(slot, 0xFF, sizeof(slot));
+    fkv_fill_bytes(slot, 0xFFU, sizeof(slot));
     status = fkv_record_encode(record, slot);
     if (status != FKV_OK) {
         return status;
@@ -158,8 +165,7 @@ static enum fkv_status write_snapshot(struct fkv_store *store)
         status = append_commit(store, transaction, store->entry_count);
     }
     if (status == FKV_OK) {
-        memset(store->sector_in_chain, 0, sizeof(store->sector_in_chain));
-        memset(store->sector_protected, 0, sizeof(store->sector_protected));
+        store_log_clear_sector_marks(store);
         store->sector_in_chain[store->active_sector] = true;
         store->next_transaction = fkv_next_number(transaction);
         store->session_started = true;

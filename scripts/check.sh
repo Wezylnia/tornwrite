@@ -5,6 +5,8 @@
 #   build     every test preset configures, builds without warnings and passes all tests
 #   tidy      clang-tidy reports nothing for production sources
 #   cppcheck  cppcheck reports nothing for production sources
+#   misra     cppcheck's MISRA C:2012 addon reports nothing for the engine beyond its recorded
+#             deviations
 #   coverage  each listed module keeps its minimum line coverage, and the engine its minimum branch
 #             coverage
 # Exits non-zero at the first failing step.
@@ -12,13 +14,15 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-readonly ALL_STEPS=(format build tidy cppcheck coverage)
+readonly ALL_STEPS=(format build tidy cppcheck misra coverage)
 readonly TEST_PRESETS=(gcc clang gcc-sanitizers clang-sanitizers)
 readonly ANALYSIS_PRESET=clang
 readonly COVERAGE_MODULES=(harness/choice harness/flashsim harness/jsonl harness/oracle harness/refmodel
     engine)
 readonly COVERAGE_MIN_LINE_PERCENT=90
 readonly ENGINE_MIN_BRANCH_PERCENT=80
+# MISRA C:2012 rules the engine deviates from; docs/misra-deviations.md gives the reason for each.
+readonly MISRA_DEVIATIONS=(8.7 12.1 15.5)
 
 # Prints every project C source and header, excluding vendored code and build output.
 project_files() {
@@ -72,6 +76,18 @@ step_cppcheck() {
     echo "cppcheck: ${#filters[@]} production sources checked"
 }
 
+step_misra() {
+    local suppressions=()
+    local rule
+    for rule in "${MISRA_DEVIATIONS[@]}"; do
+        suppressions+=("--suppress=misra-c2012-${rule}")
+    done
+    cppcheck --addon=misra --std=c11 -I engine/include -I engine/src --enable=style \
+        --suppress=missingIncludeSystem "${suppressions[@]}" --error-exitcode=1 --quiet \
+        engine/src/*.c
+    echo "misra: engine sources checked; deviations ${MISRA_DEVIATIONS[*]}"
+}
+
 step_coverage() {
     # Stale .gcno files from removed sources would make gcovr fail, so the coverage tree is rebuilt.
     rm -rf build/coverage
@@ -94,7 +110,7 @@ main() {
     local step
     for step in "${steps[@]}"; do
         case "${step}" in
-        format | build | tidy | cppcheck | coverage) ;;
+        format | build | tidy | cppcheck | misra | coverage) ;;
         *)
             echo "unknown step: ${step} (expected one of: ${ALL_STEPS[*]})" >&2
             exit 2

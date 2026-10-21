@@ -1,8 +1,8 @@
 #include "crc32c.h"
 
 /* The reflected form of the Castagnoli polynomial. */
-#define FKV_CRC32C_REFLECTED_POLYNOMIAL UINT32_C(0x82F63B78)
-#define FKV_CRC32C_FINAL_XOR            UINT32_C(0xFFFFFFFF)
+#define FKV_CRC32C_REFLECTED_POLYNOMIAL 0x82F63B78U
+#define FKV_CRC32C_FINAL_XOR            0xFFFFFFFFU
 
 uint32_t fkv_crc32c_update(uint32_t running, const uint8_t *bytes, size_t length_bytes)
 {

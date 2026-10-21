@@ -65,8 +65,8 @@ A slot whose first 12 bytes are `0xFF` is **empty**: the clean end of the log. A
 12 bytes left in the sector is empty when all of those bytes are `0xFF`, and torn otherwise.
 
 A record is **valid** when all of these hold: its type is defined; its lengths are within the limits
-of its type; its transaction number is at least 1; it fits in the sector; its CRC matches. Any other record is **torn**: the unclean end of
-the log.
+of its type; its transaction number is at least 1; it fits in the sector; its CRC matches. Any other
+record is **torn**: the unclean end of the log.
 
 ## Transactions and commit
 
@@ -88,8 +88,9 @@ records.
    started the session wrote a snapshot (see "Durable decision on open"), that snapshot is the
    session's first write, and later writes append to its sector. No program call ever targets a
    sector that a previous session wrote.
-4. Sector allocation picks the lowest-indexed sector outside the live chain. The sector is erased
-   completely, then its header is written. Its sequence number is one more than the largest sequence
+4. Sector allocation picks the lowest-indexed sector that is outside the live chain and not
+   protected (point 6 of "Durable decision on open"). The sector is erased completely, then its
+   header is written. Its sequence number is one more than the largest sequence
    number of any valid header read. If no sector is free, or the sequence number would pass
    `0xFFFFFFFF`, the result is `NO_SPACE`.
 5. A transaction number is one more than the largest transaction number read. The snapshot is a

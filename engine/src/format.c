@@ -46,12 +46,12 @@ static bool sector_header_is_erased(const uint8_t *bytes)
 
 static bool sector_header_is_valid(const uint8_t *bytes)
 {
-    return memcmp(bytes + FKV_SECTOR_MAGIC_OFFSET, sector_magic, sizeof(sector_magic)) == 0 &&
+    return memcmp(&bytes[FKV_SECTOR_MAGIC_OFFSET], sector_magic, sizeof(sector_magic)) == 0 &&
            bytes[FKV_SECTOR_VERSION_OFFSET] == FKV_FORMAT_VERSION &&
            (bytes[FKV_SECTOR_FLAGS_OFFSET] & ~FKV_SECTOR_FLAG_SNAPSHOT) == 0U &&
            bytes[FKV_SECTOR_PADDING_OFFSET] == 0U && bytes[FKV_SECTOR_PADDING_OFFSET + 1] == 0U &&
-           fkv_load_u32(bytes + FKV_SECTOR_SEQUENCE_OFFSET) >= FKV_FIRST_NUMBER &&
-           fkv_load_u32(bytes + FKV_SECTOR_CRC_OFFSET) == sector_header_crc(bytes);
+           fkv_load_u32(&bytes[FKV_SECTOR_SEQUENCE_OFFSET]) >= FKV_FIRST_NUMBER &&
+           fkv_load_u32(&bytes[FKV_SECTOR_CRC_OFFSET]) == sector_header_crc(bytes);
 }
 
 uint32_t fkv_next_number(uint32_t number)
@@ -61,12 +61,12 @@ uint32_t fkv_next_number(uint32_t number)
 
 void fkv_sector_header_encode(const struct fkv_sector_header *header, uint8_t *bytes)
 {
-    memcpy(bytes + FKV_SECTOR_MAGIC_OFFSET, sector_magic, sizeof(sector_magic));
+    fkv_copy_bytes(&bytes[FKV_SECTOR_MAGIC_OFFSET], sector_magic, sizeof(sector_magic));
     bytes[FKV_SECTOR_VERSION_OFFSET] = FKV_FORMAT_VERSION;
     bytes[FKV_SECTOR_FLAGS_OFFSET] = (uint8_t)(header->snapshot ? FKV_SECTOR_FLAG_SNAPSHOT : 0U);
-    memset(bytes + FKV_SECTOR_PADDING_OFFSET, 0, FKV_SECTOR_PADDING_BYTES);
-    fkv_store_u32(bytes + FKV_SECTOR_SEQUENCE_OFFSET, header->sequence);
-    fkv_store_u32(bytes + FKV_SECTOR_CRC_OFFSET, sector_header_crc(bytes));
+    fkv_fill_bytes(&bytes[FKV_SECTOR_PADDING_OFFSET], 0U, FKV_SECTOR_PADDING_BYTES);
+    fkv_store_u32(&bytes[FKV_SECTOR_SEQUENCE_OFFSET], header->sequence);
+    fkv_store_u32(&bytes[FKV_SECTOR_CRC_OFFSET], sector_header_crc(bytes));
 }
 
 enum fkv_sector_class fkv_sector_header_parse(const uint8_t *bytes,
@@ -78,7 +78,7 @@ enum fkv_sector_class fkv_sector_header_parse(const uint8_t *bytes,
     if (!sector_header_is_valid(bytes)) {
         return FKV_SECTOR_GARBAGE;
     }
-    header_out->sequence = fkv_load_u32(bytes + FKV_SECTOR_SEQUENCE_OFFSET);
+    header_out->sequence = fkv_load_u32(&bytes[FKV_SECTOR_SEQUENCE_OFFSET]);
     header_out->snapshot = (bytes[FKV_SECTOR_FLAGS_OFFSET] & FKV_SECTOR_FLAG_SNAPSHOT) != 0U;
     return FKV_SECTOR_VALID;
 }
@@ -109,7 +109,7 @@ size_t fkv_record_extent_bytes(const uint8_t *header_bytes)
 {
     uint8_t type = header_bytes[FKV_RECORD_TYPE_OFFSET];
     uint8_t key_length = header_bytes[FKV_RECORD_KEY_LENGTH_OFFSET];
-    uint16_t value_length = fkv_load_u16(header_bytes + FKV_RECORD_VALUE_LENGTH_OFFSET);
+    uint16_t value_length = fkv_load_u16(&header_bytes[FKV_RECORD_VALUE_LENGTH_OFFSET]);
 
     if (!fkv_record_lengths_are_valid(type, key_length, value_length)) {
         return 0U;
@@ -123,7 +123,7 @@ static uint32_t record_checksum(const uint8_t *bytes, size_t payload_bytes)
 {
     uint32_t running = fkv_crc32c_update(FKV_CRC32C_INITIAL, bytes, FKV_RECORD_CRC_OFFSET);
 
-    running = fkv_crc32c_update(running, bytes + FKV_RECORD_HEADER_BYTES, payload_bytes);
+    running = fkv_crc32c_update(running, &bytes[FKV_RECORD_HEADER_BYTES], payload_bytes);
     return fkv_crc32c_finish(running);
 }
 
@@ -136,16 +136,16 @@ enum fkv_status fkv_record_encode(const struct fkv_record *record, uint8_t *byte
     }
     bytes[FKV_RECORD_TYPE_OFFSET] = record->type;
     bytes[FKV_RECORD_KEY_LENGTH_OFFSET] = record->key_length;
-    fkv_store_u16(bytes + FKV_RECORD_VALUE_LENGTH_OFFSET, record->value_length);
-    fkv_store_u32(bytes + FKV_RECORD_TRANSACTION_OFFSET, record->transaction);
+    fkv_store_u16(&bytes[FKV_RECORD_VALUE_LENGTH_OFFSET], record->value_length);
+    fkv_store_u32(&bytes[FKV_RECORD_TRANSACTION_OFFSET], record->transaction);
     if (record->key_length > 0U) {
-        memcpy(bytes + FKV_RECORD_HEADER_BYTES, record->key, record->key_length);
+        fkv_copy_bytes(&bytes[FKV_RECORD_HEADER_BYTES], record->key, record->key_length);
     }
     if (record->value_length > 0U) {
-        memcpy(bytes + FKV_RECORD_HEADER_BYTES + record->key_length, record->value,
-               record->value_length);
+        fkv_copy_bytes(&bytes[FKV_RECORD_HEADER_BYTES + record->key_length], record->value,
+                       record->value_length);
     }
-    fkv_store_u32(bytes + FKV_RECORD_CRC_OFFSET, record_checksum(bytes, payload_bytes));
+    fkv_store_u32(&bytes[FKV_RECORD_CRC_OFFSET], record_checksum(bytes, payload_bytes));
     return FKV_OK;
 }
 
@@ -171,23 +171,23 @@ static bool record_is_valid(const uint8_t *bytes, size_t available_bytes)
 {
     uint8_t type = bytes[FKV_RECORD_TYPE_OFFSET];
     uint8_t key_length = bytes[FKV_RECORD_KEY_LENGTH_OFFSET];
-    uint16_t value_length = fkv_load_u16(bytes + FKV_RECORD_VALUE_LENGTH_OFFSET);
+    uint16_t value_length = fkv_load_u16(&bytes[FKV_RECORD_VALUE_LENGTH_OFFSET]);
     size_t payload_bytes = (size_t)key_length + (size_t)value_length;
 
     return fkv_record_lengths_are_valid(type, key_length, value_length) &&
-           fkv_load_u32(bytes + FKV_RECORD_TRANSACTION_OFFSET) >= FKV_FIRST_NUMBER &&
+           fkv_load_u32(&bytes[FKV_RECORD_TRANSACTION_OFFSET]) >= FKV_FIRST_NUMBER &&
            FKV_RECORD_HEADER_BYTES + payload_bytes <= available_bytes &&
-           fkv_load_u32(bytes + FKV_RECORD_CRC_OFFSET) == record_checksum(bytes, payload_bytes);
+           fkv_load_u32(&bytes[FKV_RECORD_CRC_OFFSET]) == record_checksum(bytes, payload_bytes);
 }
 
 static void record_fill(const uint8_t *bytes, struct fkv_record *record_out)
 {
     record_out->type = bytes[FKV_RECORD_TYPE_OFFSET];
-    record_out->transaction = fkv_load_u32(bytes + FKV_RECORD_TRANSACTION_OFFSET);
+    record_out->transaction = fkv_load_u32(&bytes[FKV_RECORD_TRANSACTION_OFFSET]);
     record_out->key_length = bytes[FKV_RECORD_KEY_LENGTH_OFFSET];
-    record_out->value_length = fkv_load_u16(bytes + FKV_RECORD_VALUE_LENGTH_OFFSET);
-    record_out->key = bytes + FKV_RECORD_HEADER_BYTES;
-    record_out->value = record_out->key + record_out->key_length;
+    record_out->value_length = fkv_load_u16(&bytes[FKV_RECORD_VALUE_LENGTH_OFFSET]);
+    record_out->key = &bytes[FKV_RECORD_HEADER_BYTES];
+    record_out->value = &bytes[FKV_RECORD_HEADER_BYTES + record_out->key_length];
 }
 
 enum fkv_slot_class fkv_record_parse(const uint8_t *bytes, size_t available_bytes,

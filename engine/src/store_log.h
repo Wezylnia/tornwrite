@@ -18,6 +18,9 @@ FKV_WARN_UNUSED_RESULT enum fkv_status store_log_erase_sector(struct fkv_store *
  * writing nothing, when no sector is free or the snapshot cannot be numbered. */
 FKV_WARN_UNUSED_RESULT enum fkv_status store_log_write_snapshot(struct fkv_store *store);
 
+/* Marks every sector as outside the live chain and not protected. */
+void store_log_clear_sector_marks(struct fkv_store *store);
+
 /* Writes operation_count records and the commit that ends their transaction. The first write of a
  * session writes the snapshot before them. operations must hold the keys and values to write. */
 FKV_WARN_UNUSED_RESULT enum fkv_status

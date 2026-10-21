@@ -4,7 +4,7 @@
 
 | Module | Directory | Responsibility | Depends on |
 |---|---|---|---|
-| `flashkv` | `engine` | Storage engine: sector and record formats, transactions, recovery, values kept in RAM. Depends on no other module | none |
+| `flashkv` | `engine` | Storage engine: sector and record formats, transactions, recovery, values kept in RAM. `src/store.c` holds the public API, `src/store_log.c` the writes to the log, `src/recovery.c` recovery on open, `src/format.c` the sector header and record formats, `src/sector_table.c` the table of sector headers, `src/entries.c` the entries in RAM, `src/codec.c` little-endian fields and byte copies, `src/crc32c.c` the checksum. Depends on no other module | none |
 | `choice` | `harness/choice` | Source of every nondeterministic decision; records and replays choice sequences | none |
 | `jsonl` | `harness/jsonl` | JSON Lines record builder: UTF-8 checked strings, escaping, placement checks, one-line output | none |
 | `flashsim` | `harness/flashsim` | NOR flash model, chip profile, timing, erase counters, fault injection, flash operation records and image files | `jsonl`, `choice` |
@@ -52,7 +52,11 @@ A module directory has the same shape everywhere:
 - `tools/` holds command-line programs; each keeps only argument parsing and output, and calls
   modules for everything else. The argument helpers the scan tools share are in `tools/scan_cli.c`.
 - `tests/<group>/<module>/test_<topic>.c` tests one module topic and is registered in
-  `tests/CMakeLists.txt` with `flash_durability_add_test(<module>.<topic> ...)`.
+  `tests/CMakeLists.txt` with `flash_durability_add_test(<module>.<topic> ...)`. The engine's tests
+  are in `tests/engine/` under the name `engine.<topic>`, and the tests that replay recorded
+  power-cut cases of a library are in `tests/regressions/<library>/` under
+  `regressions.<library>.<topic>`.
+- A scan target is the module `<library>_scan_target` in `adapters/<library>/src/scan_target.c`.
 - `docs/` holds one specification per interface, format or rule set.
 - A new top-level directory is added only for a new kind of component, together with an entry in
   the README layout.

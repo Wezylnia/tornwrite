@@ -27,7 +27,7 @@ tools/              command-line programs built on the harness
 tests/              Unity tests; the tree mirrors the source tree
 docs/               specifications of the interfaces, formats and rules
 cmake/              build options and helper functions
-scripts/check.sh    the complete check: formatting, build and test matrix, analysis, coverage
+scripts/check.sh    the complete check: formatting, build and test matrix, analysis, MISRA, coverage
 third_party/        pinned Git submodules, never modified
 ```
 
@@ -60,6 +60,7 @@ scripts/check.sh format build    # selected steps
 | `build` | all four test presets build without warnings and pass every test |
 | `tidy` | `clang-tidy` reports nothing for production sources |
 | `cppcheck` | `cppcheck` reports nothing for production sources |
+| `misra` | the MISRA C:2012 addon of `cppcheck` reports nothing for the engine beyond the deviations in [misra-deviations.md](docs/misra-deviations.md) |
 | `coverage` | `choice`, `flashsim`, `jsonl`, `oracle`, `refmodel` and `engine` each keep at least 90% line coverage; `engine` keeps at least 80% branch coverage |
 
 Additional tools: clang-format, clang-tidy, cppcheck and gcovr.
@@ -70,6 +71,7 @@ Additional tools: clang-format, clang-tidy, cppcheck and gcovr.
 |---|---|
 | [architecture.md](docs/architecture.md) | Modules, dependencies, directory and naming conventions |
 | [disk-format.md](docs/disk-format.md) | flashkv disk format v1: sector header, record, transaction, write and recovery protocol |
+| [misra-deviations.md](docs/misra-deviations.md) | The engine's MISRA C:2012 deviations and their reasons |
 | [flash-interface.md](docs/flash-interface.md) | Simulator API, timing, faults and library flash contracts |
 | [fault-model.md](docs/fault-model.md) | Fault models and their sources |
 | [flash-image-format.md](docs/flash-image-format.md) | Flash image file format |

@@ -15,6 +15,9 @@
 size_t entries_find(const struct fkv_store *store, const uint8_t *key, size_t key_length,
                     bool *found_out);
 
+/* Reports whether key is among the entries. */
+bool entries_contains(const struct fkv_store *store, const uint8_t *key, size_t key_length);
+
 /* Sets the value of key, adding the key when it is absent. */
 void entries_put(struct fkv_store *store, const uint8_t *key, size_t key_length,
                  const uint8_t *value, size_t value_length);

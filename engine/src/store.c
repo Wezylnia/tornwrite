@@ -1,6 +1,7 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "codec.h"
 #include "entries.h"
 #include "flashkv/flashkv.h"
 #include "format.h"
@@ -47,8 +48,7 @@ static void reset_state(struct fkv_store *store)
 {
     store->open = false;
     store->entry_count = 0U;
-    memset(store->sector_in_chain, 0, sizeof(store->sector_in_chain));
-    memset(store->sector_protected, 0, sizeof(store->sector_protected));
+    store_log_clear_sector_marks(store);
     store->active_sector = 0U;
     store->active_offset_bytes = store->port.sector_size_bytes;
     store->session_started = false;
@@ -178,7 +178,7 @@ enum fkv_status fkv_get(const struct fkv_store *store, const uint8_t *key, size_
         return FKV_BUFFER_TOO_SMALL;
     }
     if (*length_out > 0U) {
-        memcpy(value, store->entries[position].value, *length_out);
+        fkv_copy_bytes(value, store->entries[position].value, *length_out);
     }
     return FKV_OK;
 }
@@ -187,7 +187,6 @@ enum fkv_status fkv_put(struct fkv_store *store, const uint8_t *key, size_t key_
                         const uint8_t *value, size_t value_length)
 {
     enum fkv_status status = check_key_access(store, key, key_length);
-    bool found = false;
     struct fkv_record operation;
 
     if (status != FKV_OK) {
@@ -199,8 +198,7 @@ enum fkv_status fkv_put(struct fkv_store *store, const uint8_t *key, size_t key_
     if (value_length > FKV_MAX_VALUE_BYTES || (value == NULL && value_length > 0U)) {
         return FKV_INVALID_ARGUMENT;
     }
-    entries_find(store, key, key_length, &found);
-    if (!found && store->entry_count == FKV_MAX_KEYS) {
+    if (!entries_contains(store, key, key_length) && store->entry_count == FKV_MAX_KEYS) {
         return FKV_CAPACITY;
     }
     operation = (struct fkv_record){.type = FKV_RECORD_PUT,
@@ -246,9 +244,8 @@ enum fkv_status fkv_delete(struct fkv_store *store, const uint8_t *key, size_t k
 static bool present_after(const struct fkv_store *store, size_t operations_before,
                           const uint8_t *key, size_t key_length)
 {
-    bool present = false;
+    bool present = entries_contains(store, key, key_length);
 
-    entries_find(store, key, key_length, &present);
     for (size_t index = 0U; index < operations_before; ++index) {
         const struct fkv_operation *operation = &store->operations[index];
 
@@ -266,10 +263,10 @@ static void queue_operation(struct fkv_store *store, bool is_delete, const uint8
 
     operation->is_delete = is_delete;
     operation->key_length = (uint8_t)key_length;
-    memcpy(operation->key, key, key_length);
+    fkv_copy_bytes(operation->key, key, key_length);
     operation->value_length = (uint16_t)value_length;
     if (value_length > 0U) {
-        memcpy(operation->value, value, value_length);
+        fkv_copy_bytes(operation->value, value, value_length);
     }
     store->operation_count += 1U;
 }
@@ -287,6 +284,8 @@ static bool transaction_fits_key_limit(const struct fkv_store *store)
             count -= 1U;
         } else if (!present_after(store, index, operation->key, operation->key_length)) {
             count += 1U;
+        } else {
+            /* A put to a key that is present leaves the count unchanged. */
         }
         if (count > FKV_MAX_KEYS) {
             return false;
