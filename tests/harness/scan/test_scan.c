@@ -256,7 +256,7 @@ static const struct scan_target wrapped_target = {
     .as_store = wrapped_as_store,
 };
 
-static void test_campaign_writes_deterministic_replayable_jsonl(void)
+static void test_campaign_writes_deterministic_jsonl(void)
 {
     struct scan_summary first_summary = {0};
     struct scan_summary second_summary = {0};
@@ -428,7 +428,7 @@ static void test_campaign_reports_a_rejected_write_probe(void)
 int main(void)
 {
     UNITY_BEGIN();
-    RUN_TEST(test_campaign_writes_deterministic_replayable_jsonl);
+    RUN_TEST(test_campaign_writes_deterministic_jsonl);
     RUN_TEST(test_campaign_rejects_missing_arguments);
     RUN_TEST(test_campaign_rejects_geometry_the_library_cannot_use);
     RUN_TEST(test_campaign_rejects_geometry_whose_choice_count_overflows);

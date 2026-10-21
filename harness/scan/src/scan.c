@@ -7,7 +7,8 @@
 #define SCAN_CUT_PHASE_COUNT 2U
 
 /* Appends one completed operation of the measured update. Operations complete in index order, so
- * the order of observation gives each entry its index. */
+ * the order of observation gives each entry its index. A list that cannot double without
+ * overflowing its allocation size marks the growth as failed. */
 static void scan_record_update_operation(void *context, uint64_t operation_index,
                                          enum fsim_trace_operation operation,
                                          uint64_t address_bytes, uint64_t length_bytes)
@@ -16,6 +17,10 @@ static void scan_record_update_operation(void *context, uint64_t operation_index
     (void)length_bytes;
     struct scan_update_trace *trace = context;
     if (trace->count == trace->capacity) {
+        if (trace->capacity > SIZE_MAX / 2U / sizeof(*trace->operations)) {
+            trace->growth_failed = true;
+            return;
+        }
         const size_t grown_capacity =
             trace->capacity == 0U ? SCAN_INITIAL_TRACE_CAPACITY : trace->capacity * 2U;
         struct scan_update_operation *grown =
