@@ -1,4 +1,5 @@
 #include <oracle/oracle.h>
+#include <scan/deferred_case.h>
 
 #include "scan_internal.h"
 
@@ -89,6 +90,52 @@ static enum scan_status scan_compare_second_mount(struct scan_case *scan_case,
     return SCAN_STATUS_OK;
 }
 
+/* Calls the checkpoint of a deferred run with the flash digest and with the value that the first
+ * instance returned, which `copy` holds. `*continue_out` takes the checkpoint's answer. */
+static enum scan_status scan_call_checkpoint(const struct scan_case *scan_case,
+                                             struct ref_model *copy, bool *continue_out)
+{
+    uint64_t flash_digest = 0U;
+    if (fsim_device_get_state_digest(scan_case->device, &flash_digest) != FSIM_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    const struct kv_store copied = ref_model_as_store(copy);
+    uint8_t value[WL_VALUE_BYTES] = {0U};
+    size_t value_length = 0U;
+    const enum kv_status get_status =
+        copied.get(copied.context, scan_case->key, sizeof(scan_case->key), value, sizeof(value),
+                   &value_length);
+    if (get_status != KV_STATUS_OK && get_status != KV_STATUS_NOT_FOUND) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    *continue_out =
+        scan_case->checkpoint->continue_case(scan_case->checkpoint->context, flash_digest, value,
+                                             value_length, get_status == KV_STATUS_OK);
+    return SCAN_STATUS_OK;
+}
+
+/* Destroys the first instance. A deferred run then lets its checkpoint stop the case before the
+ * second cold mount; otherwise the second mount and its comparison run as usual. */
+static enum scan_status scan_continue_after_copy(struct scan_case *scan_case,
+                                                 struct choice_driver *choices,
+                                                 struct ref_model *copy, const char **rule_out,
+                                                 const char **details_out)
+{
+    scan_destroy_adapter(scan_case);
+    bool continue_case = true;
+    if (scan_case->checkpoint != NULL) {
+        const enum scan_status status = scan_call_checkpoint(scan_case, copy, &continue_case);
+        if (status != SCAN_STATUS_OK) {
+            return status;
+        }
+    }
+    if (!continue_case) {
+        scan_case->stopped = true;
+        return SCAN_STATUS_OK;
+    }
+    return scan_compare_second_mount(scan_case, choices, copy, rule_out, details_out);
+}
+
 /* Mount determinism with one instance at a time: the first instance's value is copied before the
  * instance is destroyed. */
 static enum scan_status scan_check_second_mount(struct scan_case *scan_case,
@@ -101,7 +148,7 @@ static enum scan_status scan_check_second_mount(struct scan_case *scan_case,
     }
     enum scan_status status = scan_copy_instance_value(scan_case, copy, rule_out, details_out);
     if (status == SCAN_STATUS_OK && *rule_out == NULL) {
-        status = scan_compare_second_mount(scan_case, choices, copy, rule_out, details_out);
+        status = scan_continue_after_copy(scan_case, choices, copy, rule_out, details_out);
     }
     ref_model_destroy(copy);
     return status;
@@ -149,7 +196,7 @@ enum scan_status scan_check_case_state(struct scan_case *scan_case, struct choic
     *details_out = details->pass;
     const enum scan_status status =
         scan_check_second_mount(scan_case, choices, rule_out, details_out);
-    if (status == SCAN_STATUS_OK && *rule_out == NULL) {
+    if (status == SCAN_STATUS_OK && *rule_out == NULL && !scan_case->stopped) {
         scan_check_write_probe(scan_case, rule_out, details_out);
     }
     return status;

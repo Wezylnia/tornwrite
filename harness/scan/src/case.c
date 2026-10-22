@@ -43,6 +43,11 @@ static enum scan_status scan_case_mount_empty(const struct scan_campaign *campai
         return fsim_status == FSIM_STATUS_NO_MEMORY ? SCAN_STATUS_NO_MEMORY
                                                     : SCAN_STATUS_DEVICE_ERROR;
     }
+    if (scan_case->resolve_at_first_read &&
+        fsim_device_resolve_at_first_read(scan_case->device, scan_case->max_value_changes) !=
+            FSIM_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
     if (fsim_device_set_choice_driver(scan_case->device, choices) != FSIM_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }

@@ -1,0 +1,55 @@
+#ifndef SCAN_DEFERRED_CASE_H
+#define SCAN_DEFERRED_CASE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <choice/choice.h>
+#include <scan/scan.h>
+#include <scan/target.h>
+
+/* Observes a deferred run at its state checkpoint, after the first instance has been destroyed and
+ * before the second cold mount, and only when the first state check passes. `continue_case`
+ * receives the flash digest and the value that the
+ * first instance returned for the workload key; `value` holds `value_length` bytes when `present`
+ * is true. Returning false stops the run. */
+struct scan_checkpoint {
+    bool (*continue_case)(void *context, uint64_t flash_digest, const uint8_t *value,
+                          size_t value_length, bool present);
+    void *context;
+};
+
+/* The outcome of one deferred run. `violation_rule` and `details` are static strings. Both are NULL
+ * when the run stopped at a checkpoint or exhausted its choices; `violation_rule` is NULL when the
+ * run found no violation. */
+struct scan_deferred_result {
+    const char *violation_rule;
+    const char *details;
+    bool stopped;
+    bool choices_exhausted;
+};
+
+/* Stores in `*indices_out` the one-based operation indices of the program operations of the
+ * uninterrupted update, in order, and their count in `*count_out`. The caller frees the array with
+ * free; an update without programs stores NULL. Returns INVALID_ARGUMENT for NULL arguments and for
+ * a geometry the target rejects, and NO_MEMORY or DEVICE_ERROR when the measurement fails. */
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_list_program_targets(const struct scan_target *target,
+                                                                   const struct scan_config *config,
+                                                                   uint64_t **indices_out,
+                                                                   size_t *count_out);
+
+/* Runs the torn-program case at the program operation `cut_operation_index` on a device that
+ * resolves interrupted programs at first read with `max_value_changes`. The device is set up before
+ * the library formats it. Reads and deferred bits draw from `choices`, and the torn completion
+ * choice comes from a random driver seeded with the workload seed plus the operation's offset, as
+ * in the eager campaign. `checkpoint` may be NULL. Returns INVALID_ARGUMENT for NULL arguments and
+ * for an index that is not a program operation of the update, and NO_MEMORY or DEVICE_ERROR when
+ * the run itself fails. */
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_run_deferred_case(const struct scan_target *target, const struct scan_config *config,
+                       uint64_t cut_operation_index, uint32_t max_value_changes,
+                       struct choice_driver *choices, const struct scan_checkpoint *checkpoint,
+                       struct scan_deferred_result *result_out);
+
+#endif

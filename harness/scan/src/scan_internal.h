@@ -54,6 +54,8 @@ struct scan_update_trace {
     uint64_t base_operation_count;
 };
 
+struct scan_checkpoint;
+
 /* One case of the one-key update. `key` is the workload key, the whole key universe of `before`
  * and `after`. `probe_key` is the key after it, which the workload never writes, and
  * `probe_value` the value of the write probe. */
@@ -70,6 +72,15 @@ struct scan_case {
     uint8_t probe_key[WL_KEY_BYTES];
     uint8_t probe_value[WL_VALUE_BYTES];
     uint64_t base_operation_count;
+    /* Inputs of scan_case_create. When `resolve_at_first_read` is set, the device resolves
+     * interrupted programs at first read with `max_value_changes`, before the library formats
+     * it. */
+    bool resolve_at_first_read;
+    uint32_t max_value_changes;
+    /* The checkpoint of a deferred run, or NULL. `stopped` is set when the checkpoint ends the
+     * run. */
+    const struct scan_checkpoint *checkpoint;
+    bool stopped;
 };
 
 /* scan.c: the measured update. scan_measure_update runs the update once without a fault and
