@@ -51,6 +51,8 @@ struct explore_summary {
     uint64_t run_count;
     uint64_t pruned_run_count;
     uint64_t violating_run_count;
+    /* Set when a preloaded campaign's plan is not reached; the campaign then writes no records. */
+    bool preload_not_reached;
 };
 
 /* Writes in `*next_values_out` the depth-first successor of the choice sequence `values`, whose
@@ -68,20 +70,32 @@ explore_next_sequence(const uint32_t *values, const uint32_t *bounds, size_t cou
  * explore_next_sequence. With `prune_states`, a run that reaches a checkpoint state an earlier run
  * reached with other choices before the checkpoint stops there and counts as pruned. A run that
  * continues that state runs to its end. Stores the outcome in `result_out`, which the caller
- * releases with explore_case_result_destroy. Returns INVALID_ARGUMENT for NULL arguments, for a
- * zero run limit, and for an index that is not a program operation of the update; NO_MEMORY or
- * DEVICE_ERROR when a run fails. */
+ * releases with explore_case_result_destroy. The preload plan of `config` is found first, as
+ * scan_plan_preload gives it. Returns INVALID_ARGUMENT for NULL arguments, for a zero run limit,
+ * for
+ * an index that is not a program operation of the update, and for a preload whose plan is not
+ * reached; NO_MEMORY or DEVICE_ERROR when a run fails. */
 EXPLORE_WARN_UNUSED_RESULT enum scan_status explore_case(const struct scan_target *target,
                                                          const struct scan_config *config,
                                                          uint64_t cut_operation_index,
                                                          const struct explore_limits *limits,
                                                          struct explore_case_result *result_out);
 
+/* Explores like explore_case, with the preload plan `plan` of `config`, which scan_plan_preload
+ * gives. A caller that explores many cases finds the plan once and passes it to each. `plan` is
+ * ignored without a preload. Returns INVALID_ARGUMENT for NULL arguments, for a zero run limit, for
+ * an index that is not a program operation of the update, and for a plan that is not reached. */
+EXPLORE_WARN_UNUSED_RESULT enum scan_status
+explore_case_planned(const struct scan_target *target, const struct scan_config *config,
+                     const struct scan_preload_plan *plan, uint64_t cut_operation_index,
+                     const struct explore_limits *limits, struct explore_case_result *result_out);
+
 /* Releases the choices of a case result. Accepts a result whose choices are NULL. */
 void explore_case_result_destroy(struct explore_case_result *result);
 
 /* Explores every program operation of the update in order, and writes one explore_result record per
- * case to `stream`. Stores the totals in `summary_out`. Returns INVALID_ARGUMENT for NULL
+ * case to `stream`. With the preload on and a plan that is not reached, it writes no records and
+ * sets `preload_not_reached`. Stores the totals in `summary_out`. Returns INVALID_ARGUMENT for NULL
  * arguments, and the errors of explore_case and explore_record_write otherwise. */
 EXPLORE_WARN_UNUSED_RESULT enum scan_status
 explore_run_campaign(const struct scan_target *target, const struct scan_config *config,

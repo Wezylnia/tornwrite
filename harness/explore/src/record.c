@@ -40,13 +40,25 @@ static enum scan_status explore_status_from_jsonl(enum jsonl_status status)
     return SCAN_STATUS_IO_ERROR;
 }
 
+/* Returns the record type of an exploration. The preload and the retry each add a word to the base
+ * name. */
+static const char *explore_record_type_name(bool retry, bool preload)
+{
+    if (preload) {
+        return retry ? "explore_preload_retry_result" : "explore_preload_result";
+    }
+    return retry ? "explore_retry_result" : "explore_result";
+}
+
 static enum jsonl_status explore_put_identity(struct jsonl_record *json,
                                               const struct explore_record *record)
 {
     enum jsonl_status status =
         jsonl_put_uint(json, "schema_version", EXPLORE_RECORD_SCHEMA_VERSION);
     if (status == JSONL_STATUS_OK) {
-        status = jsonl_put_string(json, "record_type", "explore_result");
+        const bool retry = record->retry_interrupted_update;
+        status = jsonl_put_string(json, "record_type",
+                                  explore_record_type_name(retry, record->preload_before_update));
     }
     if (status == JSONL_STATUS_OK) {
         status = jsonl_put_string(json, "library", record->library);

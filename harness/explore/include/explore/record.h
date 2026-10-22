@@ -14,6 +14,11 @@ struct explore_record {
     uint64_t workload_seed;
     uint64_t cut_operation_index;
     struct explore_limits limits;
+    /* True for an exploration with the retry, which writes the record type explore_retry_result. */
+    bool retry_interrupted_update;
+    /* True for an exploration with the preload, which writes the record type
+     * explore_preload_result, or explore_preload_retry_result with the retry. */
+    bool preload_before_update;
     const struct explore_case_result *result;
 };
 
