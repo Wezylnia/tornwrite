@@ -422,7 +422,9 @@ static void format_sequence(const uint32_t *values, size_t count, char *text)
     for (size_t index = 0U; index < count; ++index) {
         const int written = snprintf(&text[length], GENERATED_TEXT_BYTES - length, "%s%" PRIu32,
                                      index == 0U ? "" : ",", values[index]);
-        TEST_ASSERT_TRUE(written > 0);
+        if (written < 0 || (size_t)written >= GENERATED_TEXT_BYTES - length) {
+            TEST_FAIL_MESSAGE("the generated choice text does not fit its buffer");
+        }
         length += (size_t)written;
     }
 }

@@ -1,2 +1,1 @@
 6 tests/engine/test_failing_port.c
-1 tests/tools/scan_cli/test_arguments.c
