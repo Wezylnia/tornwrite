@@ -237,7 +237,9 @@ static void test_successive_runs_visit_every_sequence_of_a_tree_once_in_order(vo
     bool done = false;
 
     while (!done) {
-        TEST_ASSERT_LESS_THAN_UINT(6U, visited);
+        if (visited == 6U) {
+            TEST_FAIL_MESSAGE("the walk visits more sequences than the tree holds");
+        }
         TEST_ASSERT_EQUAL_UINT32(expected[visited][0], current[0]);
         TEST_ASSERT_EQUAL_UINT32(expected[visited][1], current[1]);
         ++visited;

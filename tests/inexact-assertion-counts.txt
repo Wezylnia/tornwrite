@@ -3,13 +3,10 @@
 9 tests/harness/scan/test_scan_cold_restart.c
 7 tests/harness/scan/test_scan_preload.c
 6 tests/engine/test_failing_port.c
-4 tests/harness/explore/test_explore_campaign.c
 3 tests/harness/scan/test_scan_replay.c
 3 tests/harness/scan/test_scan_record.c
 3 tests/harness/scan/test_scan_arming.c
 3 tests/adapters/zephyr_nvs/test_zephyr_nvs_scan.c
 1 tests/tools/scan_cli/test_arguments.c
-1 tests/harness/explore/test_explore_sequence.c
-1 tests/harness/explore/test_explore_record.c
 1 tests/adapters/spiffs/test_spiffs_scan.c
 1 tests/adapters/flashdb/test_flashdb_scan.c

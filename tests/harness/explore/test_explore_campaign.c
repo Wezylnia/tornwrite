@@ -62,15 +62,17 @@ static void test_campaign_writes_one_record_per_program_target(void)
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_list_program_targets(target, &campaign_config,
                                                                     &indices, &program_count));
-    TEST_ASSERT_TRUE(program_count > 0U);
+    /* The update of this seed has three program operations, the cuts 33, 193 and 216. */
+    TEST_ASSERT_EQUAL_UINT64(3U, program_count);
     TEST_ASSERT_EQUAL_INT(
         SCAN_STATUS_OK, explore_run_campaign(target, &campaign_config, &limits, stream, &summary));
     TEST_ASSERT_EQUAL_UINT64(program_count, summary.record_count);
     TEST_ASSERT_EQUAL_UINT(program_count,
                            count_occurrences(stream, "\"record_type\":\"explore_result\""));
     TEST_ASSERT_EQUAL_UINT(program_count, count_occurrences(stream, "\n"));
-    TEST_ASSERT_TRUE(summary.run_count >= program_count);
-    TEST_ASSERT_TRUE(summary.pruned_run_count <= summary.run_count);
+    /* Each of the three cases makes its two runs, and none of them is pruned on this layout. */
+    TEST_ASSERT_EQUAL_UINT64(6U, summary.run_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.pruned_run_count);
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
     free(indices);
@@ -110,11 +112,12 @@ static void test_campaign_with_one_run_per_case_counts_one_run_per_target(void)
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_list_program_targets(target, &campaign_config,
                                                                     &indices, &program_count));
-    TEST_ASSERT_TRUE(program_count > 0U);
+    /* The update of this seed has three program operations, the cuts 33, 193 and 216. */
+    TEST_ASSERT_EQUAL_UINT64(3U, program_count);
     TEST_ASSERT_EQUAL_INT(
         SCAN_STATUS_OK, explore_run_campaign(target, &campaign_config, &limits, stream, &summary));
     TEST_ASSERT_EQUAL_UINT64(program_count, summary.record_count);
-    TEST_ASSERT_EQUAL_UINT64(program_count, summary.run_count);
+    TEST_ASSERT_EQUAL_UINT64(3U, summary.run_count);
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
     free(indices);

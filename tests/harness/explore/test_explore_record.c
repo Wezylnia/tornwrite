@@ -267,8 +267,21 @@ static void test_cut_index_one_is_written(void)
     TEST_ASSERT_NOT_NULL(stream);
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, explore_record_write(stream, &record));
-    // cppcheck-suppress nullPointerOutOfResources
-    TEST_ASSERT_TRUE(ftell(stream) > 0L);
+    /* A case with one run and no violation: the run count is 1, nothing is pruned or violated, and
+     * the case is complete. Every other field is the input's zero, as the record schema gives it.
+     */
+    static const char expected[] =
+        "{\"schema_version\":1,\"record_type\":\"explore_result\",\"library\":\"littlefs\","
+        "\"workload_seed\":1,\"cut_operation_index\":1,\"max_value_changes\":0,"
+        "\"max_runs_per_case\":1,\"state_pruning\":true,\"run_count\":1,"
+        "\"pruned_run_count\":0,\"state_count\":0,\"violating_run_count\":0,"
+        "\"first_violation_run\":0,\"complete\":true,\"violation_rule\":null,"
+        "\"details\":\"no explored run violated an oracle rule\",\"choice_sequence\":[]}\n";
+    char actual[512] = {0};
+    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
+    TEST_ASSERT_EQUAL_UINT(strlen(expected), fread(actual, 1U, sizeof(actual) - 1U, stream));
+    TEST_ASSERT_EQUAL_STRING(expected, actual);
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
