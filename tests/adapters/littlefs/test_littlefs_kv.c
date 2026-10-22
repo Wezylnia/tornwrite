@@ -328,7 +328,9 @@ static void test_weak_sector_writes_use_the_supplied_choice_driver(void)
     TEST_ASSERT_EQUAL_UINT8_ARRAY(value, observed, sizeof(value));
     const uint64_t cleared_bits =
         count_cleared_bits(test_flash_before, test_flash_after, LFS_TEST_DEVICE_BYTES);
-    TEST_ASSERT_TRUE(cleared_bits > 0U);
+    /* The put turns 554 bits from 1 to 0 in this layout, counted between the two images of the
+     * device. */
+    TEST_ASSERT_EQUAL_UINT64(554U, cleared_bits);
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
                           choice_get_recorded(test_write_choices, &recorded, &recorded_count));
     TEST_ASSERT_NOT_NULL(recorded);
@@ -336,7 +338,7 @@ static void test_weak_sector_writes_use_the_supplied_choice_driver(void)
 }
 
 /* Generates the seeded workload of `operation_total` operations into `test_operations`, and counts
- * the gets and the deletes of an absent key in it. The workload must meet both. */
+ * the gets and the deletes of an absent key in it. */
 static void generate_seeded_operations(uint64_t seed, size_t operation_total,
                                        size_t *absent_gets_out, size_t *absent_deletes_out)
 {
@@ -344,15 +346,15 @@ static void generate_seeded_operations(uint64_t seed, size_t operation_total,
                           wl_generate(seed, SEEDED_KEY_COUNT, test_operations, operation_total));
     TEST_ASSERT_TRUE(adapter_count_absent_operations(
         test_operations, operation_total, SEEDED_KEY_COUNT, absent_gets_out, absent_deletes_out));
-    TEST_ASSERT_TRUE(*absent_gets_out > 0U);
-    TEST_ASSERT_TRUE(*absent_deletes_out > 0U);
 }
 
 /* Runs one seeded workload of `operation_total` operations, checking the store against the
- * reference model after every step. The workload must meet a get and a delete of an absent key, and
- * it must erase a sector: the library writes each put into a new file, so the sectors are reused.
- * Releases everything it created. */
-static void run_seeded_workload(uint64_t seed, size_t operation_total)
+ * reference model after every step. It checks the counts it is given: the gets and the deletes of
+ * an absent key, from the presence model of the operations, and the sector erases of the run, from
+ * the simulator's erase counts. The library writes each put into a new file, so the sectors are
+ * reused. Releases everything it created. */
+static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t expected_absent_gets,
+                                size_t expected_absent_deletes, uint64_t expected_erases)
 {
     size_t absent_gets = 0U;
     size_t absent_deletes = 0U;
@@ -364,13 +366,15 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total)
     test_operations = malloc(operation_total * sizeof(*test_operations));
     TEST_ASSERT_NOT_NULL(test_operations);
     generate_seeded_operations(seed, operation_total, &absent_gets, &absent_deletes);
+    TEST_ASSERT_EQUAL_UINT64(expected_absent_gets, absent_gets);
+    TEST_ASSERT_EQUAL_UINT64(expected_absent_deletes, absent_deletes);
 
     struct adapter_workload workload = {.model = test_model};
     const struct kv_store store = lfs_kv_as_store(test_adapter);
     workload.store = &store;
     const uint64_t erases_before = total_erase_count();
     TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_total));
-    TEST_ASSERT_TRUE(total_erase_count() > erases_before);
+    TEST_ASSERT_EQUAL_UINT64(expected_erases, total_erase_count() - erases_before);
 
     ref_model_destroy(test_model);
     test_model = NULL;
@@ -382,12 +386,14 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total)
     test_device = NULL;
 }
 
-/* Three seeds from a fixed list, each run for 1,000 operations. */
+/* Three seeds from a fixed list, each run for 1,000 operations. The expected counts are those of
+ * this layout: the absent gets and deletes of each seed's operations, and the sector erases of its
+ * run. */
 static void test_seeded_workloads_match_reference_and_erase_sectors(void)
 {
-    run_seeded_workload(UINT64_C(0x7A11CE), 1000U);
-    run_seeded_workload(UINT64_C(0x20261018), 1000U);
-    run_seeded_workload(UINT64_C(0x20261019), 1000U);
+    run_seeded_workload(UINT64_C(0x7A11CE), 1000U, 188U, 191U, 17U);
+    run_seeded_workload(UINT64_C(0x20261018), 1000U, 154U, 166U, 22U);
+    run_seeded_workload(UINT64_C(0x20261019), 1000U, 143U, 151U, 22U);
 }
 
 /* Keys of 1 to LFS_KV_MAX_KEY_LENGTH_BYTES bytes are accepted, and the key of zero bytes is
@@ -566,7 +572,8 @@ static void test_put_into_a_full_filesystem_reports_no_space(void)
         }
     }
     TEST_ASSERT_TRUE(refused);
-    TEST_ASSERT_TRUE(stored > 0U);
+    /* The store takes 82 keys of this size on this layout before the first NO_SPACE. */
+    TEST_ASSERT_EQUAL_UINT32(82U, stored);
     fill_key(stored - 1U, key);
     fill_value(stored - 1U, value);
     TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, sizeof(key), output,

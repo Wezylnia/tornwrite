@@ -4,7 +4,6 @@
 8 tests/adapters/spiffs/test_spiffs_kv.c
 7 tests/harness/scan/test_scan_preload.c
 6 tests/engine/test_failing_port.c
-5 tests/adapters/littlefs/test_littlefs_kv.c
 5 tests/harness/refmodel/test_refmodel.c
 4 tests/adapters/zephyr_nvs/test_zephyr_nvs_kv.c
 4 tests/adapters/flashdb/test_flashdb_kv.c
