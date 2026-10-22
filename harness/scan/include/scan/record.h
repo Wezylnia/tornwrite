@@ -38,10 +38,10 @@ struct scan_record {
 };
 
 /* Writes one scan record, of the record type that its `retry` and `preload` flags name, as a JSON
- * Lines v1 line, followed by LF, to `stream`. The caller
- * owns and flushes the stream. Invalid records write no bytes. Returns INVALID_ARGUMENT for a
- * NULL input, a zero cut index, an unknown fault model, a missing required string, invalid UTF-8,
- * or a choice count without a sequence; NO_MEMORY, COUNTER_OVERFLOW, or IO_ERROR otherwise. */
+ * Lines v1 line, followed by LF, to `stream`. The caller owns and flushes the stream. Invalid
+ * records write no bytes. Returns INVALID_ARGUMENT for a NULL input, a zero cut index, an unknown
+ * fault model, a missing required string, invalid UTF-8, or a choice count without a sequence;
+ * NO_MEMORY, COUNTER_OVERFLOW, or IO_ERROR otherwise. */
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_record_write(FILE *stream,
                                                            const struct scan_record *record);
 

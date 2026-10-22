@@ -66,7 +66,8 @@ struct scan_summary {
  * uninterrupted update erases a sector, measured on a freshly formatted store with the workload
  * seed. Without a preload, the plan is reached with no filler puts. Returns INVALID_ARGUMENT for
  * null arguments, and for a geometry the target does not support when the preload is on; NO_MEMORY
- * or DEVICE_ERROR when a measurement fails. */
+ * or DEVICE_ERROR when a measurement fails, and IO_ERROR when the library rejects a filler put or
+ * the update. */
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_plan_preload(const struct scan_target *target,
                                                            const struct scan_config *config,
                                                            struct scan_preload_plan *plan_out);

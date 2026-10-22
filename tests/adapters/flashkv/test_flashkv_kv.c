@@ -435,11 +435,6 @@ static void test_create_refuses_a_device_that_does_not_read_single_bytes(void)
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_INVALID_ARGUMENT, flashkv_kv_mount(NULL));
 }
 
-/* Runs one seeded workload of `operation_total` operations, reopening the store after every session
- * of SEEDED_OPERATIONS_PER_SESSION operations, and releases everything it created. The engine
- * reclaims no sector within a session, so each reopen writes a snapshot that erases a sector. The
- * reference must match after every step. The workload must meet a get and a delete of an absent
- * key, and the sessions must erase a sector. */
 /* Counts the gets and the deletes of an absent key in `operations`, which holds `operation_total`
  * operations. */
 static void count_absent_operations(const struct wl_operation *operations, size_t operation_total,
@@ -479,6 +474,11 @@ static void run_sessions(size_t operation_total)
     TEST_ASSERT_TRUE(total_erase_count() > erases_before);
 }
 
+/* Runs one seeded workload of `operation_total` operations, reopening the store after every session
+ * of SEEDED_OPERATIONS_PER_SESSION operations, and releases everything it created. The engine
+ * reclaims no sector within a session, so each reopen writes a snapshot that erases a sector. The
+ * reference must match after every step. The workload must meet a get and a delete of an absent
+ * key, and the sessions must erase a sector. */
 static void run_seeded_workload(uint64_t seed, size_t operation_total)
 {
     size_t absent_gets = 0U;

@@ -72,8 +72,7 @@ explore_next_sequence(const uint32_t *values, const uint32_t *bounds, size_t cou
  * continues that state runs to its end. Stores the outcome in `result_out`, which the caller
  * releases with explore_case_result_destroy. The preload plan of `config` is found first, as
  * scan_plan_preload gives it. Returns INVALID_ARGUMENT for NULL arguments, for a zero run limit,
- * for
- * an index that is not a program operation of the update, and for a preload whose plan is not
+ * for an index that is not a program operation of the update, and for a preload whose plan is not
  * reached; NO_MEMORY or DEVICE_ERROR when a run fails. */
 EXPLORE_WARN_UNUSED_RESULT enum scan_status explore_case(const struct scan_target *target,
                                                          const struct scan_config *config,

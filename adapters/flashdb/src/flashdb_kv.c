@@ -214,9 +214,9 @@ static enum kv_status flashdb_lookup_failure(const struct flashdb_kv *adapter)
 
 /* Finds the key with one library lookup and copies the value from the address that the lookup
  * found. The lookup checks the record's CRC32 but keeps none of the bytes it read, so the copy
- * reads the value from flash again; the library offers no call that returns the checked bytes. */
-/* A failed read leaves `value` unchanged: FlashDB reads the value with one flash read, and
- * fsim_read writes nothing when it fails. */
+ * reads the value from flash again; the library offers no call that returns the checked bytes. A
+ * failed read leaves `value` unchanged: FlashDB reads the value with one flash read, and fsim_read
+ * writes nothing when it fails. */
 static enum kv_status flashdb_get(void *context, const uint8_t *key, size_t key_length_bytes,
                                   uint8_t *value, size_t value_capacity_bytes,
                                   size_t *value_length_out)
