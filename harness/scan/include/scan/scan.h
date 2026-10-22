@@ -1,6 +1,7 @@
 #ifndef SCAN_SCAN_H
 #define SCAN_SCAN_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 
@@ -23,10 +24,27 @@ enum scan_status {
 
 struct scan_target;
 
+/* The largest number of filler puts that a preload may make before its update. */
+#define SCAN_PRELOAD_MAX_FILLER_PUTS 256U
+
 /* One campaign's flash and workload. The flash geometry must be one the target supports. */
 struct scan_config {
     struct fsim_geometry flash_geometry;
     uint64_t workload_seed;
+    /* When true, an interrupted update is put again after recovery, and the campaign writes
+     * scan_retry_result records. The weak-sector and nested recovery cases do not run. */
+    bool retry_interrupted_update;
+    /* When true, filler puts precede the update, as scan_plan_preload finds them, and the campaign
+     * writes scan_preload_result records. */
+    bool preload_before_update;
+};
+
+/* The filler puts that precede the update of a configuration. `reached` is false when no count up
+ * to SCAN_PRELOAD_MAX_FILLER_PUTS makes the update erase a sector, and then `filler_put_count` is
+ * zero. Without a preload, the plan is reached with no filler puts. */
+struct scan_preload_plan {
+    bool reached;
+    uint32_t filler_put_count;
 };
 
 struct scan_summary {
@@ -40,13 +58,25 @@ struct scan_summary {
     uint64_t flash_operations_per_update;
     /* Recovery mounts interrupted after an initial update cut. */
     uint64_t nested_recovery_cases;
+    /* Set when a preloaded campaign's plan is not reached; the campaign then writes no records. */
+    bool preload_not_reached;
 };
+
+/* Finds the preload plan of `config` for `target`: the smallest filler count from 0 whose
+ * uninterrupted update erases a sector, measured on a freshly formatted store with the workload
+ * seed. Without a preload, the plan is reached with no filler puts. Returns INVALID_ARGUMENT for
+ * null arguments, and for a geometry the target does not support when the preload is on; NO_MEMORY
+ * or DEVICE_ERROR when a measurement fails. */
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_plan_preload(const struct scan_target *target,
+                                                           const struct scan_config *config,
+                                                           struct scan_preload_plan *plan_out);
 
 /* Runs a deterministic one-key update workload on the storage library described by `target`,
  * on the flash described by `config`, cutting power at every flash operation. Writes replayable
- * JSON Lines v1 records to the caller-owned stream. Returns INVALID_ARGUMENT for null arguments,
- * for a geometry the target does not support, or for a geometry whose choice count overflows;
- * NO_MEMORY, DEVICE_ERROR, IO_ERROR when the library rejects an update that no power cut
+ * JSON Lines v1 records to the caller-owned stream. With the preload on and a plan that is not
+ * reached, writes no records and sets `preload_not_reached`. Returns INVALID_ARGUMENT for null
+ * arguments, for a geometry the target does not support, or for a geometry whose choice count
+ * overflows; NO_MEMORY, DEVICE_ERROR, IO_ERROR when the library rejects an update that no power cut
  * interrupted, or COUNTER_OVERFLOW. */
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_run_campaign(const struct scan_target *target,
                                                            const struct scan_config *config,

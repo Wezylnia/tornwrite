@@ -12,6 +12,7 @@
 #include <kvapi/kvapi.h>
 #include <refmodel/refmodel.h>
 #include <scan/record.h>
+#include <scan/replay.h>
 #include <scan/scan.h>
 #include <scan/target.h>
 #include <workload/workload.h>
@@ -19,11 +20,13 @@
 /* Shared by the campaign (scan.c), the case lifecycle (case.c), the checks of a case's state
  * (case_checks.c), the fault cases (fault_cases.c) and the weak-sector case (weak_sector.c). */
 
+/* The generations of the values of the one-key update. SCAN_KEY_CAPACITY holds the workload key and
+ * the filler key of a preload. */
 enum {
     SCAN_VALUE_OLD_GENERATION = 1,
     SCAN_VALUE_NEW_GENERATION = 2,
     SCAN_PROBE_VALUE_GENERATION = 1,
-    SCAN_KEY_CAPACITY = 1,
+    SCAN_KEY_CAPACITY = 2,
     SCAN_BITS_PER_BYTE = 8,
     SCAN_INITIAL_TRACE_CAPACITY = 64
 };
@@ -31,10 +34,14 @@ enum {
 /* The torn-erase choice that leaves a bit unchanged, in the numbering of `docs/fault-model.md`. */
 #define SCAN_ERASE_BIT_UNCHANGED 1U
 
-/* One campaign: the library under test and the flash geometry it runs on. */
+/* One campaign: the library under test, the flash geometry it runs on, and its preload. The filler
+ * puts precede each case's update; `preload_before_update` names the preloaded record types. */
 struct scan_campaign {
     const struct scan_target *target;
     struct fsim_geometry geometry;
+    bool retry_interrupted_update;
+    uint32_t filler_put_count;
+    bool preload_before_update;
 };
 
 /* One flash operation of the uninterrupted update, in completion order. */
@@ -85,6 +92,8 @@ struct scan_case {
      * at that call. */
     bool checkpoint_reached;
     uint64_t operations_at_checkpoint;
+    /* Copied from the campaign: an interrupted update is put again after recovery. */
+    bool retry_interrupted_update;
 };
 
 /* scan.c: the measured update. scan_measure_update runs the update once without a fault and
@@ -139,6 +148,13 @@ scan_check_case_state(struct scan_case *scan_case, struct choice_driver *choices
                       enum scan_state_rule state_rule, const struct scan_check_details *details,
                       const char **rule_out, const char **details_out);
 
+/* Runs the state check with `state_rule` alone: without the second mount and the write probe. Sets
+ * `*rule_out` to the rule of the failing check, or NULL when it passes, and `*details_out` to the
+ * details of that outcome. */
+void scan_check_state_alone(const struct scan_case *scan_case, enum scan_state_rule state_rule,
+                            const struct scan_check_details *details, const char **rule_out,
+                            const char **details_out);
+
 /* fault_cases.c: the fault cases. scan_write_record writes one record of a case and counts it. */
 struct scan_fault_outcome {
     bool triggered;
@@ -191,5 +207,18 @@ SCAN_WARN_UNUSED_RESULT enum scan_status scan_weak_case_check(struct scan_case *
                                                               struct choice_driver *choices,
                                                               bool mounted, const char **rule_out,
                                                               const char **details_out);
+
+/* replay.c: the torn-program case by offset. scan_torn_program_offset stores in `*offset_out` the
+ * offset of the program operation at `cut_operation_index` in the measured update, counted from its
+ * first operation as the eager campaign counts offsets. It returns INVALID_ARGUMENT for an index
+ * that is not a program operation of the update. scan_run_torn_program_at runs the torn-program
+ * case at that index with the choices of `choices`, as the eager campaign runs it. */
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_torn_program_offset(const struct scan_campaign *campaign, uint64_t seed,
+                         uint64_t cut_operation_index, uint64_t *offset_out);
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_run_torn_program_at(const struct scan_campaign *campaign, uint64_t seed,
+                         uint64_t cut_operation_index, struct choice_driver *choices,
+                         struct scan_replay_result *result_out);
 
 #endif
