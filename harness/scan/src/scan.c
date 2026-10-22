@@ -71,14 +71,15 @@ enum scan_status scan_measure_update(const struct scan_campaign *campaign, uint6
     return status;
 }
 
-SCAN_WARN_UNUSED_RESULT enum scan_status scan_run_campaign(const struct scan_target *target,
-                                                           const struct scan_config *config,
-                                                           FILE *results_stream,
-                                                           struct scan_summary *summary_out)
+/* Checks the flash of `config` and fills `campaign_out` with the campaign that it runs, its preload
+ * included, and clears `summary_out`. A preload whose plan is not reached sets
+ * `summary_out->preload_not_reached` and leaves `*runnable_out` false. */
+static enum scan_status scan_prepare_campaign(const struct scan_target *target,
+                                              const struct scan_config *config,
+                                              struct scan_summary *summary_out,
+                                              struct scan_campaign *campaign_out,
+                                              bool *runnable_out)
 {
-    if (target == NULL || config == NULL || results_stream == NULL || summary_out == NULL) {
-        return SCAN_STATUS_INVALID_ARGUMENT;
-    }
     if (!target->supports_geometry(&config->flash_geometry)) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
@@ -87,36 +88,78 @@ SCAN_WARN_UNUSED_RESULT enum scan_status scan_run_campaign(const struct scan_tar
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
     memset(summary_out, 0, sizeof(*summary_out));
-    const struct scan_campaign campaign = {.target = target, .geometry = config->flash_geometry};
+    struct scan_preload_plan plan = {false, 0U};
+    const enum scan_status plan_status = scan_plan_preload(target, config, &plan);
+    if (plan_status != SCAN_STATUS_OK) {
+        return plan_status;
+    }
+    *runnable_out = plan.reached;
+    summary_out->preload_not_reached = !plan.reached;
+    *campaign_out = (struct scan_campaign){
+        .target = target,
+        .geometry = config->flash_geometry,
+        .retry_interrupted_update = config->retry_interrupted_update,
+        .filler_put_count = plan.filler_put_count,
+        .preload_before_update = config->preload_before_update,
+    };
+    return SCAN_STATUS_OK;
+}
+
+/* Runs the cases of one operation of the update: the clean cuts in both phases, and the torn cut
+ * of the operation's kind, which is a program or an erase. `offset` is the operation's offset. */
+static enum scan_status scan_run_operation_cases(const struct scan_campaign *campaign,
+                                                 FILE *results_stream, uint64_t workload_seed,
+                                                 uint64_t offset,
+                                                 const struct scan_update_operation *operation,
+                                                 struct scan_summary *summary_out)
+{
+    enum scan_status status = SCAN_STATUS_OK;
+    for (uint32_t phase = 0U; phase < SCAN_CUT_PHASE_COUNT && status == SCAN_STATUS_OK; ++phase) {
+        status =
+            scan_clean_target(campaign, results_stream, workload_seed, offset, phase, summary_out);
+    }
+    if (status == SCAN_STATUS_OK && operation->kind == FSIM_TRACE_OPERATION_PROGRAM) {
+        status =
+            scan_torn_program_target(campaign, results_stream, workload_seed, offset, summary_out);
+    }
+    if (status == SCAN_STATUS_OK && operation->kind == FSIM_TRACE_OPERATION_ERASE) {
+        status = scan_torn_erase_target(campaign, results_stream, workload_seed, offset,
+                                        scan_operation_sector(campaign, operation), summary_out);
+    }
+    return status;
+}
+
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_run_campaign(const struct scan_target *target,
+                                                           const struct scan_config *config,
+                                                           FILE *results_stream,
+                                                           struct scan_summary *summary_out)
+{
+    if (target == NULL || config == NULL || results_stream == NULL || summary_out == NULL) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    struct scan_campaign campaign = {0};
+    bool runnable = false;
+    enum scan_status status =
+        scan_prepare_campaign(target, config, summary_out, &campaign, &runnable);
+    if (status != SCAN_STATUS_OK || !runnable) {
+        return status;
+    }
     const uint64_t workload_seed = config->workload_seed;
     struct scan_update_trace trace = {
         .operations = NULL, .count = 0U, .capacity = 0U, .growth_failed = false};
-    enum scan_status status = scan_measure_update(&campaign, workload_seed, &trace);
+    status = scan_measure_update(&campaign, workload_seed, &trace);
     if (status == SCAN_STATUS_OK) {
         summary_out->flash_operations_per_update = trace.count;
     }
     for (uint64_t offset = 1U; offset <= trace.count && status == SCAN_STATUS_OK; ++offset) {
-        const struct scan_update_operation operation = trace.operations[offset - 1U];
-        for (uint32_t phase = 0U; phase < SCAN_CUT_PHASE_COUNT && status == SCAN_STATUS_OK;
-             ++phase) {
-            status = scan_clean_target(&campaign, results_stream, workload_seed, offset, phase,
-                                       summary_out);
-        }
-        if (status == SCAN_STATUS_OK && operation.kind == FSIM_TRACE_OPERATION_PROGRAM) {
-            status = scan_torn_program_target(&campaign, results_stream, workload_seed, offset,
-                                              summary_out);
-        }
-        if (status == SCAN_STATUS_OK && operation.kind == FSIM_TRACE_OPERATION_ERASE) {
-            status =
-                scan_torn_erase_target(&campaign, results_stream, workload_seed, offset,
-                                       scan_operation_sector(&campaign, &operation), summary_out);
-        }
+        status = scan_run_operation_cases(&campaign, results_stream, workload_seed, offset,
+                                          &trace.operations[offset - 1U], summary_out);
     }
     free(trace.operations);
-    if (status == SCAN_STATUS_OK) {
+    if (status == SCAN_STATUS_OK && !config->retry_interrupted_update) {
         status = scan_weak_sector_case(&campaign, results_stream, workload_seed, summary_out);
     }
-    if (status == SCAN_STATUS_OK) {
+    if (status == SCAN_STATUS_OK && !config->retry_interrupted_update) {
         status = scan_nested_recovery_case(&campaign, results_stream, workload_seed, summary_out);
     }
     return status;
