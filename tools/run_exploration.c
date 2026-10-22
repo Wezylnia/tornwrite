@@ -23,7 +23,9 @@ static bool print_summary(const struct explore_summary *summary)
                                " violating_runs=%" PRIu64 "\n",
                                summary->record_count, summary->run_count, summary->pruned_run_count,
                                summary->violating_run_count);
-    return printed >= 0;
+    const int not_reached_line =
+        summary->preload_not_reached ? printf("preload_not_reached=1\n") : 0;
+    return printed >= 0 && not_reached_line >= 0;
 }
 
 /* Reads the seven command-line words after the program name into `request_out`. On failure, a
@@ -84,16 +86,25 @@ static bool explore_into_file(const struct exploration_request *request,
 
 int main(int argc, char **argv)
 {
-    if (argc != 8) {
+    if (argc < 8) {
         scan_cli_diagnose("Usage: %s <library> <geometry> <output.jsonl> <seed> "
-                          "<max value changes> <max runs per case> <on|off pruning>\n",
+                          "<max value changes> <max runs per case> <on|off pruning> "
+                          "[retry] [preload]\n",
                           argv[0]);
+        return EXIT_FAILURE;
+    }
+    bool retry = false;
+    bool preload = false;
+    if (!scan_cli_parse_options(8, argc, argv, &retry, &preload)) {
+        scan_cli_diagnose("Invalid optional word: expected retry or preload, each at most once\n");
         return EXIT_FAILURE;
     }
     struct exploration_request request = {0};
     if (!parse_request(argv, &request)) {
         return EXIT_FAILURE;
     }
+    request.config.retry_interrupted_update = retry;
+    request.config.preload_before_update = preload;
     struct explore_summary summary = {0};
     if (!explore_into_file(&request, &summary) || !print_summary(&summary)) {
         return EXIT_FAILURE;

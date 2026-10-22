@@ -76,17 +76,26 @@ static bool parse_request(char **arguments, struct replay_request *request_out)
 
 int main(int argc, char **argv)
 {
-    if (argc != 7) {
+    if (argc < 7) {
         scan_cli_diagnose("Usage: %s <library> <geometry> <seed> "
                           "<clean_cut|torn_program|torn_erase|weak_sector> <cut index> "
-                          "<choices, comma-separated, empty for none, or @file holding them>\n",
+                          "<choices, comma-separated, empty for none, or @file holding them> "
+                          "[retry] [preload]\n",
                           argv[0]);
+        return EXIT_FAILURE;
+    }
+    bool retry = false;
+    bool preload = false;
+    if (!scan_cli_parse_options(7, argc, argv, &retry, &preload)) {
+        scan_cli_diagnose("Invalid optional word: expected retry or preload, each at most once\n");
         return EXIT_FAILURE;
     }
     struct replay_request request = {0};
     if (!parse_request(argv, &request)) {
         return EXIT_FAILURE;
     }
+    request.config.retry_interrupted_update = retry;
+    request.config.preload_before_update = preload;
     struct scan_replay_result result = {0};
     const enum scan_status status =
         scan_replay_case(request.target, &request.config, request.fault_model, request.cut_index,

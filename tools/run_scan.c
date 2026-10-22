@@ -19,13 +19,23 @@ static bool print_summary(const struct scan_summary *summary)
         summary->clean_cut_cases, summary->torn_program_cases, summary->torn_erase_cases,
         summary->weak_sector_cases, summary->nested_recovery_cases,
         summary->flash_operations_per_update);
-    return first_line >= 0 && second_line >= 0;
+    const int not_reached_line =
+        summary->preload_not_reached ? printf("preload_not_reached=1\n") : 0;
+    return first_line >= 0 && second_line >= 0 && not_reached_line >= 0;
 }
 
 int main(int argc, char **argv)
 {
-    if (argc != 5) {
-        scan_cli_diagnose("Usage: %s <library> <geometry> <output.jsonl> <seed>\n", argv[0]);
+    if (argc < 5) {
+        scan_cli_diagnose("Usage: %s <library> <geometry> <output.jsonl> <seed> "
+                          "[retry] [preload]\n",
+                          argv[0]);
+        return EXIT_FAILURE;
+    }
+    bool retry = false;
+    bool preload = false;
+    if (!scan_cli_parse_options(5, argc, argv, &retry, &preload)) {
+        scan_cli_diagnose("Invalid optional word: expected retry or preload, each at most once\n");
         return EXIT_FAILURE;
     }
 
@@ -47,7 +57,10 @@ int main(int argc, char **argv)
         perror("Could not open scan output");
         return EXIT_FAILURE;
     }
-    const struct scan_config config = {.flash_geometry = *geometry, .workload_seed = seed};
+    const struct scan_config config = {.flash_geometry = *geometry,
+                                       .workload_seed = seed,
+                                       .retry_interrupted_update = retry,
+                                       .preload_before_update = preload};
     struct scan_summary summary = {0};
     const enum scan_status status = scan_run_campaign(target, &config, output, &summary);
     const int flush_status = fflush(output);

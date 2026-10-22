@@ -127,8 +127,8 @@ static bool scan_cli_parse_choice_list(const char *text, uint32_t **values_out, 
         errno = 0;
         const unsigned long long value = strtoull(cursor, &end, 10);
         const bool separator_ok = index + 1U == count ? *end == '\0' : *end == ',';
-        if (cursor[0] == '-' || errno != 0 || end == cursor || !separator_ok ||
-            value > UINT32_MAX) {
+        if (isdigit((unsigned char)cursor[0]) == 0 || errno != 0 || end == cursor ||
+            !separator_ok || value > UINT32_MAX) {
             free(values);
             return false;
         }
@@ -188,6 +188,24 @@ bool scan_cli_parse_choice_argument(const char *argument, uint32_t **values_out,
     const bool parsed = scan_cli_parse_choice_list(text, values_out, count_out);
     free(text);
     return parsed;
+}
+
+bool scan_cli_parse_options(int first, int argc, char **argv, bool *retry_out, bool *preload_out)
+{
+    bool retry_given = false;
+    bool preload_given = false;
+    for (int index = first; index < argc; ++index) {
+        if (strcmp(argv[index], "retry") == 0 && !retry_given) {
+            retry_given = true;
+        } else if (strcmp(argv[index], "preload") == 0 && !preload_given) {
+            preload_given = true;
+        } else {
+            return false;
+        }
+    }
+    *retry_out = retry_given;
+    *preload_out = preload_given;
+    return true;
 }
 
 void scan_cli_diagnose(const char *format, ...)
