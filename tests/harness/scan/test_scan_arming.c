@@ -65,8 +65,9 @@ static void test_campaign_arms_torn_faults_only_on_matching_operations(void)
                                               scan_case.device, count_operation, &counts));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_case_update(&scan_case));
     scan_case_destroy(&scan_case);
-    TEST_ASSERT_TRUE(counts.programs > 0U);
-    TEST_ASSERT_TRUE(counts.erases > 0U);
+    /* The observer counts 3 program operations and 1 erase in the uninterrupted update. */
+    TEST_ASSERT_EQUAL_UINT64(3U, counts.programs);
+    TEST_ASSERT_EQUAL_UINT64(1U, counts.erases);
 
     struct scan_summary summary = {0};
     FILE *stream = tmpfile();
@@ -98,7 +99,8 @@ static void test_campaign_cuts_each_update_operation_in_both_phases(void)
                           scan_run_campaign(littlefs_scan_target(), &config, stream, &summary));
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
-    TEST_ASSERT_TRUE(summary.flash_operations_per_update > 0U);
+    /* The campaign measures 188 flash operations in the update of this geometry. */
+    TEST_ASSERT_EQUAL_UINT64(188U, summary.flash_operations_per_update);
     TEST_ASSERT_EQUAL_UINT64(2U * summary.flash_operations_per_update, summary.clean_cut_cases);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.skipped_target_count);
 }
