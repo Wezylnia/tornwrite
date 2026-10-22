@@ -122,8 +122,9 @@ static void test_store_refuses_a_key_whose_low_sixteen_bits_are_the_reserved_id(
 
 /* Pins the campaign result for seed 0x20261018. The update makes 5 flash operations, which give 10
  * clean cuts; with 2 torn programs, 1 weak-sector case and 1 nested recovery case, the campaign
- * writes 14 records. Its one violation is the weak-sector case, which is a stress case:
- * the committed state differs from the expected one after an accepted update. */
+ * writes 14 records. Its one violation is the weak-sector case at cut 1606. The case marks every
+ * sector weak, so it is a stress case, and its violation is recorded and never a library bug: the
+ * committed state differs from the expected one after an accepted update. */
 static void test_campaign_finds_only_the_weak_sector_stress_case(void)
 {
     const struct scan_config config = {
@@ -139,6 +140,8 @@ static void test_campaign_finds_only_the_weak_sector_stress_case(void)
     const enum scan_status status =
         scan_run_campaign(zephyr_nvs_scan_target(), &config, output, &summary);
     const size_t weak_sector_records = count_occurrences(output, "\"fault_model\":\"weak_sector\"");
+    const size_t weak_sector_cut_records =
+        count_occurrences(output, "\"cut_operation_index\":1606,\"fault_model\":\"weak_sector\"");
     const size_t committed_state_violations =
         count_occurrences(output, "\"violation_rule\":\"confirmed_write_missing\"");
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
@@ -146,6 +149,7 @@ static void test_campaign_finds_only_the_weak_sector_stress_case(void)
     TEST_ASSERT_EQUAL_UINT64(14U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
     TEST_ASSERT_EQUAL_UINT(1U, weak_sector_records);
+    TEST_ASSERT_EQUAL_UINT(1U, weak_sector_cut_records);
     TEST_ASSERT_EQUAL_UINT(1U, committed_state_violations);
 }
 

@@ -76,6 +76,9 @@ bytes therefore name the same entry. The limits follow from this mapping:
   to different ids.
 - A key whose low sixteen bits are `0xFFFF` is refused with `INVALID_ARGUMENT`, because NVS reserves
   that id. The campaign stops with `IO_ERROR` at its first put for such a seed.
+- The write probe of a case uses the workload key's id plus one. A key whose low sixteen bits are
+  `0xFFFE` therefore has a probe key whose low sixteen bits are `0xFFFF`. NVS refuses that probe key,
+  so the probe fails and the case reports `recovery_not_writable`.
 
 The seeds `0x20261018`, `0x20261019` and `0x20261020` give ids `0x1018`, `0x1019` and `0x1020`.
 Tests: `tests/adapters/zephyr_nvs/test_zephyr_nvs_scan.c`.
