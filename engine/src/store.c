@@ -1,4 +1,5 @@
 #include <stddef.h>
+#include <stdint.h>
 #include <string.h>
 
 #include "codec.h"
@@ -34,11 +35,15 @@ static bool sectors_hold_the_largest_transactions(const struct fkv_flash_port *p
     return snapshot <= port->sector_size_bytes && transaction <= port->sector_size_bytes;
 }
 
+/* Refuses a port whose device size, the sector count times the sector size, does not fit in size_t.
+ * The sector count is checked first, so the division does not divide by zero. */
 static enum fkv_status validate_port(const struct fkv_flash_port *port)
 {
     if (!program_unit_is_supported(port->program_unit_bytes) || !port_is_complete(port) ||
         port->sector_size_bytes % port->program_unit_bytes != 0U || port->sector_count < 2U ||
-        port->sector_count > FKV_MAX_SECTORS || !sectors_hold_the_largest_transactions(port)) {
+        port->sector_count > FKV_MAX_SECTORS ||
+        port->sector_size_bytes > SIZE_MAX / port->sector_count ||
+        !sectors_hold_the_largest_transactions(port)) {
         return FKV_INVALID_ARGUMENT;
     }
     return FKV_OK;

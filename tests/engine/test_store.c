@@ -178,6 +178,21 @@ static void test_geometry_outside_the_engine_limits_is_refused(void)
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_format(&store, &port));
 }
 
+/* The device size, the sector count times the sector size, must fit in size_t. At the largest
+ * sector count the store accepts, the largest sector size that still fits is accepted, and one byte
+ * more is refused. */
+static void test_device_size_must_fit_in_size_t(void)
+{
+    struct fkv_store store;
+    struct fkv_flash_port port;
+    const size_t largest_fitting_sector = SIZE_MAX / FKV_MAX_SECTORS;
+
+    port = dummy_port(largest_fitting_sector + 1U, FKV_MAX_SECTORS, 1U);
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_format(&store, &port));
+    port = dummy_port(largest_fitting_sector, FKV_MAX_SECTORS, 1U);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_format(&store, &port));
+}
+
 static void test_geometry_within_the_engine_limits_opens(void)
 {
     struct fkv_store store;
@@ -480,6 +495,7 @@ int main(void)
     RUN_TEST(test_open_of_a_valid_header_without_records_opens_empty);
     RUN_TEST(test_store_that_was_never_opened_refuses_every_call);
     RUN_TEST(test_geometry_outside_the_engine_limits_is_refused);
+    RUN_TEST(test_device_size_must_fit_in_size_t);
     RUN_TEST(test_geometry_within_the_engine_limits_opens);
     RUN_TEST(test_invalid_arguments_are_refused_before_any_write);
     RUN_TEST(test_first_put_writes_the_snapshot_then_the_transaction);
