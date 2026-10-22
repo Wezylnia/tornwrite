@@ -1,0 +1,62 @@
+#ifndef FLASH_DURABILITY_TESTS_HARNESS_SCAN_STREAM_CHECKS_H
+#define FLASH_DURABILITY_TESTS_HARNESS_SCAN_STREAM_CHECKS_H
+
+#include <stdio.h>
+#include <string.h>
+
+#include <unity.h>
+
+/* Exact checks of the text that a scan writes to a stream. The streams come from tmpfile(). */
+
+/* Asserts that the whole stream holds `expected`, byte for byte. The stream must fit the buffer, so
+ * no record can be missed by truncation. */
+static inline void expect_stream_text(FILE *stream, const char *expected)
+{
+    static char buffer[1U << 16];
+    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_END));
+    const long size = ftell(stream);
+    if (size < 0L || (size_t)size >= sizeof(buffer)) {
+        TEST_FAIL_MESSAGE("the stream does not fit the buffer");
+    }
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
+    const size_t length = fread(buffer, 1U, (size_t)size, stream);
+    TEST_ASSERT_EQUAL_UINT(length, (size_t)size);
+    buffer[length] = '\0';
+    TEST_ASSERT_EQUAL_STRING(expected, buffer);
+}
+
+/* Counts the newline characters of `stream`, which is one line per record. */
+static inline unsigned long stream_count_lines(FILE *stream)
+{
+    unsigned long count = 0UL;
+    int character = 0;
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
+    while ((character = fgetc(stream)) != EOF) {
+        if (character == '\n') {
+            ++count;
+        }
+    }
+    return count;
+}
+
+/* Counts the lines of `stream` that begin with `prefix`. A line that does not fit the line buffer
+ * is a failure, so every line is compared whole. */
+static inline unsigned long stream_count_lines_with_prefix(FILE *stream, const char *prefix)
+{
+    char line[8192];
+    unsigned long count = 0UL;
+    const size_t prefix_length = strlen(prefix);
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
+    while (fgets(line, sizeof(line), stream) != NULL) {
+        if (strchr(line, '\n') == NULL && !feof(stream)) {
+            TEST_FAIL_MESSAGE("a line of the stream does not fit the line buffer");
+        }
+        if (strncmp(line, prefix, prefix_length) == 0) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+#endif

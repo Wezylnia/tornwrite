@@ -2,7 +2,6 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
 #include <littlefs_kv/scan_target.h>
 #include <scan/scan.h>
@@ -10,6 +9,7 @@
 #include <unity.h>
 
 #include "scan_internal.h"
+#include "stream_checks.h"
 
 /* Statuses that no test returns: NO_MEMORY from the adapter's allocation and from the campaign's
  * allocations, which the tests reach through no hook; DEVICE_ERROR from the flash reopen, which the
@@ -194,24 +194,6 @@ static void test_clean_cut_restarts_the_library_cold(void)
     TEST_ASSERT_EQUAL_UINT(2U, mount_calls);
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
-}
-
-/* Asserts that the whole stream holds `expected`, byte for byte. The stream must fit the buffer, so
- * no record can be missed by truncation. */
-static void expect_stream_text(FILE *stream, const char *expected)
-{
-    static char buffer[1U << 16];
-    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
-    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_END));
-    const long size = ftell(stream);
-    if (size < 0L || (size_t)size >= sizeof(buffer)) {
-        TEST_FAIL_MESSAGE("the stream does not fit the buffer");
-    }
-    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
-    const size_t length = fread(buffer, 1U, (size_t)size, stream);
-    TEST_ASSERT_EQUAL_UINT(length, (size_t)size);
-    buffer[length] = '\0';
-    TEST_ASSERT_EQUAL_STRING(expected, buffer);
 }
 
 /* Runs the nested recovery case for seed 0x20261018 with the given first-mount behavior. */

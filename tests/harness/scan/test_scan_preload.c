@@ -2,7 +2,6 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <string.h>
 
 #include <littlefs_kv/scan_target.h>
 #include <scan/scan.h>
@@ -10,6 +9,7 @@
 #include <unity.h>
 
 #include "scan_internal.h"
+#include "stream_checks.h"
 
 /* Statuses that no test returns: NO_MEMORY, which comes only from an allocation that the tests
  * reach through no hook. A preload whose plan is not reached is not tested: no geometry of the
@@ -34,21 +34,11 @@ void tearDown(void)
 {
 }
 
-/* Returns true when the whole stream contains `needle`. The stream must fit the buffer, which the
- * test asserts, so no record can be missed by truncation. */
-static bool stream_contains(FILE *stream, const char *needle)
-{
-    static char buffer[1U << 20];
-    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
-    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_END));
-    const long size = ftell(stream);
-    TEST_ASSERT_TRUE(size >= 0L && (size_t)size < sizeof(buffer));
-    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
-    const size_t length = fread(buffer, 1U, (size_t)size, stream);
-    TEST_ASSERT_EQUAL_UINT(length, (size_t)size);
-    buffer[length] = '\0';
-    return strstr(buffer, needle) != NULL;
-}
+/* The start of every record of a preloaded campaign, and of a preloaded retry campaign, up to the
+ * library name. */
+#define PRELOAD_RECORD_PREFIX "{\"schema_version\":1,\"record_type\":\"scan_preload_result\","
+#define PRELOAD_RETRY_RECORD_PREFIX                                                                \
+    "{\"schema_version\":1,\"record_type\":\"scan_preload_retry_result\","
 
 /* Runs the LittleFS campaign of `config` into a new stream, which the caller closes. */
 static FILE *run_campaign_into_stream(const struct scan_config *config,
@@ -132,8 +122,10 @@ static void test_preload_without_filler_puts_runs_the_same_cases(void)
                              preload_summary.nested_recovery_cases);
     TEST_ASSERT_EQUAL_UINT64(plain_summary.flash_operations_per_update,
                              preload_summary.flash_operations_per_update);
-    TEST_ASSERT_TRUE(stream_contains(preload, "\"record_type\":\"scan_preload_result\""));
-    TEST_ASSERT_FALSE(stream_contains(preload, "\"record_type\":\"scan_result\""));
+    /* Both campaigns write the same 382 records, and every line of the preloaded one is a
+     * scan_preload_result record. */
+    TEST_ASSERT_EQUAL_UINT64(382U, stream_count_lines(preload));
+    TEST_ASSERT_EQUAL_UINT64(382U, stream_count_lines_with_prefix(preload, PRELOAD_RECORD_PREFIX));
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(plain));
     // cppcheck-suppress nullPointerOutOfResources
@@ -150,11 +142,12 @@ static void test_preloaded_retry_campaign_writes_its_own_record_type(void)
     config.preload_before_update = true;
     FILE *stream = run_campaign_into_stream(&config, &summary);
 
-    TEST_ASSERT_TRUE(summary.record_count > 0U);
+    TEST_ASSERT_EQUAL_UINT64(380U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.weak_sector_cases);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.nested_recovery_cases);
-    TEST_ASSERT_TRUE(stream_contains(stream, "\"record_type\":\"scan_preload_retry_result\""));
-    TEST_ASSERT_FALSE(stream_contains(stream, "\"record_type\":\"scan_retry_result\""));
+    TEST_ASSERT_EQUAL_UINT64(380U, stream_count_lines(stream));
+    TEST_ASSERT_EQUAL_UINT64(380U,
+                             stream_count_lines_with_prefix(stream, PRELOAD_RETRY_RECORD_PREFIX));
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
@@ -177,7 +170,13 @@ static void test_clean_cut_after_filler_puts_passes_the_mount_comparison(void)
         scan_clean_target(&campaign, stream, littlefs_config.workload_seed, 1U, 0U, &summary));
     TEST_ASSERT_EQUAL_UINT64(1U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
-    TEST_ASSERT_TRUE(stream_contains(stream, "\"violation_rule\":null"));
+    /* Pinned record of seed 0x20261018: a clean cut at operation 634 with choice 0, which recovers
+     * to a state that matches a complete update, so no violation is recorded. */
+    expect_stream_text(stream,
+                       "{\"schema_version\":1,\"record_type\":\"scan_preload_result\",\"library\":"
+                       "\"littlefs\",\"workload_seed\":539365400,\"cut_operation_index\":634,"
+                       "\"fault_model\":\"clean_cut\",\"choice_sequence\":[0],\"violation_rule\":"
+                       "null,\"details\":\"recovered state matches a complete update state\"}\n");
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
