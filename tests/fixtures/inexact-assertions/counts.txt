@@ -1,0 +1,3 @@
+12 counted.c.txt
+0 uncounted.c.txt
+1 multiline.c.txt

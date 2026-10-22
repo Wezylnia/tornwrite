@@ -1,0 +1,6 @@
+TEST_ASSERT_TRUE(
+    first_value < second_value
+        || third_value == 0U);
+TEST_ASSERT_TRUE(
+    observed_value(
+        record) == 0);

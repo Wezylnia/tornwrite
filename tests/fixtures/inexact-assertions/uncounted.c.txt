@@ -1,0 +1,12 @@
+TEST_ASSERT_EQUAL_UINT64(3U, count);
+TEST_ASSERT_TRUE(valid);
+TEST_ASSERT_TRUE(record->valid);
+TEST_ASSERT_FALSE(done);
+TEST_ASSERT_TRUE_MESSAGE(valid, "message");
+TEST_ASSERT_NOT_NULL(pointer);
+TEST_ASSERT_EQUAL_STRING("a > b", text);
+TEST_ASSERT_TRUE(strcmp(text, "(") == 0);
+ASSERT_CLASS_REACHED(accepted_count);
+ASSERT_INVARIANT(holds_before(x) || holds_after(x), "seed 1 case 2");
+/* TEST_ASSERT_GREATER_THAN_UINT64(0U, count); */
+// TEST_ASSERT_TRUE(a || b);
