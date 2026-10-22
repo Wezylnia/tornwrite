@@ -60,6 +60,7 @@ static void test_case_without_violation_is_written_as_one_line_in_field_order(vo
         "\"state_count\":2,\"violating_run_count\":0,\"first_violation_run\":0,\"complete\":true,"
         "\"violation_rule\":null,\"details\":\"no explored run violated an oracle rule\","
         "\"choice_sequence\":[]}\n");
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -98,6 +99,7 @@ static void test_violating_case_carries_its_rule_details_and_choices(void)
         "\"violation_rule\":\"cut_partial_value\","
         "\"details\":\"recovered state is neither complete update state\","
         "\"choice_sequence\":[0,2]}\n");
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 

@@ -144,6 +144,7 @@ static void test_campaign_finds_only_the_weak_sector_stress_case(void)
         count_occurrences(output, "\"cut_operation_index\":1606,\"fault_model\":\"weak_sector\"");
     const size_t committed_state_violations =
         count_occurrences(output, "\"violation_rule\":\"confirmed_write_missing\"");
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
     TEST_ASSERT_EQUAL_UINT64(14U, summary.record_count);

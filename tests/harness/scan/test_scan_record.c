@@ -64,6 +64,7 @@ static void test_record_escapes_strings_and_writes_choices_in_order(void)
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_record_write(stream, &record));
     expect_stream_text(stream, expected);
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -79,6 +80,7 @@ static void test_success_record_uses_null_violation_and_empty_choices(void)
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_record_write(stream, &record));
     expect_stream_text(stream, expected);
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -96,6 +98,7 @@ static void test_every_short_control_character_and_other_controls_are_escaped(vo
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_record_write(stream, &record));
     expect_stream_text(stream, expected);
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -118,6 +121,7 @@ static void test_valid_utf8_sequences_of_every_length_are_preserved(void)
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_record_write(stream, &record));
     expect_stream_text(stream, expected);
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -206,6 +210,7 @@ static void test_every_fault_model_has_its_stable_name(void)
         TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_record_write(stream, &record));
     }
     expect_stream_text(stream, expected);
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -216,6 +221,7 @@ static void test_write_to_read_only_stream_reports_io_error(void)
     TEST_ASSERT_NOT_NULL(stream);
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_IO_ERROR, scan_record_write(stream, &record));
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 

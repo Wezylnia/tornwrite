@@ -188,7 +188,9 @@ static void test_choice_argument_reads_a_file_named_after_the_at_sign(void)
     FILE *file = fopen(path, "wb");
 
     TEST_ASSERT_NOT_NULL(file);
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_UINT(7U, fwrite("3,1,4\r\n", 1U, 7U, file));
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(file));
     argument[0] = '@';
     memcpy(&argument[1], path, sizeof(path));

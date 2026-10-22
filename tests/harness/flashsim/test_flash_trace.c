@@ -38,6 +38,7 @@ static void test_flash_operation_record_has_exact_jsonl_encoding(void)
                           fsim_trace_write_flash_operation(stream, 7U, FSIM_TRACE_OPERATION_PROGRAM,
                                                            4U, 3U, FSIM_STATUS_OK));
     expect_stream_text(stream, expected);
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -60,6 +61,7 @@ static void test_read_and_erase_records_keep_their_operation_names_and_results(v
                           fsim_trace_write_flash_operation(stream, 2U, FSIM_TRACE_OPERATION_ERASE,
                                                            4U, 4U, FSIM_STATUS_OUT_OF_RANGE));
     expect_stream_text(stream, expected);
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -94,6 +96,7 @@ static void test_write_to_read_only_stream_reports_io_error(void)
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_IO_ERROR,
                           fsim_trace_write_flash_operation(stream, 1U, FSIM_TRACE_OPERATION_READ,
                                                            0U, 1U, FSIM_STATUS_OK));
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 

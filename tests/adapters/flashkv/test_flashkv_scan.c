@@ -55,6 +55,7 @@ static void test_campaign_completes_without_violations(void)
     TEST_ASSERT_NOT_NULL(output);
     const enum scan_status status =
         scan_run_campaign(flashkv_scan_target(), &config, output, &summary);
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);

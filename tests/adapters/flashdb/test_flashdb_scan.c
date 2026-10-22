@@ -80,6 +80,7 @@ static void test_campaign_reports_the_recovery_loss_and_the_weak_sector_loss(voi
     const bool weak_sector_loss =
         stream_contains(output, "\"violation_rule\":\"confirmed_write_missing\",\"details\":"
                                 "\"committed update differs from the expected state\"");
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
     TEST_ASSERT_EQUAL_UINT64(2U, summary.violation_count);

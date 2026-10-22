@@ -88,6 +88,7 @@ static void test_campaign_finds_only_a_failed_write_probe(void)
         count_occurrences(output, "\"violation_rule\":\"oracle_execution_failed\"");
     const size_t not_writable =
         count_occurrences(output, "\"violation_rule\":\"recovery_not_writable\"");
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
     TEST_ASSERT_EQUAL_UINT64(154U, summary.record_count);

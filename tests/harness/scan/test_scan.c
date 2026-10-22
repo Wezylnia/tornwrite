@@ -272,7 +272,9 @@ static void test_campaign_writes_deterministic_jsonl(void)
     const bool first_summary_valid = campaign_counts_are_valid(&first_summary, first_output);
     const bool records_valid = campaign_records_cover_fault_models(first_output);
     const bool outputs_equal = streams_equal(first_output, second_output);
+    // cppcheck-suppress nullPointerOutOfResources
     const int second_close_status = fclose(second_output);
+    // cppcheck-suppress nullPointerOutOfResources
     const int first_close_status = fclose(first_output);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, first_status);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, second_status);
@@ -397,6 +399,7 @@ static void assert_single_violation_with(unsigned fail_put_number, unsigned fail
     reset_wrapped_faults(fail_put_number, fail_mount_number, empty_mount_number);
     const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
     const bool contains_needle = stream_contains(output, needle);
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);

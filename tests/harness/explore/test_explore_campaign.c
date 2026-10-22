@@ -67,6 +67,7 @@ static void test_campaign_writes_one_record_per_program_target(void)
     TEST_ASSERT_EQUAL_UINT(program_count, count_occurrences(stream, "\n"));
     TEST_ASSERT_TRUE(summary.run_count >= program_count);
     TEST_ASSERT_TRUE(summary.pruned_run_count <= summary.run_count);
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
     free(indices);
 }
@@ -87,6 +88,7 @@ static void test_campaign_rejects_null_arguments(void)
                           explore_run_campaign(target, &campaign_config, NULL, stream, &summary));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
                           explore_run_campaign(target, &campaign_config, &limits, stream, NULL));
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 

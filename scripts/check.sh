@@ -5,7 +5,7 @@
 #   build     every test preset configures, builds without warnings and passes all tests
 #   tidy      clang-tidy reports nothing for production and test sources
 #   cppcheck  cppcheck reports nothing for production and test sources; the test run reads the Unity
-#             library and the suppressions in tests/
+#             library, and the test sources carry inline suppressions for the findings that remain
 #   misra     cppcheck's MISRA C:2012 addon reports nothing for the engine beyond its recorded
 #             deviations
 #   coverage  each listed module keeps its minimum line coverage, and the engine its minimum branch
@@ -89,10 +89,11 @@ step_cppcheck() {
     done < <(test_sources)
     run_cppcheck "${production_filters[@]}"
     echo "cppcheck: ${#production_filters[@]} production sources checked"
-    # The test run reads the Unity library, which states that a failed assertion does not return, and
-    # the suppressions that tests/cppcheck-suppressions.txt names with their reason.
-    run_cppcheck --library=tests/unity.cfg --suppressions-list=tests/cppcheck-suppressions.txt \
-        "${test_filters[@]}"
+    # The test run reads the Unity library, which states that a failed assertion does not return.
+    # The line after a failed TEST_ASSERT_NOT_NULL is still reported, because the assertion expands to
+    # do/while(0), which cppcheck does not treat as not returning. Those lines carry an inline
+    # suppression with that reason.
+    run_cppcheck --library=tests/unity.cfg "${test_filters[@]}"
     echo "cppcheck: ${#test_filters[@]} test sources checked"
 }
 

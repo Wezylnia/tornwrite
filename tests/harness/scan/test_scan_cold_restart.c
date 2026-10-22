@@ -188,6 +188,7 @@ static void test_clean_cut_restarts_the_library_cold(void)
     TEST_ASSERT_EQUAL_UINT(3U, create_calls);
     TEST_ASSERT_EQUAL_UINT(3U, destroy_calls);
     TEST_ASSERT_EQUAL_UINT(2U, mount_calls);
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 

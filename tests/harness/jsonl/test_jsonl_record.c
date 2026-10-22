@@ -48,6 +48,7 @@ static void test_object_with_each_scalar_kind_and_array_has_exact_encoding(void)
 
     expect_stream_text(stream, "{\"name\":\"x\",\"count\":3,\"delta\":-2,\"missing\":null,"
                                "\"values\":[1,2]}\n");
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
     jsonl_record_destroy(record);
 }
@@ -66,6 +67,7 @@ static void test_string_escapes_quotes_backslashes_and_control_bytes(void)
     TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_write_line(record, stream));
 
     expect_stream_text(stream, "{\"text\":\"a\\\"b\\\\c\\n\\t\\r\\b\\f\\u0001\"}\n");
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
     jsonl_record_destroy(record);
 }
@@ -84,6 +86,7 @@ static void test_valid_multibyte_utf8_is_written_verbatim(void)
     TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_write_line(record, stream));
 
     expect_stream_text(stream, "{\"a\":\"\xC3\xA9\",\"b\":\"\xE2\x82\xAC\"}\n");
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
     jsonl_record_destroy(record);
 }
@@ -99,6 +102,7 @@ static void test_invalid_utf8_string_is_rejected_and_nothing_is_written(void)
     TEST_ASSERT_EQUAL_INT(JSONL_STATUS_INVALID_ARGUMENT, jsonl_put_string(record, "bad", "\xC3"));
     TEST_ASSERT_EQUAL_INT(JSONL_STATUS_INVALID_ARGUMENT,
                           jsonl_put_string(record, "surrogate", "\xED\xA0\x80"));
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
     TEST_ASSERT_EQUAL_INT(JSONL_STATUS_INVALID_ARGUMENT, jsonl_write_line(record, stream));
     TEST_ASSERT_EQUAL_INT(0, fflush(stream));
@@ -146,6 +150,7 @@ static void test_unbalanced_containers_and_second_top_level_value_are_rejected(v
     TEST_ASSERT_EQUAL_INT(JSONL_STATUS_INVALID_ARGUMENT, jsonl_begin_array(record));
     TEST_ASSERT_EQUAL_INT(JSONL_STATUS_INVALID_ARGUMENT, jsonl_add_uint(record, 9U));
 
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
     jsonl_record_destroy(record);
 }
@@ -180,6 +185,7 @@ static void test_unsigned_and_signed_extremes_are_printed_in_full(void)
     TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_write_line(record, stream));
 
     expect_stream_text(stream, "{\"max\":18446744073709551615,\"min\":-9223372036854775808}\n");
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
     jsonl_record_destroy(record);
 }
@@ -211,6 +217,7 @@ static void test_record_can_be_written_twice_with_identical_lines(void)
     TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_write_line(record, stream));
 
     expect_stream_text(stream, "{\"n\":5}\n{\"n\":5}\n");
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
     jsonl_record_destroy(record);
 }
@@ -248,6 +255,7 @@ static void test_rejected_string_member_leaves_the_record_unchanged(void)
     TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_write_line(record, stream));
 
     expect_stream_text(stream, "{\"n\":1}\n");
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
     jsonl_record_destroy(record);
 }
@@ -266,6 +274,7 @@ static void test_boolean_members_are_written_as_json_literals(void)
     TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_write_line(record, stream));
 
     expect_stream_text(stream, "{\"on\":true,\"off\":false}\n");
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
     jsonl_record_destroy(record);
 }

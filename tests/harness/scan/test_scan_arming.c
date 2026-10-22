@@ -69,6 +69,7 @@ static void test_campaign_arms_torn_faults_only_on_matching_operations(void)
     TEST_ASSERT_NOT_NULL(stream);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_run_campaign(littlefs_scan_target(), &config, stream, &summary));
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
     TEST_ASSERT_EQUAL_UINT64(0U, summary.skipped_target_count);
     TEST_ASSERT_EQUAL_UINT64(counts.programs, summary.torn_program_cases);

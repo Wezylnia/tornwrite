@@ -38,14 +38,21 @@ static char *campaign_output(const struct scan_config *config)
     TEST_ASSERT_NOT_NULL(stream);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_run_campaign(littlefs_scan_target(), config, stream, &summary));
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_END));
+    // cppcheck-suppress nullPointerOutOfResources
     const long size = ftell(stream);
     TEST_ASSERT_TRUE(size > 0L);
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
     char *text = malloc((size_t)size + 1U);
     TEST_ASSERT_NOT_NULL(text);
+    // cppcheck-suppress nullPointerOutOfMemory
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_UINT((size_t)size, fread(text, 1U, (size_t)size, stream));
+    // cppcheck-suppress nullPointerOutOfMemory
     text[size] = '\0';
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
     return text;
 }
