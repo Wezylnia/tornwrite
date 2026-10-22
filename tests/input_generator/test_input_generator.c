@@ -1,8 +1,10 @@
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include <unity.h>
 
+#include "inexact_assertions.h"
 #include "input_generator.h"
 
 void setUp(void)
@@ -95,7 +97,11 @@ static void expect_draws_under_each_bound_for_seed(uint64_t seed)
     struct input_generator generator = {seed};
     for (uint64_t bound = 1U; bound <= 64U; ++bound) {
         for (size_t draw = 0U; draw < 64U; ++draw) {
-            TEST_ASSERT_TRUE(input_generator_below(&generator, bound) < bound);
+            char message[96];
+            /* The message holds a seed, a bound and a draw, which fit its 96 bytes. */
+            (void)snprintf(message, sizeof(message), "seed %llu, bound %llu, draw %zu",
+                           (unsigned long long)seed, (unsigned long long)bound, draw);
+            ASSERT_INVARIANT(input_generator_below(&generator, bound) < bound, message);
         }
     }
 }

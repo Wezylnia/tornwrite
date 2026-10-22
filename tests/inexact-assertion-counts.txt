@@ -14,7 +14,6 @@
 3 tests/adapters/zephyr_nvs/test_zephyr_nvs_scan.c
 2 tests/harness/jsonl/test_jsonl_record.c
 1 tests/tools/scan_cli/test_arguments.c
-1 tests/input_generator/test_input_generator.c
 1 tests/harness/flashsim/test_nor_generated.c
 1 tests/harness/explore/test_explore_sequence.c
 1 tests/harness/explore/test_explore_record.c
