@@ -18,21 +18,25 @@ static void explore_add_case(struct explore_summary *summary,
     summary->violating_run_count += result->violating_run_count;
 }
 
-/* Explores one program operation and writes its record. */
+/* Explores one program operation under the preload plan `plan` and writes its record. */
 static enum scan_status explore_write_case(const struct scan_target *target,
                                            const struct scan_config *config,
+                                           const struct scan_preload_plan *plan,
                                            uint64_t cut_operation_index,
                                            const struct explore_limits *limits, FILE *stream,
                                            struct explore_summary *summary)
 {
     struct explore_case_result result = {0};
-    enum scan_status status = explore_case(target, config, cut_operation_index, limits, &result);
+    enum scan_status status =
+        explore_case_planned(target, config, plan, cut_operation_index, limits, &result);
     if (status == SCAN_STATUS_OK) {
         const struct explore_record record = {
             .library = target->name,
             .workload_seed = config->workload_seed,
             .cut_operation_index = cut_operation_index,
             .limits = *limits,
+            .retry_interrupted_update = config->retry_interrupted_update,
+            .preload_before_update = config->preload_before_update,
             .result = &result,
         };
         status = explore_record_write(stream, &record);
@@ -54,11 +58,21 @@ enum scan_status explore_run_campaign(const struct scan_target *target,
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
     *summary_out = (struct explore_summary){0};
+    struct scan_preload_plan plan = {false, 0U};
+    enum scan_status status = scan_plan_preload(target, config, &plan);
+    if (status != SCAN_STATUS_OK) {
+        return status;
+    }
+    if (!plan.reached) {
+        summary_out->preload_not_reached = true;
+        return SCAN_STATUS_OK;
+    }
     uint64_t *indices = NULL;
     size_t count = 0U;
-    enum scan_status status = scan_list_program_targets(target, config, &indices, &count);
+    status = scan_list_program_targets_planned(target, config, &plan, &indices, &count);
     for (size_t index = 0U; status == SCAN_STATUS_OK && index < count; ++index) {
-        status = explore_write_case(target, config, indices[index], limits, stream, summary_out);
+        status =
+            explore_write_case(target, config, &plan, indices[index], limits, stream, summary_out);
     }
     free(indices);
     return status;

@@ -18,6 +18,7 @@ struct explore_walk {
     const struct choice_driver *driver;
     bool prune_states;
     bool pruned;
+    const struct scan_preload_plan *plan;
     uint32_t *passed_choices;
     size_t passed_count;
     enum scan_status status;
@@ -188,8 +189,9 @@ explore_run_sequence(const struct scan_target *target, const struct scan_config 
     walk->driver = driver;
     walk->pruned = false;
     struct scan_deferred_result run = {0};
-    enum scan_status status = scan_run_deferred_case(
-        target, config, cut_operation_index, limits->max_value_changes, driver, &checkpoint, &run);
+    enum scan_status status =
+        scan_run_deferred_case_planned(target, config, walk->plan, cut_operation_index,
+                                       limits->max_value_changes, driver, &checkpoint, &run);
     if (status == SCAN_STATUS_OK && walk->status != SCAN_STATUS_OK) {
         status = walk->status;
     }
@@ -221,14 +223,34 @@ enum scan_status explore_case(const struct scan_target *target, const struct sca
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
     *result_out = (struct explore_case_result){0};
-    if (target == NULL || config == NULL || limits == NULL || limits->max_runs_per_case == 0U) {
+    struct scan_preload_plan plan = {false, 0U};
+    const enum scan_status plan_status = scan_plan_preload(target, config, &plan);
+    if (plan_status != SCAN_STATUS_OK) {
+        return plan_status;
+    }
+    return explore_case_planned(target, config, &plan, cut_operation_index, limits, result_out);
+}
+
+enum scan_status
+explore_case_planned(const struct scan_target *target, const struct scan_config *config,
+                     const struct scan_preload_plan *plan, uint64_t cut_operation_index,
+                     const struct explore_limits *limits, struct explore_case_result *result_out)
+{
+    if (result_out == NULL) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    *result_out = (struct explore_case_result){0};
+    if (target == NULL || config == NULL || plan == NULL || limits == NULL ||
+        limits->max_runs_per_case == 0U || !plan->reached) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
 
     struct explore_state_set *states = NULL;
     enum scan_status status = explore_state_set_create(&states);
-    struct explore_walk walk = {
-        .states = states, .prune_states = limits->prune_states, .status = SCAN_STATUS_OK};
+    struct explore_walk walk = {.states = states,
+                                .prune_states = limits->prune_states,
+                                .plan = plan,
+                                .status = SCAN_STATUS_OK};
     uint32_t *prefix = NULL;
     size_t prefix_count = 0U;
     while (status == SCAN_STATUS_OK) {
