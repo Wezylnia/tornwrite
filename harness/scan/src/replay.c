@@ -133,11 +133,25 @@ scan_replay_case(const struct scan_target *target, const struct scan_config *con
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
     *result_out = (struct scan_replay_result){0};
+    struct scan_preload_plan plan = {false, 0U};
+    const enum scan_status plan_status = scan_plan_preload(target, config, &plan);
+    if (plan_status != SCAN_STATUS_OK) {
+        return plan_status;
+    }
+    if (!plan.reached) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
     struct choice_driver *driver = NULL;
     if (choice_create_replay(choices, choice_count, &driver) != CHOICE_STATUS_OK) {
         return SCAN_STATUS_NO_MEMORY;
     }
-    const struct scan_campaign campaign = {.target = target, .geometry = config->flash_geometry};
+    const struct scan_campaign campaign = {
+        .target = target,
+        .geometry = config->flash_geometry,
+        .retry_interrupted_update = config->retry_interrupted_update,
+        .filler_put_count = plan.filler_put_count,
+        .preload_before_update = config->preload_before_update,
+    };
     const enum scan_status status =
         fault_model == SCAN_FAULT_WEAK_SECTOR
             ? scan_replay_weak_sector(&campaign, config->workload_seed, cut_operation_index, driver,
@@ -147,4 +161,84 @@ scan_replay_case(const struct scan_target *target, const struct scan_config *con
     result_out->choices_exhausted = choice_replay_exhausted(driver);
     choice_driver_destroy(driver);
     return status;
+}
+
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_torn_program_offset(const struct scan_campaign *campaign, uint64_t seed,
+                         uint64_t cut_operation_index, uint64_t *offset_out)
+{
+    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U};
+    enum scan_status status = scan_measure_update(campaign, seed, &trace);
+    if (status == SCAN_STATUS_OK) {
+        const struct scan_update_operation *operation =
+            scan_trace_operation(&trace, cut_operation_index);
+        if (operation != NULL && operation->kind == FSIM_TRACE_OPERATION_PROGRAM) {
+            *offset_out = cut_operation_index - trace.base_operation_count;
+        } else {
+            status = SCAN_STATUS_INVALID_ARGUMENT;
+        }
+    }
+    free(trace.operations);
+    return status;
+}
+
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_run_torn_program_at(const struct scan_campaign *campaign, uint64_t seed,
+                         uint64_t cut_operation_index, struct choice_driver *choices,
+                         struct scan_replay_result *result_out)
+{
+    struct scan_case scan_case = {0};
+    enum scan_status status = scan_case_create(campaign, seed, choices, &scan_case);
+    if (status == SCAN_STATUS_OK &&
+        fsim_device_arm_torn_program(scan_case.device, cut_operation_index, choices) !=
+            FSIM_STATUS_OK) {
+        status = SCAN_STATUS_DEVICE_ERROR;
+    }
+    if (status == SCAN_STATUS_OK) {
+        struct scan_fault_outcome outcome = {false, NULL, NULL};
+        status = scan_evaluate_fault(&scan_case, choices, cut_operation_index, &outcome);
+        if (status == SCAN_STATUS_OK) {
+            result_out->cut_triggered = outcome.triggered;
+            result_out->violation_rule = outcome.rule;
+            result_out->details = outcome.details;
+        }
+    }
+    scan_case_destroy(&scan_case);
+    result_out->choices_exhausted = choice_replay_exhausted(choices);
+    return status;
+}
+
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_run_torn_program_case(const struct scan_target *target, const struct scan_config *config,
+                           uint64_t cut_operation_index, struct choice_driver *choices,
+                           struct scan_replay_result *result_out)
+{
+    if (target == NULL || config == NULL || choices == NULL || result_out == NULL ||
+        cut_operation_index == 0U || !target->supports_geometry(&config->flash_geometry)) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    *result_out = (struct scan_replay_result){0};
+    struct scan_preload_plan plan = {false, 0U};
+    enum scan_status status = scan_plan_preload(target, config, &plan);
+    if (status != SCAN_STATUS_OK) {
+        return status;
+    }
+    if (!plan.reached) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    const struct scan_campaign campaign = {
+        .target = target,
+        .geometry = config->flash_geometry,
+        .retry_interrupted_update = config->retry_interrupted_update,
+        .filler_put_count = plan.filler_put_count,
+        .preload_before_update = config->preload_before_update,
+    };
+    uint64_t offset = 0U;
+    status =
+        scan_torn_program_offset(&campaign, config->workload_seed, cut_operation_index, &offset);
+    if (status != SCAN_STATUS_OK) {
+        return status;
+    }
+    return scan_run_torn_program_at(&campaign, config->workload_seed, cut_operation_index, choices,
+                                    result_out);
 }

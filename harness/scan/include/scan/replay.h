@@ -8,6 +8,7 @@
 #include <scan/record.h>
 #include <scan/scan.h>
 
+struct choice_driver;
 struct scan_target;
 
 /* The outcome of one replayed case. `violation_rule` is NULL when the recovered state passed. Both
@@ -29,12 +30,24 @@ struct scan_replay_result {
  * start at that operation. Returns INVALID_ARGUMENT for null arguments, a geometry the target does
  * not support, a zero index, a fault model the campaign does not record, a torn erase at an
  * operation that is not an erase of the update, a weak-sector update that starts elsewhere, or a
- * cut index the flash has already passed; NO_MEMORY; DEVICE_ERROR; or the status of an update that
+ * cut index the flash has already passed, or a preload whose plan is not reached; NO_MEMORY;
+ * DEVICE_ERROR; or the status of an update that
  * no power cut interrupted. */
 SCAN_WARN_UNUSED_RESULT enum scan_status
 scan_replay_case(const struct scan_target *target, const struct scan_config *config,
                  enum scan_fault_model fault_model, uint64_t cut_operation_index,
                  const uint32_t *choices, size_t choice_count,
                  struct scan_replay_result *result_out);
+
+/* Runs the torn-program case at the program operation `cut_operation_index` of the update, with the
+ * choices of `choices`, which the caller creates. The case consumes them as the eager campaign's
+ * torn-program case does, so a driver seeded as that campaign seeds it reproduces its outcome.
+ * Returns INVALID_ARGUMENT for null arguments, a geometry the target does not support, a zero
+ * index, an index that is not a program operation of the update, and a preload whose plan is not
+ * reached; NO_MEMORY or DEVICE_ERROR when the run fails. */
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_run_torn_program_case(const struct scan_target *target, const struct scan_config *config,
+                           uint64_t cut_operation_index, struct choice_driver *choices,
+                           struct scan_replay_result *result_out);
 
 #endif
