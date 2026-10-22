@@ -1,4 +1,3 @@
 6 tests/engine/test_failing_port.c
 1 tests/tools/scan_cli/test_arguments.c
-1 tests/adapters/spiffs/test_spiffs_scan.c
 1 tests/adapters/flashdb/test_flashdb_scan.c

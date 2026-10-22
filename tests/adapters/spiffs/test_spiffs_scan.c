@@ -17,7 +17,9 @@ static size_t count_occurrences(FILE *stream, const char *needle)
     TEST_ASSERT_EQUAL_INT(0, fflush(stream));
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_END));
     const long size = ftell(stream);
-    TEST_ASSERT_TRUE(size >= 0L && (size_t)size < sizeof(buffer));
+    if (size < 0L || (size_t)size >= sizeof(buffer)) {
+        TEST_FAIL_MESSAGE("the stream does not fit the buffer");
+    }
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
     const size_t length = fread(buffer, 1U, (size_t)size, stream);
     TEST_ASSERT_EQUAL_UINT(length, (size_t)size);
