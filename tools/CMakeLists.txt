@@ -22,5 +22,5 @@ target_link_libraries(replay_exploration PRIVATE scan_cli explore)
 flash_durability_enable_warnings(replay_exploration)
 
 add_executable(sample_cuts sample_cuts.c)
-target_link_libraries(sample_cuts PRIVATE scan_cli)
+target_link_libraries(sample_cuts PRIVATE scan_cli explore)
 flash_durability_enable_warnings(sample_cuts)

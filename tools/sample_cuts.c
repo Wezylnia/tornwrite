@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <ctype.h>
+#include <explore/record.h>
 #include <scan/sample.h>
 #include <scan/scan.h>
 #include <scan/target.h>
@@ -29,33 +29,20 @@ static bool parse_model(const char *text, enum scan_sample_model *model_out)
     return false;
 }
 
-/* Stores in `*value_out` the unsigned integer that follows `key` in `line`, where `key` is a JSON
- * field name with its colon. Returns false when the key is absent or not followed by digits. */
-static bool find_uint_field(const char *line, const char *key, uint64_t *value_out)
-{
-    const char *found = strstr(line, key);
-    if (found == NULL) {
-        return false;
-    }
-    const char *digits = found + strlen(key);
-    if (!isdigit((unsigned char)*digits)) {
-        return false;
-    }
-    *value_out = strtoull(digits, NULL, 10);
-    return true;
-}
-
-/* Samples the cut and run count of one exploration line, and writes its sample_result record. */
+/* Samples the cut and run count of one explore_result line of the exploration that the arguments
+ * name, and writes its sample_result record. */
 static enum scan_status sample_line(const struct scan_target *target,
                                     const struct scan_config *config, enum scan_sample_model model,
                                     uint32_t max_value_changes, const char *line, FILE *output)
 {
-    uint64_t cut_operation_index = 0U;
-    uint64_t run_count = 0U;
-    if (!find_uint_field(line, "\"cut_operation_index\":", &cut_operation_index) ||
-        !find_uint_field(line, "\"run_count\":", &run_count)) {
+    struct explore_result_line fields = {0U, 0U};
+    if (explore_read_result_line(line, target->name, config->workload_seed,
+                                 config->retry_interrupted_update, config->preload_before_update,
+                                 &fields) != SCAN_STATUS_OK) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
+    const uint64_t cut_operation_index = fields.cut_operation_index;
+    const uint64_t run_count = fields.run_count;
     struct scan_sample_result result = {0};
     enum scan_status status = scan_sample_cut(target, config, cut_operation_index, model,
                                               max_value_changes, run_count, &result);
@@ -75,7 +62,7 @@ static enum scan_status sample_line(const struct scan_target *target,
 }
 
 /* Samples every line of `exploration` and writes one sample_result record per line to `output`.
- * A line that does not fit the buffer, or that lacks a cut or a run count, is refused. */
+ * A line that does not fit the buffer, or that the reader refuses, is refused. */
 static enum scan_status sample_exploration(const struct scan_target *target,
                                            const struct scan_config *config,
                                            enum scan_sample_model model, uint32_t max_value_changes,
