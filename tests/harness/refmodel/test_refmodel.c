@@ -9,6 +9,7 @@
 #include <refmodel/refmodel.h>
 #include <unity.h>
 
+#include "inexact_assertions.h"
 #include "input_generator.h"
 
 void setUp(void)
@@ -471,11 +472,11 @@ static void expect_known_key_count(const struct ref_model *model,
 /* Asserts that a generated sequence reached each kind of operation and each empty value. */
 static void expect_every_operation_class(const struct ref_counts *counts)
 {
-    TEST_ASSERT_TRUE(counts->found_gets > 0U);
-    TEST_ASSERT_TRUE(counts->missing_gets > 0U);
-    TEST_ASSERT_TRUE(counts->deletes > 0U);
-    TEST_ASSERT_TRUE(counts->missing_deletes > 0U);
-    TEST_ASSERT_TRUE(counts->empty_puts > 0U);
+    ASSERT_CLASS_REACHED(counts->found_gets);
+    ASSERT_CLASS_REACHED(counts->missing_gets);
+    ASSERT_CLASS_REACHED(counts->deletes);
+    ASSERT_CLASS_REACHED(counts->missing_deletes);
+    ASSERT_CLASS_REACHED(counts->empty_puts);
 }
 
 static void expect_ref_model_matches_linear_map_for_seed(uint64_t seed)
