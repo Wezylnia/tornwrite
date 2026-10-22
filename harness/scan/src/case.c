@@ -37,6 +37,7 @@ static enum scan_status scan_case_mount_empty(const struct scan_campaign *campai
 {
     scan_case->target = campaign->target;
     scan_case->geometry = campaign->geometry;
+    scan_case->retry_interrupted_update = campaign->retry_interrupted_update;
     const enum fsim_status fsim_status =
         fsim_device_create(&campaign->geometry, &fsim_profile_generic_nor, &scan_case->device);
     if (fsim_status != FSIM_STATUS_OK) {
@@ -55,6 +56,39 @@ static enum scan_status scan_case_mount_empty(const struct scan_campaign *campai
         return SCAN_STATUS_DEVICE_ERROR;
     }
     if (campaign->target->format_and_mount(scan_case->adapter) != SCAN_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    return SCAN_STATUS_OK;
+}
+
+/* Puts the filler key of a preload with the generations 1 to `campaign->filler_put_count`, and
+ * adds its last value to the models of `scan_case`. The update leaves the filler key unchanged,
+ * so before and after the update it holds that value. Does nothing when the count is zero. */
+static enum scan_status scan_put_filler_key(const struct scan_campaign *campaign, uint32_t key_id,
+                                            struct scan_case *scan_case)
+{
+    if (campaign->filler_put_count == 0U) {
+        return SCAN_STATUS_OK;
+    }
+    uint8_t filler_key[WL_KEY_BYTES];
+    uint8_t filler_value[WL_VALUE_BYTES];
+    if (wl_encode_key(key_id + 2U, filler_key) != WL_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    const struct kv_store store = scan_case_store(scan_case);
+    for (uint32_t generation = 1U; generation <= campaign->filler_put_count; ++generation) {
+        if (wl_encode_value(key_id + 2U, generation, filler_value) != WL_STATUS_OK) {
+            return SCAN_STATUS_DEVICE_ERROR;
+        }
+        if (store.put(store.context, filler_key, sizeof(filler_key), filler_value,
+                      sizeof(filler_value)) != KV_STATUS_OK) {
+            return SCAN_STATUS_IO_ERROR;
+        }
+    }
+    if (ref_model_put(scan_case->before, filler_key, sizeof(filler_key), filler_value,
+                      sizeof(filler_value)) != REF_STATUS_OK ||
+        ref_model_put(scan_case->after, filler_key, sizeof(filler_key), filler_value,
+                      sizeof(filler_value)) != REF_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
     return SCAN_STATUS_OK;
@@ -96,6 +130,10 @@ enum scan_status scan_case_create(const struct scan_campaign *campaign, uint64_t
     if (store.put(store.context, scan_case->key, sizeof(scan_case->key), scan_case->old_value,
                   sizeof(scan_case->old_value)) != KV_STATUS_OK) {
         return SCAN_STATUS_IO_ERROR;
+    }
+    const enum scan_status filler_status = scan_put_filler_key(campaign, key_id, scan_case);
+    if (filler_status != SCAN_STATUS_OK) {
+        return filler_status;
     }
     struct fsim_stats stats = {0U, 0U};
     if (fsim_device_get_stats(scan_case->device, &stats) != FSIM_STATUS_OK) {
