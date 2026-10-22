@@ -44,4 +44,4 @@ jobs:
         with:
           submodules: recursive
       - name: Check
-        run: bash scripts/check.sh format tidy cppcheck misra coverage
+        run: bash scripts/check.sh format tidy cppcheck misra assertions coverage
