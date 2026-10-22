@@ -13,6 +13,11 @@ flash_durability_add_test(flashsim.torn_ops
     SOURCE harness/flashsim/test_torn_ops.c LIBRARIES flashsim)
 flash_durability_add_test(flashsim.image
     SOURCE harness/flashsim/test_flash_image.c LIBRARIES flashsim)
+flash_durability_add_test(flashsim.access_limits
+    SOURCE harness/flashsim/test_access_limits.c LIBRARIES flashsim)
+flash_durability_add_test(flashsim.nor_generated
+    SOURCE harness/flashsim/test_nor_generated.c LIBRARIES flashsim)
+target_include_directories(test_nor_generated PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(flashsim.trace
     SOURCE harness/flashsim/test_flash_trace.c LIBRARIES flashsim)
 flash_durability_add_test(flashsim.first_read_resolution
