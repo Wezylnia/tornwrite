@@ -1,3 +1,8 @@
+/* Statuses that no test returns: NO_MEMORY, from the host allocation of the adapter in
+ * zephyr_nvs_kv_create. LIBRARY_ERROR from zephyr_nvs_kv_mount: no test makes the library's mount
+ * fail. INVALID_ARGUMENT from zephyr_nvs_kv_create for a device of more than 65,535 sectors, which
+ * the tests do not build. */
+
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -265,21 +270,232 @@ static void test_create_refuses_a_device_that_does_not_read_single_bytes(void)
     TEST_ASSERT_EQUAL_INT(ZEPHYR_NVS_KV_STATUS_INVALID_ARGUMENT, zephyr_nvs_kv_mount(NULL));
 }
 
-static void test_ten_thousand_seeded_operations_match_reference_after_each_step(void)
+/* Ids of the NVS keys: four bytes, little-endian, with the id in the low bytes. */
+static void fill_id_key(uint32_t id, uint8_t key[4])
 {
-    const size_t operation_total = 10000U;
+    key[0] = (uint8_t)id;
+    key[1] = (uint8_t)(id >> 8U);
+    key[2] = (uint8_t)(id >> 16U);
+    key[3] = (uint8_t)(id >> 24U);
+}
+
+/* A key of zero, three or five bytes is refused, because a key is four bytes. Id 0 is the smallest
+ * id and is read back. */
+static void test_key_length_and_smallest_id_bounds(void)
+{
+    static const uint8_t zero_id_key[] = {0x00U, 0x00U, 0x00U, 0x00U};
+    static const uint8_t five_bytes[] = {0x6BU, 0x00U, 0x00U, 0x00U, 0x00U};
+    static const uint8_t value[] = {0x01U};
+    uint8_t output[1] = {0U};
+    size_t output_length = 0U;
 
     create_formatted_store();
-    TEST_ASSERT_EQUAL_INT(REF_STATUS_OK,
-                          ref_model_create(24U, WL_KEY_BYTES, WL_VALUE_BYTES, &test_model));
+    const struct kv_store store = zephyr_nvs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.put(store.context, test_key, 0U, value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.put(store.context, test_key, 3U, value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_INVALID_ARGUMENT,
+        store.put(store.context, five_bytes, sizeof(five_bytes), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, zero_id_key, sizeof(zero_id_key),
+                                                  value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, zero_id_key, sizeof(zero_id_key),
+                                                  output, sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT32(1U, output_length);
+    TEST_ASSERT_EQUAL_HEX8(0x01U, output[0]);
+}
+
+/* The longest value is read back at its own length; a capacity one below it is too small. */
+static void test_capacity_of_the_longest_value_is_its_length(void)
+{
+    uint8_t value[ZEPHYR_NVS_KV_MAX_VALUE_BYTES];
+    uint8_t output[ZEPHYR_NVS_KV_MAX_VALUE_BYTES];
+    size_t output_length = 7U;
+
+    for (size_t index = 0U; index < sizeof(value); ++index) {
+        value[index] = (uint8_t)(index + 1U);
+    }
+    create_formatted_store();
+    const struct kv_store store = zephyr_nvs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_OK, store.put(store.context, test_key, sizeof(test_key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_BUFFER_TOO_SMALL,
+                          store.get(store.context, test_key, sizeof(test_key), output,
+                                    ZEPHYR_NVS_KV_MAX_VALUE_BYTES - 1U, &output_length));
+    TEST_ASSERT_EQUAL_UINT(7U, output_length);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, test_key, sizeof(test_key), output,
+                                                  sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT32(ZEPHYR_NVS_KV_MAX_VALUE_BYTES, output_length);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(value, output, ZEPHYR_NVS_KV_MAX_VALUE_BYTES);
+}
+
+/* A NULL key or value, a NULL length output, and a NULL key to remove are each refused. */
+static void test_null_keys_values_and_length_outputs_are_refused(void)
+{
+    static const uint8_t value[] = {0x01U};
+    uint8_t output[1] = {0U};
+    size_t output_length = 0U;
+
+    create_formatted_store();
+    const struct kv_store store = zephyr_nvs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.put(store.context, NULL, sizeof(test_key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_INVALID_ARGUMENT,
+        store.put(store.context, test_key, sizeof(test_key), NULL, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_INVALID_ARGUMENT,
+        store.get(store.context, NULL, sizeof(test_key), output, sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_INVALID_ARGUMENT,
+        store.get(store.context, test_key, sizeof(test_key), output, sizeof(output), NULL));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.remove(store.context, NULL, sizeof(test_key)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, test_key, sizeof(test_key),
+                                                         output, sizeof(output), &output_length));
+}
+
+/* Puts distinct ids with values of the longest length until NVS refuses one with NO_SPACE. The
+ * refused id stays absent, and the last stored id still reads back its value. */
+static void test_put_into_a_full_store_reports_no_space(void)
+{
+    uint8_t key[4];
+    uint8_t value[ZEPHYR_NVS_KV_MAX_VALUE_BYTES];
+    uint8_t output[ZEPHYR_NVS_KV_MAX_VALUE_BYTES];
+    size_t output_length = 0U;
+    uint32_t stored = 0U;
+    bool refused = false;
+
+    create_formatted_store();
+    const struct kv_store store = zephyr_nvs_kv_as_store(test_adapter);
+    for (uint32_t index = 0U; index < 2000U && !refused; ++index) {
+        fill_id_key(index, key);
+        memset(value, (int)(index & 0xFFU), sizeof(value));
+        const enum kv_status status =
+            store.put(store.context, key, sizeof(key), value, sizeof(value));
+        refused = status == KV_STATUS_NO_SPACE;
+        if (!refused) {
+            TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, status);
+            stored = index + 1U;
+        }
+    }
+    TEST_ASSERT_TRUE(refused);
+    TEST_ASSERT_TRUE(stored > 0U);
+    fill_id_key(stored - 1U, key);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, sizeof(key), output,
+                                                  sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT32(ZEPHYR_NVS_KV_MAX_VALUE_BYTES, output_length);
+    TEST_ASSERT_EQUAL_HEX8((uint8_t)((stored - 1U) & 0xFFU), output[0]);
+    fill_id_key(stored, key);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, key, sizeof(key), output,
+                                                         sizeof(output), &output_length));
+}
+
+/* A power cut during the erase of the first sector makes the format fail with LIBRARY_ERROR. */
+static void test_format_reports_library_error_when_an_erase_is_cut(void)
+{
+    static const uint32_t cut_before_the_operation[] = {0U};
+    struct fsim_stats stats = {0U, 0U};
+
+    const struct fsim_geometry geometry = {.sector_size_bytes = 4096U,
+                                           .sector_count = 16U,
+                                           .read_unit_bytes = 1U,
+                                           .program_unit_bytes = 1U};
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(&geometry, &fsim_profile_generic_nor, &test_device));
+    TEST_ASSERT_EQUAL_INT(ZEPHYR_NVS_KV_STATUS_OK,
+                          zephyr_nvs_kv_create(test_device, &test_adapter));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_replay(cut_before_the_operation, 1U, &test_choices));
+    TEST_ASSERT_EQUAL_INT(
+        FSIM_STATUS_OK,
+        fsim_device_arm_clean_cut(test_device, stats.operation_count + 1U, test_choices));
+    TEST_ASSERT_EQUAL_INT(ZEPHYR_NVS_KV_STATUS_LIBRARY_ERROR, zephyr_nvs_kv_format(test_adapter));
+}
+
+/* The seeded workloads: keys of the reference model, and the sectors of the comparison geometry. */
+#define SEEDED_KEY_COUNT    24U
+#define SEEDED_SECTOR_COUNT 16U
+
+/* The sum of the erase counts of every sector. */
+static uint64_t total_erase_count(void)
+{
+    uint64_t total = 0U;
+    for (size_t sector = 0U; sector < SEEDED_SECTOR_COUNT; ++sector) {
+        uint64_t erase_count = 0U;
+        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                              fsim_get_erase_count(test_device, sector, &erase_count));
+        total += erase_count;
+    }
+    return total;
+}
+
+/* Counts the gets and deletes that name a key absent at that point, from a presence model of the
+ * operations. */
+static void count_absent_operations(const struct wl_operation *operations, size_t operation_total,
+                                    size_t *absent_gets_out, size_t *absent_deletes_out)
+{
+    bool present[SEEDED_KEY_COUNT] = {false};
+    *absent_gets_out = 0U;
+    *absent_deletes_out = 0U;
+    for (size_t index = 0U; index < operation_total; ++index) {
+        const uint32_t key_id = operations[index].key_id;
+        TEST_ASSERT_TRUE(key_id < SEEDED_KEY_COUNT);
+        if (operations[index].kind == WL_OPERATION_PUT) {
+            present[key_id] = true;
+        } else if (operations[index].kind == WL_OPERATION_DELETE) {
+            *absent_deletes_out += present[key_id] ? 0U : 1U;
+            present[key_id] = false;
+        } else {
+            *absent_gets_out += present[key_id] ? 0U : 1U;
+        }
+    }
+}
+
+/* Runs one seeded workload of `operation_total` operations, checked against the reference model
+ * after every step. The workload must meet a get and a delete of an absent key, and it must erase a
+ * sector: NVS garbage-collects a full sector. Releases everything it created. */
+static void run_seeded_workload(uint64_t seed, size_t operation_total)
+{
+    size_t absent_gets = 0U;
+    size_t absent_deletes = 0U;
+
+    create_formatted_store();
+    TEST_ASSERT_EQUAL_INT(REF_STATUS_OK, ref_model_create(SEEDED_KEY_COUNT, WL_KEY_BYTES,
+                                                          WL_VALUE_BYTES, &test_model));
     test_operations = malloc(operation_total * sizeof(*test_operations));
     TEST_ASSERT_NOT_NULL(test_operations);
     TEST_ASSERT_EQUAL_INT(WL_STATUS_OK,
-                          wl_generate(UINT64_C(0x7A11CE), 24U, test_operations, operation_total));
+                          wl_generate(seed, SEEDED_KEY_COUNT, test_operations, operation_total));
+    count_absent_operations(test_operations, operation_total, &absent_gets, &absent_deletes);
+    TEST_ASSERT_TRUE(absent_gets > 0U);
+    TEST_ASSERT_TRUE(absent_deletes > 0U);
+
     struct adapter_workload workload = {.model = test_model};
     const struct kv_store store = zephyr_nvs_kv_as_store(test_adapter);
     workload.store = &store;
+    const uint64_t erases_before = total_erase_count();
     TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_total));
+    TEST_ASSERT_TRUE(total_erase_count() > erases_before);
+
+    ref_model_destroy(test_model);
+    test_model = NULL;
+    free(test_operations);
+    test_operations = NULL;
+    zephyr_nvs_kv_destroy(test_adapter);
+    test_adapter = NULL;
+    fsim_device_destroy(test_device);
+    test_device = NULL;
+}
+
+/* Three seeds from a fixed list. The first runs 10,000 operations and the others 3,000 each. */
+static void test_seeded_workloads_match_reference_and_erase_sectors(void)
+{
+    run_seeded_workload(UINT64_C(0x7A11CE), 10000U);
+    run_seeded_workload(UINT64_C(0x20261018), 3000U);
+    run_seeded_workload(UINT64_C(0x20261019), 3000U);
 }
 
 /* A NULL value buffer is valid only with a zero capacity. With a nonzero capacity the call is
@@ -317,6 +533,11 @@ int main(void)
     RUN_TEST(test_reopen_after_a_power_cut_recovers_the_written_value);
     RUN_TEST(test_mount_opens_the_image_of_an_earlier_adapter);
     RUN_TEST(test_create_refuses_a_device_that_does_not_read_single_bytes);
-    RUN_TEST(test_ten_thousand_seeded_operations_match_reference_after_each_step);
+    RUN_TEST(test_key_length_and_smallest_id_bounds);
+    RUN_TEST(test_capacity_of_the_longest_value_is_its_length);
+    RUN_TEST(test_null_keys_values_and_length_outputs_are_refused);
+    RUN_TEST(test_put_into_a_full_store_reports_no_space);
+    RUN_TEST(test_format_reports_library_error_when_an_erase_is_cut);
+    RUN_TEST(test_seeded_workloads_match_reference_and_erase_sectors);
     return UNITY_END();
 }
