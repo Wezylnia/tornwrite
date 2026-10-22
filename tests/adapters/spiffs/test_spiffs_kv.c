@@ -1,3 +1,7 @@
+/* Statuses that no test returns: NO_MEMORY, from the host allocation of the adapter in
+ * spiffs_kv_create. DEVICE_ERROR from spiffs_kv_create, which reports a failed geometry query of a
+ * device that is not NULL; the simulator does not fail that query. */
+
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -274,21 +278,207 @@ static void test_empty_value_is_rejected_and_stores_no_key(void)
                                                          sizeof(output), &output_length));
 }
 
-static void test_seeded_operations_match_reference_after_each_step(void)
+/* The seeded workloads: keys of the reference model, and the sectors of the comparison geometry. */
+#define SEEDED_KEY_COUNT    24U
+#define SEEDED_SECTOR_COUNT 16U
+
+/* The sum of the erase counts of every sector. */
+static uint64_t total_erase_count(void)
 {
-    const size_t operation_count = 1000U;
+    uint64_t total = 0U;
+    for (size_t sector = 0U; sector < SEEDED_SECTOR_COUNT; ++sector) {
+        uint64_t erase_count = 0U;
+        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                              fsim_get_erase_count(test_device, sector, &erase_count));
+        total += erase_count;
+    }
+    return total;
+}
+
+/* Counts the gets and deletes that name a key absent at that point, from a presence model of the
+ * operations. */
+static void count_absent_operations(const struct wl_operation *operations, size_t operation_total,
+                                    size_t *absent_gets_out, size_t *absent_deletes_out)
+{
+    bool present[SEEDED_KEY_COUNT] = {false};
+    *absent_gets_out = 0U;
+    *absent_deletes_out = 0U;
+    for (size_t index = 0U; index < operation_total; ++index) {
+        const uint32_t key_id = operations[index].key_id;
+        TEST_ASSERT_TRUE(key_id < SEEDED_KEY_COUNT);
+        if (operations[index].kind == WL_OPERATION_PUT) {
+            present[key_id] = true;
+        } else if (operations[index].kind == WL_OPERATION_DELETE) {
+            *absent_deletes_out += present[key_id] ? 0U : 1U;
+            present[key_id] = false;
+        } else {
+            *absent_gets_out += present[key_id] ? 0U : 1U;
+        }
+    }
+}
+
+/* Runs one seeded workload of `operation_total` operations, checked against the reference model
+ * after every step. The workload must meet a get and a delete of an absent key, and it must erase a
+ * sector: a slot write takes new pages, so the sectors are garbage-collected. Releases everything
+ * it created. */
+static void run_seeded_workload(uint64_t seed, size_t operation_total)
+{
+    size_t absent_gets = 0U;
+    size_t absent_deletes = 0U;
+
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
     TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
-    TEST_ASSERT_EQUAL_INT(REF_STATUS_OK,
-                          ref_model_create(24U, WL_KEY_BYTES, WL_VALUE_BYTES, &test_model));
-    test_operations = malloc(operation_count * sizeof(*test_operations));
+    TEST_ASSERT_EQUAL_INT(REF_STATUS_OK, ref_model_create(SEEDED_KEY_COUNT, WL_KEY_BYTES,
+                                                          WL_VALUE_BYTES, &test_model));
+    test_operations = malloc(operation_total * sizeof(*test_operations));
     TEST_ASSERT_NOT_NULL(test_operations);
     TEST_ASSERT_EQUAL_INT(WL_STATUS_OK,
-                          wl_generate(UINT64_C(0x7A11CE), 24U, test_operations, operation_count));
+                          wl_generate(seed, SEEDED_KEY_COUNT, test_operations, operation_total));
+    count_absent_operations(test_operations, operation_total, &absent_gets, &absent_deletes);
+    TEST_ASSERT_TRUE(absent_gets > 0U);
+    TEST_ASSERT_TRUE(absent_deletes > 0U);
+
     struct adapter_workload workload = {.model = test_model};
     const struct kv_store store = spiffs_kv_as_store(test_adapter);
     workload.store = &store;
-    TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_count));
+    const uint64_t erases_before = total_erase_count();
+    TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_total));
+    TEST_ASSERT_TRUE(total_erase_count() > erases_before);
+
+    ref_model_destroy(test_model);
+    test_model = NULL;
+    free(test_operations);
+    test_operations = NULL;
+    spiffs_kv_destroy(test_adapter);
+    test_adapter = NULL;
+    fsim_device_destroy(test_device);
+    test_device = NULL;
+}
+
+/* Three seeds from a fixed list, each run for 3,000 operations. */
+static void test_seeded_workloads_match_reference_and_erase_sectors(void)
+{
+    run_seeded_workload(UINT64_C(0x7A11CE), 3000U);
+    run_seeded_workload(UINT64_C(0x20261018), 3000U);
+    run_seeded_workload(UINT64_C(0x20261019), 3000U);
+}
+
+/* Keys of 1 to SPIFFS_KV_MAX_KEY_BYTES bytes are accepted, and the key of zero bytes is refused.
+ * The longest key is read back. */
+static void test_key_length_bounds_are_the_name_limit(void)
+{
+    uint8_t key[SPIFFS_KV_MAX_KEY_BYTES];
+    static const uint8_t value[] = {0x01U};
+    uint8_t output[1] = {0U};
+    size_t output_length = 0U;
+
+    memset(key, 0x3A, sizeof(key));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.put(store.context, key, 0U, value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, key, 1U, value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_OK, store.put(store.context, key, SPIFFS_KV_MAX_KEY_BYTES, value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, SPIFFS_KV_MAX_KEY_BYTES,
+                                                  output, sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT32(1U, output_length);
+    TEST_ASSERT_EQUAL_HEX8(0x01U, output[0]);
+}
+
+/* Values of 1 and of SPIFFS_KV_MAX_VALUE_BYTES bytes are accepted. A capacity one below the longest
+ * value is too small, and the capacity of the whole value reads it back. */
+static void test_value_length_bounds_are_the_slot_limit(void)
+{
+    static const uint8_t key[] = {0x42U};
+    uint8_t value[SPIFFS_KV_MAX_VALUE_BYTES];
+    uint8_t output[SPIFFS_KV_MAX_VALUE_BYTES];
+    size_t output_length = 0U;
+
+    for (size_t index = 0U; index < sizeof(value); ++index) {
+        value[index] = (uint8_t)(index + 1U);
+    }
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, key, sizeof(key), value, 1U));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_BUFFER_TOO_SMALL,
+                          store.get(store.context, key, sizeof(key), output,
+                                    SPIFFS_KV_MAX_VALUE_BYTES - 1U, &output_length));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, sizeof(key), output,
+                                                  sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT32(SPIFFS_KV_MAX_VALUE_BYTES, output_length);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(value, output, SPIFFS_KV_MAX_VALUE_BYTES);
+}
+
+/* A NULL key or value, a NULL length output, and a NULL key to remove are each refused, and the
+ * store keeps its contents. */
+static void test_null_keys_values_and_length_outputs_are_refused(void)
+{
+    static const uint8_t key[] = {0x43U};
+    static const uint8_t value[] = {0x01U};
+    uint8_t output[1] = {0U};
+    size_t output_length = 0U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.put(store.context, NULL, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.put(store.context, key, sizeof(key), NULL, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_INVALID_ARGUMENT,
+        store.get(store.context, NULL, sizeof(key), output, sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.get(store.context, key, sizeof(key), output, sizeof(output), NULL));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.remove(store.context, NULL, sizeof(key)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, key, sizeof(key), output,
+                                                         sizeof(output), &output_length));
+}
+
+/* A mounted store is neither formatted nor mounted again, and a NULL adapter is refused. */
+static void test_format_and_mount_refuse_a_mounted_store(void)
+{
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_INVALID_ARGUMENT, spiffs_kv_format(test_adapter));
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_INVALID_ARGUMENT, spiffs_kv_mount(test_adapter));
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_INVALID_ARGUMENT, spiffs_kv_format(NULL));
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_INVALID_ARGUMENT, spiffs_kv_mount(NULL));
+}
+
+/* A NULL device or output is refused, and the output stays NULL. */
+static void test_create_refuses_null_arguments(void)
+{
+    struct spiffs_kv *adapter = NULL;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_INVALID_ARGUMENT, spiffs_kv_create(NULL, &adapter));
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_INVALID_ARGUMENT, spiffs_kv_create(test_device, NULL));
+    TEST_ASSERT_NULL(adapter);
+}
+
+/* A power cut during the erase of the first sector makes the format fail with LIBRARY_ERROR. */
+static void test_format_reports_library_error_when_an_erase_is_cut(void)
+{
+    static const uint32_t cut_before_the_operation[] = {0U};
+    struct fsim_stats stats = {0U, 0U};
+    struct choice_driver *choices = NULL;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_test_adapter());
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_replay(cut_before_the_operation, 1U, &choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_arm_clean_cut(
+                                              test_device, stats.operation_count + 1U, choices));
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_LIBRARY_ERROR, spiffs_kv_format(test_adapter));
+    choice_driver_destroy(choices);
 }
 
 /* Writes one slot file directly with the record layout: generation, value length, value, and the
@@ -638,6 +828,12 @@ int main(void)
     RUN_TEST(test_generation_limit_refuses_the_next_put);
     RUN_TEST(test_erase_callback_refuses_a_range_outside_the_device_before_any_erase);
     RUN_TEST(test_get_accepts_a_null_buffer_only_with_a_zero_capacity);
-    RUN_TEST(test_seeded_operations_match_reference_after_each_step);
+    RUN_TEST(test_key_length_bounds_are_the_name_limit);
+    RUN_TEST(test_value_length_bounds_are_the_slot_limit);
+    RUN_TEST(test_null_keys_values_and_length_outputs_are_refused);
+    RUN_TEST(test_format_and_mount_refuse_a_mounted_store);
+    RUN_TEST(test_create_refuses_null_arguments);
+    RUN_TEST(test_format_reports_library_error_when_an_erase_is_cut);
+    RUN_TEST(test_seeded_workloads_match_reference_and_erase_sectors);
     return UNITY_END();
 }
