@@ -51,6 +51,9 @@ static char *campaign_output(const struct scan_config *config)
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_END));
     // cppcheck-suppress nullPointerOutOfResources
     const long size = ftell(stream);
+    if (size <= 0L) {
+        TEST_FAIL_MESSAGE("the campaign output is empty");
+    }
     TEST_ASSERT_EQUAL_UINT64(382U, stream_count_lines(stream));
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
