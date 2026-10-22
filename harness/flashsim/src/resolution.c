@@ -193,7 +193,7 @@ static enum fsim_status fsim_observe_byte(struct fsim_device *device, size_t byt
 }
 
 /* Resolves and observes each byte in increasing address order. Each deferred byte draws its state
- * before its value, in that order. */
+ * before its value. */
 static enum fsim_status fsim_observe_range(struct fsim_device *device, size_t address_bytes,
                                            size_t length_bytes, struct choice_driver *choices,
                                            uint8_t *observed)

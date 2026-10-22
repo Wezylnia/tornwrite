@@ -24,7 +24,7 @@ A choice driver attached with `fsim_device_set_choice_driver` resolves programmi
 
 ## Resolution at first read
 
-`fsim_device_resolve_at_first_read` switches a device to resolution at first read, which the [fault model](fault-model.md#resolution-at-first-read) describes. The call takes the largest number of value changes that each unstable byte may show over the life of the device. It returns `FSIM_STATUS_INVALID_ARGUMENT` for a NULL device and for a device that has run an operation. A reopen keeps the mode, the deferred bits and the value-change count.
+`fsim_device_resolve_at_first_read` switches a device to resolution at first read, which the [fault model](fault-model.md#resolution-at-first-read) describes. The call takes the largest number of value changes that the device may make over its life, counted over all its unstable bytes together. It returns `FSIM_STATUS_INVALID_ARGUMENT` for a NULL device and for a device that has run an operation. A reopen keeps the mode, the deferred bits and the value-change count.
 
 In this mode a read, program or torn erase that needs a draw while no driver is attached returns `FSIM_STATUS_CHOICE_ERROR` and changes nothing. The draws come from the driver attached with `fsim_device_set_choice_driver`.
 

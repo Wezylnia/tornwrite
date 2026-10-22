@@ -86,18 +86,28 @@ static void assert_recorded_choices(const struct choice_driver *driver, const ui
     TEST_ASSERT_EQUAL_UINT32_ARRAY(bounds, recorded_bounds, count);
 }
 
-/* Interrupts a one-byte program of `requested` at address 0 before its unit completes, so the
- * eligible bits of byte 0 are deferred. The device is reopened; the caller sets resolution. */
-static void defer_first_byte(struct fsim_device *device, uint8_t requested)
+/* Interrupts a one-byte program of `requested` at `address` before its unit completes, so the
+ * eligible bits of that byte are deferred. The cut is armed at the next operation of the device.
+ * The device is reopened; the caller sets resolution. */
+static void defer_byte_at(struct fsim_device *device, size_t address, uint8_t requested)
 {
     const uint32_t completed_units[1] = {0U};
     const uint8_t request_bytes[1] = {requested};
     struct choice_driver *torn_choices = create_replay(completed_units, 1U);
+    struct fsim_stats stats = {0U, 0U};
 
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_arm_torn_program(device, 1U, torn_choices));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_POWER_CUT, fsim_program(device, 0U, request_bytes, 1U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(device, &stats));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_arm_torn_program(
+                                              device, stats.operation_count + 1U, torn_choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_POWER_CUT, fsim_program(device, address, request_bytes, 1U));
     choice_driver_destroy(torn_choices);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(device));
+}
+
+/* Interrupts a one-byte program of `requested` at address 0, as defer_byte_at does. */
+static void defer_first_byte(struct fsim_device *device, uint8_t requested)
+{
+    defer_byte_at(device, 0U, requested);
 }
 
 static void test_resolve_at_first_read_accepts_a_fresh_device(void)
@@ -318,6 +328,36 @@ static void test_value_changes_stop_at_the_bound(void)
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, read_with_driver(device, 0U, buffer, 1U, read_choices));
     TEST_ASSERT_EQUAL_UINT8(0xFFU, buffer[0]);
     assert_recorded_choices(read_choices, read_states, read_bounds, 3U);
+    choice_driver_destroy(read_choices);
+    fsim_device_destroy(device);
+}
+
+/* The device counts value changes over all its bytes. With a bound of 1, the value change of byte 0
+ * uses the whole budget, so byte 1 keeps its first value on its next read, without a draw. The
+ * five draws are the state and the first value of each byte, then the value change of byte 0. */
+static void test_value_change_budget_is_shared_by_every_byte_of_the_device(void)
+{
+    const uint32_t draws[5] = {2U, 0U, 2U, 0U, 1U};
+    const uint32_t bounds[5] = {3U, 2U, 3U, 2U, 2U};
+    uint8_t buffer[1] = {0U};
+    struct choice_driver *read_choices = NULL;
+    struct fsim_device *device = NULL;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &device));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 1U));
+    defer_byte_at(device, 0U, 0x00U);
+    defer_byte_at(device, 1U, 0x00U);
+
+    read_choices = create_replay(draws, 5U);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, read_with_driver(device, 0U, buffer, 1U, read_choices));
+    TEST_ASSERT_EQUAL_UINT8(0x00U, buffer[0]);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, read_with_driver(device, 1U, buffer, 1U, read_choices));
+    TEST_ASSERT_EQUAL_UINT8(0x00U, buffer[0]);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, read_with_driver(device, 0U, buffer, 1U, read_choices));
+    TEST_ASSERT_EQUAL_UINT8(0xFFU, buffer[0]);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, read_with_driver(device, 1U, buffer, 1U, read_choices));
+    TEST_ASSERT_EQUAL_UINT8(0x00U, buffer[0]);
+    assert_recorded_choices(read_choices, draws, bounds, 5U);
     choice_driver_destroy(read_choices);
     fsim_device_destroy(device);
 }
@@ -643,6 +683,7 @@ int main(void)
     RUN_TEST(test_read_of_deferred_byte_without_driver_changes_nothing);
     RUN_TEST(test_zero_change_bound_keeps_the_first_read_value);
     RUN_TEST(test_value_changes_stop_at_the_bound);
+    RUN_TEST(test_value_change_budget_is_shared_by_every_byte_of_the_device);
     RUN_TEST(test_complete_erase_clears_deferred_bits_without_a_draw);
     RUN_TEST(test_torn_erase_resolves_deferred_bytes_of_its_sector_first);
     RUN_TEST(test_completed_torn_erase_clears_last_read_values);
