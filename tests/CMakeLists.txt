@@ -49,6 +49,7 @@ flash_durability_add_test(scan.deferred_case
 target_include_directories(test_deferred_case PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
 flash_durability_add_test(scan.preload
     SOURCE harness/scan/test_scan_preload.c LIBRARIES scan littlefs_scan_target)
+target_include_directories(test_scan_preload PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
 flash_durability_add_test(scan.sample
     SOURCE harness/scan/test_scan_sample.c LIBRARIES scan littlefs_scan_target)
 target_include_directories(test_scan_sample PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
@@ -140,6 +141,7 @@ target_include_directories(test_zephyr_nvs_kv PRIVATE ${PROJECT_SOURCE_DIR}/test
 flash_durability_add_test(zephyr_nvs.scan
     SOURCE adapters/zephyr_nvs/test_zephyr_nvs_scan.c
     LIBRARIES zephyr_nvs_scan_target)
+target_include_directories(test_zephyr_nvs_scan PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
 flash_durability_add_test(spiffs.crc32c
     SOURCE adapters/spiffs/test_crc32c.c LIBRARIES spiffs_kv)
 flash_durability_add_test(spiffs.kv

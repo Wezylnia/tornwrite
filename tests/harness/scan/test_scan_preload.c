@@ -9,6 +9,8 @@
 #include <scan/target.h>
 #include <unity.h>
 
+#include "scan_internal.h"
+
 /* Statuses that no test returns: NO_MEMORY, which comes only from an allocation that the tests
  * reach through no hook. A preload whose plan is not reached is not tested: no geometry of the
  * repository's tests is known to make an update without an erase within the cap, so that branch
@@ -157,9 +159,33 @@ static void test_preloaded_retry_campaign_writes_its_own_record_type(void)
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
+/* A clean cut before the first operation of the update, after three filler puts. The recovered
+ * store holds the old value and the filler key's third generation, as the models expect, and the
+ * second cold mount holds the same two keys, so the case records no violation. */
+static void test_clean_cut_after_filler_puts_passes_the_mount_comparison(void)
+{
+    const struct scan_campaign campaign = {.target = littlefs_scan_target(),
+                                           .geometry = littlefs_config.flash_geometry,
+                                           .filler_put_count = 3U,
+                                           .preload_before_update = true};
+    struct scan_summary summary = {0};
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK,
+        scan_clean_target(&campaign, stream, littlefs_config.workload_seed, 1U, 0U, &summary));
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
+    TEST_ASSERT_TRUE(stream_contains(stream, "\"violation_rule\":null"));
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_clean_cut_after_filler_puts_passes_the_mount_comparison);
     RUN_TEST(test_plan_without_the_preload_is_reached_with_no_filler_puts);
     RUN_TEST(test_plan_of_littlefs_needs_no_filler_puts_because_its_update_erases);
     RUN_TEST(test_plan_refuses_null_arguments);

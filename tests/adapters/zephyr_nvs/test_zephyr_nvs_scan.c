@@ -2,14 +2,18 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <flashsim/flashsim.h>
+#include <flashsim/trace.h>
 #include <kvapi/kvapi.h>
 #include <scan/scan.h>
 #include <scan/target.h>
 #include <unity.h>
 #include <zephyr_nvs_kv/scan_target.h>
+
+#include "scan_internal.h"
 
 /* Returns how many times `needle` occurs in the whole stream. The stream must fit the buffer, which
  * the test asserts, so no record can be missed by truncation. */
@@ -154,30 +158,111 @@ static void test_campaign_finds_only_the_weak_sector_stress_case(void)
     TEST_ASSERT_EQUAL_UINT(1U, committed_state_violations);
 }
 
-/* The Zephyr NVS update, preloaded with filler puts, reaches an erase at a filler count within the
- * cap. A preloaded campaign of this target then writes its records. */
-static void test_preload_plan_of_zephyr_nvs_reaches_an_erase_within_the_cap(void)
+/* The preloaded campaign of seed 0x20261018 on the flash layout. */
+static const struct scan_config preload_config = {
+    .flash_geometry = {.sector_size_bytes = 4096U,
+                       .sector_count = 16U,
+                       .read_unit_bytes = 1U,
+                       .program_unit_bytes = 1U},
+    .workload_seed = UINT64_C(0x20261018),
+    .preload_before_update = true,
+};
+
+/* Measures the update of the preloaded campaign after `filler_put_count` filler puts. The caller
+ * frees the operations of the trace. */
+static struct scan_update_trace measure_update_after(uint32_t filler_put_count)
 {
-    const struct scan_config config = {
-        .flash_geometry = {.sector_size_bytes = 4096U,
-                           .sector_count = 16U,
-                           .read_unit_bytes = 1U,
-                           .program_unit_bytes = 1U},
-        .workload_seed = UINT64_C(0x20261018),
-        .preload_before_update = true,
-    };
+    const struct scan_campaign campaign = {.target = zephyr_nvs_scan_target(),
+                                           .geometry = preload_config.flash_geometry,
+                                           .filler_put_count = filler_put_count,
+                                           .preload_before_update = true};
+    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U};
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_measure_update(&campaign, preload_config.workload_seed, &trace));
+    return trace;
+}
+
+/* Counts the operations of `kind` in `trace` that start at `offset_in_sector` of a 4096-byte
+ * sector; an offset of 4096 counts every operation of that kind. */
+static size_t count_trace_operations(const struct scan_update_trace *trace,
+                                     enum fsim_trace_operation kind, uint64_t offset_in_sector)
+{
+    size_t count = 0U;
+    for (size_t index = 0U; index < trace->count; ++index) {
+        const struct scan_update_operation *operation = &trace->operations[index];
+        if (operation->kind == kind &&
+            (offset_in_sector == 4096U || operation->address_bytes % 4096U == offset_in_sector)) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+/* The plan's count is the smallest one whose update erases a sector: the update after one filler
+ * put fewer erases none. */
+static void test_preload_plan_of_zephyr_nvs_is_the_smallest_count_that_erases(void)
+{
     struct scan_preload_plan plan = {false, 0U};
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
-                          scan_plan_preload(zephyr_nvs_scan_target(), &config, &plan));
+                          scan_plan_preload(zephyr_nvs_scan_target(), &preload_config, &plan));
     TEST_ASSERT_TRUE(plan.reached);
-    TEST_ASSERT_TRUE(plan.filler_put_count <= SCAN_PRELOAD_MAX_FILLER_PUTS);
+    TEST_ASSERT_TRUE(plan.filler_put_count > 0U);
+    struct scan_update_trace before = measure_update_after(plan.filler_put_count - 1U);
+    struct scan_update_trace planned = measure_update_after(plan.filler_put_count);
+    const size_t erases_before = count_trace_operations(&before, FSIM_TRACE_OPERATION_ERASE, 4096U);
+    const size_t erases_planned =
+        count_trace_operations(&planned, FSIM_TRACE_OPERATION_ERASE, 4096U);
+    free(before.operations);
+    free(planned.operations);
+    TEST_ASSERT_EQUAL_UINT(0U, erases_before);
+    TEST_ASSERT_TRUE(erases_planned > 0U);
+}
+
+/* The preloaded update closes a sector: NVS writes the close ATE, 8 bytes, into the last 8 bytes of
+ * the sector (nvs_sector_close in third_party/zephyr/subsys/kvss/nvs/nvs.c). That program is one
+ * of the update's programs, so the campaign cuts it with a torn-program case. */
+static void test_preloaded_nvs_update_programs_the_close_ate_of_a_sector(void)
+{
+    struct scan_preload_plan plan = {false, 0U};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_plan_preload(zephyr_nvs_scan_target(), &preload_config, &plan));
+    struct scan_update_trace planned = measure_update_after(plan.filler_put_count);
+    const size_t close_ate_programs =
+        count_trace_operations(&planned, FSIM_TRACE_OPERATION_PROGRAM, 4088U);
+    free(planned.operations);
+    TEST_ASSERT_EQUAL_UINT(1U, close_ate_programs);
+}
+
+/* With the filler key in both models and in the copy of the first mount, the preloaded campaign
+ * finds what the plain campaign finds: the weak-sector stress case alone. */
+static void test_preloaded_campaign_finds_only_the_weak_sector_stress_case(void)
+{
+    struct scan_summary summary = {0};
+    FILE *output = tmpfile();
+    TEST_ASSERT_NOT_NULL(output);
+    const enum scan_status status =
+        scan_run_campaign(zephyr_nvs_scan_target(), &preload_config, output, &summary);
+    const size_t divergences = count_occurrences(output, "\"violation_rule\":\"mount_divergence\"");
+    const size_t committed_state_violations =
+        count_occurrences(output, "\"violation_rule\":\"confirmed_write_missing\"");
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(output));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
+    TEST_ASSERT_FALSE(summary.preload_not_reached);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.weak_sector_cases);
+    TEST_ASSERT_EQUAL_UINT(0U, divergences);
+    TEST_ASSERT_EQUAL_UINT(1U, committed_state_violations);
 }
 
 int main(void)
 {
     UNITY_BEGIN();
-    RUN_TEST(test_preload_plan_of_zephyr_nvs_reaches_an_erase_within_the_cap);
+    RUN_TEST(test_preload_plan_of_zephyr_nvs_is_the_smallest_count_that_erases);
+    RUN_TEST(test_preloaded_nvs_update_programs_the_close_ate_of_a_sector);
+    RUN_TEST(test_preloaded_campaign_finds_only_the_weak_sector_stress_case);
     RUN_TEST(test_scan_target_is_named_zephyr_nvs);
     RUN_TEST(test_scan_target_supports_only_the_flash_layout);
     RUN_TEST(test_store_addresses_an_entry_by_the_low_sixteen_bits_of_its_key);

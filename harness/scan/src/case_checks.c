@@ -36,17 +36,18 @@ static enum oracle_status scan_apply_state_rule(const struct scan_case *scan_cas
                                       sizeof(scan_case->key), result_out);
 }
 
-/* Copies the value that the live instance returns for the workload key into `copy`; an absent key
- * stays absent. A get that ends with another status is recorded as an oracle failure. */
+/* Copies the value that the live instance returns for `key` into `copy`; an absent key stays
+ * absent. A get that ends with another status is recorded as an oracle failure. */
 static enum scan_status scan_copy_instance_value(const struct scan_case *scan_case,
+                                                 const uint8_t *key, size_t key_length,
                                                  struct ref_model *copy, const char **rule_out,
                                                  const char **details_out)
 {
     const struct kv_store store = scan_case_store(scan_case);
     uint8_t value[WL_VALUE_BYTES];
     size_t value_length = 0U;
-    const enum kv_status get_status = store.get(
-        store.context, scan_case->key, sizeof(scan_case->key), value, sizeof(value), &value_length);
+    const enum kv_status get_status =
+        store.get(store.context, key, key_length, value, sizeof(value), &value_length);
     if (get_status == KV_STATUS_NOT_FOUND) {
         return SCAN_STATUS_OK;
     }
@@ -55,10 +56,31 @@ static enum scan_status scan_copy_instance_value(const struct scan_case *scan_ca
         *details_out = "oracle could not copy the value of the first mount";
         return SCAN_STATUS_OK;
     }
-    return ref_model_put(copy, scan_case->key, sizeof(scan_case->key), value, value_length) ==
-                   REF_STATUS_OK
+    return ref_model_put(copy, key, key_length, value, value_length) == REF_STATUS_OK
                ? SCAN_STATUS_OK
                : SCAN_STATUS_DEVICE_ERROR;
+}
+
+/* Copies into `copy` the value that the live instance returns for every key of the case's models:
+ * the workload key and, after a preload, the filler key. The copy stops at the first key that
+ * records an oracle failure. */
+static enum scan_status scan_copy_instance_values(const struct scan_case *scan_case,
+                                                  struct ref_model *copy, const char **rule_out,
+                                                  const char **details_out)
+{
+    const size_t key_count = ref_model_known_key_count(scan_case->before);
+    enum scan_status status = SCAN_STATUS_OK;
+    for (size_t index = 0U; status == SCAN_STATUS_OK && *rule_out == NULL && index < key_count;
+         ++index) {
+        uint8_t key[WL_KEY_BYTES];
+        size_t key_length = 0U;
+        if (ref_model_key_at(scan_case->before, index, key, sizeof(key), &key_length, NULL) !=
+            REF_STATUS_OK) {
+            return SCAN_STATUS_DEVICE_ERROR;
+        }
+        status = scan_copy_instance_value(scan_case, key, key_length, copy, rule_out, details_out);
+    }
+    return status;
 }
 
 /* Replaces the live instance with a new one on the same flash and compares the new instance with
@@ -151,7 +173,7 @@ static enum scan_status scan_continue_after_copy(struct scan_case *scan_case,
     return scan_compare_second_mount(scan_case, choices, copy, rule_out, details_out);
 }
 
-/* Mount determinism with one instance at a time: the first instance's value is copied before the
+/* Mount determinism with one instance at a time: the first instance's values are copied before the
  * instance is destroyed. */
 static enum scan_status scan_check_second_mount(struct scan_case *scan_case,
                                                 struct choice_driver *choices,
@@ -161,7 +183,7 @@ static enum scan_status scan_check_second_mount(struct scan_case *scan_case,
     if (ref_model_create(SCAN_KEY_CAPACITY, WL_KEY_BYTES, WL_VALUE_BYTES, &copy) != REF_STATUS_OK) {
         return SCAN_STATUS_NO_MEMORY;
     }
-    enum scan_status status = scan_copy_instance_value(scan_case, copy, rule_out, details_out);
+    enum scan_status status = scan_copy_instance_values(scan_case, copy, rule_out, details_out);
     if (status == SCAN_STATUS_OK && *rule_out == NULL) {
         status = scan_continue_after_copy(scan_case, choices, copy, rule_out, details_out);
     }
