@@ -436,6 +436,63 @@ static void test_campaign_reports_a_rejected_write_probe(void)
     assert_single_violation_with(5U, 0U, 0U, "\"violation_rule\":\"recovery_not_writable\"");
 }
 
+/* Whether some line of `stream` equals `expected`, newline included. */
+static bool stream_has_line(FILE *stream, const char *expected)
+{
+    char line[8192];
+    bool found = false;
+    if (stream == NULL || fseek(stream, 0L, SEEK_SET) != 0) {
+        return false;
+    }
+    while (fgets(line, sizeof(line), stream) != NULL) {
+        if (strcmp(line, expected) == 0) {
+            found = true;
+        }
+    }
+    return found && ferror(stream) == 0;
+}
+
+/* Counts the lines of `stream` that begin with `prefix`. */
+static unsigned long stream_count_lines_with_prefix(FILE *stream, const char *prefix)
+{
+    char line[8192];
+    unsigned long count = 0UL;
+    const size_t prefix_length = strlen(prefix);
+    if (stream == NULL || fseek(stream, 0L, SEEK_SET) != 0) {
+        return 0UL;
+    }
+    while (fgets(line, sizeof(line), stream) != NULL) {
+        if (strncmp(line, prefix, prefix_length) == 0) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+/* The start of every record of a retry campaign, up to the library name. */
+#define RETRY_RECORD_PREFIX "{\"schema_version\":1,\"record_type\":\"scan_retry_result\","
+
+/* The start of the record of the first cut case of the LittleFS retry campaign, up to its choice
+ * sequence. The cut is at operation 30, the first operation of the update. */
+#define RETRY_FIRST_CUT_RECORD                                                                     \
+    RETRY_RECORD_PREFIX "\"library\":\"wrapped_littlefs\",\"workload_seed\":659918,"               \
+                        "\"cut_operation_index\":30,\"fault_model\":\"clean_cut\","                \
+                        "\"choice_sequence\":[0],"
+
+/* Checks the counts of the LittleFS campaign with the retry on and no fault armed: 380 cases, of
+ * which 376 are clean cuts, 3 torn programs and 1 torn erase, with no skipped target, weak-sector
+ * case or nested case. */
+static void assert_retry_campaign_counts(const struct scan_summary *summary)
+{
+    TEST_ASSERT_EQUAL_UINT64(380U, summary->record_count);
+    TEST_ASSERT_EQUAL_UINT64(376U, summary->clean_cut_cases);
+    TEST_ASSERT_EQUAL_UINT64(3U, summary->torn_program_cases);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary->torn_erase_cases);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary->weak_sector_cases);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary->nested_recovery_cases);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary->skipped_target_count);
+}
+
 /* The configuration of the LittleFS campaign with the retry of an interrupted update switched on.
  */
 static struct scan_config retry_littlefs_config(void)
@@ -445,12 +502,13 @@ static struct scan_config retry_littlefs_config(void)
     return config;
 }
 
-/* Runs the wrapped LittleFS campaign with the retry on and the given faults, and checks that it
- * records a violation whose record contains `needle`. Puts 1 and 2 belong to the measurement, and
- * puts 3 and 4 to the first cut case, a clean cut before the first operation of the update. So put
- * 5 is the retry of that case's update. */
+/* Runs the wrapped LittleFS campaign with the retry on and the given faults. It checks that exactly
+ * one violation is recorded, that the counts are those of assert_retry_campaign_counts, and that
+ * the output holds `expected_line`, the violating record with its newline. Puts 1 and 2 belong to
+ * the measurement, and puts 3 and 4 to the first cut case, a clean cut before the first operation
+ * of the update. So put 5 is the retry of that case's update. */
 static void assert_retry_violation(unsigned fail_put_number, unsigned empty_mount_number,
-                                   unsigned skip_put_number, const char *needle)
+                                   unsigned skip_put_number, const char *expected_line)
 {
     const struct scan_config config = retry_littlefs_config();
     struct scan_summary summary = {0};
@@ -459,12 +517,13 @@ static void assert_retry_violation(unsigned fail_put_number, unsigned empty_moun
     reset_wrapped_faults(fail_put_number, 0U, empty_mount_number);
     wrapped_skip_put_number = skip_put_number;
     const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
-    const bool contains_needle = stream_contains(output, needle);
+    const bool has_expected_line = stream_has_line(output, expected_line);
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
-    TEST_ASSERT_TRUE(summary.violation_count >= 1U);
-    TEST_ASSERT_TRUE(contains_needle);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
+    assert_retry_campaign_counts(&summary);
+    TEST_ASSERT_TRUE(has_expected_line);
 }
 
 /* The first check of a retried case is the cut-atomicity check of the recovered state. The
@@ -473,24 +532,33 @@ static void assert_retry_violation(unsigned fail_put_number, unsigned empty_moun
 static void test_retry_reports_a_recovered_state_that_is_neither_state(void)
 {
     assert_retry_violation(0U, 1U, 0U,
-                           "\"details\":\"recovered state is neither complete update state\"");
+                           RETRY_FIRST_CUT_RECORD
+                           "\"violation_rule\":\"cut_partial_value\","
+                           "\"details\":\"recovered state is neither complete update state\"}\n");
 }
 
 /* The retried put of the new value fails on the recovered instance, and the case records that. */
 static void test_retry_reports_a_put_that_the_recovered_library_rejects(void)
 {
-    assert_retry_violation(5U, 0U, 0U, "\"violation_rule\":\"recovery_not_writable\"");
+    assert_retry_violation(5U, 0U, 0U,
+                           RETRY_FIRST_CUT_RECORD
+                           "\"violation_rule\":\"recovery_not_writable\","
+                           "\"details\":\"the interrupted update could not be put again after "
+                           "recovery\"}\n");
 }
 
 /* The retried put reports OK, but the store does not hold the new value after it. */
 static void test_retry_reports_a_committed_state_without_the_new_value(void)
 {
     assert_retry_violation(0U, 0U, 5U,
-                           "\"details\":\"retried update does not hold the new value\"");
+                           RETRY_FIRST_CUT_RECORD
+                           "\"violation_rule\":\"confirmed_write_missing\","
+                           "\"details\":\"retried update does not hold the new value\"}\n");
 }
 
-/* A retry campaign writes scan_retry_result records only, and runs no weak-sector or nested
- * recovery case, so both of their counts stay zero. */
+/* A retry campaign writes one scan_retry_result record for each of its cases and no other record.
+ * With no fault armed it records no violation, and its counts are those of
+ * assert_retry_campaign_counts. */
 static void test_retry_campaign_writes_retry_records_and_no_stress_cases(void)
 {
     const struct scan_config config = retry_littlefs_config();
@@ -499,17 +567,18 @@ static void test_retry_campaign_writes_retry_records_and_no_stress_cases(void)
     TEST_ASSERT_NOT_NULL(output);
     reset_wrapped_faults(0U, 0U, 0U);
     const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
-    const bool retry_records = stream_contains(output, "\"record_type\":\"scan_retry_result\"");
-    const bool result_records = stream_contains(output, "\"record_type\":\"scan_result\"");
-    const bool weak_sector_records = stream_contains(output, "\"fault_model\":\"weak_sector\"");
+    const unsigned long retry_line_count =
+        stream_count_lines_with_prefix(output, RETRY_RECORD_PREFIX);
+    unsigned long line_count = 0UL;
+    const bool lines_counted = stream_line_count(output, &line_count);
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
-    TEST_ASSERT_TRUE(retry_records);
-    TEST_ASSERT_FALSE(result_records);
-    TEST_ASSERT_FALSE(weak_sector_records);
-    TEST_ASSERT_EQUAL_UINT64(0U, summary.weak_sector_cases);
-    TEST_ASSERT_EQUAL_UINT64(0U, summary.nested_recovery_cases);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
+    assert_retry_campaign_counts(&summary);
+    TEST_ASSERT_TRUE(lines_counted);
+    TEST_ASSERT_EQUAL_UINT64(380U, line_count);
+    TEST_ASSERT_EQUAL_UINT64(380U, retry_line_count);
 }
 
 int main(void)
