@@ -56,7 +56,8 @@ static uint64_t first_program_index(const struct scan_target *target,
     size_t count = 0U;
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_list_program_targets(target, config, &indices, &count));
-    TEST_ASSERT_TRUE(count > 0U);
+    /* The update of this layout and seed has three program operations. */
+    TEST_ASSERT_EQUAL_UINT(3U, count);
     const uint64_t first = indices[0];
     free(indices);
     return first;
@@ -70,7 +71,8 @@ static uint64_t last_program_index(const struct scan_target *target,
     size_t count = 0U;
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_list_program_targets(target, config, &indices, &count));
-    TEST_ASSERT_TRUE(count > 0U);
+    /* The update of this layout and seed has three program operations. */
+    TEST_ASSERT_EQUAL_UINT(3U, count);
     uint64_t last = 0U;
     for (size_t index = 0U; index < count; ++index) {
         if (indices[index] > last) {
@@ -124,10 +126,10 @@ static void test_a_fully_explored_case_counts_its_runs_and_states(void)
     struct explore_case_result result = explore_or_fail(target, &littlefs_config, cut, limits);
 
     TEST_ASSERT_TRUE(result.complete);
-    TEST_ASSERT_TRUE(result.run_count >= 1U);
-    TEST_ASSERT_TRUE(result.state_count >= 1U);
-    TEST_ASSERT_TRUE(result.state_count <= result.run_count);
-    TEST_ASSERT_TRUE(result.pruned_run_count <= result.run_count);
+    /* The walk of the first LittleFS cut has four runs, four states, and no pruned run. */
+    TEST_ASSERT_EQUAL_UINT64(4U, result.run_count);
+    TEST_ASSERT_EQUAL_UINT64(4U, result.state_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, result.pruned_run_count);
     explore_case_result_destroy(&result);
 }
 
@@ -177,13 +179,14 @@ static void assert_pruning_keeps_the_first_violation(const struct scan_target *t
 /* Checks the first violation of every program target of the update at `config`, with pruning on
  * and off. */
 static void assert_pruning_keeps_the_first_violation_of_each_case(const struct scan_target *target,
-                                                                  const struct scan_config *config)
+                                                                  const struct scan_config *config,
+                                                                  size_t expected_count)
 {
     uint64_t *indices = NULL;
     size_t count = 0U;
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_list_program_targets(target, config, &indices, &count));
-    TEST_ASSERT_TRUE(count > 0U);
+    TEST_ASSERT_EQUAL_UINT(expected_count, count);
     for (size_t index = 0U; index < count; ++index) {
         assert_pruning_keeps_the_first_violation(target, config, indices[index]);
     }
@@ -216,14 +219,15 @@ static void test_pruning_keeps_the_first_violation_of_flashdb_cut_163(void)
 /* Pruning keeps the first violation of every LittleFS case at seed 0x20261018. */
 static void test_pruning_keeps_the_first_violation_of_each_littlefs_case(void)
 {
-    assert_pruning_keeps_the_first_violation_of_each_case(littlefs_scan_target(), &littlefs_config);
+    assert_pruning_keeps_the_first_violation_of_each_case(littlefs_scan_target(), &littlefs_config,
+                                                          3U);
 }
 
 /* Pruning keeps the first violation of every Zephyr NVS case at seed 0x20261018. */
 static void test_pruning_keeps_the_first_violation_of_each_zephyr_nvs_case(void)
 {
     assert_pruning_keeps_the_first_violation_of_each_case(zephyr_nvs_scan_target(),
-                                                          &zephyr_nvs_config);
+                                                          &zephyr_nvs_config, 2U);
 }
 
 /* A run limit below the size of the tree stops the case before it completes. */
@@ -236,7 +240,7 @@ static void test_run_limit_stops_an_incomplete_case(void)
     struct explore_case_result full = explore_or_fail(target, &littlefs_config, cut, unlimited);
     struct explore_case_result limited = explore_or_fail(target, &littlefs_config, cut, one_run);
 
-    TEST_ASSERT_TRUE(full.run_count > 1U);
+    TEST_ASSERT_EQUAL_UINT64(4U, full.run_count);
     TEST_ASSERT_EQUAL_UINT64(1U, limited.run_count);
     TEST_ASSERT_FALSE(limited.complete);
     explore_case_result_destroy(&full);
@@ -269,12 +273,14 @@ static void test_first_violation_records_choices_that_replay_to_the_same_rule(vo
     struct choice_driver *replay = NULL;
     struct scan_deferred_result replayed = {0};
 
-    TEST_ASSERT_TRUE(result.violating_run_count >= 1U);
+    /* Of the 44 runs of the walk, 10 violate a rule; the first violating run is run 14, and its
+     * five choices are recorded. */
+    TEST_ASSERT_EQUAL_UINT64(10U, result.violating_run_count);
     TEST_ASSERT_EQUAL_STRING("cut_partial_value", result.violation_rule);
     TEST_ASSERT_NOT_NULL(result.details);
-    TEST_ASSERT_TRUE(result.first_violation_run >= 1U);
-    TEST_ASSERT_TRUE(result.first_violation_run <= result.run_count);
-    TEST_ASSERT_TRUE(result.violation_choice_count >= 1U);
+    TEST_ASSERT_EQUAL_UINT64(14U, result.first_violation_run);
+    TEST_ASSERT_EQUAL_UINT64(44U, result.run_count);
+    TEST_ASSERT_EQUAL_UINT(5U, result.violation_choice_count);
     TEST_ASSERT_EQUAL_INT(
         CHOICE_STATUS_OK,
         choice_create_replay(result.violation_choices, result.violation_choice_count, &replay));
@@ -296,7 +302,7 @@ static void test_run_limit_equal_to_the_run_count_completes_the_case(void)
     struct explore_case_result limited = explore_or_fail(target, &littlefs_config, cut, exact);
 
     TEST_ASSERT_TRUE(full.complete);
-    TEST_ASSERT_TRUE(full.run_count > 1U);
+    TEST_ASSERT_EQUAL_UINT64(4U, full.run_count);
     TEST_ASSERT_TRUE(limited.complete);
     TEST_ASSERT_EQUAL_UINT64(full.run_count, limited.run_count);
     explore_case_result_destroy(&full);
@@ -313,7 +319,7 @@ static void test_run_limit_one_below_the_run_count_stops_the_case(void)
     const struct explore_limits below = {0U, full.run_count - 1U, false};
     struct explore_case_result limited = explore_or_fail(target, &littlefs_config, cut, below);
 
-    TEST_ASSERT_TRUE(full.run_count > 1U);
+    TEST_ASSERT_EQUAL_UINT64(4U, full.run_count);
     TEST_ASSERT_FALSE(limited.complete);
     TEST_ASSERT_EQUAL_UINT64(full.run_count - 1U, limited.run_count);
     explore_case_result_destroy(&full);
@@ -336,7 +342,8 @@ static void test_largest_run_limit_completes_the_case_like_a_smaller_one(void)
     explore_case_result_destroy(&result);
 }
 
-/* The largest value-change budget is accepted, and the case stops at its run limit. */
+/* The largest value-change budget is accepted. The case completes in the six runs of its tree,
+ * which is below the run limit of 64. */
 static void test_largest_value_change_budget_is_accepted(void)
 {
     const struct scan_target *target = littlefs_scan_target();
@@ -344,8 +351,7 @@ static void test_largest_value_change_budget_is_accepted(void)
     const struct explore_limits limits = {UINT32_MAX, 64U, false};
     struct explore_case_result result = explore_or_fail(target, &littlefs_config, cut, limits);
 
-    TEST_ASSERT_TRUE(result.run_count >= 1U);
-    TEST_ASSERT_TRUE(result.run_count <= 64U);
+    TEST_ASSERT_EQUAL_UINT64(6U, result.run_count);
     explore_case_result_destroy(&result);
 }
 
@@ -357,7 +363,7 @@ static void test_last_program_operation_is_explored(void)
     const struct explore_limits limits = {0U, 4096U, true};
     struct explore_case_result result = explore_or_fail(target, &littlefs_config, last, limits);
 
-    TEST_ASSERT_TRUE(result.run_count >= 1U);
+    TEST_ASSERT_EQUAL_UINT64(4U, result.run_count);
     explore_case_result_destroy(&result);
 }
 

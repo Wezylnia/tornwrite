@@ -1,4 +1,3 @@
-17 tests/harness/explore/test_explore_case.c
 13 tests/harness/scan/test_deferred_case.c
 9 tests/harness/scan/test_scan_cold_restart.c
 7 tests/harness/scan/test_scan_preload.c
