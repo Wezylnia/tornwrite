@@ -83,7 +83,7 @@ static void assert_first_violation_replays_with_two_value_changes(const struct s
 {
     struct explore_case_result result = {0};
     struct choice_driver *choices = NULL;
-    struct scan_deferred_result replayed = {NULL, NULL, false, false};
+    struct scan_deferred_result replayed = {0};
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           explore_case(flashdb_scan_target(), config, cut_operation_index,

@@ -81,6 +81,10 @@ struct scan_case {
      * run. */
     const struct scan_checkpoint *checkpoint;
     bool stopped;
+    /* Set when the checkpoint is called. `operations_at_checkpoint` is the device's operation count
+     * at that call. */
+    bool checkpoint_reached;
+    uint64_t operations_at_checkpoint;
 };
 
 /* scan.c: the measured update. scan_measure_update runs the update once without a fault and

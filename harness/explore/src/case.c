@@ -187,7 +187,7 @@ explore_run_sequence(const struct scan_target *target, const struct scan_config 
                                                .context = walk};
     walk->driver = driver;
     walk->pruned = false;
-    struct scan_deferred_result run = {NULL, NULL, false, false};
+    struct scan_deferred_result run = {0};
     enum scan_status status = scan_run_deferred_case(
         target, config, cut_operation_index, limits->max_value_changes, driver, &checkpoint, &run);
     if (status == SCAN_STATUS_OK && walk->status != SCAN_STATUS_OK) {

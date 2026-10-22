@@ -87,7 +87,7 @@ int main(int argc, char **argv)
     if (!parse_request(argv, &request)) {
         return EXIT_FAILURE;
     }
-    struct scan_deferred_result result = {NULL, NULL, false, false};
+    struct scan_deferred_result result = {0};
     const bool replayed = run_replay(&request, &result);
     free(request.values);
     if (!replayed) {

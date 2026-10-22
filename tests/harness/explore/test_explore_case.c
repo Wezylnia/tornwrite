@@ -243,7 +243,7 @@ static void test_first_violation_records_choices_that_replay_to_the_same_rule(vo
     const struct explore_limits limits = {2U, 4096U, true};
     struct explore_case_result result = explore_or_fail(target, &flashdb_config, 156U, limits);
     struct choice_driver *replay = NULL;
-    struct scan_deferred_result replayed = {NULL, NULL, false, false};
+    struct scan_deferred_result replayed = {0};
 
     TEST_ASSERT_TRUE(result.violating_run_count >= 1U);
     TEST_ASSERT_EQUAL_STRING("cut_partial_value", result.violation_rule);

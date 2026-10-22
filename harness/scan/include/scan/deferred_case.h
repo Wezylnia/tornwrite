@@ -22,12 +22,16 @@ struct scan_checkpoint {
 
 /* The outcome of one deferred run. `violation_rule` and `details` are static strings. Both are NULL
  * when the run stopped at a checkpoint or exhausted its choices; `violation_rule` is NULL when the
- * run found no violation. */
+ * run found no violation. `completed_unit_count` is the number of units that the interrupted
+ * program completed, and 0 when no torn program ran. `operations_after_checkpoint` is the number of
+ * flash operations after the checkpoint call, and 0 when the run made no checkpoint call. */
 struct scan_deferred_result {
     const char *violation_rule;
     const char *details;
     bool stopped;
     bool choices_exhausted;
+    uint64_t completed_unit_count;
+    uint64_t operations_after_checkpoint;
 };
 
 /* Stores in `*indices_out` the one-based operation indices of the program operations of the

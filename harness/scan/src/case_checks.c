@@ -114,6 +114,18 @@ static enum scan_status scan_call_checkpoint(const struct scan_case *scan_case,
     return SCAN_STATUS_OK;
 }
 
+/* Records that the checkpoint is reached, with the device's operation count at that point. */
+static enum scan_status scan_mark_checkpoint(struct scan_case *scan_case)
+{
+    struct fsim_stats stats = {0};
+    if (fsim_device_get_stats(scan_case->device, &stats) != FSIM_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    scan_case->checkpoint_reached = true;
+    scan_case->operations_at_checkpoint = stats.operation_count;
+    return SCAN_STATUS_OK;
+}
+
 /* Destroys the first instance. A deferred run then lets its checkpoint stop the case before the
  * second cold mount; otherwise the second mount and its comparison run as usual. */
 static enum scan_status scan_continue_after_copy(struct scan_case *scan_case,
@@ -124,7 +136,10 @@ static enum scan_status scan_continue_after_copy(struct scan_case *scan_case,
     scan_destroy_adapter(scan_case);
     bool continue_case = true;
     if (scan_case->checkpoint != NULL) {
-        const enum scan_status status = scan_call_checkpoint(scan_case, copy, &continue_case);
+        enum scan_status status = scan_mark_checkpoint(scan_case);
+        if (status == SCAN_STATUS_OK) {
+            status = scan_call_checkpoint(scan_case, copy, &continue_case);
+        }
         if (status != SCAN_STATUS_OK) {
             return status;
         }

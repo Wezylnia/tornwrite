@@ -1,6 +1,8 @@
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <choice/choice.h>
 #include <littlefs_kv/scan_target.h>
@@ -90,7 +92,7 @@ static void test_lists_the_program_operations_in_update_order(void)
 static void test_rejects_an_index_that_is_not_a_program_operation(void)
 {
     struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U};
-    struct scan_deferred_result result = {NULL, NULL, false, false};
+    struct scan_deferred_result result = {0};
     struct choice_driver *choices = NULL;
     uint64_t erase_index = 0U;
 
@@ -118,7 +120,7 @@ static void test_a_clean_run_reports_no_violation(void)
     uint64_t *indices = NULL;
     size_t count = 0U;
     struct choice_driver *choices = NULL;
-    struct scan_deferred_result result = {NULL, NULL, true, true};
+    struct scan_deferred_result result = {NULL, NULL, true, true, 0U, 0U};
 
     TEST_ASSERT_EQUAL_INT(
         SCAN_STATUS_OK,
@@ -143,7 +145,7 @@ static void test_checkpoint_that_stops_ends_the_run_before_the_second_mount(void
     struct checkpoint_record record = {0U, true, false, 0U, 0U};
     const struct scan_checkpoint checkpoint = {.continue_case = record_checkpoint,
                                                .context = &record};
-    struct scan_deferred_result result = {NULL, NULL, false, false};
+    struct scan_deferred_result result = {0};
 
     TEST_ASSERT_EQUAL_INT(
         SCAN_STATUS_OK,
@@ -157,6 +159,7 @@ static void test_checkpoint_that_stops_ends_the_run_before_the_second_mount(void
     TEST_ASSERT_TRUE(result.stopped);
     TEST_ASSERT_NULL(result.violation_rule);
     TEST_ASSERT_NULL(result.details);
+    TEST_ASSERT_EQUAL_UINT64(0U, result.operations_after_checkpoint);
     choice_driver_destroy(choices);
     free(indices);
 }
@@ -169,7 +172,7 @@ static void test_checkpoint_receives_the_flash_digest_and_the_value_of_the_key(v
     struct checkpoint_record record = {0U, false, false, 0U, 0U};
     const struct scan_checkpoint checkpoint = {.continue_case = record_checkpoint,
                                                .context = &record};
-    struct scan_deferred_result result = {NULL, NULL, false, false};
+    struct scan_deferred_result result = {0};
 
     TEST_ASSERT_EQUAL_INT(
         SCAN_STATUS_OK,
@@ -198,7 +201,7 @@ static void test_the_checkpoint_digest_repeats_for_the_same_run(void)
                                                      .context = &first};
     const struct scan_checkpoint second_checkpoint = {.continue_case = record_checkpoint,
                                                       .context = &second};
-    struct scan_deferred_result result = {NULL, NULL, false, false};
+    struct scan_deferred_result result = {0};
 
     TEST_ASSERT_EQUAL_INT(
         SCAN_STATUS_OK,
@@ -223,7 +226,7 @@ static void test_the_checkpoint_digest_repeats_for_the_same_run(void)
 static bool run_out_of_choices(uint64_t operation_index)
 {
     struct choice_driver *choices = NULL;
-    struct scan_deferred_result result = {NULL, NULL, false, false};
+    struct scan_deferred_result result = {0};
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(NULL, 0U, &choices));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_run_deferred_case(littlefs_scan_target(), &deferred_config,
@@ -266,6 +269,91 @@ static void test_run_rejects_a_null_result(void)
     choice_driver_destroy(choices);
 }
 
+static void test_continued_run_makes_operations_after_its_checkpoint(void)
+{
+    uint64_t *indices = NULL;
+    size_t count = 0U;
+    struct choice_driver *choices = NULL;
+    struct checkpoint_record record = {0U, false, false, 0U, 0U};
+    const struct scan_checkpoint checkpoint = {.continue_case = record_checkpoint,
+                                               .context = &record};
+    struct scan_deferred_result result = {0};
+
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK,
+        scan_list_program_targets(littlefs_scan_target(), &deferred_config, &indices, &count));
+    TEST_ASSERT_TRUE(count > 0U);
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(NULL, 0U, &choices));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_run_deferred_case(littlefs_scan_target(), &deferred_config,
+                                                 indices[0], 0U, choices, &checkpoint, &result));
+    TEST_ASSERT_EQUAL_UINT32(1U, record.calls);
+    TEST_ASSERT_FALSE(result.stopped);
+    TEST_ASSERT_TRUE(result.operations_after_checkpoint > 0U);
+    choice_driver_destroy(choices);
+    free(indices);
+}
+
+/* Returns the first choice of the eager torn-program record at the operation `offset` past the
+ * base operation count of the update. That choice is the number of units that the program
+ * completes. */
+static uint64_t eager_completed_units(uint64_t offset)
+{
+    static char text[1U << 16U];
+    const struct scan_campaign campaign = {.target = littlefs_scan_target(),
+                                           .geometry = deferred_config.flash_geometry};
+    struct scan_summary summary = {0};
+    FILE *stream = tmpfile();
+    if (stream == NULL) {
+        TEST_FAIL_MESSAGE("the eager record cannot be written to a temporary file");
+    }
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_torn_program_target(&campaign, stream, deferred_config.workload_seed,
+                                                   offset, &summary));
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
+    const size_t length = fread(text, 1U, sizeof(text) - 1U, stream);
+    TEST_ASSERT_FALSE(ferror(stream));
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+    text[length] = '\0';
+    const char marker[] = "\"choice_sequence\":[";
+    const char *digits = strstr(text, marker);
+    TEST_ASSERT_NOT_NULL(digits);
+    digits += sizeof(marker) - 1U;
+    TEST_ASSERT_TRUE(*digits >= '0' && *digits <= '9');
+    return (uint64_t)strtoull(digits, NULL, 10);
+}
+
+static void test_completed_units_match_the_eager_torn_program_record(void)
+{
+    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U};
+    uint64_t *indices = NULL;
+    size_t count = 0U;
+    size_t nonzero_count = 0U;
+
+    measure_update(&trace);
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK,
+        scan_list_program_targets(littlefs_scan_target(), &deferred_config, &indices, &count));
+    TEST_ASSERT_TRUE(count > 0U);
+    for (size_t target = 0U; target < count; ++target) {
+        struct choice_driver *choices = NULL;
+        struct scan_deferred_result result = {0};
+        const uint64_t offset = indices[target] - trace.base_operation_count;
+        TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(NULL, 0U, &choices));
+        TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                              scan_run_deferred_case(littlefs_scan_target(), &deferred_config,
+                                                     indices[target], 0U, choices, NULL, &result));
+        TEST_ASSERT_EQUAL_UINT64(eager_completed_units(offset), result.completed_unit_count);
+        if (result.completed_unit_count > 0U) {
+            ++nonzero_count;
+        }
+        choice_driver_destroy(choices);
+    }
+    TEST_ASSERT_TRUE(nonzero_count > 0U);
+    free(indices);
+    free(trace.operations);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -277,5 +365,7 @@ int main(void)
     RUN_TEST(test_the_checkpoint_digest_repeats_for_the_same_run);
     RUN_TEST(test_exhausted_choices_are_reported_without_a_violation);
     RUN_TEST(test_run_rejects_a_null_result);
+    RUN_TEST(test_continued_run_makes_operations_after_its_checkpoint);
+    RUN_TEST(test_completed_units_match_the_eager_torn_program_record);
     return UNITY_END();
 }

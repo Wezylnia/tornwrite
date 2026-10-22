@@ -96,6 +96,61 @@ enum scan_status scan_list_program_targets(const struct scan_target *target,
     return status;
 }
 
+/* Returns the first choice that the torn driver recorded: the number of units that the interrupted
+ * program completed. Returns 0 when the driver recorded no choice. */
+static uint64_t scan_completed_units(const struct choice_driver *torn_choices)
+{
+    const uint32_t *values = NULL;
+    size_t value_count = 0U;
+    if (choice_get_recorded(torn_choices, &values, &value_count) != CHOICE_STATUS_OK ||
+        value_count == 0U) {
+        return 0U;
+    }
+    return values[0];
+}
+
+/* Stores in `*count_out` the flash operations that the device made after the checkpoint call.
+ * Returns DEVICE_ERROR when the device statistics cannot be read. */
+static enum scan_status scan_count_operations_after_checkpoint(const struct scan_case *scan_case,
+                                                               uint64_t *count_out)
+{
+    struct fsim_stats stats = {0};
+    if (fsim_device_get_stats(scan_case->device, &stats) != FSIM_STATUS_OK ||
+        stats.operation_count < scan_case->operations_at_checkpoint) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    *count_out = stats.operation_count - scan_case->operations_at_checkpoint;
+    return SCAN_STATUS_OK;
+}
+
+/* Evaluates the armed torn program of a deferred run and fills the outcome fields of `result_out`.
+ * The operations after the checkpoint are counted only when the run reached its checkpoint. */
+static enum scan_status scan_evaluate_deferred_case(struct scan_case *scan_case,
+                                                    struct choice_driver *choices,
+                                                    const struct choice_driver *torn_choices,
+                                                    uint64_t cut_operation_index,
+                                                    struct scan_deferred_result *result_out)
+{
+    struct scan_fault_outcome outcome = {false, NULL, NULL};
+    const enum scan_status status =
+        scan_evaluate_fault(scan_case, choices, cut_operation_index, &outcome);
+    if (status != SCAN_STATUS_OK) {
+        return status;
+    }
+    result_out->stopped = scan_case->stopped;
+    result_out->choices_exhausted = choice_replay_exhausted(choices);
+    result_out->completed_unit_count = scan_completed_units(torn_choices);
+    if (!result_out->stopped && !result_out->choices_exhausted) {
+        result_out->violation_rule = outcome.rule;
+        result_out->details = outcome.details;
+    }
+    if (!scan_case->checkpoint_reached) {
+        return SCAN_STATUS_OK;
+    }
+    return scan_count_operations_after_checkpoint(scan_case,
+                                                  &result_out->operations_after_checkpoint);
+}
+
 enum scan_status scan_run_deferred_case(const struct scan_target *target,
                                         const struct scan_config *config,
                                         uint64_t cut_operation_index, uint32_t max_value_changes,
@@ -106,7 +161,7 @@ enum scan_status scan_run_deferred_case(const struct scan_target *target,
     if (result_out == NULL || choices == NULL) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
-    *result_out = (struct scan_deferred_result){NULL, NULL, false, false};
+    *result_out = (struct scan_deferred_result){0};
     struct scan_campaign campaign = {0};
     enum scan_status status = scan_deferred_campaign(target, config, &campaign);
     if (status != SCAN_STATUS_OK) {
@@ -139,14 +194,8 @@ enum scan_status scan_run_deferred_case(const struct scan_target *target,
         status = SCAN_STATUS_DEVICE_ERROR;
     }
     if (status == SCAN_STATUS_OK) {
-        struct scan_fault_outcome outcome = {false, NULL, NULL};
-        status = scan_evaluate_fault(&scan_case, choices, cut_operation_index, &outcome);
-        result_out->stopped = scan_case.stopped;
-        result_out->choices_exhausted = choice_replay_exhausted(choices);
-        if (!result_out->stopped && !result_out->choices_exhausted) {
-            result_out->violation_rule = outcome.rule;
-            result_out->details = outcome.details;
-        }
+        status = scan_evaluate_deferred_case(&scan_case, choices, torn_choices, cut_operation_index,
+                                             result_out);
     }
     scan_case_destroy(&scan_case);
     choice_driver_destroy(torn_choices);
