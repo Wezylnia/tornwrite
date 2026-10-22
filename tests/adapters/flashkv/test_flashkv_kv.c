@@ -1,3 +1,6 @@
+/* Statuses that no test returns: NO_MEMORY, from the host allocation of the adapter in
+ * flashkv_kv_create. An allocation failure in a host module, which no input reaches. */
+
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -11,6 +14,10 @@
 #include <workload/workload.h>
 
 #include "adapter_workload.h"
+
+/* The seeded workloads: keys of the reference model, and operations per session before a reopen. */
+#define SEEDED_KEY_COUNT              24U
+#define SEEDED_OPERATIONS_PER_SESSION 1000U
 
 static struct fsim_device *test_device;
 static struct flashkv_kv *test_adapter;
@@ -37,7 +44,7 @@ void tearDown(void)
 }
 
 /* The common comparison geometry: 16 sectors of 4096 bytes, programmed one byte at a time. */
-static void create_formatted_store(void)
+static void create_unformatted_store(void)
 {
     const struct fsim_geometry geometry = {.sector_size_bytes = 4096U,
                                            .sector_count = 16U,
@@ -46,6 +53,11 @@ static void create_formatted_store(void)
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_device_create(&geometry, &fsim_profile_generic_nor, &test_device));
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_kv_create(test_device, &test_adapter));
+}
+
+static void create_formatted_store(void)
+{
+    create_unformatted_store();
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_kv_format(test_adapter));
 }
 
@@ -54,6 +66,18 @@ static uint64_t operation_count(void)
     struct fsim_stats stats = {0U, 0U};
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
     return stats.operation_count;
+}
+
+/* Returns the erases of all 16 sectors of the comparison geometry. */
+static uint64_t total_erase_count(void)
+{
+    uint64_t total = 0U;
+    for (size_t sector = 0U; sector < 16U; ++sector) {
+        uint64_t count = 0U;
+        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_get_erase_count(test_device, sector, &count));
+        total += count;
+    }
+    return total;
 }
 
 static void test_format_put_get_and_remove_round_trip(void)
@@ -98,6 +122,22 @@ static void test_get_too_small_preserves_output(void)
     TEST_ASSERT_EQUAL_HEX8(0xBBU, output[1]);
 }
 
+/* A get that finds no key leaves the output buffer and the length unchanged. */
+static void test_get_of_an_absent_key_preserves_output(void)
+{
+    static const uint8_t key[] = {0x6BU};
+    uint8_t output[2] = {0xAAU, 0xBBU};
+    size_t output_length = 7U;
+
+    create_formatted_store();
+    const struct kv_store store = flashkv_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, key, sizeof(key), output,
+                                                         sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT(7U, output_length);
+    TEST_ASSERT_EQUAL_HEX8(0xAAU, output[0]);
+    TEST_ASSERT_EQUAL_HEX8(0xBBU, output[1]);
+}
+
 static void test_store_calls_refuse_a_null_adapter(void)
 {
     static const uint8_t key[] = {0x6BU};
@@ -117,6 +157,29 @@ static void test_store_calls_refuse_a_null_adapter(void)
     TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT, store.reopen(store.context));
 }
 
+/* A NULL key or value, or a NULL length output, is refused, and the store keeps its contents. */
+static void test_null_keys_values_and_length_outputs_are_refused(void)
+{
+    static const uint8_t key[] = {0x6BU};
+    static const uint8_t value[] = {0x01U};
+    uint8_t output[1] = {0U};
+    size_t output_length = 0U;
+
+    create_formatted_store();
+    const struct kv_store store = flashkv_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.put(store.context, NULL, 1U, value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.put(store.context, key, sizeof(key), NULL, 1U));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT, store.get(store.context, NULL, 1U, output,
+                                                                sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.get(store.context, key, sizeof(key), output, sizeof(output), NULL));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT, store.remove(store.context, NULL, 1U));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, key, sizeof(key), output,
+                                                         sizeof(output), &output_length));
+}
+
 static void test_empty_value_is_rejected_and_stores_no_key(void)
 {
     static const uint8_t key[] = {0x6BU};
@@ -130,6 +193,62 @@ static void test_empty_value_is_rejected_and_stores_no_key(void)
                           store.put(store.context, key, sizeof(key), value, 0U));
     TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, key, sizeof(key), output,
                                                          sizeof(output), &output_length));
+}
+
+/* Keys of 1 to 16 bytes are accepted. A key of 0 or 17 bytes is refused as INVALID_ARGUMENT, and
+ * the key of 16 bytes is read back whole. */
+static void test_key_length_bounds_are_the_engine_limits(void)
+{
+    uint8_t key[17];
+    static const uint8_t value[] = {0x01U};
+    uint8_t output[1] = {0U};
+    size_t output_length = 0U;
+
+    for (size_t index = 0U; index < sizeof(key); ++index) {
+        key[index] = (uint8_t)(0x40U + index);
+    }
+    create_formatted_store();
+    const struct kv_store store = flashkv_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.put(store.context, key, 0U, value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, key, 1U, value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.remove(store.context, key, 1U));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, key, 16U, value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.put(store.context, key, 17U, value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_OK, store.get(store.context, key, 16U, output, sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT(1U, output_length);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT, store.get(store.context, key, 17U, output,
+                                                                sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT, store.remove(store.context, key, 0U));
+}
+
+/* Values of 1 to 64 bytes are accepted and read back whole. A value of 65 bytes is refused as
+ * INVALID_ARGUMENT, and its key stays absent. A capacity of 63 bytes is too small for 64. */
+static void test_value_length_bounds_are_the_engine_limits(void)
+{
+    static const uint8_t key[] = {0x6BU};
+    uint8_t value[65];
+    uint8_t output[64] = {0U};
+    size_t output_length = 0U;
+
+    for (size_t index = 0U; index < sizeof(value); ++index) {
+        value[index] = (uint8_t)(index + 1U);
+    }
+    create_formatted_store();
+    const struct kv_store store = flashkv_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.put(store.context, key, sizeof(key), value, 65U));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, key, sizeof(key), output,
+                                                         sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, key, sizeof(key), value, 64U));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_BUFFER_TOO_SMALL,
+                          store.get(store.context, key, sizeof(key), output, 63U, &output_length));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, sizeof(key), output,
+                                                  sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT(64U, output_length);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(value, output, 64U);
 }
 
 /* The engine holds at most 32 keys. A 33rd key is refused as NO_SPACE and stores nothing. */
@@ -154,6 +273,51 @@ static void test_a_key_beyond_the_engine_limit_is_no_space(void)
                           store.put(store.context, key, sizeof(key), value, sizeof(value)));
     TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, key, sizeof(key), output,
                                                          sizeof(output), &output_length));
+}
+
+/* A store that was never formatted or mounted is not open, so every call reports IO_ERROR. */
+static void test_a_store_that_is_not_open_reports_io_error(void)
+{
+    static const uint8_t key[] = {0x6BU};
+    static const uint8_t value[] = {0x01U};
+    uint8_t output[1] = {0U};
+    size_t output_length = 0U;
+
+    create_unformatted_store();
+    const struct kv_store store = flashkv_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR, store.get(store.context, key, sizeof(key), output,
+                                                        sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR, store.remove(store.context, key, sizeof(key)));
+}
+
+/* Formats a flash of `sector_count` sectors of 4096 bytes and returns the status of the format. */
+static enum flashkv_kv_status format_with_sector_count(size_t sector_count)
+{
+    const struct fsim_geometry geometry = {.sector_size_bytes = 4096U,
+                                           .sector_count = sector_count,
+                                           .read_unit_bytes = 1U,
+                                           .program_unit_bytes = 1U};
+    struct fsim_device *device = NULL;
+    struct flashkv_kv *adapter = NULL;
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(&geometry, &fsim_profile_generic_nor, &device));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_kv_create(device, &adapter));
+    const enum flashkv_kv_status status = flashkv_kv_format(adapter);
+    flashkv_kv_destroy(adapter);
+    fsim_device_destroy(device);
+    return status;
+}
+
+/* The engine formats a flash of 2 to 64 sectors. One sector and 65 sectors are refused, and format
+ * reports ENGINE_ERROR for them. */
+static void test_format_accepts_two_to_sixty_four_sectors_only(void)
+{
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_ENGINE_ERROR, format_with_sector_count(1U));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, format_with_sector_count(2U));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, format_with_sector_count(64U));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_ENGINE_ERROR, format_with_sector_count(65U));
 }
 
 /* `reopen` opens the store again without closing it, as after a power cut: acknowledged values
@@ -271,30 +435,82 @@ static void test_create_refuses_a_device_that_does_not_read_single_bytes(void)
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_INVALID_ARGUMENT, flashkv_kv_mount(NULL));
 }
 
-/* The engine reclaims no sector within a session, so one session ends in NO_SPACE once the flash
- * is full; each open writes a snapshot that frees the sectors before it. The workload therefore
- * reopens the store, without closing it, after every 1,000 operations, and the reference must match
- * after every step. */
-static void test_ten_thousand_seeded_operations_with_reopens_match_reference_after_each_step(void)
+/* Runs one seeded workload of `operation_total` operations, reopening the store after every session
+ * of SEEDED_OPERATIONS_PER_SESSION operations, and releases everything it created. The engine
+ * reclaims no sector within a session, so each reopen writes a snapshot that erases a sector. The
+ * reference must match after every step. The workload must meet a get and a delete of an absent
+ * key, and the sessions must erase a sector. */
+/* Counts the gets and the deletes of an absent key in `operations`, which holds `operation_total`
+ * operations. */
+static void count_absent_operations(const struct wl_operation *operations, size_t operation_total,
+                                    size_t *absent_gets_out, size_t *absent_deletes_out)
 {
-    const size_t operation_total = 10000U;
-    const size_t operations_per_session = 1000U;
+    bool present[SEEDED_KEY_COUNT] = {false};
 
-    create_formatted_store();
-    TEST_ASSERT_EQUAL_INT(REF_STATUS_OK,
-                          ref_model_create(24U, WL_KEY_BYTES, WL_VALUE_BYTES, &test_model));
-    test_operations = malloc(operation_total * sizeof(*test_operations));
-    TEST_ASSERT_NOT_NULL(test_operations);
-    TEST_ASSERT_EQUAL_INT(WL_STATUS_OK,
-                          wl_generate(UINT64_C(0x7A11CE), 24U, test_operations, operation_total));
+    *absent_gets_out = 0U;
+    *absent_deletes_out = 0U;
+    for (size_t index = 0U; index < operation_total; ++index) {
+        const struct wl_operation *operation = &operations[index];
+        TEST_ASSERT_TRUE(operation->key_id < SEEDED_KEY_COUNT);
+        if (operation->kind == WL_OPERATION_PUT) {
+            present[operation->key_id] = true;
+        } else if (operation->kind == WL_OPERATION_DELETE) {
+            *absent_deletes_out += present[operation->key_id] ? 0U : 1U;
+            present[operation->key_id] = false;
+        } else {
+            *absent_gets_out += present[operation->key_id] ? 0U : 1U;
+        }
+    }
+}
+
+/* Runs the operations of the seeded workload in sessions of SEEDED_OPERATIONS_PER_SESSION, with a
+ * reopen after each session, and checks that the sessions erase a sector. */
+static void run_sessions(size_t operation_total)
+{
     struct adapter_workload workload = {.model = test_model};
     const struct kv_store store = flashkv_kv_as_store(test_adapter);
     workload.store = &store;
-    for (size_t first = 0U; first < operation_total; first += operations_per_session) {
-        TEST_ASSERT_TRUE(
-            adapter_workload_run(&workload, &test_operations[first], operations_per_session));
+    const uint64_t erases_before = total_erase_count();
+    for (size_t first = 0U; first < operation_total; first += SEEDED_OPERATIONS_PER_SESSION) {
+        TEST_ASSERT_TRUE(adapter_workload_run(&workload, &test_operations[first],
+                                              SEEDED_OPERATIONS_PER_SESSION));
         TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.reopen(store.context));
     }
+    TEST_ASSERT_TRUE(total_erase_count() > erases_before);
+}
+
+static void run_seeded_workload(uint64_t seed, size_t operation_total)
+{
+    size_t absent_gets = 0U;
+    size_t absent_deletes = 0U;
+
+    create_formatted_store();
+    TEST_ASSERT_EQUAL_INT(REF_STATUS_OK, ref_model_create(SEEDED_KEY_COUNT, WL_KEY_BYTES,
+                                                          WL_VALUE_BYTES, &test_model));
+    test_operations = malloc(operation_total * sizeof(*test_operations));
+    TEST_ASSERT_NOT_NULL(test_operations);
+    TEST_ASSERT_EQUAL_INT(WL_STATUS_OK,
+                          wl_generate(seed, SEEDED_KEY_COUNT, test_operations, operation_total));
+    count_absent_operations(test_operations, operation_total, &absent_gets, &absent_deletes);
+    TEST_ASSERT_TRUE(absent_gets > 0U);
+    TEST_ASSERT_TRUE(absent_deletes > 0U);
+    run_sessions(operation_total);
+    ref_model_destroy(test_model);
+    test_model = NULL;
+    free(test_operations);
+    test_operations = NULL;
+    flashkv_kv_destroy(test_adapter);
+    test_adapter = NULL;
+    fsim_device_destroy(test_device);
+    test_device = NULL;
+}
+
+/* Three seeds from a fixed list. The first runs 10,000 operations and the others 3,000 each. */
+static void test_seeded_workloads_with_reopens_match_reference_and_erase_sectors(void)
+{
+    run_seeded_workload(UINT64_C(0x7A11CE), 10000U);
+    run_seeded_workload(UINT64_C(0x20261018), 3000U);
+    run_seeded_workload(UINT64_C(0x20261019), 3000U);
 }
 
 /* Without a reopen, the seeded workload fills the flash in one session: its 3,028th operation, a
@@ -319,6 +535,30 @@ static void test_one_session_ends_in_no_space_when_the_flash_is_full(void)
     TEST_ASSERT_EQUAL_INT(WL_OPERATION_DELETE, last->kind);
     TEST_ASSERT_EQUAL_INT(WL_STATUS_OK, wl_encode_key(last->key_id, key));
     TEST_ASSERT_EQUAL_INT(KV_STATUS_NO_SPACE, store.remove(store.context, key, sizeof(key)));
+}
+
+/* The same full flash cannot take the snapshot that a reopen writes, so the reopen reports
+ * NO_SPACE. A new adapter that mounts the same image reports ENGINE_ERROR. */
+static void test_reopen_and_mount_of_a_full_flash_report_no_space_and_engine_error(void)
+{
+    const size_t operation_total = 3028U;
+
+    create_formatted_store();
+    TEST_ASSERT_EQUAL_INT(REF_STATUS_OK,
+                          ref_model_create(24U, WL_KEY_BYTES, WL_VALUE_BYTES, &test_model));
+    test_operations = malloc(operation_total * sizeof(*test_operations));
+    TEST_ASSERT_NOT_NULL(test_operations);
+    TEST_ASSERT_EQUAL_INT(WL_STATUS_OK,
+                          wl_generate(UINT64_C(0x7A11CE), 24U, test_operations, operation_total));
+    struct adapter_workload workload = {.model = test_model};
+    const struct kv_store store = flashkv_kv_as_store(test_adapter);
+    workload.store = &store;
+    TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_total - 1U));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NO_SPACE, store.reopen(store.context));
+    flashkv_kv_destroy(test_adapter);
+    test_adapter = NULL;
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_kv_create(test_device, &test_adapter));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_ENGINE_ERROR, flashkv_kv_mount(test_adapter));
 }
 
 /* A NULL value buffer is valid only with a zero capacity. With a nonzero capacity the call is
@@ -347,16 +587,23 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_format_put_get_and_remove_round_trip);
     RUN_TEST(test_get_too_small_preserves_output);
+    RUN_TEST(test_get_of_an_absent_key_preserves_output);
     RUN_TEST(test_get_accepts_a_null_buffer_only_with_a_zero_capacity);
     RUN_TEST(test_store_calls_refuse_a_null_adapter);
+    RUN_TEST(test_null_keys_values_and_length_outputs_are_refused);
     RUN_TEST(test_empty_value_is_rejected_and_stores_no_key);
+    RUN_TEST(test_key_length_bounds_are_the_engine_limits);
+    RUN_TEST(test_value_length_bounds_are_the_engine_limits);
     RUN_TEST(test_a_key_beyond_the_engine_limit_is_no_space);
+    RUN_TEST(test_a_store_that_is_not_open_reports_io_error);
+    RUN_TEST(test_format_accepts_two_to_sixty_four_sectors_only);
     RUN_TEST(test_values_survive_reopen_and_removed_keys_stay_absent);
     RUN_TEST(test_reopen_after_a_power_cut_recovers_the_acknowledged_value);
     RUN_TEST(test_destroy_writes_nothing_to_flash);
     RUN_TEST(test_mount_opens_the_image_of_an_earlier_adapter);
     RUN_TEST(test_create_refuses_a_device_that_does_not_read_single_bytes);
-    RUN_TEST(test_ten_thousand_seeded_operations_with_reopens_match_reference_after_each_step);
+    RUN_TEST(test_seeded_workloads_with_reopens_match_reference_and_erase_sectors);
     RUN_TEST(test_one_session_ends_in_no_space_when_the_flash_is_full);
+    RUN_TEST(test_reopen_and_mount_of_a_full_flash_report_no_space_and_engine_error);
     return UNITY_END();
 }
