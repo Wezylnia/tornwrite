@@ -235,9 +235,7 @@ static void test_write_record_refuses_a_record_count_at_its_limit_before_writing
 {
     struct scan_summary summary = {0};
     FILE *stream = tmpfile();
-    if (stream == NULL) {
-        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
-    }
+    TEST_ASSERT_NOT_NULL_MESSAGE(stream, "the record cannot be written to a temporary file");
     summary.record_count = UINT64_MAX;
     TEST_ASSERT_EQUAL(SCAN_STATUS_COUNTER_OVERFLOW,
                       scan_write_record(&counter_campaign, stream, UINT64_C(1), 1U,
@@ -252,9 +250,7 @@ static void test_write_record_counts_violations_up_to_their_limit(void)
 {
     struct scan_summary summary = {0};
     FILE *stream = tmpfile();
-    if (stream == NULL) {
-        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
-    }
+    TEST_ASSERT_NOT_NULL_MESSAGE(stream, "the record cannot be written to a temporary file");
     summary.violation_count = UINT64_MAX - 1U;
     TEST_ASSERT_EQUAL(SCAN_STATUS_OK,
                       scan_write_record(&counter_campaign, stream, UINT64_C(1), 1U,
@@ -271,6 +267,105 @@ static void test_write_record_counts_violations_up_to_their_limit(void)
                                         SCAN_FAULT_CLEAN_CUT, NULL, NULL, "pass", &summary));
     TEST_ASSERT_EQUAL_UINT64(2U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(UINT64_MAX, summary.violation_count);
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* A retry record has the fields of a scan_result record, under the type scan_retry_result. */
+static void test_retry_record_has_the_fields_of_a_result_under_its_own_type(void)
+{
+    static const uint32_t choices[] = {1U};
+    static const char expected[] =
+        "{\"schema_version\":1,\"record_type\":\"scan_retry_result\",\"library\":\"littlefs\","
+        "\"workload_seed\":7,\"cut_operation_index\":3,\"fault_model\":\"clean_cut\","
+        "\"choice_sequence\":[1],\"violation_rule\":null,\"details\":\"pass\"}\n";
+    const struct scan_record record = {
+        .library = "littlefs",
+        .workload_seed = 7U,
+        .cut_operation_index = 3U,
+        .fault_model = SCAN_FAULT_CLEAN_CUT,
+        .choice_sequence = choices,
+        .choice_count = 1U,
+        .violation_rule = NULL,
+        .details = "pass",
+        .retry = true,
+    };
+    char actual[256] = {0};
+    FILE *stream = tmpfile();
+    if (stream == NULL) {
+        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
+    }
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_record_write(stream, &record));
+    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
+    TEST_ASSERT_TRUE(fread(actual, 1U, sizeof(actual) - 1U, stream) > 0U);
+    TEST_ASSERT_EQUAL_STRING(expected, actual);
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* A preload record has the fields of a scan_result record, under the type scan_preload_result. */
+static void test_preload_record_has_the_fields_of_a_result_under_its_own_type(void)
+{
+    static const uint32_t choices[] = {1U};
+    static const char expected[] =
+        "{\"schema_version\":1,\"record_type\":\"scan_preload_result\",\"library\":\"littlefs\","
+        "\"workload_seed\":7,\"cut_operation_index\":3,\"fault_model\":\"clean_cut\","
+        "\"choice_sequence\":[1],\"violation_rule\":null,\"details\":\"pass\"}\n";
+    const struct scan_record record = {
+        .library = "littlefs",
+        .workload_seed = 7U,
+        .cut_operation_index = 3U,
+        .fault_model = SCAN_FAULT_CLEAN_CUT,
+        .choice_sequence = choices,
+        .choice_count = 1U,
+        .violation_rule = NULL,
+        .details = "pass",
+        .preload = true,
+    };
+    char actual[256] = {0};
+    FILE *stream = tmpfile();
+    if (stream == NULL) {
+        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
+    }
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_record_write(stream, &record));
+    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
+    TEST_ASSERT_TRUE(fread(actual, 1U, sizeof(actual) - 1U, stream) > 0U);
+    TEST_ASSERT_EQUAL_STRING(expected, actual);
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* A record of a preloaded retry campaign carries the record type scan_preload_retry_result. */
+static void test_preload_retry_record_names_both_the_preload_and_the_retry(void)
+{
+    static const uint32_t choices[] = {1U};
+    static const char expected[] =
+        "{\"schema_version\":1,\"record_type\":\"scan_preload_retry_result\","
+        "\"library\":\"littlefs\","
+        "\"workload_seed\":7,\"cut_operation_index\":3,\"fault_model\":\"clean_cut\","
+        "\"choice_sequence\":[1],\"violation_rule\":null,\"details\":\"pass\"}\n";
+    const struct scan_record record = {
+        .library = "littlefs",
+        .workload_seed = 7U,
+        .cut_operation_index = 3U,
+        .fault_model = SCAN_FAULT_CLEAN_CUT,
+        .choice_sequence = choices,
+        .choice_count = 1U,
+        .violation_rule = NULL,
+        .details = "pass",
+        .retry = true,
+        .preload = true,
+    };
+    char actual[256] = {0};
+    FILE *stream = tmpfile();
+    if (stream == NULL) {
+        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
+    }
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_record_write(stream, &record));
+    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
+    TEST_ASSERT_TRUE(fread(actual, 1U, sizeof(actual) - 1U, stream) > 0U);
+    TEST_ASSERT_EQUAL_STRING(expected, actual);
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -287,5 +382,8 @@ int main(void)
     RUN_TEST(test_write_to_read_only_stream_reports_io_error);
     RUN_TEST(test_write_record_refuses_a_record_count_at_its_limit_before_writing);
     RUN_TEST(test_write_record_counts_violations_up_to_their_limit);
+    RUN_TEST(test_retry_record_has_the_fields_of_a_result_under_its_own_type);
+    RUN_TEST(test_preload_record_has_the_fields_of_a_result_under_its_own_type);
+    RUN_TEST(test_preload_retry_record_names_both_the_preload_and_the_retry);
     return UNITY_END();
 }
