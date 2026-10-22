@@ -13,8 +13,10 @@
 /* Acceptance of the lazy exploration on FlashDB, at the two cuts of the FlashDB recovery double
  * read: cut 156 with seed 0x20261018, and cut 163 with seed 0x20261020. The geometry is
  * 16x4096-prog1, so each interrupted unit is one byte. With no value changes, the exploration finds
- * no cut_partial_value violation. With two value changes, it finds that violation, and the choices
- * of the first violating run replay to the same rule. */
+ * no cut_partial_value violation. With two value changes, the first violating run of each case
+ * reports the rule below, and its choices replay to the same rule. The first violating run at cut
+ * 163 is mount_divergence: the unpruned walk gives it at run 32, and a pruned walk must give the
+ * same first violation. */
 
 static const struct scan_config seed_0x20261018_config = {
     .flash_geometry = {.sector_size_bytes = 4096U,
@@ -73,11 +75,11 @@ static void assert_no_partial_value_without_value_changes(const struct scan_conf
 }
 
 /* Explores the case at `cut_operation_index` and checks that the first violating run reports
- * cut_partial_value. It then replays the choices of that run through the deferred case, and checks
+ * `expected_rule`. It then replays the choices of that run through the deferred case, and checks
  * that the replay reports the same rule with the same value-change bound. */
-static void
-assert_partial_value_found_and_replayed_with_two_value_changes(const struct scan_config *config,
-                                                               uint64_t cut_operation_index)
+static void assert_first_violation_replays_with_two_value_changes(const struct scan_config *config,
+                                                                  uint64_t cut_operation_index,
+                                                                  const char *expected_rule)
 {
     struct explore_case_result result = {0};
     struct choice_driver *choices = NULL;
@@ -86,7 +88,7 @@ assert_partial_value_found_and_replayed_with_two_value_changes(const struct scan
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           explore_case(flashdb_scan_target(), config, cut_operation_index,
                                        &two_value_changes, &result));
-    TEST_ASSERT_EQUAL_STRING("cut_partial_value", result.violation_rule);
+    TEST_ASSERT_EQUAL_STRING(expected_rule, result.violation_rule);
     TEST_ASSERT_NOT_NULL(result.violation_choices);
 
     TEST_ASSERT_EQUAL_INT(
@@ -97,7 +99,7 @@ assert_partial_value_found_and_replayed_with_two_value_changes(const struct scan
                                                  two_value_changes.max_value_changes, choices, NULL,
                                                  &replayed));
     choice_driver_destroy(choices);
-    TEST_ASSERT_EQUAL_STRING("cut_partial_value", replayed.violation_rule);
+    TEST_ASSERT_EQUAL_STRING(expected_rule, replayed.violation_rule);
     explore_case_result_destroy(&result);
 }
 
@@ -113,12 +115,14 @@ static void test_flashdb_cut_163_seed_0x20261020_finds_no_partial_value_without_
 
 static void test_flashdb_cut_156_seed_0x20261018_finds_partial_value_with_two_value_changes(void)
 {
-    assert_partial_value_found_and_replayed_with_two_value_changes(&seed_0x20261018_config, 156U);
+    assert_first_violation_replays_with_two_value_changes(&seed_0x20261018_config, 156U,
+                                                          "cut_partial_value");
 }
 
-static void test_flashdb_cut_163_seed_0x20261020_finds_partial_value_with_two_value_changes(void)
+static void test_flashdb_cut_163_seed_0x20261020_finds_mount_divergence_with_two_value_changes(void)
 {
-    assert_partial_value_found_and_replayed_with_two_value_changes(&seed_0x20261020_config, 163U);
+    assert_first_violation_replays_with_two_value_changes(&seed_0x20261020_config, 163U,
+                                                          "mount_divergence");
 }
 
 int main(void)
@@ -127,6 +131,6 @@ int main(void)
     RUN_TEST(test_flashdb_cut_156_seed_0x20261018_finds_no_partial_value_without_value_changes);
     RUN_TEST(test_flashdb_cut_163_seed_0x20261020_finds_no_partial_value_without_value_changes);
     RUN_TEST(test_flashdb_cut_156_seed_0x20261018_finds_partial_value_with_two_value_changes);
-    RUN_TEST(test_flashdb_cut_163_seed_0x20261020_finds_partial_value_with_two_value_changes);
+    RUN_TEST(test_flashdb_cut_163_seed_0x20261020_finds_mount_divergence_with_two_value_changes);
     return UNITY_END();
 }

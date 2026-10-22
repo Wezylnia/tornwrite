@@ -21,7 +21,8 @@ struct explore_limits {
     uint32_t max_value_changes;
     /* The number of runs that one case may make before it stops. Must be at least one. */
     uint64_t max_runs_per_case;
-    /* Stops a run whose checkpoint state an earlier run has already reached. */
+    /* Stops a run at a checkpoint state that an earlier run reached with other choices before the
+     * checkpoint. A run that continues that state runs to its end. */
     bool prune_states;
 };
 
@@ -63,8 +64,9 @@ explore_next_sequence(const uint32_t *values, const uint32_t *bounds, size_t cou
 
 /* Explores the choice tree of the torn-program case at `cut_operation_index`. Each run is
  * scan_run_deferred_case with a prefix driver; the runs follow the depth-first order of
- * explore_next_sequence. With `prune_states`, a run whose checkpoint state an earlier run has
- * reached stops there and counts as pruned. Stores the outcome in `result_out`, which the caller
+ * explore_next_sequence. With `prune_states`, a run that reaches a checkpoint state an earlier run
+ * reached with other choices before the checkpoint stops there and counts as pruned. A run that
+ * continues that state runs to its end. Stores the outcome in `result_out`, which the caller
  * releases with explore_case_result_destroy. Returns INVALID_ARGUMENT for NULL arguments, for a
  * zero run limit, and for an index that is not a program operation of the update; NO_MEMORY or
  * DEVICE_ERROR when a run fails. */

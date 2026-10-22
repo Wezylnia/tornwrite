@@ -9,6 +9,7 @@
 #include <scan/scan.h>
 #include <scan/target.h>
 #include <unity.h>
+#include <zephyr_nvs_kv/scan_target.h>
 
 static const struct scan_config littlefs_config = {
     .flash_geometry = {.sector_size_bytes = 4096U,
@@ -19,6 +20,14 @@ static const struct scan_config littlefs_config = {
 };
 
 static const struct scan_config flashdb_config = {
+    .flash_geometry = {.sector_size_bytes = 4096U,
+                       .sector_count = 16U,
+                       .read_unit_bytes = 1U,
+                       .program_unit_bytes = 1U},
+    .workload_seed = UINT64_C(0x20261018),
+};
+
+static const struct scan_config zephyr_nvs_config = {
     .flash_geometry = {.sector_size_bytes = 4096U,
                        .sector_count = 16U,
                        .read_unit_bytes = 1U,
@@ -98,28 +107,99 @@ static void test_a_fully_explored_case_counts_its_runs_and_states(void)
     explore_case_result_destroy(&result);
 }
 
-/* Pruning removes only runs that reach a state already seen, so the walk with pruning has fewer
- * runs, the same states, and no more violating runs than the walk without it. The FlashDB cut 156
- * of seed 0x20261018 with two value changes is the case where repeated states occur. */
-static void test_pruning_keeps_the_states_and_never_adds_runs(void)
+/* The choices of the unpruned walk's first violation at FlashDB cut 163, seed 0x20261018, with two
+ * value changes. That violation is mount_divergence, at run 32. It needs a draw after the
+ * checkpoint, so a walk that skips the continuations of a state does not reach it. */
+static const uint32_t flashdb_cut_163_first_violation_choices[] = {2U, 0U, 0U, 0U, 0U, 0U, 0U,
+                                                                   0U, 0U, 0U, 0U, 1U, 0U};
+
+/* Checks that `actual` has the first violation of `expected`: the same rule, details and choices.
+ * A case without a violation in `expected` has none in `actual`. */
+static void assert_same_first_violation(const struct explore_case_result *expected,
+                                        const struct explore_case_result *actual)
 {
-    const struct scan_target *target = flashdb_scan_target();
+    if (expected->violation_rule == NULL) {
+        TEST_ASSERT_NULL(actual->violation_rule);
+        TEST_ASSERT_EQUAL_UINT(0U, actual->violation_choice_count);
+        return;
+    }
+    TEST_ASSERT_EQUAL_STRING(expected->violation_rule, actual->violation_rule);
+    TEST_ASSERT_EQUAL_STRING(expected->details, actual->details);
+    TEST_ASSERT_EQUAL_UINT(expected->violation_choice_count, actual->violation_choice_count);
+    for (size_t index = 0U; index < expected->violation_choice_count; ++index) {
+        TEST_ASSERT_EQUAL_UINT32(expected->violation_choices[index],
+                                 actual->violation_choices[index]);
+    }
+}
+
+/* Explores one case with pruning on and off, and checks that both walks have the same first
+ * violation. */
+static void assert_pruning_keeps_the_first_violation(const struct scan_target *target,
+                                                     const struct scan_config *config,
+                                                     uint64_t cut_operation_index)
+{
     const struct explore_limits pruned = {2U, 4096U, true};
     const struct explore_limits unpruned = {2U, 4096U, false};
     struct explore_case_result with_pruning =
-        explore_or_fail(target, &flashdb_config, 156U, pruned);
+        explore_or_fail(target, config, cut_operation_index, pruned);
     struct explore_case_result without_pruning =
-        explore_or_fail(target, &flashdb_config, 156U, unpruned);
+        explore_or_fail(target, config, cut_operation_index, unpruned);
 
-    TEST_ASSERT_TRUE(without_pruning.complete);
-    TEST_ASSERT_TRUE(with_pruning.complete);
-    TEST_ASSERT_EQUAL_UINT64(0U, without_pruning.pruned_run_count);
-    TEST_ASSERT_TRUE(with_pruning.pruned_run_count > 0U);
-    TEST_ASSERT_TRUE(with_pruning.run_count < without_pruning.run_count);
-    TEST_ASSERT_EQUAL_UINT64(without_pruning.state_count, with_pruning.state_count);
-    TEST_ASSERT_TRUE(with_pruning.violating_run_count <= without_pruning.violating_run_count);
+    assert_same_first_violation(&without_pruning, &with_pruning);
     explore_case_result_destroy(&with_pruning);
     explore_case_result_destroy(&without_pruning);
+}
+
+/* Checks the first violation of every program target of the update at `config`, with pruning on
+ * and off. */
+static void assert_pruning_keeps_the_first_violation_of_each_case(const struct scan_target *target,
+                                                                  const struct scan_config *config)
+{
+    uint64_t *indices = NULL;
+    size_t count = 0U;
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_list_program_targets(target, config, &indices, &count));
+    TEST_ASSERT_TRUE(count > 0U);
+    for (size_t index = 0U; index < count; ++index) {
+        assert_pruning_keeps_the_first_violation(target, config, indices[index]);
+    }
+    free(indices);
+}
+
+/* The unpruned walk of FlashDB cut 163 finds mount_divergence with the choices above, and the
+ * pruned walk finds the same violation. */
+static void test_pruning_keeps_the_first_violation_of_flashdb_cut_163(void)
+{
+    const struct explore_limits pruned = {2U, 4096U, true};
+    const struct explore_limits unpruned = {2U, 4096U, false};
+    struct explore_case_result with_pruning =
+        explore_or_fail(flashdb_scan_target(), &flashdb_config, 163U, pruned);
+    struct explore_case_result without_pruning =
+        explore_or_fail(flashdb_scan_target(), &flashdb_config, 163U, unpruned);
+
+    TEST_ASSERT_EQUAL_STRING("mount_divergence", without_pruning.violation_rule);
+    TEST_ASSERT_EQUAL_STRING("second cold mount differs from the first", without_pruning.details);
+    TEST_ASSERT_EQUAL_UINT(13U, without_pruning.violation_choice_count);
+    for (size_t index = 0U; index < 13U; ++index) {
+        TEST_ASSERT_EQUAL_UINT32(flashdb_cut_163_first_violation_choices[index],
+                                 without_pruning.violation_choices[index]);
+    }
+    assert_same_first_violation(&without_pruning, &with_pruning);
+    explore_case_result_destroy(&with_pruning);
+    explore_case_result_destroy(&without_pruning);
+}
+
+/* Pruning keeps the first violation of every LittleFS case at seed 0x20261018. */
+static void test_pruning_keeps_the_first_violation_of_each_littlefs_case(void)
+{
+    assert_pruning_keeps_the_first_violation_of_each_case(littlefs_scan_target(), &littlefs_config);
+}
+
+/* Pruning keeps the first violation of every Zephyr NVS case at seed 0x20261018. */
+static void test_pruning_keeps_the_first_violation_of_each_zephyr_nvs_case(void)
+{
+    assert_pruning_keeps_the_first_violation_of_each_case(zephyr_nvs_scan_target(),
+                                                          &zephyr_nvs_config);
 }
 
 /* A run limit below the size of the tree stops the case before it completes. */
@@ -193,7 +273,9 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_limits_need_at_least_one_run_and_arguments_are_checked);
     RUN_TEST(test_a_fully_explored_case_counts_its_runs_and_states);
-    RUN_TEST(test_pruning_keeps_the_states_and_never_adds_runs);
+    RUN_TEST(test_pruning_keeps_the_first_violation_of_flashdb_cut_163);
+    RUN_TEST(test_pruning_keeps_the_first_violation_of_each_littlefs_case);
+    RUN_TEST(test_pruning_keeps_the_first_violation_of_each_zephyr_nvs_case);
     RUN_TEST(test_run_limit_stops_an_incomplete_case);
     RUN_TEST(test_flashdb_cut_without_value_changes_shows_no_violation);
     RUN_TEST(test_first_violation_records_choices_that_replay_to_the_same_rule);

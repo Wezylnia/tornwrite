@@ -48,9 +48,11 @@ cut_triggered=1 violation_rule=cut_partial_value details=... choices_exhausted=0
   value of each unstable byte at each read. The number of value changes is bounded by the argument.
 - The completed units of the torn program come from a random driver seeded with the workload seed
   and the operation's offset, as in the eager campaign. They are not explored.
-- Runs are depth first. With pruning on, a run that reaches a checkpoint state an earlier run has
-  reached stops there. The checkpoint comes after recovery and the first state check, before the
-  second cold mount.
+- Runs are depth first. With pruning on, a run that reaches a checkpoint state an earlier run
+  reached stops there, unless it continues that state: its choices before the checkpoint equal
+  those of the earlier run. A continuation runs to its end. The checkpoint comes after recovery and
+  the first state check, before the second cold mount. Pruning keeps the first violation of each
+  case, as the unpruned walk finds it.
 
 ## What is not covered
 

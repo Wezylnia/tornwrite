@@ -51,13 +51,13 @@ A campaign writes its records in this order: the clean-cut, torn-program and tor
 | `cut_operation_index` | unsigned 64-bit integer | One-based flash operation where the torn program is cut. |
 | `max_value_changes` | unsigned 32-bit integer | Value changes that one unstable byte may show over a run. |
 | `max_runs_per_case` | unsigned 64-bit integer | Runs that the case may make before it stops. |
-| `state_pruning` | boolean | Whether a run that reaches a checkpoint state an earlier run reached stops there. |
+| `state_pruning` | boolean | Whether a run that reaches a checkpoint state an earlier run reached, with other choices before the checkpoint, stops there. |
 | `run_count` | unsigned 64-bit integer | Runs made for the case. |
-| `pruned_run_count` | unsigned 64-bit integer | Runs stopped at a checkpoint state an earlier run reached. |
+| `pruned_run_count` | unsigned 64-bit integer | Runs stopped at a checkpoint state an earlier run reached with other choices before the checkpoint. |
 | `state_count` | unsigned 64-bit integer | Distinct checkpoint states reached by the case. |
 | `violating_run_count` | unsigned 64-bit integer | Runs that violated an oracle rule. |
 | `first_violation_run` | unsigned 64-bit integer | One-based number of the first violating run, or `0` when no run violated a rule. |
-| `complete` | boolean | `true` when the exploration ended before the run limit. |
+| `complete` | boolean | `true` when the exploration ended before the run limit. With pruning on, every continuation of every checkpoint state that a run reached first has been run. |
 | `violation_rule` | string or `null` | Oracle rule violated by the first violating run, or `null`. |
 | `details` | string | Details of the first violating run, or `no explored run violated an oracle rule`. |
 | `choice_sequence` | array of unsigned 32-bit integers | Choices of the first violating run, in call order; empty when no run violated a rule. |

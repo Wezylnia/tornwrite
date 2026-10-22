@@ -11,16 +11,75 @@
 #include "state_set.h"
 
 /* What the checkpoint of each run records: the state set, whether pruning is on, whether the
- * current run was pruned, and the first failure of the set. */
+ * current run was pruned, the driver of the current run, the choices before the checkpoint of the
+ * last run that reached a new state, and the first failure of the set. */
 struct explore_walk {
     struct explore_state_set *states;
+    const struct choice_driver *driver;
     bool prune_states;
     bool pruned;
+    uint32_t *passed_choices;
+    size_t passed_count;
     enum scan_status status;
 };
 
-/* Adds the checkpoint state to the set. A state that an earlier run reached stops this run when
- * pruning is on. */
+/* Keeps a copy of the choices that the current run recorded before its checkpoint. */
+static enum scan_status explore_keep_passed_choices(struct explore_walk *walk)
+{
+    const uint32_t *choices = NULL;
+    size_t count = 0U;
+    if (choice_get_recorded(walk->driver, &choices, &count) != CHOICE_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    uint32_t *copy = NULL;
+    if (count > 0U) {
+        copy = malloc(count * sizeof(*copy));
+        if (copy == NULL) {
+            return SCAN_STATUS_NO_MEMORY;
+        }
+        memcpy(copy, choices, count * sizeof(*copy));
+    }
+    free(walk->passed_choices);
+    walk->passed_choices = copy;
+    walk->passed_count = count;
+    return SCAN_STATUS_OK;
+}
+
+/* Tells whether the current run recorded the kept choices before its checkpoint. The same choices
+ * give the same checkpoint state, so such a run is a continuation of the kept state. */
+static enum scan_status explore_matches_passed_choices(const struct explore_walk *walk,
+                                                       bool *matches_out)
+{
+    const uint32_t *choices = NULL;
+    size_t count = 0U;
+    if (choice_get_recorded(walk->driver, &choices, &count) != CHOICE_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    *matches_out = count == walk->passed_count;
+    for (size_t index = 0U; *matches_out && index < count; ++index) {
+        *matches_out = choices[index] == walk->passed_choices[index];
+    }
+    return SCAN_STATUS_OK;
+}
+
+/* Handles a checkpoint state that an earlier run reached. With pruning on, the run stops unless it
+ * is a continuation of that state. */
+static enum scan_status explore_revisit_state(struct explore_walk *walk)
+{
+    if (!walk->prune_states) {
+        return SCAN_STATUS_OK;
+    }
+    bool matches = false;
+    const enum scan_status status = explore_matches_passed_choices(walk, &matches);
+    if (status == SCAN_STATUS_OK && !matches) {
+        walk->pruned = true;
+    }
+    return status;
+}
+
+/* Adds the checkpoint state to the set. A new state keeps the run's choices as the reference for
+ * its continuations. A state that an earlier run reached continues only when the run is a
+ * continuation of it, or stops the run when pruning is on. */
 static bool explore_checkpoint(void *context, uint64_t flash_digest, const uint8_t *value,
                                size_t value_length, bool present)
 {
@@ -28,14 +87,10 @@ static bool explore_checkpoint(void *context, uint64_t flash_digest, const uint8
     const uint64_t key = explore_state_key(flash_digest, present, value, value_length);
     bool inserted = false;
     walk->status = explore_state_set_insert(walk->states, key, &inserted);
-    if (walk->status != SCAN_STATUS_OK) {
-        return false;
+    if (walk->status == SCAN_STATUS_OK) {
+        walk->status = inserted ? explore_keep_passed_choices(walk) : explore_revisit_state(walk);
     }
-    if (!inserted && walk->prune_states) {
-        walk->pruned = true;
-        return false;
-    }
-    return true;
+    return walk->status == SCAN_STATUS_OK && !walk->pruned;
 }
 
 /* Keeps the first violating run: its rule, its details, and a copy of its choices. */
@@ -130,6 +185,7 @@ explore_run_sequence(const struct scan_target *target, const struct scan_config 
     }
     const struct scan_checkpoint checkpoint = {.continue_case = explore_checkpoint,
                                                .context = walk};
+    walk->driver = driver;
     walk->pruned = false;
     struct scan_deferred_result run = {NULL, NULL, false, false};
     enum scan_status status = scan_run_deferred_case(
@@ -171,7 +227,8 @@ enum scan_status explore_case(const struct scan_target *target, const struct sca
 
     struct explore_state_set *states = NULL;
     enum scan_status status = explore_state_set_create(&states);
-    struct explore_walk walk = {states, limits->prune_states, false, SCAN_STATUS_OK};
+    struct explore_walk walk = {
+        .states = states, .prune_states = limits->prune_states, .status = SCAN_STATUS_OK};
     uint32_t *prefix = NULL;
     size_t prefix_count = 0U;
     while (status == SCAN_STATUS_OK) {
@@ -199,6 +256,7 @@ enum scan_status explore_case(const struct scan_target *target, const struct sca
         result_out->state_count = explore_state_set_count(states);
     }
     free(prefix);
+    free(walk.passed_choices);
     explore_state_set_destroy(states);
     if (status != SCAN_STATUS_OK) {
         explore_case_result_destroy(result_out);
