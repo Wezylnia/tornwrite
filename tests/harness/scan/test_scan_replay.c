@@ -11,6 +11,8 @@
 #include <scan/target.h>
 #include <unity.h>
 
+#include "stream_checks.h"
+
 /* Statuses that no test returns: NO_MEMORY, which comes only from an allocation failure that the
  * tests reach through no hook. DEVICE_ERROR from the device statistics and from the library's
  * format is not reached either, because the simulator does not fail those calls for a valid case.
@@ -43,11 +45,13 @@ static char *campaign_output(const struct scan_config *config)
     TEST_ASSERT_NOT_NULL(stream);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_run_campaign(littlefs_scan_target(), config, stream, &summary));
+    /* The LittleFS campaign of `erase_config` writes 382 records, one line each. */
+    TEST_ASSERT_EQUAL_UINT64(382U, summary.record_count);
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_END));
     // cppcheck-suppress nullPointerOutOfResources
     const long size = ftell(stream);
-    TEST_ASSERT_TRUE(size > 0L);
+    TEST_ASSERT_EQUAL_UINT64(382U, stream_count_lines(stream));
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
     char *text = malloc((size_t)size + 1U);
@@ -91,7 +95,9 @@ static size_t parse_choice_sequence(const char *cursor, uint32_t *choices, size_
     while (*cursor != ']') {
         char *end = NULL;
         const unsigned long value = strtoul(cursor, &end, 10);
-        TEST_ASSERT_TRUE(end != cursor && value <= UINT32_MAX && count <= capacity);
+        if (end == cursor || value > UINT32_MAX || count > capacity) {
+            TEST_FAIL_MESSAGE("the choice sequence of the record is malformed");
+        }
         choices[count] = (uint32_t)value;
         ++count;
         cursor = *end == ',' ? end + 1 : end;
@@ -109,7 +115,10 @@ static uint32_t *record_choices(const char *text, const char *marker, size_t *co
     const char *found = strstr(text, marker);
     TEST_ASSERT_NOT_NULL(found);
     const char *index_text = strstr(line_start(text, found), index_field);
-    TEST_ASSERT_TRUE(index_text != NULL && index_text <= found);
+    TEST_ASSERT_NOT_NULL(index_text);
+    if (index_text > found) {
+        TEST_FAIL_MESSAGE("the cut index of the record does not precede its choice sequence");
+    }
     *index_out = strtoull(index_text + sizeof(index_field) - 1U, NULL, 10);
     const char *cursor = found + strlen(marker);
     const size_t capacity = sequence_separator_count(cursor);

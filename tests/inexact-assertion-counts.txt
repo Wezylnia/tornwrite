@@ -1,5 +1,4 @@
 6 tests/engine/test_failing_port.c
-3 tests/harness/scan/test_scan_replay.c
 3 tests/harness/scan/test_scan_record.c
 3 tests/harness/scan/test_scan_arming.c
 3 tests/adapters/zephyr_nvs/test_zephyr_nvs_scan.c
