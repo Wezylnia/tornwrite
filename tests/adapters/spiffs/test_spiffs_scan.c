@@ -1,7 +1,5 @@
-#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <string.h>
 
 #include <flashsim/flashsim.h>
 #include <scan/scan.h>
@@ -9,28 +7,7 @@
 #include <spiffs_kv/scan_target.h>
 #include <unity.h>
 
-/* Returns how many times `needle` occurs in the whole stream. The stream must fit the buffer, which
- * the test asserts, so no record can be missed by truncation. */
-static size_t count_occurrences(FILE *stream, const char *needle)
-{
-    static char buffer[1U << 23];
-    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
-    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_END));
-    const long size = ftell(stream);
-    if (size < 0L || (size_t)size >= sizeof(buffer)) {
-        TEST_FAIL_MESSAGE("the stream does not fit the buffer");
-    }
-    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
-    const size_t length = fread(buffer, 1U, (size_t)size, stream);
-    TEST_ASSERT_EQUAL_UINT(length, (size_t)size);
-    buffer[length] = '\0';
-    size_t occurrences = 0U;
-    for (const char *found = strstr(buffer, needle); found != NULL;
-         found = strstr(found + strlen(needle), needle)) {
-        ++occurrences;
-    }
-    return occurrences;
-}
+#include "stream_checks.h"
 
 void setUp(void)
 {
@@ -84,12 +61,12 @@ static void test_campaign_finds_only_a_failed_write_probe(void)
     TEST_ASSERT_NOT_NULL(output);
     const enum scan_status status =
         scan_run_campaign(spiffs_scan_target(), &config, output, &summary);
-    const size_t partial_value =
-        count_occurrences(output, "\"violation_rule\":\"cut_partial_value\"");
-    const size_t execution_failed =
-        count_occurrences(output, "\"violation_rule\":\"oracle_execution_failed\"");
-    const size_t not_writable =
-        count_occurrences(output, "\"violation_rule\":\"recovery_not_writable\"");
+    const unsigned long partial_value =
+        stream_count_lines_with_field(output, "violation_rule", "\"cut_partial_value\"");
+    const unsigned long execution_failed =
+        stream_count_lines_with_field(output, "violation_rule", "\"oracle_execution_failed\"");
+    const unsigned long not_writable =
+        stream_count_lines_with_field(output, "violation_rule", "\"recovery_not_writable\"");
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);

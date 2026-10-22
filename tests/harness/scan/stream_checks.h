@@ -84,4 +84,33 @@ static inline unsigned long stream_count_lines_equal(FILE *stream, const char *e
     return count;
 }
 
+/* Counts the lines of `stream` whose field `name` holds `token`, the value's JSON text as the
+ * record writes it: a string with its quotes, or a number or null. The value must end at a ',' or a
+ * '}', so a value that starts with `token` does not match. */
+static inline unsigned long stream_count_lines_with_field(FILE *stream, const char *name,
+                                                          const char *token)
+{
+    char line[8192];
+    char key[64];
+    unsigned long count = 0UL;
+    const size_t token_length = strlen(token);
+    const int key_length = snprintf(key, sizeof(key), "\"%s\":", name);
+    if (key_length < 0 || (size_t)key_length >= sizeof(key)) {
+        TEST_FAIL_MESSAGE("the field name does not fit the key buffer");
+    }
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
+    while (stream_next_line(stream, line, sizeof(line))) {
+        const char *value = strstr(line, key);
+        if (value == NULL) {
+            continue;
+        }
+        value += strlen(key);
+        if (strncmp(value, token, token_length) == 0 &&
+            (value[token_length] == ',' || value[token_length] == '}')) {
+            ++count;
+        }
+    }
+    return count;
+}
+
 #endif

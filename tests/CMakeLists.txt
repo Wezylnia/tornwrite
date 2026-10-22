@@ -161,3 +161,4 @@ target_include_directories(test_spiffs_kv PRIVATE ${PROJECT_SOURCE_DIR}/adapters
 flash_durability_add_test(spiffs.scan
     SOURCE adapters/spiffs/test_spiffs_scan.c
     LIBRARIES spiffs_scan_target)
+target_include_directories(test_spiffs_scan PRIVATE ${PROJECT_SOURCE_DIR}/tests/harness/scan)
