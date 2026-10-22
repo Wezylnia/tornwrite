@@ -4,7 +4,7 @@
 
 Records use UTF-8 JSON Lines: one JSON object per line, terminated by LF. Field order is the order listed below. Numbers are non-negative decimal JSON integers unless stated otherwise. Strings use standard JSON escaping. A schema change that adds, removes, renames, or changes a field increments `schema_version`; readers reject unsupported versions.
 
-Both record writers use the `jsonl` builder. It validates every text field as UTF-8, escapes JSON quotes, backslashes, and control bytes, and rejects a value placed where JSON does not allow it. A record is written only when it is complete, and invalid input writes no bytes. Each successful write appends one LF-terminated record; the caller owns and flushes the stream. `flashsim` writes `flash_operation` records and `scan` writes `scan_result` records.
+The record writers use the `jsonl` builder. It validates every text field as UTF-8, escapes JSON quotes, backslashes, and control bytes, and rejects a value placed where JSON does not allow it. A record is written only when it is complete, and invalid input writes no bytes. Each successful write appends one LF-terminated record; the caller owns and flushes the stream. `flashsim` writes `flash_operation` records, `scan` writes `scan_result` records, and `explore` writes `explore_result` records. Booleans are the JSON literals `true` and `false`.
 
 The random choice driver advances SplitMix64 from its 64-bit seed by `0x9E3779B97F4A7C15`, applies the standard xor/multiply mixing constants `0xBF58476D1CE4E5B9` and `0x94D049BB133111EB`, and uses each generated value's low 32 bits. Rejection sampling removes modulo bias below the requested bound. The same seed and bound sequence produce the same choices. Replay consumes the recorded sequence in order and rejects exhausted sequences or values outside the requested bound; recorded choices remain the authoritative replay input.
 
@@ -39,3 +39,27 @@ Every field is required. An erase record uses the first byte address and total e
 Every field is required. A successful run uses an empty `choice_sequence` only when the selected model makes no choices. Timestamps, machine-local paths, and plan-tracking fields are not part of schema v1.
 
 A campaign writes its records in this order: the clean-cut, torn-program and torn-erase cases of each operation of the update, then the weak-sector case, then the nested recovery case. In schema v1 the nested recovery record has `fault_model` `clean_cut`; its `cut_operation_index` is the first flash operation of the recovery mount, where the second cut is armed, and its `choice_sequence` holds the phase of the update's cut and the phase of the recovery cut. It is recognised by its place, the last record of a campaign. `replay_scan` given its fields runs a plain clean cut, which is a different case.
+
+## Explore result record
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `explore_result` | Record discriminator. |
+| `library` | string | Adapter identifier, such as `littlefs`. |
+| `workload_seed` | unsigned 64-bit integer | Seed used to generate the workload. |
+| `cut_operation_index` | unsigned 64-bit integer | One-based flash operation where the torn program is cut. |
+| `max_value_changes` | unsigned 32-bit integer | Value changes that one unstable byte may show over a run. |
+| `max_runs_per_case` | unsigned 64-bit integer | Runs that the case may make before it stops. |
+| `state_pruning` | boolean | Whether a run that reaches a checkpoint state an earlier run reached stops there. |
+| `run_count` | unsigned 64-bit integer | Runs made for the case. |
+| `pruned_run_count` | unsigned 64-bit integer | Runs stopped at a checkpoint state an earlier run reached. |
+| `state_count` | unsigned 64-bit integer | Distinct checkpoint states reached by the case. |
+| `violating_run_count` | unsigned 64-bit integer | Runs that violated an oracle rule. |
+| `first_violation_run` | unsigned 64-bit integer | One-based number of the first violating run, or `0` when no run violated a rule. |
+| `complete` | boolean | `true` when the exploration ended before the run limit. |
+| `violation_rule` | string or `null` | Oracle rule violated by the first violating run, or `null`. |
+| `details` | string | Details of the first violating run, or `no explored run violated an oracle rule`. |
+| `choice_sequence` | array of unsigned 32-bit integers | Choices of the first violating run, in call order; empty when no run violated a rule. |
+
+Every field is required. A campaign writes one record for each program operation of the update, in the order of those operations. The record holds no times.

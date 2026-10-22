@@ -408,7 +408,9 @@ static JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_add_string(struct jsonl_
     return append_status;
 }
 
-static JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_add_null(struct jsonl_record *record)
+/* Writes one JSON literal, such as null, true or false, as the next value. */
+static JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_add_literal(struct jsonl_record *record,
+                                                                    const char *literal)
 {
     if (record == NULL) {
         return JSONL_STATUS_INVALID_ARGUMENT;
@@ -417,7 +419,7 @@ static JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_add_null(struct jsonl_re
     if (status != JSONL_STATUS_OK) {
         return status;
     }
-    const enum jsonl_status append_status = jsonl_append_text(record, "null");
+    const enum jsonl_status append_status = jsonl_append_text(record, literal);
     if (append_status == JSONL_STATUS_OK) {
         record->needs_separator = true;
     }
@@ -449,7 +451,14 @@ enum jsonl_status jsonl_put_string(struct jsonl_record *record, const char *key,
 enum jsonl_status jsonl_put_null(struct jsonl_record *record, const char *key)
 {
     const enum jsonl_status key_status = jsonl_key(record, key);
-    return key_status == JSONL_STATUS_OK ? jsonl_add_null(record) : key_status;
+    return key_status == JSONL_STATUS_OK ? jsonl_add_literal(record, "null") : key_status;
+}
+
+enum jsonl_status jsonl_put_bool(struct jsonl_record *record, const char *key, bool value)
+{
+    const enum jsonl_status key_status = jsonl_key(record, key);
+    return key_status == JSONL_STATUS_OK ? jsonl_add_literal(record, value ? "true" : "false")
+                                         : key_status;
 }
 
 enum jsonl_status jsonl_write_line(struct jsonl_record *record, FILE *stream)

@@ -1,3 +1,4 @@
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -251,6 +252,29 @@ static void test_rejected_string_member_leaves_the_record_unchanged(void)
     jsonl_record_destroy(record);
 }
 
+static void test_boolean_members_are_written_as_json_literals(void)
+{
+    struct jsonl_record *record = NULL;
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_record_create(&record));
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_begin_object(record));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_put_bool(record, "on", true));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_put_bool(record, "off", false));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_end_object(record));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_write_line(record, stream));
+
+    expect_stream_text(stream, "{\"on\":true,\"off\":false}\n");
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+    jsonl_record_destroy(record);
+}
+
+static void test_boolean_member_with_null_record_is_rejected(void)
+{
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_INVALID_ARGUMENT, jsonl_put_bool(NULL, "on", true));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -267,5 +291,7 @@ int main(void)
     RUN_TEST(test_record_can_be_written_twice_with_identical_lines);
     RUN_TEST(test_key_without_value_blocks_the_line);
     RUN_TEST(test_rejected_string_member_leaves_the_record_unchanged);
+    RUN_TEST(test_boolean_members_are_written_as_json_literals);
+    RUN_TEST(test_boolean_member_with_null_record_is_rejected);
     return UNITY_END();
 }

@@ -1,6 +1,7 @@
 #ifndef JSONL_JSONL_H
 #define JSONL_JSONL_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 
@@ -71,6 +72,11 @@ JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_put_int(struct jsonl_record *re
  * writing the key. */
 JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_put_string(struct jsonl_record *record,
                                                             const char *key, const char *value);
+
+/* Writes `key` and then a boolean value, as the JSON literal `true` or `false`. Returns the same
+ * errors as jsonl_put_null. */
+JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_put_bool(struct jsonl_record *record,
+                                                          const char *key, bool value);
 
 /* Writes `key` and then `null`. Equivalent to jsonl_key followed by null. */
 JSONL_WARN_UNUSED_RESULT enum jsonl_status jsonl_put_null(struct jsonl_record *record,

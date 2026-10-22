@@ -1,0 +1,202 @@
+#include <stdint.h>
+#include <stdlib.h>
+
+#include <choice/choice.h>
+#include <explore/explore.h>
+#include <flashdb_kv/scan_target.h>
+#include <littlefs_kv/scan_target.h>
+#include <scan/deferred_case.h>
+#include <scan/scan.h>
+#include <scan/target.h>
+#include <unity.h>
+
+static const struct scan_config littlefs_config = {
+    .flash_geometry = {.sector_size_bytes = 4096U,
+                       .sector_count = 16U,
+                       .read_unit_bytes = 1U,
+                       .program_unit_bytes = 1U},
+    .workload_seed = UINT64_C(0x20261018),
+};
+
+static const struct scan_config flashdb_config = {
+    .flash_geometry = {.sector_size_bytes = 4096U,
+                       .sector_count = 16U,
+                       .read_unit_bytes = 1U,
+                       .program_unit_bytes = 1U},
+    .workload_seed = UINT64_C(0x20261018),
+};
+
+void setUp(void)
+{
+}
+
+void tearDown(void)
+{
+}
+
+/* Returns the first program operation of the update of `config`. */
+static uint64_t first_program_index(const struct scan_target *target,
+                                    const struct scan_config *config)
+{
+    uint64_t *indices = NULL;
+    size_t count = 0U;
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_list_program_targets(target, config, &indices, &count));
+    TEST_ASSERT_TRUE(count > 0U);
+    const uint64_t first = indices[0];
+    free(indices);
+    return first;
+}
+
+/* Explores one case and fails the test when the exploration itself fails. The caller releases the
+ * result. */
+static struct explore_case_result explore_or_fail(const struct scan_target *target,
+                                                  const struct scan_config *config,
+                                                  uint64_t cut_operation_index,
+                                                  struct explore_limits limits)
+{
+    struct explore_case_result result = {0};
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          explore_case(target, config, cut_operation_index, &limits, &result));
+    return result;
+}
+
+static void test_limits_need_at_least_one_run_and_arguments_are_checked(void)
+{
+    const struct scan_target *target = littlefs_scan_target();
+    const uint64_t cut = first_program_index(target, &littlefs_config);
+    const struct explore_limits no_runs = {0U, 0U, true};
+    const struct explore_limits one_run = {0U, 1U, true};
+    struct explore_case_result result = {0};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          explore_case(target, &littlefs_config, cut, &no_runs, &result));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          explore_case(NULL, &littlefs_config, cut, &one_run, &result));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          explore_case(target, NULL, cut, &one_run, &result));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          explore_case(target, &littlefs_config, cut, NULL, &result));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          explore_case(target, &littlefs_config, cut, &one_run, NULL));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          explore_case(target, &littlefs_config, 1U, &one_run, &result));
+}
+
+static void test_a_fully_explored_case_counts_its_runs_and_states(void)
+{
+    const struct scan_target *target = littlefs_scan_target();
+    const uint64_t cut = first_program_index(target, &littlefs_config);
+    const struct explore_limits limits = {0U, 4096U, true};
+    struct explore_case_result result = explore_or_fail(target, &littlefs_config, cut, limits);
+
+    TEST_ASSERT_TRUE(result.complete);
+    TEST_ASSERT_TRUE(result.run_count >= 1U);
+    TEST_ASSERT_TRUE(result.state_count >= 1U);
+    TEST_ASSERT_TRUE(result.state_count <= result.run_count);
+    TEST_ASSERT_TRUE(result.pruned_run_count <= result.run_count);
+    explore_case_result_destroy(&result);
+}
+
+/* Pruning removes only runs that reach a state already seen, so the walk with pruning has fewer
+ * runs, the same states, and no more violating runs than the walk without it. The FlashDB cut 156
+ * of seed 0x20261018 with two value changes is the case where repeated states occur. */
+static void test_pruning_keeps_the_states_and_never_adds_runs(void)
+{
+    const struct scan_target *target = flashdb_scan_target();
+    const struct explore_limits pruned = {2U, 4096U, true};
+    const struct explore_limits unpruned = {2U, 4096U, false};
+    struct explore_case_result with_pruning =
+        explore_or_fail(target, &flashdb_config, 156U, pruned);
+    struct explore_case_result without_pruning =
+        explore_or_fail(target, &flashdb_config, 156U, unpruned);
+
+    TEST_ASSERT_TRUE(without_pruning.complete);
+    TEST_ASSERT_TRUE(with_pruning.complete);
+    TEST_ASSERT_EQUAL_UINT64(0U, without_pruning.pruned_run_count);
+    TEST_ASSERT_TRUE(with_pruning.pruned_run_count > 0U);
+    TEST_ASSERT_TRUE(with_pruning.run_count < without_pruning.run_count);
+    TEST_ASSERT_EQUAL_UINT64(without_pruning.state_count, with_pruning.state_count);
+    TEST_ASSERT_TRUE(with_pruning.violating_run_count <= without_pruning.violating_run_count);
+    explore_case_result_destroy(&with_pruning);
+    explore_case_result_destroy(&without_pruning);
+}
+
+/* A run limit below the size of the tree stops the case before it completes. */
+static void test_run_limit_stops_an_incomplete_case(void)
+{
+    const struct scan_target *target = littlefs_scan_target();
+    const uint64_t cut = first_program_index(target, &littlefs_config);
+    const struct explore_limits unlimited = {0U, 4096U, false};
+    const struct explore_limits one_run = {0U, 1U, false};
+    struct explore_case_result full = explore_or_fail(target, &littlefs_config, cut, unlimited);
+    struct explore_case_result limited = explore_or_fail(target, &littlefs_config, cut, one_run);
+
+    TEST_ASSERT_TRUE(full.run_count > 1U);
+    TEST_ASSERT_EQUAL_UINT64(1U, limited.run_count);
+    TEST_ASSERT_FALSE(limited.complete);
+    explore_case_result_destroy(&full);
+    explore_case_result_destroy(&limited);
+}
+
+/* With no value change allowed, the FlashDB cut 156 of seed 0x20261018 shows no partial value. */
+static void test_flashdb_cut_without_value_changes_shows_no_violation(void)
+{
+    const struct scan_target *target = flashdb_scan_target();
+    const struct explore_limits limits = {0U, 256U, true};
+    struct explore_case_result result = explore_or_fail(target, &flashdb_config, 156U, limits);
+
+    TEST_ASSERT_EQUAL_UINT64(0U, result.violating_run_count);
+    TEST_ASSERT_NULL(result.violation_rule);
+    TEST_ASSERT_NULL(result.details);
+    TEST_ASSERT_EQUAL_UINT64(0U, result.first_violation_run);
+    TEST_ASSERT_EQUAL_UINT(0U, result.violation_choice_count);
+    TEST_ASSERT_NULL(result.violation_choices);
+    explore_case_result_destroy(&result);
+}
+
+/* With two value changes allowed, the same cut shows the cut_partial_value violation. Its recorded
+ * choices replay to the same rule. */
+static void test_first_violation_records_choices_that_replay_to_the_same_rule(void)
+{
+    const struct scan_target *target = flashdb_scan_target();
+    const struct explore_limits limits = {2U, 4096U, true};
+    struct explore_case_result result = explore_or_fail(target, &flashdb_config, 156U, limits);
+    struct choice_driver *replay = NULL;
+    struct scan_deferred_result replayed = {NULL, NULL, false, false};
+
+    TEST_ASSERT_TRUE(result.violating_run_count >= 1U);
+    TEST_ASSERT_EQUAL_STRING("cut_partial_value", result.violation_rule);
+    TEST_ASSERT_NOT_NULL(result.details);
+    TEST_ASSERT_TRUE(result.first_violation_run >= 1U);
+    TEST_ASSERT_TRUE(result.first_violation_run <= result.run_count);
+    TEST_ASSERT_TRUE(result.violation_choice_count >= 1U);
+    TEST_ASSERT_EQUAL_INT(
+        CHOICE_STATUS_OK,
+        choice_create_replay(result.violation_choices, result.violation_choice_count, &replay));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_run_deferred_case(target, &flashdb_config, 156U, 2U,
+                                                                 replay, NULL, &replayed));
+    TEST_ASSERT_EQUAL_STRING("cut_partial_value", replayed.violation_rule);
+    choice_driver_destroy(replay);
+    explore_case_result_destroy(&result);
+}
+
+static void test_result_destroy_accepts_a_result_without_choices(void)
+{
+    struct explore_case_result result = {0};
+    explore_case_result_destroy(&result);
+    explore_case_result_destroy(NULL);
+}
+
+int main(void)
+{
+    UNITY_BEGIN();
+    RUN_TEST(test_limits_need_at_least_one_run_and_arguments_are_checked);
+    RUN_TEST(test_a_fully_explored_case_counts_its_runs_and_states);
+    RUN_TEST(test_pruning_keeps_the_states_and_never_adds_runs);
+    RUN_TEST(test_run_limit_stops_an_incomplete_case);
+    RUN_TEST(test_flashdb_cut_without_value_changes_shows_no_violation);
+    RUN_TEST(test_first_violation_records_choices_that_replay_to_the_same_rule);
+    RUN_TEST(test_result_destroy_accepts_a_result_without_choices);
+    return UNITY_END();
+}

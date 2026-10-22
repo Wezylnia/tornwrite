@@ -1,0 +1,208 @@
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <choice/choice.h>
+#include <explore/explore.h>
+#include <scan/deferred_case.h>
+
+#include "state_set.h"
+
+/* What the checkpoint of each run records: the state set, whether pruning is on, whether the
+ * current run was pruned, and the first failure of the set. */
+struct explore_walk {
+    struct explore_state_set *states;
+    bool prune_states;
+    bool pruned;
+    enum scan_status status;
+};
+
+/* Adds the checkpoint state to the set. A state that an earlier run reached stops this run when
+ * pruning is on. */
+static bool explore_checkpoint(void *context, uint64_t flash_digest, const uint8_t *value,
+                               size_t value_length, bool present)
+{
+    struct explore_walk *walk = context;
+    const uint64_t key = explore_state_key(flash_digest, present, value, value_length);
+    bool inserted = false;
+    walk->status = explore_state_set_insert(walk->states, key, &inserted);
+    if (walk->status != SCAN_STATUS_OK) {
+        return false;
+    }
+    if (!inserted && walk->prune_states) {
+        walk->pruned = true;
+        return false;
+    }
+    return true;
+}
+
+/* Keeps the first violating run: its rule, its details, and a copy of its choices. */
+static enum scan_status explore_keep_first_violation(struct explore_case_result *result,
+                                                     const char *rule, const char *details,
+                                                     const struct choice_driver *driver)
+{
+    const uint32_t *choices = NULL;
+    size_t choice_count = 0U;
+    if (choice_get_recorded(driver, &choices, &choice_count) != CHOICE_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    uint32_t *copy = NULL;
+    if (choice_count > 0U) {
+        copy = malloc(choice_count * sizeof(*copy));
+        if (copy == NULL) {
+            return SCAN_STATUS_NO_MEMORY;
+        }
+        memcpy(copy, choices, choice_count * sizeof(*copy));
+    }
+    result->violation_rule = rule;
+    result->details = details;
+    result->first_violation_run = result->run_count;
+    result->violation_choices = copy;
+    result->violation_choice_count = choice_count;
+    return SCAN_STATUS_OK;
+}
+
+/* Counts the run in `result` and records its outcome: a pruned run, a violation, or a pass. */
+static enum scan_status explore_account_run(struct explore_case_result *result,
+                                            const struct explore_walk *walk,
+                                            const struct scan_deferred_result *run,
+                                            const struct choice_driver *driver)
+{
+    ++result->run_count;
+    if (walk->pruned) {
+        ++result->pruned_run_count;
+        return SCAN_STATUS_OK;
+    }
+    if (run->violation_rule == NULL) {
+        return SCAN_STATUS_OK;
+    }
+    ++result->violating_run_count;
+    if (result->first_violation_run == 0U) {
+        return explore_keep_first_violation(result, run->violation_rule, run->details, driver);
+    }
+    return SCAN_STATUS_OK;
+}
+
+/* Computes the depth-first successor of the choices that `driver` recorded. The successor's
+ * buffer holds at least one value, so that an empty sequence still has a valid output. */
+static enum scan_status explore_successor(const struct choice_driver *driver, uint32_t **next_out,
+                                          size_t *next_count_out, bool *done_out)
+{
+    const uint32_t *values = NULL;
+    const uint32_t *bounds = NULL;
+    size_t count = 0U;
+    size_t bound_count = 0U;
+    if (choice_get_recorded(driver, &values, &count) != CHOICE_STATUS_OK ||
+        choice_get_bounds(driver, &bounds, &bound_count) != CHOICE_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    const size_t capacity = count > 0U ? count : 1U;
+    uint32_t *next = malloc(capacity * sizeof(*next));
+    if (next == NULL) {
+        return SCAN_STATUS_NO_MEMORY;
+    }
+    size_t next_count = 0U;
+    const enum scan_status status =
+        explore_next_sequence(values, bounds, count, next, capacity, &next_count, done_out);
+    if (status != SCAN_STATUS_OK) {
+        free(next);
+        return status;
+    }
+    *next_out = next;
+    *next_count_out = next_count;
+    return SCAN_STATUS_OK;
+}
+
+/* Runs the case once with a prefix driver of `prefix`, accounts for the run, and computes the
+ * successor sequence. */
+static enum scan_status
+explore_run_sequence(const struct scan_target *target, const struct scan_config *config,
+                     uint64_t cut_operation_index, const struct explore_limits *limits,
+                     struct explore_walk *walk, const uint32_t *prefix, size_t prefix_count,
+                     struct explore_case_result *result, uint32_t **next_out,
+                     size_t *next_count_out, bool *done_out)
+{
+    struct choice_driver *driver = NULL;
+    if (choice_create_prefix(prefix, prefix_count, &driver) != CHOICE_STATUS_OK) {
+        return SCAN_STATUS_NO_MEMORY;
+    }
+    const struct scan_checkpoint checkpoint = {.continue_case = explore_checkpoint,
+                                               .context = walk};
+    walk->pruned = false;
+    struct scan_deferred_result run = {NULL, NULL, false, false};
+    enum scan_status status = scan_run_deferred_case(
+        target, config, cut_operation_index, limits->max_value_changes, driver, &checkpoint, &run);
+    if (status == SCAN_STATUS_OK && walk->status != SCAN_STATUS_OK) {
+        status = walk->status;
+    }
+    if (status == SCAN_STATUS_OK) {
+        status = explore_account_run(result, walk, &run, driver);
+    }
+    if (status == SCAN_STATUS_OK) {
+        status = explore_successor(driver, next_out, next_count_out, done_out);
+    }
+    choice_driver_destroy(driver);
+    return status;
+}
+
+void explore_case_result_destroy(struct explore_case_result *result)
+{
+    if (result == NULL) {
+        return;
+    }
+    free(result->violation_choices);
+    result->violation_choices = NULL;
+    result->violation_choice_count = 0U;
+}
+
+enum scan_status explore_case(const struct scan_target *target, const struct scan_config *config,
+                              uint64_t cut_operation_index, const struct explore_limits *limits,
+                              struct explore_case_result *result_out)
+{
+    if (result_out == NULL) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    *result_out = (struct explore_case_result){0};
+    if (target == NULL || config == NULL || limits == NULL || limits->max_runs_per_case == 0U) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+
+    struct explore_state_set *states = NULL;
+    enum scan_status status = explore_state_set_create(&states);
+    struct explore_walk walk = {states, limits->prune_states, false, SCAN_STATUS_OK};
+    uint32_t *prefix = NULL;
+    size_t prefix_count = 0U;
+    while (status == SCAN_STATUS_OK) {
+        uint32_t *next = NULL;
+        size_t next_count = 0U;
+        bool done = false;
+        status = explore_run_sequence(target, config, cut_operation_index, limits, &walk, prefix,
+                                      prefix_count, result_out, &next, &next_count, &done);
+        free(prefix);
+        prefix = next;
+        prefix_count = next_count;
+        if (status != SCAN_STATUS_OK) {
+            break;
+        }
+        if (done) {
+            result_out->complete = true;
+            break;
+        }
+        if (result_out->run_count >= limits->max_runs_per_case) {
+            break;
+        }
+    }
+
+    if (status == SCAN_STATUS_OK) {
+        result_out->state_count = explore_state_set_count(states);
+    }
+    free(prefix);
+    explore_state_set_destroy(states);
+    if (status != SCAN_STATUS_OK) {
+        explore_case_result_destroy(result_out);
+        *result_out = (struct explore_case_result){0};
+    }
+    return status;
+}

@@ -18,7 +18,8 @@ cd "$(dirname "$0")/.."
 readonly ALL_STEPS=(format build tidy cppcheck misra coverage)
 readonly TEST_PRESETS=(gcc clang gcc-sanitizers clang-sanitizers)
 readonly ANALYSIS_PRESET=clang
-readonly COVERAGE_MODULES=(harness/choice harness/flashsim harness/jsonl harness/oracle harness/refmodel
+readonly COVERAGE_MODULES=(harness/choice harness/explore harness/flashsim harness/jsonl
+    harness/oracle harness/refmodel
     engine)
 readonly COVERAGE_MIN_LINE_PERCENT=90
 readonly ENGINE_MIN_BRANCH_PERCENT=80
