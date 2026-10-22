@@ -196,20 +196,22 @@ static void test_clean_cut_restarts_the_library_cold(void)
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
-/* Returns true when the whole stream contains `needle`. The stream must fit the buffer, which
- * the test asserts, so no record can be missed by truncation. */
-static bool stream_contains(FILE *stream, const char *needle)
+/* Asserts that the whole stream holds `expected`, byte for byte. The stream must fit the buffer, so
+ * no record can be missed by truncation. */
+static void expect_stream_text(FILE *stream, const char *expected)
 {
     static char buffer[1U << 16];
     TEST_ASSERT_EQUAL_INT(0, fflush(stream));
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_END));
     const long size = ftell(stream);
-    TEST_ASSERT_TRUE(size >= 0L && (size_t)size < sizeof(buffer));
+    if (size < 0L || (size_t)size >= sizeof(buffer)) {
+        TEST_FAIL_MESSAGE("the stream does not fit the buffer");
+    }
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
     const size_t length = fread(buffer, 1U, (size_t)size, stream);
     TEST_ASSERT_EQUAL_UINT(length, (size_t)size);
     buffer[length] = '\0';
-    return strstr(buffer, needle) != NULL;
+    TEST_ASSERT_EQUAL_STRING(expected, buffer);
 }
 
 /* Runs the nested recovery case for seed 0x20261018 with the given first-mount behavior. */
@@ -231,7 +233,14 @@ static void test_nested_mount_failure_without_a_cut_is_recorded_as_recovery_fail
     run_nested_recovery_with_mount_mode(COUNTING_MOUNT_FAIL, &summary, stream);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
-    TEST_ASSERT_TRUE(stream_contains(stream, "\"violation_rule\":\"recovery_mount_failed\""));
+    /* Pinned record of seed 0x20261018: clean cut at operation 30, and every mount
+     * fails, so the scheduled cut is never reached. */
+    expect_stream_text(stream,
+                       "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"littl"
+                       "efs\",\"workload_seed\":539365400,\"cut_operation_index\":30,\"fault_m"
+                       "odel\":\"clean_cut\",\"choice_sequence\":[0,0],\"violation_rule\":\"reco"
+                       "very_mount_failed\",\"details\":\"library did not mount during recov"
+                       "ery without a power cut\"}\n");
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -245,7 +254,14 @@ static void test_nested_mount_success_without_a_cut_is_recorded_as_not_observed(
     run_nested_recovery_with_mount_mode(COUNTING_MOUNT_SKIP, &summary, stream);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
-    TEST_ASSERT_TRUE(stream_contains(stream, "\"violation_rule\":\"recovery_cut_not_observed\""));
+    /* Pinned record of seed 0x20261018: the first recovery mount succeeds without
+     * touching flash, so the scheduled cut at operation 30 is not observed. */
+    expect_stream_text(stream,
+                       "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"littl"
+                       "efs\",\"workload_seed\":539365400,\"cut_operation_index\":30,\"fault_m"
+                       "odel\":\"clean_cut\",\"choice_sequence\":[0,0],\"violation_rule\":\"reco"
+                       "very_cut_not_observed\",\"details\":\"the scheduled recovery cut did"
+                       " not interrupt the first mount\"}\n");
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -268,7 +284,14 @@ static void test_weak_sector_mount_failure_is_recorded_as_recovery_failure(void)
     run_weak_sector_with_mount_mode(COUNTING_MOUNT_FAIL, &summary, stream);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.weak_sector_cases);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
-    TEST_ASSERT_TRUE(stream_contains(stream, "\"violation_rule\":\"recovery_mount_failed\""));
+    /* Pinned record of seed 0x20261018: a weak-sector case at operation 38 whose mount
+     * fails with weak sectors present, so no choices are drawn. */
+    expect_stream_text(stream,
+                       "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"littl"
+                       "efs\",\"workload_seed\":539365400,\"cut_operation_index\":38,\"fault_m"
+                       "odel\":\"weak_sector\",\"choice_sequence\":[],\"violation_rule\":\"recov"
+                       "ery_mount_failed\",\"details\":\"library did not mount with weak sec"
+                       "tors present\"}\n");
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -281,8 +304,20 @@ static void test_weak_sector_choices_include_old_and_unstable_bits(void)
     TEST_ASSERT_NOT_NULL(stream);
     run_weak_sector_with_mount_mode(COUNTING_MOUNT_FORWARD, &summary, stream);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.weak_sector_cases);
-    TEST_ASSERT_TRUE(stream_contains(stream, ",0,"));
-    TEST_ASSERT_TRUE(stream_contains(stream, ",2,"));
+    /* Pinned record of seed 0x20261018: a committed weak-sector update at operation 42.
+     * Its choices hold old (0), programmed (1) and unstable (2) program values, drawn
+     * by the driver seeded with the workload seed. */
+    expect_stream_text(stream,
+                       "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"littl"
+                       "efs\",\"workload_seed\":539365400,\"cut_operation_index\":42,\"fault_m"
+                       "odel\":\"weak_sector\",\"choice_sequence\":[1,2,1,1,1,1,0,1,0,1,1,0,2"
+                       ",1,2,1,1,0,0,0,1,2,0,0,0,2,0,2,0,2,2,1,0,2,2,2,0,1,0,1,2,2,1,1,0"
+                       ",1,0,0,0,1,0,2,2,1,0,0,2,2,0,0,0,2,0,2,1,1,0,1,1,1,0,1,1,1,2,1,2"
+                       ",1,1,2,1,1,1,2,0,2,0,1,0,0,2,1,0,0,0,1,0,1,0,1,1,2,0,0,1,1,1,0,2"
+                       ",2,0,0,0,2,1,1,2,1,2,2,2,0,2,1,0,1,2,0,1,2,1,1,1,1,2,0,1,1,2,0,2"
+                       ",0,1,0,2,0,1,1,0,2,0,2,1,1,0,1,1,0,0,0,0,0,0,0,1,0,1,0,0,0,1,1,0"
+                       ",0,0,1,1,1,0,0,0,0,1,0,1,1,0,0,1,1,0,1,0,0],\"violation_rule\":nul"
+                       "l,\"details\":\"update committed with weak-sector choices\"}\n");
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -298,7 +333,14 @@ static void test_nested_recovery_reports_a_failed_second_mount(void)
     run_nested_recovery_with_mount_mode(COUNTING_MOUNT_FORWARD, &summary, stream);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
-    TEST_ASSERT_TRUE(stream_contains(stream, "\"violation_rule\":\"mount_divergence\""));
+    /* Pinned record of seed 0x20261018: the second cold mount fails after the first one
+     * succeeded, a divergence of two opens of one image at operation 30. */
+    expect_stream_text(stream,
+                       "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"littl"
+                       "efs\",\"workload_seed\":539365400,\"cut_operation_index\":30,\"fault_m"
+                       "odel\":\"clean_cut\",\"choice_sequence\":[0,0],\"violation_rule\":\"moun"
+                       "t_divergence\",\"details\":\"second cold mount failed after the firs"
+                       "t one succeeded\"}\n");
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -314,9 +356,20 @@ static void test_weak_sector_rejected_update_is_checked_for_a_complete_state(voi
     run_weak_sector_with_mount_mode(COUNTING_MOUNT_FORWARD, &summary, stream);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.weak_sector_cases);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
-    TEST_ASSERT_TRUE(stream_contains(
-        stream, "\"details\":\"update rejected with weak-sector choices; a complete update "
-                "state remains\""));
+    /* Pinned record of seed 0x20261018: a weak-sector update rejected at operation 42.
+     * The store keeps a complete update state, so no violation is recorded. */
+    expect_stream_text(stream,
+                       "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"littl"
+                       "efs\",\"workload_seed\":539365400,\"cut_operation_index\":42,\"fault_m"
+                       "odel\":\"weak_sector\",\"choice_sequence\":[1,2,1,1,1,1,0,1,0,1,1,0,2"
+                       ",1,2,1,1,0,0,0,1,2,0,0,0,2,0,2,0,2,2,1,0,2,2,2,0,1,0,1,2,2,1,1,0"
+                       ",1,0,0,0,1,0,2,2,1,0,0,2,2,0,0,0,2,0,2,1,1,0,1,1,1,0,1,1,1,2,1,2"
+                       ",1,1,2,1,1,1,2,0,2,0,1,0,0,2,1,0,0,0,1,0,1,0,1,1,2,0,0,1,1,1,0,2"
+                       ",2,0,0,0,2,1,1,2,1,2,2,2,0,2,1,0,1,2,0,1,2,1,1,1,1,2,0,1,1,2,0,2"
+                       ",0,1,0,2,0,1,1,0,2,0,2,0,2,2,1,1,0,0,0,0,0,0,0,1,0,1,0,0,0,1,1,0"
+                       ",0,0,1,1,1,0,0,0,0,1,0,1,1,0,0,1,1,0,1,0,0,0,1,1,0,1],\"violation"
+                       "_rule\":null,\"details\":\"update rejected with weak-sector choices;"
+                       " a complete update state remains\"}\n");
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -335,7 +388,14 @@ static void test_restart_mount_failure_is_recorded_as_recovery_failure(void)
         scan_clean_target(&counting_campaign, stream, UINT64_C(0x20261018), 1U, 0U, &summary));
     TEST_ASSERT_EQUAL_UINT64(1U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
-    TEST_ASSERT_TRUE(stream_contains(stream, "\"violation_rule\":\"recovery_mount_failed\""));
+    /* Pinned record of seed 0x20261018: clean cut at operation 30, and the first mount
+     * after the cold restart fails. */
+    expect_stream_text(stream,
+                       "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"littl"
+                       "efs\",\"workload_seed\":539365400,\"cut_operation_index\":30,\"fault_m"
+                       "odel\":\"clean_cut\",\"choice_sequence\":[0],\"violation_rule\":\"recove"
+                       "ry_mount_failed\",\"details\":\"library did not mount after interrup"
+                       "tion\"}\n");
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
