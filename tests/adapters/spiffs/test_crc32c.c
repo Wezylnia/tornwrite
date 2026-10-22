@@ -79,7 +79,7 @@ static void test_crc32c_matches_the_bitwise_model_on_generated_inputs(void)
         struct input_generator generator = {seeds[seed_index]};
         for (unsigned int case_index = 0U; case_index < 64U; ++case_index) {
             char message[64];
-            uint8_t bytes[64];
+            uint8_t bytes[64] = {0U};
             const size_t length_bytes = (size_t)input_generator_below(&generator, 65U);
             const size_t split_bytes = (size_t)input_generator_below(&generator, length_bytes + 1U);
             for (size_t index = 0U; index < length_bytes; ++index) {
@@ -89,8 +89,10 @@ static void test_crc32c_matches_the_bitwise_model_on_generated_inputs(void)
             empty_inputs += length_bytes == 0U ? 1U : 0U;
             single_byte_inputs += length_bytes == 1U ? 1U : 0U;
             long_inputs += length_bytes > 9U ? 1U : 0U;
-            snprintf(message, sizeof(message), "seed %llu, case %u",
-                     (unsigned long long)seeds[seed_index], case_index);
+            /* The message holds a seed and a case index, which fit its 64 bytes, so the length that
+             * snprintf returns is not checked. */
+            (void)snprintf(message, sizeof(message), "seed %llu, case %u",
+                           (unsigned long long)seeds[seed_index], case_index);
             uint32_t running =
                 spiffs_kv_crc32c_update(SPIFFS_KV_CRC32C_INITIAL, bytes, split_bytes);
             running =

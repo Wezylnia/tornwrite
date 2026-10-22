@@ -290,6 +290,19 @@ static uint64_t total_erase_count(void)
     return total;
 }
 
+/* Generates the seeded workload of `operation_total` operations into `test_operations`, and counts
+ * the gets and the deletes of an absent key in it. The workload must meet both. */
+static void generate_seeded_operations(uint64_t seed, size_t operation_total,
+                                       size_t *absent_gets_out, size_t *absent_deletes_out)
+{
+    TEST_ASSERT_EQUAL_INT(WL_STATUS_OK,
+                          wl_generate(seed, SEEDED_KEY_COUNT, test_operations, operation_total));
+    TEST_ASSERT_TRUE(adapter_count_absent_operations(
+        test_operations, operation_total, SEEDED_KEY_COUNT, absent_gets_out, absent_deletes_out));
+    TEST_ASSERT_TRUE(*absent_gets_out > 0U);
+    TEST_ASSERT_TRUE(*absent_deletes_out > 0U);
+}
+
 /* Runs one seeded workload of `operation_total` operations, checked against the reference model
  * after every step. The workload must meet a get and a delete of an absent key, and it must erase a
  * sector: a slot write takes new pages, so the sectors are garbage-collected. Releases everything
@@ -305,12 +318,7 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total)
                                                           WL_VALUE_BYTES, &test_model));
     test_operations = malloc(operation_total * sizeof(*test_operations));
     TEST_ASSERT_NOT_NULL(test_operations);
-    TEST_ASSERT_EQUAL_INT(WL_STATUS_OK,
-                          wl_generate(seed, SEEDED_KEY_COUNT, test_operations, operation_total));
-    TEST_ASSERT_TRUE(adapter_count_absent_operations(
-        test_operations, operation_total, SEEDED_KEY_COUNT, &absent_gets, &absent_deletes));
-    TEST_ASSERT_TRUE(absent_gets > 0U);
-    TEST_ASSERT_TRUE(absent_deletes > 0U);
+    generate_seeded_operations(seed, operation_total, &absent_gets, &absent_deletes);
 
     struct adapter_workload workload = {.model = test_model};
     const struct kv_store store = spiffs_kv_as_store(test_adapter);
