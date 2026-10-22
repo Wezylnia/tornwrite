@@ -71,6 +71,8 @@ A module directory has the same shape everywhere:
   power-cut cases of a library are in `tests/regressions/<library>/` under
   `regressions.<library>.<topic>`.
 - A scan target is the module `<library>_scan_target` in `adapters/<library>/src/scan_target.c`.
+- `tests/input_generator.h` is the SplitMix64 generator of the generated-input tests. Those tests
+  draw their inputs from it and never from `choice` or `workload`.
 - `docs/` holds one specification per interface, format or rule set.
 - A new top-level directory is added only for a new kind of component, together with an entry in
   the README layout.

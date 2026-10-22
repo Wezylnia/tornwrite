@@ -1,4 +1,6 @@
 # Unit and bounded-scan tests. The directory tree mirrors the source tree.
+flash_durability_add_test(input_generator.core SOURCE input_generator/test_input_generator.c)
+target_include_directories(test_input_generator PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(jsonl.record SOURCE harness/jsonl/test_jsonl_record.c LIBRARIES jsonl)
 flash_durability_add_test(choice.core SOURCE harness/choice/test_choice.c LIBRARIES choice)
 
