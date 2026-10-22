@@ -47,11 +47,18 @@ flash_durability_add_test(scan.replay
 flash_durability_add_test(scan.deferred_case
     SOURCE harness/scan/test_deferred_case.c LIBRARIES scan littlefs_scan_target)
 target_include_directories(test_deferred_case PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
+flash_durability_add_test(scan.preload
+    SOURCE harness/scan/test_scan_preload.c LIBRARIES scan littlefs_scan_target)
+flash_durability_add_test(scan.sample
+    SOURCE harness/scan/test_scan_sample.c LIBRARIES scan littlefs_scan_target)
+target_include_directories(test_scan_sample PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
 flash_durability_add_test(explore.sequence
     SOURCE harness/explore/test_explore_sequence.c LIBRARIES explore)
+target_include_directories(test_explore_sequence PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(explore.state_set
     SOURCE harness/explore/test_explore_state_set.c LIBRARIES explore)
 target_include_directories(test_explore_state_set PRIVATE ${PROJECT_SOURCE_DIR}/harness/explore/src)
+target_include_directories(test_explore_state_set PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(explore.case
     SOURCE harness/explore/test_explore_case.c LIBRARIES explore flashdb_scan_target littlefs_scan_target zephyr_nvs_scan_target)
 flash_durability_add_test(explore.record
@@ -61,6 +68,7 @@ flash_durability_add_test(explore.campaign
 
 flash_durability_add_test(scan_cli.arguments
     SOURCE tools/scan_cli/test_arguments.c LIBRARIES scan_cli)
+target_include_directories(test_arguments PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 
 flash_durability_add_test(littlefs.kv
     SOURCE adapters/littlefs/test_littlefs_kv.c
@@ -113,6 +121,9 @@ target_include_directories(test_power_cut PRIVATE ${PROJECT_SOURCE_DIR}/engine/s
 flash_durability_add_test(engine.open_snapshot
     SOURCE engine/test_open_snapshot.c LIBRARIES flashkv_kv flashsim choice)
 target_include_directories(test_open_snapshot PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+flash_durability_add_test(engine.failing_port
+    SOURCE engine/test_failing_port.c LIBRARIES flashkv_kv flashsim)
+target_include_directories(test_failing_port PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 flash_durability_add_test(flashkv.port
     SOURCE adapters/flashkv/test_flashkv_port.c LIBRARIES flashkv_kv)
 flash_durability_add_test(flashkv.kv
