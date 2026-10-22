@@ -17,6 +17,7 @@
 
 #include "scan_internal.h"
 
+/* The layout and seed of the deferred checks. Its update has three program operations. */
 static const struct scan_config deferred_config = {
     .flash_geometry = {.sector_size_bytes = 256U,
                        .sector_count = 8U,
@@ -81,7 +82,7 @@ static void test_lists_the_program_operations_in_update_order(void)
     TEST_ASSERT_EQUAL_INT(
         SCAN_STATUS_OK,
         scan_list_program_targets(littlefs_scan_target(), &deferred_config, &indices, &count));
-    TEST_ASSERT_TRUE(count > 0U);
+    TEST_ASSERT_EQUAL_UINT(3U, count);
     TEST_ASSERT_EQUAL_UINT(expected_count, count);
     for (size_t index = 0U; index < trace.count; ++index) {
         if (trace.operations[index].kind == FSIM_TRACE_OPERATION_PROGRAM) {
@@ -129,7 +130,7 @@ static void test_a_clean_run_reports_no_violation(void)
     TEST_ASSERT_EQUAL_INT(
         SCAN_STATUS_OK,
         scan_list_program_targets(littlefs_scan_target(), &deferred_config, &indices, &count));
-    TEST_ASSERT_TRUE(count > 0U);
+    TEST_ASSERT_EQUAL_UINT(3U, count);
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(NULL, 0U, &choices));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_run_deferred_case(littlefs_scan_target(), &deferred_config,
@@ -154,7 +155,7 @@ static void test_checkpoint_that_stops_ends_the_run_before_the_second_mount(void
     TEST_ASSERT_EQUAL_INT(
         SCAN_STATUS_OK,
         scan_list_program_targets(littlefs_scan_target(), &deferred_config, &indices, &count));
-    TEST_ASSERT_TRUE(count > 0U);
+    TEST_ASSERT_EQUAL_UINT(3U, count);
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(NULL, 0U, &choices));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_run_deferred_case(littlefs_scan_target(), &deferred_config,
@@ -181,7 +182,7 @@ static void test_checkpoint_receives_the_flash_digest_and_the_value_of_the_key(v
     TEST_ASSERT_EQUAL_INT(
         SCAN_STATUS_OK,
         scan_list_program_targets(littlefs_scan_target(), &deferred_config, &indices, &count));
-    TEST_ASSERT_TRUE(count > 0U);
+    TEST_ASSERT_EQUAL_UINT(3U, count);
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(NULL, 0U, &choices));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_run_deferred_case(littlefs_scan_target(), &deferred_config,
@@ -210,7 +211,7 @@ static void test_the_checkpoint_digest_repeats_for_the_same_run(void)
     TEST_ASSERT_EQUAL_INT(
         SCAN_STATUS_OK,
         scan_list_program_targets(littlefs_scan_target(), &deferred_config, &indices, &count));
-    TEST_ASSERT_TRUE(count > 0U);
+    TEST_ASSERT_EQUAL_UINT(3U, count);
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(NULL, 0U, &first_choices));
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(NULL, 0U, &second_choices));
     TEST_ASSERT_EQUAL_INT(
@@ -252,13 +253,14 @@ static void test_exhausted_choices_are_reported_without_a_violation(void)
     TEST_ASSERT_EQUAL_INT(
         SCAN_STATUS_OK,
         scan_list_program_targets(littlefs_scan_target(), &deferred_config, &indices, &count));
-    TEST_ASSERT_TRUE(count > 0U);
+    TEST_ASSERT_EQUAL_UINT(3U, count);
     for (size_t target = 0U; target < count; ++target) {
         if (run_out_of_choices(indices[target])) {
             ++exhausted_runs;
         }
     }
-    TEST_ASSERT_TRUE(exhausted_runs > 0U);
+    /* Every program target runs out of choices when no choice is given. */
+    TEST_ASSERT_EQUAL_UINT(3U, exhausted_runs);
     free(indices);
 }
 
@@ -286,14 +288,15 @@ static void test_continued_run_makes_operations_after_its_checkpoint(void)
     TEST_ASSERT_EQUAL_INT(
         SCAN_STATUS_OK,
         scan_list_program_targets(littlefs_scan_target(), &deferred_config, &indices, &count));
-    TEST_ASSERT_TRUE(count > 0U);
+    TEST_ASSERT_EQUAL_UINT(3U, count);
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(NULL, 0U, &choices));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_run_deferred_case(littlefs_scan_target(), &deferred_config,
                                                  indices[0], 0U, choices, &checkpoint, &result));
     TEST_ASSERT_EQUAL_UINT32(1U, record.calls);
     TEST_ASSERT_FALSE(result.stopped);
-    TEST_ASSERT_TRUE(result.operations_after_checkpoint > 0U);
+    /* The run makes 31 flash operations after its checkpoint, from the cut at the first program. */
+    TEST_ASSERT_EQUAL_UINT64(31U, result.operations_after_checkpoint);
     choice_driver_destroy(choices);
     free(indices);
 }
@@ -323,7 +326,9 @@ static uint64_t eager_completed_units(uint64_t offset)
     const char *digits = strstr(text, marker);
     TEST_ASSERT_NOT_NULL(digits);
     digits += sizeof(marker) - 1U;
-    TEST_ASSERT_TRUE(*digits >= '0' && *digits <= '9');
+    if (*digits < '0' || *digits > '9') {
+        TEST_FAIL_MESSAGE("the choice sequence of the eager record does not start with a digit");
+    }
     return (uint64_t)strtoull(digits, NULL, 10);
 }
 
@@ -338,7 +343,7 @@ static void test_completed_units_match_the_eager_torn_program_record(void)
     TEST_ASSERT_EQUAL_INT(
         SCAN_STATUS_OK,
         scan_list_program_targets(littlefs_scan_target(), &deferred_config, &indices, &count));
-    TEST_ASSERT_TRUE(count > 0U);
+    TEST_ASSERT_EQUAL_UINT(3U, count);
     for (size_t target = 0U; target < count; ++target) {
         struct choice_driver *choices = NULL;
         struct scan_deferred_result result = {0};
@@ -353,7 +358,8 @@ static void test_completed_units_match_the_eager_torn_program_record(void)
         }
         choice_driver_destroy(choices);
     }
-    TEST_ASSERT_TRUE(nonzero_count > 0U);
+    /* Two of the three program targets report completed units in their deferred runs. */
+    TEST_ASSERT_EQUAL_UINT(2U, nonzero_count);
     free(indices);
     free(trace.operations);
 }
@@ -523,7 +529,7 @@ static void test_deferred_case_reports_a_failed_target_call_as_device_error(void
     TEST_ASSERT_EQUAL_INT(
         SCAN_STATUS_OK,
         scan_list_program_targets(littlefs_scan_target(), &deferred_config, &indices, &count));
-    TEST_ASSERT_TRUE(count > 0U);
+    TEST_ASSERT_EQUAL_UINT(3U, count);
     for (unsigned call_number = 1U; call_number <= 4U; ++call_number) {
         struct choice_driver *choices = NULL;
         struct scan_deferred_result result = {0};
