@@ -1,5 +1,14 @@
+/* Statuses that no test returns, with their reasons. CHOICE_STATUS_NO_MEMORY is not reached: the
+ * allocation failures of this host module are not simulated. CHOICE_STATUS_COUNTER_OVERFLOW from
+ * choice_pick is not reached: the recorded count would need SIZE_MAX picks. */
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
 #include <choice/choice.h>
 
+#include "input_generator.h"
 #include "unity.h"
 
 void setUp(void)
@@ -255,6 +264,246 @@ static void test_prefix_and_bounds_refuse_null_arguments(void)
     TEST_ASSERT_EQUAL_UINT(0U, bound_count);
 }
 
+static void test_pick_with_bound_one_always_returns_zero(void)
+{
+    struct choice_driver *driver = NULL;
+    uint32_t value = UINT32_MAX;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_random(UINT64_C(3), &driver));
+    for (size_t pick = 0U; pick < 8U; ++pick) {
+        TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_pick(driver, 1U, &value));
+        TEST_ASSERT_EQUAL_UINT32(0U, value);
+    }
+    choice_driver_destroy(driver);
+}
+
+static void test_replay_accepts_a_value_below_the_largest_bound_and_refuses_the_bound(void)
+{
+    static const uint32_t values[] = {UINT32_MAX - 1U, UINT32_MAX};
+    struct choice_driver *driver = NULL;
+    uint32_t value = 0U;
+    const uint32_t *recorded = NULL;
+    size_t recorded_count = 0U;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(values, 2U, &driver));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_pick(driver, UINT32_MAX, &value));
+    TEST_ASSERT_EQUAL_UINT32(UINT32_MAX - 1U, value);
+    value = 42U;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_VALUE_OUT_OF_RANGE,
+                          choice_pick(driver, UINT32_MAX, &value));
+    TEST_ASSERT_EQUAL_UINT32(42U, value);
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_get_recorded(driver, &recorded, &recorded_count));
+    TEST_ASSERT_EQUAL_UINT(1U, recorded_count);
+    choice_driver_destroy(driver);
+}
+
+static void test_empty_replay_is_exhausted_at_its_first_request(void)
+{
+    struct choice_driver *driver = NULL;
+    uint32_t value = 7U;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(NULL, 0U, &driver));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_EXHAUSTED, choice_pick(driver, 2U, &value));
+    TEST_ASSERT_EQUAL_UINT32(7U, value);
+    TEST_ASSERT_TRUE(choice_replay_exhausted(driver));
+    choice_driver_destroy(driver);
+}
+
+static void test_prefix_accepts_a_value_below_its_bound_and_refuses_the_bound(void)
+{
+    static const uint32_t accepted[] = {2U};
+    static const uint32_t refused[] = {3U};
+    struct choice_driver *driver = NULL;
+    struct choice_driver *refusing = NULL;
+    uint32_t value = 0U;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(accepted, 1U, &driver));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_pick(driver, 3U, &value));
+    TEST_ASSERT_EQUAL_UINT32(2U, value);
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(refused, 1U, &refusing));
+    value = 42U;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_VALUE_OUT_OF_RANGE, choice_pick(refusing, 3U, &value));
+    TEST_ASSERT_EQUAL_UINT32(42U, value);
+    choice_driver_destroy(refusing);
+    choice_driver_destroy(driver);
+}
+
+static void test_empty_prefix_returns_zero_for_every_request(void)
+{
+    struct choice_driver *driver = NULL;
+    uint32_t value = 9U;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(NULL, 0U, &driver));
+    for (size_t pick = 0U; pick < 4U; ++pick) {
+        TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_pick(driver, 5U, &value));
+        TEST_ASSERT_EQUAL_UINT32(0U, value);
+    }
+    TEST_ASSERT_FALSE(choice_replay_exhausted(driver));
+    choice_driver_destroy(driver);
+}
+
+static void test_prefix_rejects_a_sequence_size_overflow_before_copying(void)
+{
+    const uint32_t single_choice = 0U;
+    struct choice_driver *driver = (struct choice_driver *)1;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_COUNTER_OVERFLOW,
+                          choice_create_prefix(&single_choice, SIZE_MAX, &driver));
+    TEST_ASSERT_NULL(driver);
+}
+
+static void test_fresh_random_driver_has_recorded_nothing(void)
+{
+    struct choice_driver *driver = NULL;
+    const uint32_t *values = NULL;
+    const uint32_t *bounds = NULL;
+    size_t value_count = 9U;
+    size_t bound_count = 9U;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_random(UINT64_C(11), &driver));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_get_recorded(driver, &values, &value_count));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_get_bounds(driver, &bounds, &bound_count));
+    TEST_ASSERT_EQUAL_UINT(0U, value_count);
+    TEST_ASSERT_EQUAL_UINT(0U, bound_count);
+    choice_driver_destroy(driver);
+}
+
+static void test_null_arguments_are_refused_and_destroy_accepts_null(void)
+{
+    struct choice_driver *driver = NULL;
+    uint32_t value = 5U;
+    const uint32_t *bounds = NULL;
+    size_t bound_count = 3U;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_INVALID_ARGUMENT, choice_create_prefix(NULL, 0U, NULL));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_random(UINT64_C(1), &driver));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_INVALID_ARGUMENT, choice_pick(NULL, 2U, &value));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_INVALID_ARGUMENT, choice_get_bounds(driver, &bounds, NULL));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_INVALID_ARGUMENT,
+                          choice_get_bounds(driver, NULL, &bound_count));
+    TEST_ASSERT_EQUAL_UINT32(5U, value);
+    TEST_ASSERT_FALSE(choice_replay_exhausted(NULL));
+    choice_driver_destroy(NULL);
+    choice_driver_destroy(driver);
+}
+
+#define CHOICE_GENERATED_CASES 64U
+
+/* Returns the bound of case `index` of a generated sequence. The cases rotate through three
+ * classes: a bound of one, a small bound from 2 to 16, and a large bound from 2 to UINT32_MAX. */
+static uint32_t generated_bound(struct input_generator *generator, size_t index)
+{
+    switch (index % 3U) {
+    case 0U:
+        return 1U;
+    case 1U:
+        return 2U + (uint32_t)input_generator_below(generator, 15U);
+    default:
+        return 2U + (uint32_t)input_generator_below(generator, UINT32_MAX - 1U);
+    }
+}
+
+/* Stops the test, naming the seed and the case index of a generated check that failed. */
+static void fail_generated_case(uint64_t seed, size_t index)
+{
+    char message[64];
+    (void)snprintf(message, sizeof(message), "seed %llu, case %zu", (unsigned long long)seed,
+                   index);
+    TEST_FAIL_MESSAGE(message);
+}
+
+/* Asserts that a generated sequence reached each class of generated_bound. */
+static void expect_each_bound_class(const uint32_t *bounds, size_t count)
+{
+    size_t ones = 0U;
+    size_t small = 0U;
+    size_t large = 0U;
+    for (size_t index = 0U; index < count; ++index) {
+        if (bounds[index] == 1U) {
+            ++ones;
+        } else if (bounds[index] <= 16U) {
+            ++small;
+        } else {
+            ++large;
+        }
+    }
+    TEST_ASSERT_TRUE(ones > 0U);
+    TEST_ASSERT_TRUE(small > 0U);
+    TEST_ASSERT_TRUE(large > 0U);
+}
+
+static void expect_random_picks_stay_below_their_bounds(uint64_t seed)
+{
+    struct input_generator generator = {seed};
+    struct choice_driver *driver = NULL;
+    uint32_t bounds[CHOICE_GENERATED_CASES] = {0U};
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_random(seed, &driver));
+    for (size_t index = 0U; index < CHOICE_GENERATED_CASES; ++index) {
+        uint32_t value = UINT32_MAX;
+        bounds[index] = generated_bound(&generator, index);
+        TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_pick(driver, bounds[index], &value));
+        if (value >= bounds[index]) {
+            fail_generated_case(seed, index);
+        }
+    }
+    expect_each_bound_class(bounds, CHOICE_GENERATED_CASES);
+    choice_driver_destroy(driver);
+}
+
+static void expect_recorded_sequence_replays(uint64_t seed)
+{
+    struct input_generator generator = {seed};
+    struct choice_driver *random_driver = NULL;
+    struct choice_driver *replay_driver = NULL;
+    struct choice_driver *prefix_driver = NULL;
+    uint32_t bounds[CHOICE_GENERATED_CASES] = {0U};
+    uint32_t values[CHOICE_GENERATED_CASES] = {0U};
+    uint32_t replayed = 0U;
+    const uint32_t *recorded_values = NULL;
+    const uint32_t *recorded_bounds = NULL;
+    size_t value_count = 0U;
+    size_t bound_count = 0U;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_random(seed, &random_driver));
+    for (size_t index = 0U; index < CHOICE_GENERATED_CASES; ++index) {
+        bounds[index] = generated_bound(&generator, index);
+        TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                              choice_pick(random_driver, bounds[index], &values[index]));
+    }
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_get_recorded(random_driver, &recorded_values, &value_count));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_get_bounds(random_driver, &recorded_bounds, &bound_count));
+    TEST_ASSERT_EQUAL_UINT32_ARRAY(values, recorded_values, CHOICE_GENERATED_CASES);
+    TEST_ASSERT_EQUAL_UINT32_ARRAY(bounds, recorded_bounds, CHOICE_GENERATED_CASES);
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_replay(recorded_values, value_count, &replay_driver));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_prefix(recorded_values, value_count, &prefix_driver));
+    for (size_t index = 0U; index < CHOICE_GENERATED_CASES; ++index) {
+        TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                              choice_pick(replay_driver, bounds[index], &replayed));
+        if (replayed != values[index]) {
+            fail_generated_case(seed, index);
+        }
+        TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                              choice_pick(prefix_driver, bounds[index], &replayed));
+        if (replayed != values[index]) {
+            fail_generated_case(seed, index);
+        }
+    }
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_EXHAUSTED, choice_pick(replay_driver, 1U, &replayed));
+    choice_driver_destroy(prefix_driver);
+    choice_driver_destroy(replay_driver);
+    choice_driver_destroy(random_driver);
+}
+
+static void test_random_picks_stay_below_their_bounds_for_three_seeds(void)
+{
+    expect_random_picks_stay_below_their_bounds(UINT64_C(0x20261018));
+    expect_random_picks_stay_below_their_bounds(UINT64_C(0));
+    expect_random_picks_stay_below_their_bounds(UINT64_C(0xFFFFFFFFFFFFFFFF));
+}
+
+static void test_recorded_sequence_replays_by_replay_and_by_prefix_for_three_seeds(void)
+{
+    expect_recorded_sequence_replays(UINT64_C(0x20261018));
+    expect_recorded_sequence_replays(UINT64_C(0));
+    expect_recorded_sequence_replays(UINT64_C(0xFFFFFFFFFFFFFFFF));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -269,5 +518,15 @@ int main(void)
     RUN_TEST(test_prefix_driver_replays_its_values_then_returns_zero);
     RUN_TEST(test_prefix_driver_refuses_a_prefix_value_outside_its_bound);
     RUN_TEST(test_prefix_and_bounds_refuse_null_arguments);
+    RUN_TEST(test_pick_with_bound_one_always_returns_zero);
+    RUN_TEST(test_replay_accepts_a_value_below_the_largest_bound_and_refuses_the_bound);
+    RUN_TEST(test_empty_replay_is_exhausted_at_its_first_request);
+    RUN_TEST(test_prefix_accepts_a_value_below_its_bound_and_refuses_the_bound);
+    RUN_TEST(test_empty_prefix_returns_zero_for_every_request);
+    RUN_TEST(test_prefix_rejects_a_sequence_size_overflow_before_copying);
+    RUN_TEST(test_fresh_random_driver_has_recorded_nothing);
+    RUN_TEST(test_null_arguments_are_refused_and_destroy_accepts_null);
+    RUN_TEST(test_random_picks_stay_below_their_bounds_for_three_seeds);
+    RUN_TEST(test_recorded_sequence_replays_by_replay_and_by_prefix_for_three_seeds);
     return UNITY_END();
 }

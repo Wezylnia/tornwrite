@@ -3,6 +3,7 @@ flash_durability_add_test(input_generator.core SOURCE input_generator/test_input
 target_include_directories(test_input_generator PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(jsonl.record SOURCE harness/jsonl/test_jsonl_record.c LIBRARIES jsonl)
 flash_durability_add_test(choice.core SOURCE harness/choice/test_choice.c LIBRARIES choice)
+target_include_directories(test_choice PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 
 flash_durability_add_test(flashsim.core
     SOURCE harness/flashsim/test_flashsim_core.c LIBRARIES flashsim)
