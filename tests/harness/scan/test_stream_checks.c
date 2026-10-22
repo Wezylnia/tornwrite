@@ -17,6 +17,7 @@ static FILE *stream_holding(const char *text)
 {
     FILE *stream = tmpfile();
     TEST_ASSERT_NOT_NULL(stream);
+    // cppcheck-suppress nullPointerOutOfResources
     if (fputs(text, stream) == EOF) {
         TEST_FAIL_MESSAGE("the test stream cannot be written");
     }
