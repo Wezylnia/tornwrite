@@ -11,9 +11,8 @@
 
 /* Observes a deferred run at its state checkpoint, after the first instance has been destroyed and
  * before the second cold mount, and only when the first state check passes. `continue_case`
- * receives the flash digest and the value that the
- * first instance returned for the workload key; `value` holds `value_length` bytes when `present`
- * is true. Returning false stops the run. */
+ * receives the flash digest and the value that the first instance returned for the workload key;
+ * `value` holds `value_length` bytes when `present` is true. Returning false stops the run. */
 struct scan_checkpoint {
     bool (*continue_case)(void *context, uint64_t flash_digest, const uint8_t *value,
                           size_t value_length, bool present);
@@ -36,24 +35,43 @@ struct scan_deferred_result {
 
 /* Stores in `*indices_out` the one-based operation indices of the program operations of the
  * uninterrupted update, in order, and their count in `*count_out`. The caller frees the array with
- * free; an update without programs stores NULL. Returns INVALID_ARGUMENT for NULL arguments and for
- * a geometry the target rejects, and NO_MEMORY or DEVICE_ERROR when the measurement fails. */
+ * free; an update without programs stores NULL. The preload plan of `config` is found first, as
+ * scan_plan_preload gives it. Returns INVALID_ARGUMENT for NULL arguments, for a geometry the
+ * target rejects, and for a preload whose plan is not reached; NO_MEMORY or DEVICE_ERROR when the
+ * measurement fails. */
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_list_program_targets(const struct scan_target *target,
                                                                    const struct scan_config *config,
                                                                    uint64_t **indices_out,
                                                                    size_t *count_out);
 
+/* Like scan_list_program_targets, with the preload plan `plan` given by the caller, so that a
+ * caller that lists many cases finds the plan once. `plan` is ignored without a preload, and a plan
+ * that is not reached is refused with INVALID_ARGUMENT. */
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_list_program_targets_planned(
+    const struct scan_target *target, const struct scan_config *config,
+    const struct scan_preload_plan *plan, uint64_t **indices_out, size_t *count_out);
+
 /* Runs the torn-program case at the program operation `cut_operation_index` on a device that
  * resolves interrupted programs at first read with `max_value_changes`. The device is set up before
  * the library formats it. Reads and deferred bits draw from `choices`, and the torn completion
  * choice comes from a random driver seeded with the workload seed plus the operation's offset, as
- * in the eager campaign. `checkpoint` may be NULL. Returns INVALID_ARGUMENT for NULL arguments and
- * for an index that is not a program operation of the update, and NO_MEMORY or DEVICE_ERROR when
- * the run itself fails. */
+ * in the eager campaign. `checkpoint` may be NULL. The preload plan of `config` is found first, as
+ * scan_plan_preload gives it. Returns INVALID_ARGUMENT for NULL arguments, for an index that is not
+ * a program operation of the update, and for a preload whose plan is not reached; NO_MEMORY or
+ * DEVICE_ERROR when the run itself fails. */
 SCAN_WARN_UNUSED_RESULT enum scan_status
 scan_run_deferred_case(const struct scan_target *target, const struct scan_config *config,
                        uint64_t cut_operation_index, uint32_t max_value_changes,
                        struct choice_driver *choices, const struct scan_checkpoint *checkpoint,
                        struct scan_deferred_result *result_out);
+
+/* Like scan_run_deferred_case, with the preload plan `plan` given by the caller. `plan` is ignored
+ * without a preload, and a plan that is not reached is refused with INVALID_ARGUMENT. */
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_run_deferred_case_planned(const struct scan_target *target, const struct scan_config *config,
+                               const struct scan_preload_plan *plan, uint64_t cut_operation_index,
+                               uint32_t max_value_changes, struct choice_driver *choices,
+                               const struct scan_checkpoint *checkpoint,
+                               struct scan_deferred_result *result_out);
 
 #endif

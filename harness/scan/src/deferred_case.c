@@ -4,16 +4,17 @@
 
 #include "scan_internal.h"
 
-/* Checks the arguments that the deferred functions share, and fills `campaign_out` with the target
- * and the flash geometry of `config`. */
+/* Checks the arguments that the deferred functions share, and fills `campaign_out` with the target,
+ * the flash geometry and the filler puts of `plan`, for the configuration `config`. */
 static enum scan_status scan_deferred_campaign(const struct scan_target *target,
                                                const struct scan_config *config,
+                                               const struct scan_preload_plan *plan,
                                                struct scan_campaign *campaign_out)
 {
-    if (target == NULL || config == NULL || campaign_out == NULL) {
+    if (target == NULL || config == NULL || plan == NULL || campaign_out == NULL) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
-    if (!target->supports_geometry(&config->flash_geometry)) {
+    if (!target->supports_geometry(&config->flash_geometry) || !plan->reached) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
     size_t sector_bit_count = 0U;
@@ -22,6 +23,9 @@ static enum scan_status scan_deferred_campaign(const struct scan_target *target,
     }
     campaign_out->target = target;
     campaign_out->geometry = config->flash_geometry;
+    campaign_out->retry_interrupted_update = config->retry_interrupted_update;
+    campaign_out->filler_put_count = plan->filler_put_count;
+    campaign_out->preload_before_update = config->preload_before_update;
     return SCAN_STATUS_OK;
 }
 
@@ -72,8 +76,26 @@ enum scan_status scan_list_program_targets(const struct scan_target *target,
     }
     *indices_out = NULL;
     *count_out = 0U;
+    struct scan_preload_plan plan = {false, 0U};
+    const enum scan_status plan_status = scan_plan_preload(target, config, &plan);
+    if (plan_status != SCAN_STATUS_OK) {
+        return plan_status;
+    }
+    return scan_list_program_targets_planned(target, config, &plan, indices_out, count_out);
+}
+
+enum scan_status scan_list_program_targets_planned(const struct scan_target *target,
+                                                   const struct scan_config *config,
+                                                   const struct scan_preload_plan *plan,
+                                                   uint64_t **indices_out, size_t *count_out)
+{
+    if (indices_out == NULL || count_out == NULL) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    *indices_out = NULL;
+    *count_out = 0U;
     struct scan_campaign campaign = {0};
-    enum scan_status status = scan_deferred_campaign(target, config, &campaign);
+    enum scan_status status = scan_deferred_campaign(target, config, plan, &campaign);
     if (status != SCAN_STATUS_OK) {
         return status;
     }
@@ -158,12 +180,32 @@ enum scan_status scan_run_deferred_case(const struct scan_target *target,
                                         const struct scan_checkpoint *checkpoint,
                                         struct scan_deferred_result *result_out)
 {
+    if (result_out == NULL) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    *result_out = (struct scan_deferred_result){0};
+    struct scan_preload_plan plan = {false, 0U};
+    const enum scan_status plan_status = scan_plan_preload(target, config, &plan);
+    if (plan_status != SCAN_STATUS_OK) {
+        return plan_status;
+    }
+    return scan_run_deferred_case_planned(target, config, &plan, cut_operation_index,
+                                          max_value_changes, choices, checkpoint, result_out);
+}
+
+enum scan_status
+scan_run_deferred_case_planned(const struct scan_target *target, const struct scan_config *config,
+                               const struct scan_preload_plan *plan, uint64_t cut_operation_index,
+                               uint32_t max_value_changes, struct choice_driver *choices,
+                               const struct scan_checkpoint *checkpoint,
+                               struct scan_deferred_result *result_out)
+{
     if (result_out == NULL || choices == NULL) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
     *result_out = (struct scan_deferred_result){0};
     struct scan_campaign campaign = {0};
-    enum scan_status status = scan_deferred_campaign(target, config, &campaign);
+    enum scan_status status = scan_deferred_campaign(target, config, plan, &campaign);
     if (status != SCAN_STATUS_OK) {
         return status;
     }
