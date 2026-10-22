@@ -10,6 +10,7 @@
 #include <unity.h>
 #include <workload/workload.h>
 
+#include "inexact_assertions.h"
 #include "input_generator.h"
 
 void setUp(void)
@@ -98,9 +99,12 @@ static void test_generate_numbers_each_operation_by_its_position_and_bounds_its_
     TEST_ASSERT_EQUAL_UINT32(1U, single[0].generation);
     TEST_ASSERT_EQUAL_UINT32(0U, single[0].key_id);
     TEST_ASSERT_EQUAL(WL_STATUS_OK, wl_generate(UINT64_C(0x20261018), UINT32_MAX, operations, 5U));
+    /* The key ids that seed 0x20261018 draws from the universe of UINT32_MAX keys, in order. */
+    static const uint32_t expected_key_ids[5] = {4210098296U, 2383399171U, 2787744670U, 1764441673U,
+                                                 1096881946U};
     for (size_t index = 0U; index < 5U; ++index) {
         TEST_ASSERT_EQUAL_UINT32((uint32_t)(index + 1U), operations[index].generation);
-        TEST_ASSERT_TRUE(operations[index].key_id < UINT32_MAX);
+        TEST_ASSERT_EQUAL_UINT32(expected_key_ids[index], operations[index].key_id);
     }
     TEST_ASSERT_EQUAL(WL_STATUS_INVALID_ARGUMENT,
                       wl_generate(UINT64_C(0x20261018), 3U, operations, 0U));
@@ -206,9 +210,9 @@ static void expect_generated_operations_follow_the_model_for_seed(uint64_t seed)
         check_wl_operation(&operations[index], key_count, seed, index);
         kind_counts[operations[index].kind] += 1U;
     }
-    TEST_ASSERT_TRUE(kind_counts[WL_OPERATION_GET] > 0U);
-    TEST_ASSERT_TRUE(kind_counts[WL_OPERATION_PUT] > 0U);
-    TEST_ASSERT_TRUE(kind_counts[WL_OPERATION_DELETE] > 0U);
+    ASSERT_CLASS_REACHED(kind_counts[WL_OPERATION_GET]);
+    ASSERT_CLASS_REACHED(kind_counts[WL_OPERATION_PUT]);
+    ASSERT_CLASS_REACHED(kind_counts[WL_OPERATION_DELETE]);
 }
 
 static void test_generated_operations_follow_the_model_for_three_seeds(void)

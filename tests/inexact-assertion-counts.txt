@@ -4,7 +4,6 @@
 7 tests/harness/scan/test_scan_preload.c
 6 tests/engine/test_failing_port.c
 5 tests/harness/refmodel/test_refmodel.c
-4 tests/harness/workload/test_workload.c
 4 tests/harness/explore/test_explore_campaign.c
 3 tests/harness/scan/test_scan_replay.c
 3 tests/harness/scan/test_scan_record.c
