@@ -382,8 +382,11 @@ static void test_format_reports_device_error_when_an_erase_is_cut(void)
     choice_driver_destroy(choices);
 }
 
-/* After a put is cut by a power cut, a key stored before the cut is never reported absent: its read
- * returns the stored value, or IO_ERROR when the flash cannot be read. */
+/* After a put is cut by a power cut, the device refuses every read until it is reopened. A key
+ * stored before the cut is then reported as IO_ERROR, never as absent: the adapter reads the value
+ * from flash after the lookup, so no get can succeed. A key that was never stored is IO_ERROR too,
+ * because the library's empty lookup cannot tell an absent key from a failed read. The output
+ * buffer and length are left unchanged. */
 static void test_get_after_a_power_cut_never_reports_a_stored_key_absent(void)
 {
     static const uint8_t kept_key[] = {0x51U};
@@ -407,13 +410,15 @@ static void test_get_after_a_power_cut_never_reports_a_stored_key_absent(void)
                                               test_device, stats.operation_count + 1U, choices));
     TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR,
                           store.put(store.context, cut_key, sizeof(cut_key), value, sizeof(value)));
-    const enum kv_status status = store.get(store.context, kept_key, sizeof(kept_key), output,
-                                            sizeof(output), &output_length);
+    const enum kv_status kept_status = store.get(store.context, kept_key, sizeof(kept_key), output,
+                                                 sizeof(output), &output_length);
+    const enum kv_status never_stored_status =
+        store.get(store.context, cut_key, sizeof(cut_key), output, sizeof(output), &output_length);
     choice_driver_destroy(choices);
-    TEST_ASSERT_TRUE(status == KV_STATUS_OK || status == KV_STATUS_IO_ERROR);
-    if (status == KV_STATUS_OK) {
-        TEST_ASSERT_EQUAL_HEX8(value[0], output[0]);
-    }
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR, kept_status);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR, never_stored_status);
+    TEST_ASSERT_EQUAL_HEX8(0x00U, output[0]);
+    TEST_ASSERT_EQUAL_UINT(0U, output_length);
 }
 
 /* Keys of four bytes are put with 64-byte values until the partition refuses one with NO_SPACE. The

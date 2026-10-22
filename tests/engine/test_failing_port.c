@@ -85,6 +85,30 @@ static void reopen_and_expect_old_or_new_value(struct fsim_device *device)
                      memcmp(actual, value_new, sizeof(actual)) == 0);
 }
 
+/* Opens the store that `device` holds through the plain port, and checks that a transaction of two
+ * puts was applied whole or not at all: key k holds the new value and key j holds it too, or key k
+ * holds the old value and key j is absent. */
+static void reopen_and_expect_both_puts_or_neither(struct fsim_device *device)
+{
+    struct fkv_store store;
+    uint8_t k_value[sizeof(value_old)] = {0U};
+    uint8_t j_value[sizeof(value_new)] = {0U};
+    size_t length = 0U;
+
+    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(device, &store));
+    TEST_ASSERT_EQUAL(FKV_OK,
+                      fkv_get(&store, key_k, sizeof(key_k), k_value, sizeof(k_value), &length));
+    const enum fkv_status j_status =
+        fkv_get(&store, key_j, sizeof(key_j), j_value, sizeof(j_value), &length);
+    if (memcmp(k_value, value_new, sizeof(k_value)) == 0) {
+        TEST_ASSERT_EQUAL(FKV_OK, j_status);
+        TEST_ASSERT_EQUAL_HEX8_ARRAY(value_new, j_value, sizeof(j_value));
+    } else {
+        TEST_ASSERT_EQUAL_HEX8_ARRAY(value_old, k_value, sizeof(k_value));
+        TEST_ASSERT_EQUAL(FKV_NOT_FOUND, j_status);
+    }
+}
+
 /* A put that fails at any flash call returns FLASH_ERROR and closes the store, and the store then
  * holds the old value or the new one. */
 static void test_put_failing_at_any_flash_call_closes_the_store_and_keeps_a_whole_value(void)
@@ -148,6 +172,7 @@ static void test_commit_failing_at_any_flash_call_applies_both_puts_or_neither(v
         state.calls = 0U;
         state.fail_call_number = fail_call;
         TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fkv_transaction_commit(&store));
+        reopen_and_expect_both_puts_or_neither(device);
         fsim_device_destroy(device);
     }
 }
