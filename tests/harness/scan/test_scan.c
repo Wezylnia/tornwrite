@@ -11,40 +11,14 @@
 #include <scan/target.h>
 #include <unity.h>
 
+#include "stream_checks.h"
+
 void setUp(void)
 {
 }
 
 void tearDown(void)
 {
-}
-
-static bool stream_contains(FILE *stream, const char *needle)
-{
-    char buffer[4352];
-    const size_t needle_length = strlen(needle);
-    size_t carry_length = 0U;
-    if (stream == NULL || fseek(stream, 0L, SEEK_SET) != 0 ||
-        needle_length >= sizeof(buffer) - 4096U) {
-        return false;
-    }
-    for (;;) {
-        const size_t read_length = fread(&buffer[carry_length], 1U, 4096U, stream);
-        buffer[carry_length + read_length] = '\0';
-        if (strstr(buffer, needle) != NULL) {
-            return true;
-        }
-        if (read_length == 0U) {
-            return false;
-        }
-        const size_t total_length = carry_length + read_length;
-        size_t next_carry_length = needle_length > 1U ? needle_length - 1U : 0U;
-        if (next_carry_length > total_length) {
-            next_carry_length = total_length;
-        }
-        memmove(buffer, &buffer[total_length - next_carry_length], next_carry_length);
-        carry_length = next_carry_length;
-    }
 }
 
 static bool streams_equal(FILE *left, FILE *right)
@@ -65,46 +39,6 @@ static bool streams_equal(FILE *left, FILE *right)
             return ferror(left) == 0 && ferror(right) == 0;
         }
     }
-}
-
-static bool stream_line_count(FILE *stream, unsigned long *count_out)
-{
-    int character = 0;
-    int last_character = '\n';
-    unsigned long count = 0UL;
-    if (stream == NULL || fseek(stream, 0L, SEEK_SET) != 0) {
-        return false;
-    }
-    while ((character = fgetc(stream)) != EOF) {
-        if (character == '\n') {
-            ++count;
-        }
-        last_character = character;
-    }
-    if (ferror(stream) != 0 || last_character != '\n') {
-        return false;
-    }
-    *count_out = count;
-    return true;
-}
-
-static bool campaign_counts_are_valid(const struct scan_summary *summary, FILE *output)
-{
-    unsigned long line_count = 0UL;
-    return summary->violation_count == 0U && summary->clean_cut_cases > 0U &&
-           summary->torn_program_cases > 0U && summary->torn_erase_cases > 0U &&
-           summary->weak_sector_cases == 1U && summary->nested_recovery_cases == 1U &&
-           stream_line_count(output, &line_count) && summary->record_count == line_count;
-}
-
-static bool campaign_records_cover_fault_models(FILE *output)
-{
-    return stream_contains(output, "\"fault_model\":\"clean_cut\"") &&
-           stream_contains(output, "\"fault_model\":\"torn_program\"") &&
-           stream_contains(output, "\"fault_model\":\"torn_erase\"") &&
-           stream_contains(output, "\"fault_model\":\"weak_sector\"") &&
-           stream_contains(output, "\"choice_sequence\":") &&
-           stream_contains(output, "nested recovery");
 }
 
 static struct scan_config littlefs_config(void)
@@ -277,9 +211,22 @@ static void test_campaign_writes_deterministic_jsonl(void)
         scan_run_campaign(littlefs_scan_target(), &config, first_output, &first_summary);
     const enum scan_status second_status =
         scan_run_campaign(littlefs_scan_target(), &config, second_output, &second_summary);
-    const bool first_summary_valid = campaign_counts_are_valid(&first_summary, first_output);
-    const bool records_valid = campaign_records_cover_fault_models(first_output);
     const bool outputs_equal = streams_equal(first_output, second_output);
+    const unsigned long line_count = stream_count_lines(first_output);
+    const unsigned long scan_result_lines = stream_count_lines_with_prefix(
+        first_output, "{\"schema_version\":1,\"record_type\":\"scan_result\",");
+    // The nested record is a clean cut too, so the clean-cut records are the 376 clean cuts and it.
+    const unsigned long clean_cut_records =
+        stream_count_lines_with_field(first_output, "fault_model", "\"clean_cut\"");
+    const unsigned long torn_program_records =
+        stream_count_lines_with_field(first_output, "fault_model", "\"torn_program\"");
+    const unsigned long torn_erase_records =
+        stream_count_lines_with_field(first_output, "fault_model", "\"torn_erase\"");
+    const unsigned long weak_sector_records =
+        stream_count_lines_with_field(first_output, "fault_model", "\"weak_sector\"");
+    const unsigned long nested_records = stream_count_lines_with_field(
+        first_output, "details",
+        "\"nested recovery cut interrupted first mount; retry restored atomic state\"");
     // cppcheck-suppress nullPointerOutOfResources
     const int second_close_status = fclose(second_output);
     // cppcheck-suppress nullPointerOutOfResources
@@ -287,8 +234,20 @@ static void test_campaign_writes_deterministic_jsonl(void)
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, first_status);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, second_status);
     TEST_ASSERT_EQUAL_UINT64(first_summary.record_count, second_summary.record_count);
-    TEST_ASSERT_TRUE(first_summary_valid);
-    TEST_ASSERT_TRUE(records_valid);
+    TEST_ASSERT_EQUAL_UINT64(382U, first_summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, first_summary.violation_count);
+    TEST_ASSERT_EQUAL_UINT64(376U, first_summary.clean_cut_cases);
+    TEST_ASSERT_EQUAL_UINT64(3U, first_summary.torn_program_cases);
+    TEST_ASSERT_EQUAL_UINT64(1U, first_summary.torn_erase_cases);
+    TEST_ASSERT_EQUAL_UINT64(1U, first_summary.weak_sector_cases);
+    TEST_ASSERT_EQUAL_UINT64(1U, first_summary.nested_recovery_cases);
+    TEST_ASSERT_EQUAL_UINT64(382U, line_count);
+    TEST_ASSERT_EQUAL_UINT64(382U, scan_result_lines);
+    TEST_ASSERT_EQUAL_UINT64(377U, clean_cut_records);
+    TEST_ASSERT_EQUAL_UINT64(3U, torn_program_records);
+    TEST_ASSERT_EQUAL_UINT64(1U, torn_erase_records);
+    TEST_ASSERT_EQUAL_UINT64(1U, weak_sector_records);
+    TEST_ASSERT_EQUAL_UINT64(1U, nested_records);
     TEST_ASSERT_TRUE(outputs_equal);
     TEST_ASSERT_EQUAL_INT(0, second_close_status);
     TEST_ASSERT_EQUAL_INT(0, first_close_status);
@@ -372,6 +331,19 @@ static void test_campaign_reports_update_rejected_without_power_cut(void)
     TEST_ASSERT_EQUAL_INT(0, close_status);
 }
 
+/* The start of the violating record of the first cut case of the wrapped LittleFS campaign, up to
+ * its violation fields. */
+#define WRAPPED_FIRST_CUT_RECORD                                                                   \
+    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"wrapped_littlefs\","      \
+    "\"workload_seed\":659918,\"cut_operation_index\":30,\"fault_model\":\"clean_cut\","           \
+    "\"choice_sequence\":[0],"
+
+/* The violating record of the campaign, whose details must not name the library. */
+#define DETAILS_VIOLATION_RECORD                                                                   \
+    WRAPPED_FIRST_CUT_RECORD                                                                       \
+    "\"violation_rule\":\"recovery_mount_failed\",\"details\":\"library did not mount after "      \
+    "interruption\"}\n"
+
 static void test_campaign_details_do_not_name_the_library(void)
 {
     const struct scan_config config = littlefs_config();
@@ -384,21 +356,19 @@ static void test_campaign_details_do_not_name_the_library(void)
     /* The first mount of the campaign is the recovery mount of its first cut case. */
     reset_wrapped_faults(0U, 1U, 0U);
     const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
-    const bool contains_violation =
-        stream_contains(output, "\"violation_rule\":\"recovery_mount_failed\"");
-    const bool names_library = stream_contains(output, "LittleFS");
+    const unsigned long violation_lines =
+        stream_count_lines_equal(output, DETAILS_VIOLATION_RECORD);
     const int close_status = fclose(output);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
-    TEST_ASSERT_TRUE(contains_violation);
-    TEST_ASSERT_FALSE(names_library);
+    TEST_ASSERT_EQUAL_UINT64(1U, violation_lines);
     TEST_ASSERT_EQUAL_INT(0, close_status);
 }
 
 /* Runs the wrapped LittleFS campaign with the given faults and checks that it records exactly one
- * violation, whose record contains `needle`. */
+ * violation, and that the output holds `expected_line`, the violating record with its newline. */
 static void assert_single_violation_with(unsigned fail_put_number, unsigned fail_mount_number,
-                                         unsigned empty_mount_number, const char *needle)
+                                         unsigned empty_mount_number, const char *expected_line)
 {
     const struct scan_config config = littlefs_config();
     struct scan_summary summary = {0};
@@ -406,67 +376,43 @@ static void assert_single_violation_with(unsigned fail_put_number, unsigned fail
     TEST_ASSERT_NOT_NULL(output);
     reset_wrapped_faults(fail_put_number, fail_mount_number, empty_mount_number);
     const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
-    const bool contains_needle = stream_contains(output, needle);
+    const unsigned long expected_lines = stream_count_lines_equal(output, expected_line);
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
-    TEST_ASSERT_TRUE(contains_needle);
+    TEST_ASSERT_EQUAL_UINT64(1U, expected_lines);
 }
 
 /* Mount 1 is the recovery mount of the first cut case and mount 2 its second cold mount. A second
  * mount that fails after the first succeeded is a divergence of two opens of one image. */
 static void test_campaign_reports_a_failed_second_mount_as_mount_divergence(void)
 {
-    assert_single_violation_with(0U, 2U, 0U, "\"violation_rule\":\"mount_divergence\"");
+    assert_single_violation_with(
+        0U, 2U, 0U,
+        WRAPPED_FIRST_CUT_RECORD
+        "\"violation_rule\":\"mount_divergence\",\"details\":\"second cold "
+        "mount failed after the first one succeeded\"}\n");
 }
 
 /* The instance of mount 2 finds no value where the recovery mount of the same case found one. */
 static void test_campaign_reports_a_second_mount_that_loses_the_value(void)
 {
-    assert_single_violation_with(0U, 0U, 2U,
-                                 "\"violation_rule\":\"mount_divergence\",\"details\":\"second "
-                                 "cold mount differs from the first\"");
+    assert_single_violation_with(
+        0U, 0U, 2U,
+        WRAPPED_FIRST_CUT_RECORD
+        "\"violation_rule\":\"mount_divergence\",\"details\":\"second cold "
+        "mount differs from the first\"}\n");
 }
 
 /* Puts 1 and 2 belong to the measurement case and puts 3 and 4 to the first cut case. Put 5 is that
  * case's write probe after recovery. */
 static void test_campaign_reports_a_rejected_write_probe(void)
 {
-    assert_single_violation_with(5U, 0U, 0U, "\"violation_rule\":\"recovery_not_writable\"");
-}
-
-/* Whether some line of `stream` equals `expected`, newline included. */
-static bool stream_has_line(FILE *stream, const char *expected)
-{
-    char line[8192];
-    bool found = false;
-    if (stream == NULL || fseek(stream, 0L, SEEK_SET) != 0) {
-        return false;
-    }
-    while (fgets(line, sizeof(line), stream) != NULL) {
-        if (strcmp(line, expected) == 0) {
-            found = true;
-        }
-    }
-    return found && ferror(stream) == 0;
-}
-
-/* Counts the lines of `stream` that begin with `prefix`. */
-static unsigned long stream_count_lines_with_prefix(FILE *stream, const char *prefix)
-{
-    char line[8192];
-    unsigned long count = 0UL;
-    const size_t prefix_length = strlen(prefix);
-    if (stream == NULL || fseek(stream, 0L, SEEK_SET) != 0) {
-        return 0UL;
-    }
-    while (fgets(line, sizeof(line), stream) != NULL) {
-        if (strncmp(line, prefix, prefix_length) == 0) {
-            ++count;
-        }
-    }
-    return count;
+    assert_single_violation_with(5U, 0U, 0U,
+                                 WRAPPED_FIRST_CUT_RECORD
+                                 "\"violation_rule\":\"recovery_not_writable\",\"details\":\"store "
+                                 "could not write, read back and remove the probe key\"}\n");
 }
 
 /* The start of every record of a retry campaign, up to the library name. */
@@ -517,13 +463,13 @@ static void assert_retry_violation(unsigned fail_put_number, unsigned empty_moun
     reset_wrapped_faults(fail_put_number, 0U, empty_mount_number);
     wrapped_skip_put_number = skip_put_number;
     const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
-    const bool has_expected_line = stream_has_line(output, expected_line);
+    const unsigned long expected_lines = stream_count_lines_equal(output, expected_line);
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
     assert_retry_campaign_counts(&summary);
-    TEST_ASSERT_TRUE(has_expected_line);
+    TEST_ASSERT_EQUAL_UINT64(1U, expected_lines);
 }
 
 /* The first check of a retried case is the cut-atomicity check of the recovered state. The
@@ -569,14 +515,12 @@ static void test_retry_campaign_writes_retry_records_and_no_stress_cases(void)
     const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
     const unsigned long retry_line_count =
         stream_count_lines_with_prefix(output, RETRY_RECORD_PREFIX);
-    unsigned long line_count = 0UL;
-    const bool lines_counted = stream_line_count(output, &line_count);
+    const unsigned long line_count = stream_count_lines(output);
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
     assert_retry_campaign_counts(&summary);
-    TEST_ASSERT_TRUE(lines_counted);
     TEST_ASSERT_EQUAL_UINT64(380U, line_count);
     TEST_ASSERT_EQUAL_UINT64(380U, retry_line_count);
 }
