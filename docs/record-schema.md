@@ -38,6 +38,13 @@ Every field is required. An erase record uses the first byte address and total e
 
 Every field is required. A successful run uses an empty `choice_sequence` only when the selected model makes no choices. Timestamps, machine-local paths, and plan-tracking fields are not part of schema v1.
 
+A retry campaign writes the same fields, in the same order, with `record_type` `scan_retry_result`. Its
+checks are described in [`scan-campaign.md`](scan-campaign.md#retrying-the-interrupted-update).
+
+A preloaded campaign writes the same fields with `record_type` `scan_preload_result`, and with the retry
+`scan_preload_retry_result`. Its filler puts are described in
+[`scan-campaign.md`](scan-campaign.md#preloading-the-update).
+
 A campaign writes its records in this order: the clean-cut, torn-program and torn-erase cases of each operation of the update, then the weak-sector case, then the nested recovery case. In schema v1 the nested recovery record has `fault_model` `clean_cut`; its `cut_operation_index` is the first flash operation of the recovery mount, where the second cut is armed, and its `choice_sequence` holds the phase of the update's cut and the phase of the recovery cut. It is recognised by its place, the last record of a campaign. `replay_scan` given its fields runs a plain clean cut, which is a different case.
 
 ## Explore result record
@@ -63,3 +70,32 @@ A campaign writes its records in this order: the clean-cut, torn-program and tor
 | `choice_sequence` | array of unsigned 32-bit integers | Choices of the first violating run, in call order; empty when no run violated a rule. |
 
 Every field is required. A campaign writes one record for each program operation of the update, in the order of those operations. The record holds no times.
+
+A run with the retry writes the same fields, in the same order, with `record_type` `explore_retry_result`.
+Its cases put the interrupted update again after recovery, as [`scan-campaign.md`](scan-campaign.md#retrying-the-interrupted-update) describes.
+
+An exploration with the preload writes the same fields with `record_type` `explore_preload_result`, and
+with the retry `explore_preload_retry_result`. Its cases run after the filler puts of
+[`scan-campaign.md`](scan-campaign.md#preloading-the-update).
+
+## Sample result record
+
+`sample_cuts` writes one `sample_result` record per record of an exploration, for the cut of that record.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `sample_result` | Record discriminator. |
+| `library` | string | Adapter identifier, such as `littlefs`. |
+| `workload_seed` | unsigned 64-bit integer | Seed used to generate the workload. |
+| `cut_operation_index` | unsigned 64-bit integer | One-based flash operation where the torn program is cut. |
+| `model` | string enum | `per-bit` or `per-byte`. |
+| `max_value_changes` | unsigned 32-bit integer | Value-change bound of the sampling. Used only by `per-byte`. |
+| `sample_count` | unsigned 64-bit integer | Samples drawn for the cut, equal to the `run_count` of its exploration record. |
+| `violating_sample_count` | unsigned 64-bit integer | Samples that violated an oracle rule. |
+| `first_violation_sample` | unsigned 64-bit integer | One-based number of the first violating sample, or `0`. |
+| `violation_rule` | string or `null` | Oracle rule violated by the first violating sample, or `null`. |
+| `details` | string | Details of the first violating sample, or `no sample violated an oracle rule`. |
+| `choice_sequence` | array of unsigned 32-bit integers | Choices of the first violating sample, in call order; empty when none violated a rule. |
+
+Every field is required. The record holds no times.

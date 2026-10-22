@@ -75,6 +75,61 @@ seeded sequence; they do not enumerate every possible partial bit result. Each r
 sequence is the replay input for that particular case, and it includes the draws of the second mount
 and the write probe. The format is documented in [`record-schema.md`](record-schema.md).
 
+## Retrying the interrupted update
+
+The optional last argument `retry` runs a campaign in which an interrupted update is put again after
+recovery:
+
+```sh
+build/gcc/tools/run_scan littlefs 8x256-prog16 results.jsonl 0x20261018 retry
+```
+
+A retry campaign runs the clean-cut, torn-program and torn-erase cases of every operation of the update.
+Its weak-sector and nested recovery cases do not run, and their counts in the summary are zero. Each
+record has `record_type` `scan_retry_result` and the fields of a `scan_result` record, as
+[`record-schema.md`](record-schema.md) lists.
+
+A case whose update was interrupted runs these checks after the cold restart. The first check that
+fails is recorded:
+
+1. Cut atomicity on the restarted instance, with no second mount.
+2. The new value is put again on the same instance. Any status other than `OK` records
+   `recovery_not_writable`.
+3. The committed state, which accepts only the state after the update; then the second cold mount and
+   the write probe, as in the table above.
+
+A fault target that the update never reaches checks nothing. A record of a retry campaign is replayed
+with the same `retry` word, as described below.
+
+## Preloading the update
+
+The optional word `preload` runs the campaign after filler puts have filled the store:
+
+```sh
+build/gcc/tools/run_scan zephyr_nvs 16x4096-prog1 results.jsonl 0x20261018 preload
+```
+
+The word can come with `retry`, in either order. Before its cases run, the campaign finds the smallest
+count `k` of filler puts, from 0 to 256, for which the uninterrupted update erases a sector. Filler put
+`g` writes generation `g` of the filler key, which is the workload key's id plus 2. Each case runs after
+the `k` filler puts, with the checks of the table above. The filler key is in the reference models, so
+cut atomicity, the committed state and mount determinism cover it.
+
+A target whose update reaches no erase within 256 filler puts writes no records, and the summary line
+prints `preload_not_reached=1`. The records of a preloaded campaign have the record type
+`scan_preload_result`, or `scan_preload_retry_result` with `retry`, and the fields of a `scan_result`
+record. The count `k` is not stored in a record: a replay with the word `preload` finds it again. The
+LittleFS update in `8x256-prog16` already erases a sector, so its count is 0.
+
+## Running one torn program with a driver
+
+`scan_run_torn_program_case` runs the torn-program case at one program operation of the update, with the
+choices of a driver that the caller creates. The case draws its choices from that driver as the eager
+campaign's torn-program case does. A driver seeded with the workload seed plus the operation's offset, as
+the campaign seeds it, reproduces the campaign's outcome. The samples of
+[`sample_cuts`](exploration.md#sampling-the-cuts-of-an-exploration) use the seeds of the workload seed
+plus the offset plus `i << 32`, so their first sample is the campaign's case.
+
 ## Replaying one case
 
 The `replay_scan` executable runs one case alone, from a record's fields:
@@ -86,7 +141,9 @@ build/gcc/tools/replay_scan littlefs 16x4096-prog1 0x20261018 weak_sector 49 @ch
 
 The arguments are the library, the geometry, the seed, the fault model (`clean_cut`, `torn_program`,
 `torn_erase` or `weak_sector`), the cut index, and the record's `choice_sequence` as comma-separated
-values (empty for none). A sequence too long to type, such as the 2,400 choices of the torn erase at
+values (empty for none), and the optional words `retry` and `preload` for a record of a retry or a
+preloaded campaign. A sequence
+too long to type, such as the 2,400 choices of the torn erase at
 cut 105 of the LittleFS scan in `8x256-prog16`, is passed as `@` followed by the path of a file that
 holds it. The cut index is the record's `cut_operation_index`, which counts from the start of the
 flash. A torn erase finds its sector from the measured update, as the campaign does, and is refused

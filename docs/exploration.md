@@ -17,7 +17,13 @@ build/gcc/tools/run_exploration flashdb 16x4096-prog1 explore.jsonl 0x20261018 2
 The arguments are the library, the geometry, the output file, the workload seed, the largest number
 of value changes that the device may make over a run, counted over all its unstable bytes together,
 the number of runs that one case may
-make, and `on` or `off` for state pruning. The tool prints one summary line:
+make, and `on` or `off` for state pruning. An optional last word, `retry`, runs each case with a retry of
+the update after recovery, as [`scan-campaign.md`](scan-campaign.md#retrying-the-interrupted-update)
+describes; its records are `explore_retry_result`. The optional word `preload` runs each case after the
+filler puts of [`scan-campaign.md`](scan-campaign.md#preloading-the-update), and its records are
+`explore_preload_result`; the two words together give `explore_preload_retry_result`. The tool prints one
+summary line, and a preload whose plan is not reached adds the line `preload_not_reached=1` and writes no
+records:
 
 ```text
 records=8 runs=1293 pruned_runs=395 violating_runs=38
@@ -35,7 +41,8 @@ a comma-separated list or as `@` followed by a file that holds it:
 build/gcc/tools/replay_exploration flashdb 16x4096-prog1 0x20261018 156 2 @choices.txt
 ```
 
-It prints one line with the same fields as `replay_scan`. The cut of a deferred case is always taken
+The optional words `retry` and `preload` replay a record of a retry or a preloaded exploration. The tool prints one line with the
+same fields as `replay_scan`. The cut of a deferred case is always taken
 at a program operation, so `cut_triggered` is always `1`:
 
 ```text
@@ -52,7 +59,9 @@ cut_triggered=1 violation_rule=cut_partial_value details=... choices_exhausted=0
 - Runs are depth first. With pruning on, a run that reaches a checkpoint state an earlier run
   reached stops there, unless it continues that state: its choices before the checkpoint equal
   those of the earlier run. A continuation runs to its end. The checkpoint comes after recovery and
-  the first state check, before the second cold mount. Pruning keeps the first violation of each
+  the first state check, before the second cold mount. With `retry`, the first state check is cut
+  atomicity, and the checkpoint comes after the retry's put and its committed-state check. Pruning keeps
+  the first violation of each
   case, as the unpruned walk finds it.
 
 ## What is not covered
@@ -67,3 +76,26 @@ cut_triggered=1 violation_rule=cut_partial_value details=... choices_exhausted=0
 - The state digest covers the flash state, the deferred and unstable markers, the last read values
   and the value-change count. It does not cover the library's own memory, which is rebuilt by each
   mount.
+
+## Sampling the cuts of an exploration
+
+`sample_cuts` draws a budget-matched baseline for the cuts of an exploration. It reads the output of
+`run_exploration` and, for each record, draws as many samples of its cut as the record's `run_count`:
+
+```bash
+build/gcc/tools/sample_cuts flashdb 16x4096-prog1 samples.jsonl 0x20261018 per-byte 2 explore.jsonl
+```
+
+The arguments are the library, the geometry, the output file, the workload seed, the model, the
+value-change bound and the exploration output. The optional words `retry` and `preload` select the
+configuration of the exploration that is sampled, as for `run_exploration`. The model is one of:
+
+- `per-bit`: the eager torn program of the cut. Sample `i`, counted from 0, draws its bits from a random
+  driver seeded with the workload seed plus the operation's offset plus `i << 32`, so sample 0 is the
+  eager campaign's case.
+- `per-byte`: the deferred run of the cut with the value-change bound, with drivers seeded in the same
+  way and no checkpoint.
+
+The tool writes one `sample_result` record per exploration record, as [`record-schema.md`](record-schema.md)
+describes. Violations in the samples are data in those records, and they do not change the exit status:
+it is zero when every record is written and the output closes cleanly.
