@@ -345,10 +345,9 @@ static void test_write_to_a_read_only_stream_reports_io_error_and_keeps_the_reco
     TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_put_uint(record, "n", 7U));
     TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_end_object(record));
     FILE *read_only = fopen("/dev/null", "rb");
-    if (read_only == NULL) {
-        TEST_FAIL_MESSAGE("the read-only stream cannot be opened");
-    }
+    TEST_ASSERT_NOT_NULL_MESSAGE(read_only, "the read-only stream cannot be opened");
     TEST_ASSERT_EQUAL_INT(JSONL_STATUS_IO_ERROR, jsonl_write_line(record, read_only));
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(read_only));
     FILE *stream = tmpfile();
     if (stream == NULL) {
@@ -380,9 +379,7 @@ static void fail_jsonl_case(uint64_t seed, size_t index)
 static void read_record_line(struct jsonl_record *record, char *line, size_t capacity)
 {
     FILE *stream = tmpfile();
-    if (stream == NULL) {
-        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
-    }
+    TEST_ASSERT_NOT_NULL_MESSAGE(stream, "the record cannot be written to a temporary file");
     TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_write_line(record, stream));
     TEST_ASSERT_EQUAL_INT(0, fflush(stream));
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
