@@ -1,3 +1,8 @@
+/* Statuses that no test returns: NO_MEMORY, from the host allocations of the walk, and
+ * DEVICE_ERROR, which the walk returns when a choice driver or a scan run reports a failure. The
+ * simulator does not model a flash failure, so no input reaches the failure paths of the layers
+ * below the walk. */
+
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -55,6 +60,25 @@ static uint64_t first_program_index(const struct scan_target *target,
     const uint64_t first = indices[0];
     free(indices);
     return first;
+}
+
+/* Returns the last program operation of the update of `config`. */
+static uint64_t last_program_index(const struct scan_target *target,
+                                   const struct scan_config *config)
+{
+    uint64_t *indices = NULL;
+    size_t count = 0U;
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_list_program_targets(target, config, &indices, &count));
+    TEST_ASSERT_TRUE(count > 0U);
+    uint64_t last = 0U;
+    for (size_t index = 0U; index < count; ++index) {
+        if (indices[index] > last) {
+            last = indices[index];
+        }
+    }
+    free(indices);
+    return last;
 }
 
 /* Explores one case and fails the test when the exploration itself fails. The caller releases the
@@ -261,6 +285,94 @@ static void test_first_violation_records_choices_that_replay_to_the_same_rule(vo
     explore_case_result_destroy(&result);
 }
 
+/* A run limit equal to the run count of the full walk completes the case with the same runs. */
+static void test_run_limit_equal_to_the_run_count_completes_the_case(void)
+{
+    const struct scan_target *target = littlefs_scan_target();
+    const uint64_t cut = first_program_index(target, &littlefs_config);
+    const struct explore_limits unlimited = {0U, 4096U, false};
+    struct explore_case_result full = explore_or_fail(target, &littlefs_config, cut, unlimited);
+    const struct explore_limits exact = {0U, full.run_count, false};
+    struct explore_case_result limited = explore_or_fail(target, &littlefs_config, cut, exact);
+
+    TEST_ASSERT_TRUE(full.complete);
+    TEST_ASSERT_TRUE(full.run_count > 1U);
+    TEST_ASSERT_TRUE(limited.complete);
+    TEST_ASSERT_EQUAL_UINT64(full.run_count, limited.run_count);
+    explore_case_result_destroy(&full);
+    explore_case_result_destroy(&limited);
+}
+
+/* A run limit one below the run count of the full walk stops the case before it completes. */
+static void test_run_limit_one_below_the_run_count_stops_the_case(void)
+{
+    const struct scan_target *target = littlefs_scan_target();
+    const uint64_t cut = first_program_index(target, &littlefs_config);
+    const struct explore_limits unlimited = {0U, 4096U, false};
+    struct explore_case_result full = explore_or_fail(target, &littlefs_config, cut, unlimited);
+    const struct explore_limits below = {0U, full.run_count - 1U, false};
+    struct explore_case_result limited = explore_or_fail(target, &littlefs_config, cut, below);
+
+    TEST_ASSERT_TRUE(full.run_count > 1U);
+    TEST_ASSERT_FALSE(limited.complete);
+    TEST_ASSERT_EQUAL_UINT64(full.run_count - 1U, limited.run_count);
+    explore_case_result_destroy(&full);
+    explore_case_result_destroy(&limited);
+}
+
+/* The largest run limit completes a case in the same runs as the smaller limit does. */
+static void test_largest_run_limit_completes_the_case_like_a_smaller_one(void)
+{
+    const struct scan_target *target = littlefs_scan_target();
+    const uint64_t cut = first_program_index(target, &littlefs_config);
+    const struct explore_limits unlimited = {0U, 4096U, false};
+    struct explore_case_result full = explore_or_fail(target, &littlefs_config, cut, unlimited);
+    const struct explore_limits largest = {0U, UINT64_MAX, false};
+    struct explore_case_result result = explore_or_fail(target, &littlefs_config, cut, largest);
+
+    TEST_ASSERT_TRUE(result.complete);
+    TEST_ASSERT_EQUAL_UINT64(full.run_count, result.run_count);
+    explore_case_result_destroy(&full);
+    explore_case_result_destroy(&result);
+}
+
+/* The largest value-change budget is accepted, and the case stops at its run limit. */
+static void test_largest_value_change_budget_is_accepted(void)
+{
+    const struct scan_target *target = littlefs_scan_target();
+    const uint64_t cut = first_program_index(target, &littlefs_config);
+    const struct explore_limits limits = {UINT32_MAX, 64U, false};
+    struct explore_case_result result = explore_or_fail(target, &littlefs_config, cut, limits);
+
+    TEST_ASSERT_TRUE(result.run_count >= 1U);
+    TEST_ASSERT_TRUE(result.run_count <= 64U);
+    explore_case_result_destroy(&result);
+}
+
+/* The last program operation of the update is explored. */
+static void test_last_program_operation_is_explored(void)
+{
+    const struct scan_target *target = littlefs_scan_target();
+    const uint64_t last = last_program_index(target, &littlefs_config);
+    const struct explore_limits limits = {0U, 4096U, true};
+    struct explore_case_result result = explore_or_fail(target, &littlefs_config, last, limits);
+
+    TEST_ASSERT_TRUE(result.run_count >= 1U);
+    explore_case_result_destroy(&result);
+}
+
+/* The index after the last program operation is not a program operation, so the case is refused. */
+static void test_index_after_the_last_program_operation_is_refused(void)
+{
+    const struct scan_target *target = littlefs_scan_target();
+    const uint64_t after_last = last_program_index(target, &littlefs_config) + 1U;
+    const struct explore_limits limits = {0U, 4096U, true};
+    struct explore_case_result result = {0};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          explore_case(target, &littlefs_config, after_last, &limits, &result));
+}
+
 static void test_result_destroy_accepts_a_result_without_choices(void)
 {
     struct explore_case_result result = {0};
@@ -280,5 +392,11 @@ int main(void)
     RUN_TEST(test_flashdb_cut_without_value_changes_shows_no_violation);
     RUN_TEST(test_first_violation_records_choices_that_replay_to_the_same_rule);
     RUN_TEST(test_result_destroy_accepts_a_result_without_choices);
+    RUN_TEST(test_run_limit_equal_to_the_run_count_completes_the_case);
+    RUN_TEST(test_run_limit_one_below_the_run_count_stops_the_case);
+    RUN_TEST(test_largest_run_limit_completes_the_case_like_a_smaller_one);
+    RUN_TEST(test_largest_value_change_budget_is_accepted);
+    RUN_TEST(test_last_program_operation_is_explored);
+    RUN_TEST(test_index_after_the_last_program_operation_is_refused);
     return UNITY_END();
 }
