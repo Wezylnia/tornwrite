@@ -4,10 +4,16 @@
 
 #include "scan_internal.h"
 
-static bool scan_replay_supports(enum scan_fault_model fault_model)
+/* Reports whether the campaign of `config` records cases of `fault_model`. A retry campaign
+ * records no weak-sector case. */
+static bool scan_replay_supports(const struct scan_config *config,
+                                 enum scan_fault_model fault_model)
 {
+    if (fault_model == SCAN_FAULT_WEAK_SECTOR) {
+        return !config->retry_interrupted_update;
+    }
     return fault_model == SCAN_FAULT_CLEAN_CUT || fault_model == SCAN_FAULT_TORN_PROGRAM ||
-           fault_model == SCAN_FAULT_TORN_ERASE || fault_model == SCAN_FAULT_WEAK_SECTOR;
+           fault_model == SCAN_FAULT_TORN_ERASE;
 }
 
 /* Returns the entry of `trace` for the absolute operation `operation_index`, or NULL when the
@@ -129,7 +135,8 @@ scan_replay_case(const struct scan_target *target, const struct scan_config *con
         (choice_count > 0U && choices == NULL)) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
-    if (!scan_replay_supports(fault_model) || !target->supports_geometry(&config->flash_geometry)) {
+    if (!scan_replay_supports(config, fault_model) ||
+        !target->supports_geometry(&config->flash_geometry)) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
     *result_out = (struct scan_replay_result){0};

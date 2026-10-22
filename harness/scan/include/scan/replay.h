@@ -28,11 +28,11 @@ struct scan_replay_result {
  * program or a torn erase cuts that operation; a torn erase finds its sector from the measured
  * update, as the campaign does. A weak-sector case marks every sector weak, and its update must
  * start at that operation. Returns INVALID_ARGUMENT for null arguments, a geometry the target does
- * not support, a zero index, a fault model the campaign does not record, a torn erase at an
- * operation that is not an erase of the update, a weak-sector update that starts elsewhere, or a
- * cut index the flash has already passed, or a preload whose plan is not reached; NO_MEMORY;
- * DEVICE_ERROR; or the status of an update that
- * no power cut interrupted. */
+ * not support, a zero index, a fault model the campaign does not record (a retry campaign records
+ * no weak-sector case), a torn erase at an operation that is not an erase of the update, a
+ * weak-sector update that starts elsewhere, a cut index the flash has already passed, or a preload
+ * whose plan is not reached; NO_MEMORY; DEVICE_ERROR; or the status of an update that no power cut
+ * interrupted. */
 SCAN_WARN_UNUSED_RESULT enum scan_status
 scan_replay_case(const struct scan_target *target, const struct scan_config *config,
                  enum scan_fault_model fault_model, uint64_t cut_operation_index,

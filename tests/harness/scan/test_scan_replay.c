@@ -224,6 +224,22 @@ static void test_replayed_weak_sector_case_reproduces_the_recorded_outcome(void)
     TEST_ASSERT_FALSE(result.choices_exhausted);
 }
 
+/* A retry campaign records no weak-sector case, so the replay refuses a weak-sector case with the
+ * retry on, at the index where the plain campaign records one. */
+static void test_replay_refuses_a_weak_sector_case_of_a_retry_campaign(void)
+{
+    static const uint32_t choices[] = {1U};
+    struct scan_replay_result result = {0};
+    struct scan_config retry_config = erase_config;
+    retry_config.retry_interrupted_update = true;
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          scan_replay_case(littlefs_scan_target(), &retry_config,
+                                           SCAN_FAULT_WEAK_SECTOR, 42U, choices, 1U, &result));
+    TEST_ASSERT_NULL(result.violation_rule);
+    TEST_ASSERT_NULL(result.details);
+}
+
 /* A torn erase replays only at an index whose operation in the update is an erase; the LittleFS
  * update in 16x4096-prog1 erases nothing. */
 static void test_replay_refuses_an_index_of_another_operation(void)
@@ -302,5 +318,6 @@ int main(void)
     RUN_TEST(test_replayed_torn_erase_reproduces_the_recorded_outcome);
     RUN_TEST(test_replayed_weak_sector_case_reproduces_the_recorded_outcome);
     RUN_TEST(test_replay_refuses_an_index_of_another_operation);
+    RUN_TEST(test_replay_refuses_a_weak_sector_case_of_a_retry_campaign);
     return UNITY_END();
 }
