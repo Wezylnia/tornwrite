@@ -37,8 +37,8 @@ struct kv_store {
  *
  * `put` atomically replaces one key. It returns INVALID_ARGUMENT, leaving the key unchanged, for a
  * NULL key or value, a value of zero length, or a key or value longer than the adapter's limit;
- * NO_SPACE when the store cannot hold the entry, which includes a key beyond the record limit of
- * the flashkv engine; and NO_MEMORY when an allocation fails.
+ * NO_SPACE when the store cannot hold the entry, which includes a key or value that the store's
+ * record format cannot hold; and NO_MEMORY when an allocation fails.
  *
  * `get` copies the value of a key into `value` and its length into `*value_length_out`. A NULL
  * `value` is valid only with a zero capacity. It returns INVALID_ARGUMENT for a NULL key or
