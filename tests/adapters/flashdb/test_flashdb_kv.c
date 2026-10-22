@@ -1,3 +1,9 @@
+/* Statuses that no test returns: NO_MEMORY, from the host allocation of the adapter in
+ * flashdb_kv_create, and DEVICE_ERROR from that function when the device cannot report its
+ * geometry, which no device the tests create does. LIBRARY_ERROR, from the library's
+ * initialization, is not reached: the tests never build a partition that the library refuses to
+ * initialize. */
+
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -325,21 +331,214 @@ static void test_empty_value_is_rejected_and_stores_no_key(void)
                                                          sizeof(output), &output_length));
 }
 
-static void test_seeded_operations_match_reference_after_each_step(void)
+/* Keys of 1 to FLASHDB_KV_MAX_KEY_BYTES bytes are accepted, and the key of zero bytes is refused.
+ */
+static void test_key_length_bounds_are_the_name_limit(void)
 {
-    const size_t operation_count = 1000U;
+    uint8_t key[FLASHDB_KV_MAX_KEY_BYTES];
+    static const uint8_t value[] = {0x01U};
+    uint8_t output[1] = {0U};
+    size_t output_length = 0U;
+
+    memset(key, 0x3C, sizeof(key));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
     TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_format_test_store());
-    TEST_ASSERT_EQUAL_INT(REF_STATUS_OK,
-                          ref_model_create(24U, WL_KEY_BYTES, WL_VALUE_BYTES, &test_model));
-    test_operations = malloc(operation_count * sizeof(*test_operations));
+    const struct kv_store store = flashdb_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.put(store.context, key, 0U, value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, key, FLASHDB_KV_MAX_KEY_BYTES,
+                                                  value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, FLASHDB_KV_MAX_KEY_BYTES,
+                                                  output, sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT32(1U, output_length);
+    TEST_ASSERT_EQUAL_HEX8(0x01U, output[0]);
+}
+
+/* An open database is neither formatted nor mounted again, and a NULL adapter is refused. */
+static void test_format_and_mount_refuse_an_open_database(void)
+{
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_format_test_store());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_INVALID_ARGUMENT, flashdb_kv_format(test_adapter));
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_INVALID_ARGUMENT, flashdb_kv_mount(test_adapter));
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_INVALID_ARGUMENT, flashdb_kv_format(NULL));
+}
+
+/* A power cut during the erase of the first sector makes the format fail with DEVICE_ERROR. */
+static void test_format_reports_device_error_when_an_erase_is_cut(void)
+{
+    static const uint32_t cut_before_the_operation[] = {0U};
+    struct fsim_stats stats = {0U, 0U};
+    struct choice_driver *choices = NULL;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_test_adapter());
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_replay(cut_before_the_operation, 1U, &choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_arm_clean_cut(
+                                              test_device, stats.operation_count + 1U, choices));
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_DEVICE_ERROR, flashdb_kv_format(test_adapter));
+    choice_driver_destroy(choices);
+}
+
+/* After a put is cut by a power cut, a key stored before the cut is never reported absent: its read
+ * returns the stored value, or IO_ERROR when the flash cannot be read. */
+static void test_get_after_a_power_cut_never_reports_a_stored_key_absent(void)
+{
+    static const uint8_t kept_key[] = {0x51U};
+    static const uint8_t cut_key[] = {0x52U};
+    static const uint8_t value[] = {0x0AU};
+    static const uint32_t cut_before_the_operation[] = {0U};
+    uint8_t output[1] = {0U};
+    size_t output_length = 0U;
+    struct fsim_stats stats = {0U, 0U};
+    struct choice_driver *choices = NULL;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = flashdb_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_OK, store.put(store.context, kept_key, sizeof(kept_key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_replay(cut_before_the_operation, 1U, &choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_arm_clean_cut(
+                                              test_device, stats.operation_count + 1U, choices));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR,
+                          store.put(store.context, cut_key, sizeof(cut_key), value, sizeof(value)));
+    const enum kv_status status = store.get(store.context, kept_key, sizeof(kept_key), output,
+                                            sizeof(output), &output_length);
+    choice_driver_destroy(choices);
+    TEST_ASSERT_TRUE(status == KV_STATUS_OK || status == KV_STATUS_IO_ERROR);
+    if (status == KV_STATUS_OK) {
+        TEST_ASSERT_EQUAL_HEX8(value[0], output[0]);
+    }
+}
+
+/* Keys of four bytes are put with 64-byte values until the partition refuses one with NO_SPACE. The
+ * refused key stays absent. */
+static void test_put_into_a_full_partition_reports_no_space(void)
+{
+    uint8_t key[4];
+    uint8_t value[64];
+    uint32_t stored = 0U;
+    bool refused = false;
+
+    memset(value, 0x6E, sizeof(value));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = flashdb_kv_as_store(test_adapter);
+    for (uint32_t index = 0U; index < 4000U && !refused; ++index) {
+        key[0] = (uint8_t)(index >> 24U);
+        key[1] = (uint8_t)(index >> 16U);
+        key[2] = (uint8_t)(index >> 8U);
+        key[3] = (uint8_t)index;
+        const enum kv_status status =
+            store.put(store.context, key, sizeof(key), value, sizeof(value));
+        refused = status == KV_STATUS_NO_SPACE;
+        if (!refused) {
+            TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, status);
+            stored = index + 1U;
+        }
+    }
+    TEST_ASSERT_TRUE(refused);
+    TEST_ASSERT_TRUE(stored > 0U);
+    key[0] = (uint8_t)(stored >> 24U);
+    key[1] = (uint8_t)(stored >> 16U);
+    key[2] = (uint8_t)(stored >> 8U);
+    key[3] = (uint8_t)stored;
+    size_t output_length = 0U;
+    uint8_t output[64];
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, key, sizeof(key), output,
+                                                         sizeof(output), &output_length));
+}
+
+/* Each seeded workload is checked against the reference model after every step, and it meets a get
+ * and a delete of an absent key. The first seed's workload is long enough to erase a sector of the
+ * partition, and the test asserts that erase. */
+#define SEEDED_KEY_COUNT    24U
+#define SEEDED_SECTOR_COUNT 16U
+
+/* The sum of the erase counts of every sector. */
+static uint64_t total_erase_count(void)
+{
+    uint64_t total = 0U;
+    for (size_t sector = 0U; sector < SEEDED_SECTOR_COUNT; ++sector) {
+        uint64_t erase_count = 0U;
+        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                              fsim_get_erase_count(test_device, sector, &erase_count));
+        total += erase_count;
+    }
+    return total;
+}
+
+/* Counts the gets and deletes that name a key absent at that point, from a presence model of the
+ * operations. */
+static void count_absent_operations(const struct wl_operation *operations, size_t operation_total,
+                                    size_t *absent_gets_out, size_t *absent_deletes_out)
+{
+    bool present[SEEDED_KEY_COUNT] = {false};
+    *absent_gets_out = 0U;
+    *absent_deletes_out = 0U;
+    for (size_t index = 0U; index < operation_total; ++index) {
+        const uint32_t key_id = operations[index].key_id;
+        TEST_ASSERT_TRUE(key_id < SEEDED_KEY_COUNT);
+        if (operations[index].kind == WL_OPERATION_PUT) {
+            present[key_id] = true;
+        } else if (operations[index].kind == WL_OPERATION_DELETE) {
+            *absent_deletes_out += present[key_id] ? 0U : 1U;
+            present[key_id] = false;
+        } else {
+            *absent_gets_out += present[key_id] ? 0U : 1U;
+        }
+    }
+}
+
+/* Runs one seeded workload of `operation_total` operations, releases everything it created, and
+ * returns the number of sector erases that the workload made. */
+static uint64_t run_seeded_workload(uint64_t seed, size_t operation_total)
+{
+    size_t absent_gets = 0U;
+    size_t absent_deletes = 0U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_format_test_store());
+    TEST_ASSERT_EQUAL_INT(REF_STATUS_OK, ref_model_create(SEEDED_KEY_COUNT, WL_KEY_BYTES,
+                                                          WL_VALUE_BYTES, &test_model));
+    test_operations = malloc(operation_total * sizeof(*test_operations));
     TEST_ASSERT_NOT_NULL(test_operations);
     TEST_ASSERT_EQUAL_INT(WL_STATUS_OK,
-                          wl_generate(UINT64_C(0x7A11CE), 24U, test_operations, operation_count));
+                          wl_generate(seed, SEEDED_KEY_COUNT, test_operations, operation_total));
+    count_absent_operations(test_operations, operation_total, &absent_gets, &absent_deletes);
+    TEST_ASSERT_TRUE(absent_gets > 0U);
+    TEST_ASSERT_TRUE(absent_deletes > 0U);
+
     struct adapter_workload workload = {.model = test_model};
     const struct kv_store store = flashdb_kv_as_store(test_adapter);
     workload.store = &store;
-    TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_count));
+    const uint64_t erases_before = total_erase_count();
+    TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_total));
+    const uint64_t erases = total_erase_count() - erases_before;
+
+    ref_model_destroy(test_model);
+    test_model = NULL;
+    free(test_operations);
+    test_operations = NULL;
+    flashdb_kv_destroy(test_adapter);
+    test_adapter = NULL;
+    fsim_device_destroy(test_device);
+    test_device = NULL;
+    return erases;
+}
+
+/* Three seeds from a fixed list. The first seed runs long enough to erase a sector, and the test
+ * asserts that erase. The other two seeds run 1,000 operations each. */
+static void test_seeded_workloads_match_reference_and_erase_sectors(void)
+{
+    TEST_ASSERT_TRUE(run_seeded_workload(UINT64_C(0x7A11CE), 4000U) > 0U);
+    run_seeded_workload(UINT64_C(0x20261018), 1000U);
+    run_seeded_workload(UINT64_C(0x20261019), 1000U);
 }
 
 int main(void)
@@ -356,6 +555,11 @@ int main(void)
     RUN_TEST(test_geometry_must_match_the_flash_layout);
     RUN_TEST(test_key_longer_than_the_name_limit_is_rejected);
     RUN_TEST(test_empty_value_is_rejected_and_stores_no_key);
-    RUN_TEST(test_seeded_operations_match_reference_after_each_step);
+    RUN_TEST(test_key_length_bounds_are_the_name_limit);
+    RUN_TEST(test_format_and_mount_refuse_an_open_database);
+    RUN_TEST(test_format_reports_device_error_when_an_erase_is_cut);
+    RUN_TEST(test_get_after_a_power_cut_never_reports_a_stored_key_absent);
+    RUN_TEST(test_put_into_a_full_partition_reports_no_space);
+    RUN_TEST(test_seeded_workloads_match_reference_and_erase_sectors);
     return UNITY_END();
 }
