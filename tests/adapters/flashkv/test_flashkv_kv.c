@@ -72,11 +72,7 @@ static uint64_t operation_count(void)
 static uint64_t total_erase_count(void)
 {
     uint64_t total = 0U;
-    for (size_t sector = 0U; sector < 16U; ++sector) {
-        uint64_t count = 0U;
-        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_get_erase_count(test_device, sector, &count));
-        total += count;
-    }
+    TEST_ASSERT_TRUE(adapter_total_erase_count(test_device, 16U, &total));
     return total;
 }
 
@@ -435,29 +431,6 @@ static void test_create_refuses_a_device_that_does_not_read_single_bytes(void)
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_INVALID_ARGUMENT, flashkv_kv_mount(NULL));
 }
 
-/* Counts the gets and the deletes of an absent key in `operations`, which holds `operation_total`
- * operations. */
-static void count_absent_operations(const struct wl_operation *operations, size_t operation_total,
-                                    size_t *absent_gets_out, size_t *absent_deletes_out)
-{
-    bool present[SEEDED_KEY_COUNT] = {false};
-
-    *absent_gets_out = 0U;
-    *absent_deletes_out = 0U;
-    for (size_t index = 0U; index < operation_total; ++index) {
-        const struct wl_operation *operation = &operations[index];
-        TEST_ASSERT_TRUE(operation->key_id < SEEDED_KEY_COUNT);
-        if (operation->kind == WL_OPERATION_PUT) {
-            present[operation->key_id] = true;
-        } else if (operation->kind == WL_OPERATION_DELETE) {
-            *absent_deletes_out += present[operation->key_id] ? 0U : 1U;
-            present[operation->key_id] = false;
-        } else {
-            *absent_gets_out += present[operation->key_id] ? 0U : 1U;
-        }
-    }
-}
-
 /* Runs the operations of the seeded workload in sessions of SEEDED_OPERATIONS_PER_SESSION, with a
  * reopen after each session, and checks that the sessions erase a sector. */
 static void run_sessions(size_t operation_total)
@@ -491,7 +464,8 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total)
     TEST_ASSERT_NOT_NULL(test_operations);
     TEST_ASSERT_EQUAL_INT(WL_STATUS_OK,
                           wl_generate(seed, SEEDED_KEY_COUNT, test_operations, operation_total));
-    count_absent_operations(test_operations, operation_total, &absent_gets, &absent_deletes);
+    TEST_ASSERT_TRUE(adapter_count_absent_operations(
+        test_operations, operation_total, SEEDED_KEY_COUNT, &absent_gets, &absent_deletes));
     TEST_ASSERT_TRUE(absent_gets > 0U);
     TEST_ASSERT_TRUE(absent_deletes > 0U);
     run_sessions(operation_total);

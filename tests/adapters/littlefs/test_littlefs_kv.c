@@ -272,12 +272,7 @@ static void open_weak_store(void)
 static uint64_t total_erase_count(void)
 {
     uint64_t total = 0U;
-    for (size_t sector = 0U; sector < LFS_TEST_SECTOR_COUNT; ++sector) {
-        uint64_t erase_count = 0U;
-        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                              fsim_get_erase_count(test_device, sector, &erase_count));
-        total += erase_count;
-    }
+    TEST_ASSERT_TRUE(adapter_total_erase_count(test_device, LFS_TEST_SECTOR_COUNT, &total));
     return total;
 }
 
@@ -340,28 +335,6 @@ static void test_weak_sector_writes_use_the_supplied_choice_driver(void)
     TEST_ASSERT_EQUAL_UINT64(cleared_bits, recorded_count);
 }
 
-/* Counts the gets and deletes that name a key absent at that point, from a presence model of the
- * operations. */
-static void count_absent_operations(const struct wl_operation *operations, size_t operation_total,
-                                    size_t *absent_gets_out, size_t *absent_deletes_out)
-{
-    bool present[SEEDED_KEY_COUNT] = {false};
-    *absent_gets_out = 0U;
-    *absent_deletes_out = 0U;
-    for (size_t index = 0U; index < operation_total; ++index) {
-        const uint32_t key_id = operations[index].key_id;
-        TEST_ASSERT_TRUE(key_id < SEEDED_KEY_COUNT);
-        if (operations[index].kind == WL_OPERATION_PUT) {
-            present[key_id] = true;
-        } else if (operations[index].kind == WL_OPERATION_DELETE) {
-            *absent_deletes_out += present[key_id] ? 0U : 1U;
-            present[key_id] = false;
-        } else {
-            *absent_gets_out += present[key_id] ? 0U : 1U;
-        }
-    }
-}
-
 /* Runs one seeded workload of `operation_total` operations, checking the store against the
  * reference model after every step. The workload must meet a get and a delete of an absent key, and
  * it must erase a sector: the library writes each put into a new file, so the sectors are reused.
@@ -379,7 +352,8 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total)
     TEST_ASSERT_NOT_NULL(test_operations);
     TEST_ASSERT_EQUAL_INT(WL_STATUS_OK,
                           wl_generate(seed, SEEDED_KEY_COUNT, test_operations, operation_total));
-    count_absent_operations(test_operations, operation_total, &absent_gets, &absent_deletes);
+    TEST_ASSERT_TRUE(adapter_count_absent_operations(
+        test_operations, operation_total, SEEDED_KEY_COUNT, &absent_gets, &absent_deletes));
     TEST_ASSERT_TRUE(absent_gets > 0U);
     TEST_ASSERT_TRUE(absent_deletes > 0U);
 

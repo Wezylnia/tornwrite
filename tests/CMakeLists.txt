@@ -73,6 +73,11 @@ flash_durability_add_test(scan_cli.arguments
     SOURCE tools/scan_cli/test_arguments.c LIBRARIES scan_cli)
 target_include_directories(test_arguments PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 
+flash_durability_add_test(adapters.adapter_workload
+    SOURCE adapters/test_adapter_workload.c
+    LIBRARIES kvapi workload refmodel oracle flashsim)
+target_include_directories(test_adapter_workload PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters)
+
 flash_durability_add_test(littlefs.kv
     SOURCE adapters/littlefs/test_littlefs_kv.c
     LIBRARIES littlefs_kv workload refmodel oracle flashsim)
