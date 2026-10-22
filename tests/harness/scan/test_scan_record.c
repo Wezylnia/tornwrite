@@ -1,11 +1,11 @@
 #include <stdint.h>
 #include <stdio.h>
-#include <string.h>
 
 #include <scan/record.h>
 #include <scan/target.h>
 
 #include "scan_internal.h"
+#include "stream_checks.h"
 #include "unity.h"
 
 void setUp(void)
@@ -14,17 +14,6 @@ void setUp(void)
 
 void tearDown(void)
 {
-}
-
-static void expect_stream_text(FILE *stream, const char *expected)
-{
-    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
-    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
-
-    char actual[1024] = {0};
-    const size_t read_count = fread(actual, 1U, sizeof(actual) - 1U, stream);
-    TEST_ASSERT_EQUAL_UINT(strlen(expected), read_count);
-    TEST_ASSERT_EQUAL_STRING(expected, actual);
 }
 
 static struct scan_record clean_cut_record(void)
@@ -290,16 +279,12 @@ static void test_retry_record_has_the_fields_of_a_result_under_its_own_type(void
         .details = "pass",
         .retry = true,
     };
-    char actual[256] = {0};
     FILE *stream = tmpfile();
     if (stream == NULL) {
         TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
     }
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_record_write(stream, &record));
-    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
-    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
-    TEST_ASSERT_TRUE(fread(actual, 1U, sizeof(actual) - 1U, stream) > 0U);
-    TEST_ASSERT_EQUAL_STRING(expected, actual);
+    expect_stream_text(stream, expected);
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -322,16 +307,12 @@ static void test_preload_record_has_the_fields_of_a_result_under_its_own_type(vo
         .details = "pass",
         .preload = true,
     };
-    char actual[256] = {0};
     FILE *stream = tmpfile();
     if (stream == NULL) {
         TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
     }
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_record_write(stream, &record));
-    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
-    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
-    TEST_ASSERT_TRUE(fread(actual, 1U, sizeof(actual) - 1U, stream) > 0U);
-    TEST_ASSERT_EQUAL_STRING(expected, actual);
+    expect_stream_text(stream, expected);
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -356,16 +337,12 @@ static void test_preload_retry_record_names_both_the_preload_and_the_retry(void)
         .retry = true,
         .preload = true,
     };
-    char actual[256] = {0};
     FILE *stream = tmpfile();
     if (stream == NULL) {
         TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
     }
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_record_write(stream, &record));
-    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
-    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
-    TEST_ASSERT_TRUE(fread(actual, 1U, sizeof(actual) - 1U, stream) > 0U);
-    TEST_ASSERT_EQUAL_STRING(expected, actual);
+    expect_stream_text(stream, expected);
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
