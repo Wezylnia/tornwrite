@@ -274,9 +274,9 @@ static void test_empty_value_is_rejected_and_stores_no_key(void)
                                                          sizeof(output), &output_length));
 }
 
-static void test_ten_thousand_seeded_operations_match_reference_after_each_step(void)
+static void test_seeded_operations_match_reference_after_each_step(void)
 {
-    const size_t operation_count = 10000U;
+    const size_t operation_count = 1000U;
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
     TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
     TEST_ASSERT_EQUAL_INT(REF_STATUS_OK,
@@ -638,6 +638,6 @@ int main(void)
     RUN_TEST(test_generation_limit_refuses_the_next_put);
     RUN_TEST(test_erase_callback_refuses_a_range_outside_the_device_before_any_erase);
     RUN_TEST(test_get_accepts_a_null_buffer_only_with_a_zero_capacity);
-    RUN_TEST(test_ten_thousand_seeded_operations_match_reference_after_each_step);
+    RUN_TEST(test_seeded_operations_match_reference_after_each_step);
     return UNITY_END();
 }

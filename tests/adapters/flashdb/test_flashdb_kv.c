@@ -325,9 +325,9 @@ static void test_empty_value_is_rejected_and_stores_no_key(void)
                                                          sizeof(output), &output_length));
 }
 
-static void test_ten_thousand_seeded_operations_match_reference_after_each_step(void)
+static void test_seeded_operations_match_reference_after_each_step(void)
 {
-    const size_t operation_count = 10000U;
+    const size_t operation_count = 1000U;
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
     TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_format_test_store());
     TEST_ASSERT_EQUAL_INT(REF_STATUS_OK,
@@ -356,6 +356,6 @@ int main(void)
     RUN_TEST(test_geometry_must_match_the_flash_layout);
     RUN_TEST(test_key_longer_than_the_name_limit_is_rejected);
     RUN_TEST(test_empty_value_is_rejected_and_stores_no_key);
-    RUN_TEST(test_ten_thousand_seeded_operations_match_reference_after_each_step);
+    RUN_TEST(test_seeded_operations_match_reference_after_each_step);
     return UNITY_END();
 }

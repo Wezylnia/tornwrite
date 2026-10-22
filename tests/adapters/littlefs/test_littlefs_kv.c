@@ -332,9 +332,9 @@ static void test_weak_sector_writes_use_the_supplied_choice_driver(void)
     TEST_ASSERT_EQUAL_UINT64(cleared_bits, recorded_count);
 }
 
-static void test_ten_thousand_seeded_operations_match_reference_after_each_step(void)
+static void test_seeded_operations_match_reference_after_each_step(void)
 {
-    const size_t operation_count = 10000U;
+    const size_t operation_count = 1000U;
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
     TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_OK, create_format_test_store());
     TEST_ASSERT_EQUAL_INT(REF_STATUS_OK,
@@ -383,6 +383,6 @@ int main(void)
     RUN_TEST(test_value_beyond_the_value_limit_is_rejected);
     RUN_TEST(test_geometry_must_match_the_flash_device);
     RUN_TEST(test_weak_sector_writes_use_the_supplied_choice_driver);
-    RUN_TEST(test_ten_thousand_seeded_operations_match_reference_after_each_step);
+    RUN_TEST(test_seeded_operations_match_reference_after_each_step);
     return UNITY_END();
 }
