@@ -1,7 +1,16 @@
+/* Statuses that no test returns, with their reasons. WL_STATUS_NO_MEMORY is not reached: the
+ * allocation failures of this host module are not simulated. WL_STATUS_CHOICE_ERROR is not
+ * reached: wl_generate draws from its own random driver, which never exhausts, so no input
+ * reaches its failure. */
+
+#include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include <unity.h>
 #include <workload/workload.h>
+
+#include "input_generator.h"
 
 void setUp(void)
 {
@@ -68,6 +77,148 @@ static void test_generate_rejects_invalid_output_and_zero_keys(void)
     TEST_ASSERT_EQUAL(WL_STATUS_INVALID_ARGUMENT, wl_generate(1U, 1U, NULL, 1U));
 }
 
+static void test_generate_refuses_more_operations_than_a_32_bit_generation_can_number(void)
+{
+    struct wl_operation sentinel = {WL_OPERATION_GET, 7U, 9U};
+    if (SIZE_MAX <= UINT32_MAX) {
+        TEST_FAIL_MESSAGE("the host must have a size_t wider than 32 bits");
+    }
+    TEST_ASSERT_EQUAL(WL_STATUS_COUNTER_OVERFLOW,
+                      wl_generate(UINT64_C(1), 4U, &sentinel, (size_t)UINT32_MAX + 1U));
+    TEST_ASSERT_EQUAL(WL_OPERATION_GET, sentinel.kind);
+    TEST_ASSERT_EQUAL_UINT32(7U, sentinel.key_id);
+    TEST_ASSERT_EQUAL_UINT32(9U, sentinel.generation);
+}
+
+static void test_generate_numbers_each_operation_by_its_position_and_bounds_its_keys(void)
+{
+    struct wl_operation single[1];
+    struct wl_operation operations[5];
+    TEST_ASSERT_EQUAL(WL_STATUS_OK, wl_generate(UINT64_C(0x20261018), 1U, single, 1U));
+    TEST_ASSERT_EQUAL_UINT32(1U, single[0].generation);
+    TEST_ASSERT_EQUAL_UINT32(0U, single[0].key_id);
+    TEST_ASSERT_EQUAL(WL_STATUS_OK, wl_generate(UINT64_C(0x20261018), UINT32_MAX, operations, 5U));
+    for (size_t index = 0U; index < 5U; ++index) {
+        TEST_ASSERT_EQUAL_UINT32((uint32_t)(index + 1U), operations[index].generation);
+        TEST_ASSERT_TRUE(operations[index].key_id < UINT32_MAX);
+    }
+    TEST_ASSERT_EQUAL(WL_STATUS_INVALID_ARGUMENT,
+                      wl_generate(UINT64_C(0x20261018), 3U, operations, 0U));
+}
+
+static void test_key_encoding_at_its_byte_boundaries(void)
+{
+    uint8_t key[WL_KEY_BYTES] = {0U};
+    TEST_ASSERT_EQUAL(WL_STATUS_OK, wl_encode_key(0x00000000U, key));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(((const uint8_t[]){0x00U, 0x00U, 0x00U, 0x00U}), key,
+                                  WL_KEY_BYTES);
+    TEST_ASSERT_EQUAL(WL_STATUS_OK, wl_encode_key(0x000000FFU, key));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(((const uint8_t[]){0xFFU, 0x00U, 0x00U, 0x00U}), key,
+                                  WL_KEY_BYTES);
+    TEST_ASSERT_EQUAL(WL_STATUS_OK, wl_encode_key(0x00000100U, key));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(((const uint8_t[]){0x00U, 0x01U, 0x00U, 0x00U}), key,
+                                  WL_KEY_BYTES);
+    TEST_ASSERT_EQUAL(WL_STATUS_OK, wl_encode_key(0xFFFFFFFFU, key));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(((const uint8_t[]){0xFFU, 0xFFU, 0xFFU, 0xFFU}), key,
+                                  WL_KEY_BYTES);
+}
+
+static void test_value_encoding_at_its_boundaries(void)
+{
+    uint8_t value[WL_VALUE_BYTES] = {0U};
+    TEST_ASSERT_EQUAL(WL_STATUS_OK, wl_encode_value(0U, 0U, value));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(
+        ((const uint8_t[]){0x57U, 0x4CU, 0x56U, 0x31U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U,
+                           0x00U, 0x00U, 0xFFU, 0xFFU, 0xFFU, 0xFFU}),
+        value, WL_VALUE_BYTES);
+    TEST_ASSERT_EQUAL(WL_STATUS_OK, wl_encode_value(0xFFFFFFFFU, 0xFFFFFFFFU, value));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(
+        ((const uint8_t[]){0x57U, 0x4CU, 0x56U, 0x31U, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU,
+                           0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU}),
+        value, WL_VALUE_BYTES);
+    TEST_ASSERT_EQUAL(WL_STATUS_OK, wl_encode_value(1U, 2U, value));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(
+        ((const uint8_t[]){0x57U, 0x4CU, 0x56U, 0x31U, 0x01U, 0x00U, 0x00U, 0x00U, 0x02U, 0x00U,
+                           0x00U, 0x00U, 0xFCU, 0xFFU, 0xFFU, 0xFFU}),
+        value, WL_VALUE_BYTES);
+}
+
+/* The model of a value: the magic, then the key id, the generation and the complement of their
+ * XOR, each as four little-endian bytes. */
+static void model_value(uint32_t key_id, uint32_t generation, uint8_t *value)
+{
+    const uint32_t words[3] = {key_id, generation, ~(key_id ^ generation)};
+    value[0] = 0x57U;
+    value[1] = 0x4CU;
+    value[2] = 0x56U;
+    value[3] = 0x31U;
+    for (size_t word = 0U; word < 3U; ++word) {
+        for (size_t byte = 0U; byte < 4U; ++byte) {
+            value[4U + (4U * word) + byte] = (uint8_t)(words[word] >> (8U * byte));
+        }
+    }
+}
+
+#define WL_GENERATED_CASES     64U
+#define WL_GENERATED_KEY_LIMIT 64U
+
+static const uint64_t wl_seeds[] = {UINT64_C(0x20261018), UINT64_C(0),
+                                    UINT64_C(0xFFFFFFFFFFFFFFFF)};
+
+/* Stops the test, naming the seed and the case index of a generated check that failed. */
+static void fail_wl_case(uint64_t seed, size_t index)
+{
+    char message[64];
+    (void)snprintf(message, sizeof(message), "seed %llu, case %zu", (unsigned long long)seed,
+                   index);
+    TEST_FAIL_MESSAGE(message);
+}
+
+/* Checks one generated operation: its position gives its generation, its key is in range, and
+ * its value encodes the same key and generation as the model. */
+static void check_wl_operation(const struct wl_operation *operation, uint32_t key_count,
+                               uint64_t seed, size_t index)
+{
+    uint8_t expected[WL_VALUE_BYTES] = {0U};
+    uint8_t actual[WL_VALUE_BYTES] = {0U};
+    if (operation->generation != (uint32_t)(index + 1U) || operation->key_id >= key_count) {
+        fail_wl_case(seed, index);
+    }
+    model_value(operation->key_id, operation->generation, expected);
+    TEST_ASSERT_EQUAL(WL_STATUS_OK,
+                      wl_encode_value(operation->key_id, operation->generation, actual));
+    for (size_t offset = 0U; offset < WL_VALUE_BYTES; ++offset) {
+        if (actual[offset] != expected[offset]) {
+            fail_wl_case(seed, index);
+        }
+    }
+}
+
+static void expect_generated_operations_follow_the_model_for_seed(uint64_t seed)
+{
+    struct input_generator generator = {seed};
+    struct wl_operation operations[WL_GENERATED_CASES];
+    size_t kind_counts[3] = {0U, 0U, 0U};
+    const uint32_t key_count =
+        (uint32_t)(1U + input_generator_below(&generator, WL_GENERATED_KEY_LIMIT));
+    TEST_ASSERT_EQUAL(WL_STATUS_OK, wl_generate(seed, key_count, operations, WL_GENERATED_CASES));
+    for (size_t index = 0U; index < WL_GENERATED_CASES; ++index) {
+        check_wl_operation(&operations[index], key_count, seed, index);
+        kind_counts[operations[index].kind] += 1U;
+    }
+    TEST_ASSERT_TRUE(kind_counts[WL_OPERATION_GET] > 0U);
+    TEST_ASSERT_TRUE(kind_counts[WL_OPERATION_PUT] > 0U);
+    TEST_ASSERT_TRUE(kind_counts[WL_OPERATION_DELETE] > 0U);
+}
+
+static void test_generated_operations_follow_the_model_for_three_seeds(void)
+{
+    for (size_t seed_index = 0U; seed_index < sizeof(wl_seeds) / sizeof(wl_seeds[0]);
+         ++seed_index) {
+        expect_generated_operations_follow_the_model_for_seed(wl_seeds[seed_index]);
+    }
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -75,5 +226,10 @@ int main(void)
     RUN_TEST(test_seed_gives_the_literal_operation_sequence);
     RUN_TEST(test_key_and_value_encoding_is_little_endian);
     RUN_TEST(test_generate_rejects_invalid_output_and_zero_keys);
+    RUN_TEST(test_generate_refuses_more_operations_than_a_32_bit_generation_can_number);
+    RUN_TEST(test_generate_numbers_each_operation_by_its_position_and_bounds_its_keys);
+    RUN_TEST(test_key_encoding_at_its_byte_boundaries);
+    RUN_TEST(test_value_encoding_at_its_boundaries);
+    RUN_TEST(test_generated_operations_follow_the_model_for_three_seeds);
     return UNITY_END();
 }

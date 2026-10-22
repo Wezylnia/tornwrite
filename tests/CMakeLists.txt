@@ -29,6 +29,7 @@ flash_durability_add_test(refmodel.core
 target_include_directories(test_refmodel PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(workload.core
     SOURCE harness/workload/test_workload.c LIBRARIES workload)
+target_include_directories(test_workload PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(oracle.rules
     SOURCE harness/oracle/test_oracle.c LIBRARIES oracle refmodel)
 target_include_directories(test_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests)
