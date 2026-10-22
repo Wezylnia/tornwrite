@@ -46,6 +46,9 @@ has no cycles.
   headers and records, the SPIFFS adapter's (`adapters/spiffs/src/crc32c.c`) checks its slot
   records, and `flashsim`'s checks its saved images. None of them is shared, so the engine depends
   on no other module.
+- Each FNV-1a digest has one owner and one purpose: `flashsim`'s state digest
+  (`harness/flashsim/src/state_digest.c`) identifies the flash state, and `explore`'s state key
+  (`harness/explore/src/state_set.c`) identifies a checkpoint state. Neither is shared.
 
 ## Directory conventions
 
@@ -86,7 +89,8 @@ A module directory has the same shape everywhere:
 | CTest name | `<module>.<topic>` | `flashsim.torn_ops` |
 | Tool | verb and object | `run_scan`, `replay_scan`, `run_exploration`, `replay_exploration` |
 
-Module prefixes: `jsonl_`, `choice_`, `fsim_`, `kv_`, `ref_`, `wl_`, `oracle_`, `scan_`, `lfs_kv_`,
+Module prefixes: `jsonl_`, `choice_`, `fsim_`, `kv_`, `ref_`, `wl_`, `oracle_`, `scan_`, `explore_`,
+`lfs_kv_`,
 `flashdb_kv_`, `spiffs_kv_`, `flashkv_` (the engine's adapter), `zephyr_nvs_` and `fkv_` (the
 engine). The scan targets are `littlefs_scan_target`, `flashdb_scan_target`, `spiffs_scan_target`,
 `flashkv_scan_target` and `zephyr_nvs_scan_target`, and the shared argument helpers of the scan tools use `scan_cli_`. The
