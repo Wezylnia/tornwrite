@@ -32,9 +32,8 @@ bool scan_cli_parse_switch(const char *text, bool *value_out);
 
 /* Parses a choice argument: comma-separated decimal values that each fit in 32 bits, the empty
  * string for the empty sequence, or `@` followed by the path of a file that holds such a sequence.
- * On success,
- * `*values_out` is NULL for the empty sequence and otherwise owned by the caller, who frees it. On
- * failure, `*values_out` is NULL and `*count_out` is zero. */
+ * On success, `*values_out` is NULL for the empty sequence and otherwise owned by the caller, who
+ * frees it. On failure, `*values_out` is NULL and `*count_out` is zero. */
 bool scan_cli_parse_choice_argument(const char *argument, uint32_t **values_out, size_t *count_out);
 
 /* Writes a diagnostic to standard error. When the text cannot be written, the failure is reported
