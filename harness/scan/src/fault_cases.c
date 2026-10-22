@@ -52,7 +52,9 @@ enum scan_status scan_write_record(const struct scan_campaign *campaign, FILE *s
                                        .choice_sequence = choice_values,
                                        .choice_count = choice_count,
                                        .violation_rule = violation_rule,
-                                       .details = details};
+                                       .details = details,
+                                       .retry = campaign->retry_interrupted_update,
+                                       .preload = campaign->preload_before_update};
     const enum scan_status write_status = scan_record_write(stream, &record);
     if (write_status != SCAN_STATUS_OK) {
         return write_status;
@@ -81,8 +83,36 @@ static enum scan_status scan_check_uninterrupted(struct scan_case *scan_case,
                                  rule_out, details_out);
 }
 
+static const struct scan_check_details scan_retry_details = {
+    .violation = "retried update does not hold the new value",
+    .oracle_failure = "oracle could not compare the state after the retried update",
+    .pass = "retried update committed; state matches the new state",
+};
+
+/* Checks an interrupted update that is put again after recovery, in this order: the recovered state
+ * alone, which must be the state before or after the cut; the put of the new value on the same
+ * instance; and the committed state, the second cold mount and the write probe. The first check
+ * that fails is recorded. */
+static enum scan_status scan_check_retried_update(struct scan_case *scan_case,
+                                                  struct choice_driver *choices,
+                                                  const char **rule_out, const char **details_out)
+{
+    scan_check_state_alone(scan_case, SCAN_STATE_BEFORE_OR_AFTER, &scan_interrupted_details,
+                           rule_out, details_out);
+    if (*rule_out != NULL) {
+        return SCAN_STATUS_OK;
+    }
+    if (scan_case_update(scan_case) != SCAN_STATUS_OK) {
+        *rule_out = "recovery_not_writable";
+        *details_out = "the interrupted update could not be put again after recovery";
+        return SCAN_STATUS_OK;
+    }
+    return scan_check_case_state(scan_case, choices, SCAN_STATE_AFTER, &scan_retry_details,
+                                 rule_out, details_out);
+}
+
 /* The library is restarted cold after the cut: a new instance mounts the flash, and nothing from
- * the interrupted instance is reused. */
+ * the interrupted instance is reused. A retry campaign then checks the update that is put again. */
 static enum scan_status scan_check_interrupted(struct scan_case *scan_case,
                                                struct choice_driver *choices, const char **rule_out,
                                                const char **details_out)
@@ -91,6 +121,9 @@ static enum scan_status scan_check_interrupted(struct scan_case *scan_case,
         *rule_out = "recovery_mount_failed";
         *details_out = "library did not mount after interruption";
         return SCAN_STATUS_OK;
+    }
+    if (scan_case->retry_interrupted_update) {
+        return scan_check_retried_update(scan_case, choices, rule_out, details_out);
     }
     return scan_check_case_state(scan_case, choices, SCAN_STATE_BEFORE_OR_AFTER,
                                  &scan_interrupted_details, rule_out, details_out);

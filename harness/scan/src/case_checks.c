@@ -189,26 +189,33 @@ static void scan_check_write_probe(const struct scan_case *scan_case, const char
     }
 }
 
+void scan_check_state_alone(const struct scan_case *scan_case, enum scan_state_rule state_rule,
+                            const struct scan_check_details *details, const char **rule_out,
+                            const char **details_out)
+{
+    struct oracle_result oracle_result = {ORACLE_RULE_NONE, KV_STATUS_OK};
+    const enum oracle_status oracle_status =
+        scan_apply_state_rule(scan_case, state_rule, &oracle_result);
+    *rule_out = NULL;
+    *details_out = details->pass;
+    if (oracle_status == ORACLE_STATUS_VIOLATION) {
+        *rule_out = scan_rule_name(oracle_result.rule);
+        *details_out = details->violation;
+    } else if (oracle_status != ORACLE_STATUS_OK) {
+        *rule_out = "oracle_execution_failed";
+        *details_out = details->oracle_failure;
+    }
+}
+
 enum scan_status scan_check_case_state(struct scan_case *scan_case, struct choice_driver *choices,
                                        enum scan_state_rule state_rule,
                                        const struct scan_check_details *details,
                                        const char **rule_out, const char **details_out)
 {
-    struct oracle_result oracle_result = {ORACLE_RULE_NONE, KV_STATUS_OK};
-    const enum oracle_status oracle_status =
-        scan_apply_state_rule(scan_case, state_rule, &oracle_result);
-    if (oracle_status == ORACLE_STATUS_VIOLATION) {
-        *rule_out = scan_rule_name(oracle_result.rule);
-        *details_out = details->violation;
+    scan_check_state_alone(scan_case, state_rule, details, rule_out, details_out);
+    if (*rule_out != NULL) {
         return SCAN_STATUS_OK;
     }
-    if (oracle_status != ORACLE_STATUS_OK) {
-        *rule_out = "oracle_execution_failed";
-        *details_out = details->oracle_failure;
-        return SCAN_STATUS_OK;
-    }
-    *rule_out = NULL;
-    *details_out = details->pass;
     const enum scan_status status =
         scan_check_second_mount(scan_case, choices, rule_out, details_out);
     if (status == SCAN_STATUS_OK && *rule_out == NULL && !scan_case->stopped) {
