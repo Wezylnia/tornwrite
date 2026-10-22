@@ -26,6 +26,15 @@ static const char *scan_fault_model_name(enum scan_fault_model fault_model)
     return NULL;
 }
 
+/* Returns the record type of a case. The preload and the retry each add a word to the base name. */
+static const char *scan_record_type_name(bool retry, bool preload)
+{
+    if (preload) {
+        return retry ? "scan_preload_retry_result" : "scan_preload_result";
+    }
+    return retry ? "scan_retry_result" : "scan_result";
+}
+
 static bool scan_record_is_valid(const struct scan_record *record)
 {
     return record != NULL && record->library != NULL && record->details != NULL &&
@@ -87,7 +96,8 @@ static enum jsonl_status scan_build_record(struct jsonl_record *json,
         status = jsonl_put_uint(json, "schema_version", SCAN_RECORD_SCHEMA_VERSION);
     }
     if (status == JSONL_STATUS_OK) {
-        status = jsonl_put_string(json, "record_type", "scan_result");
+        status = jsonl_put_string(json, "record_type",
+                                  scan_record_type_name(record->retry, record->preload));
     }
     if (status == JSONL_STATUS_OK) {
         status = jsonl_put_string(json, "library", record->library);

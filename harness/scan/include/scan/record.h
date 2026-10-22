@@ -1,6 +1,7 @@
 #ifndef SCAN_RECORD_H
 #define SCAN_RECORD_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -29,9 +30,15 @@ struct scan_record {
     const char *violation_rule;
     /* Short explanation of the observed outcome. NUL-terminated UTF-8. */
     const char *details;
+    /* True for a case of a retry campaign, which writes the record type scan_retry_result. */
+    bool retry;
+    /* True for a case of a preloaded campaign, which writes the record type scan_preload_result,
+     * or scan_preload_retry_result with `retry`. */
+    bool preload;
 };
 
-/* Writes one scan_result record as a JSON Lines v1 line, followed by LF, to `stream`. The caller
+/* Writes one scan record, of the record type that its `retry` and `preload` flags name, as a JSON
+ * Lines v1 line, followed by LF, to `stream`. The caller
  * owns and flushes the stream. Invalid records write no bytes. Returns INVALID_ARGUMENT for a
  * NULL input, a zero cut index, an unknown fault model, a missing required string, invalid UTF-8,
  * or a choice count without a sequence; NO_MEMORY, COUNTER_OVERFLOW, or IO_ERROR otherwise. */
