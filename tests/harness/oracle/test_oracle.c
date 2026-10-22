@@ -1,8 +1,16 @@
+/* Statuses that no test returns, with their reasons. ORACLE_STATUS_NO_MEMORY is not reached: the
+ * allocation failures of this host module are not simulated. */
+
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include <oracle/oracle.h>
 #include <refmodel/refmodel.h>
 #include <unity.h>
+
+#include "input_generator.h"
 
 void setUp(void)
 {
@@ -570,6 +578,146 @@ static void test_write_probe_reports_the_status_of_a_failed_first_read(void)
     TEST_ASSERT_EQUAL(KV_STATUS_INVALID_ARGUMENT, result.store_status);
 }
 
+#define ORACLE_GENERATED_CASES 96U
+#define ORACLE_MAX_KEYS        2U
+#define ORACLE_MAX_KEY_BYTES   1U
+#define ORACLE_MAX_VALUE_BYTES 3U
+
+static const uint8_t oracle_key[] = {0x31U};
+static const uint8_t oracle_other_key[] = {0x32U};
+static const uint8_t oracle_other_value[] = {0x5AU};
+static const uint64_t oracle_seeds[] = {UINT64_C(0x20261018), UINT64_C(0),
+                                        UINT64_C(0xFFFFFFFFFFFFFFFF)};
+
+/* One state of the updated key: its value, which may be empty. */
+struct oracle_state {
+    uint8_t value[ORACLE_MAX_VALUE_BYTES];
+    size_t value_length;
+};
+
+/* Stops the test, naming the seed and the case index of a generated check that failed. */
+static void fail_oracle_case(uint64_t seed, size_t index)
+{
+    char message[64];
+    (void)snprintf(message, sizeof(message), "seed %llu, case %zu", (unsigned long long)seed,
+                   index);
+    TEST_FAIL_MESSAGE(message);
+}
+
+static bool same_value(const uint8_t *left, size_t left_length, const uint8_t *right,
+                       size_t right_length)
+{
+    if (left_length != right_length) {
+        return false;
+    }
+    for (size_t offset = 0U; offset < left_length; ++offset) {
+        if (left[offset] != right[offset]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Draws a state of one to ORACLE_MAX_VALUE_BYTES bytes. */
+static void draw_state(struct input_generator *generator, struct oracle_state *state)
+{
+    state->value_length = 1U + (size_t)input_generator_below(generator, ORACLE_MAX_VALUE_BYTES);
+    for (size_t offset = 0U; offset < state->value_length; ++offset) {
+        state->value[offset] = (uint8_t)input_generator_below(generator, 256U);
+    }
+}
+
+/* Builds a model with the untouched key and the updated key holding `state`. */
+static void build_model(struct ref_model *model, const struct oracle_state *state)
+{
+    TEST_ASSERT_EQUAL(REF_STATUS_OK,
+                      ref_model_put(model, oracle_other_key, sizeof(oracle_other_key),
+                                    oracle_other_value, sizeof(oracle_other_value)));
+    TEST_ASSERT_EQUAL(REF_STATUS_OK, ref_model_put(model, oracle_key, sizeof(oracle_key),
+                                                   state->value, state->value_length));
+}
+
+static struct ref_model *create_oracle_model(void)
+{
+    struct ref_model *model = NULL;
+    if (ref_model_create(ORACLE_MAX_KEYS, ORACLE_MAX_KEY_BYTES, ORACLE_MAX_VALUE_BYTES, &model) !=
+        REF_STATUS_OK) {
+        TEST_FAIL_MESSAGE("the oracle model cannot be created");
+    }
+    return model;
+}
+
+/* Draws the observed state of one case. Kind 0 is the old state, kind 1 the new state, and kind 2
+ * a state of random bytes. Returns the kind. */
+static size_t draw_observed(struct input_generator *generator, const struct oracle_state *before,
+                            const struct oracle_state *after, struct oracle_state *observed)
+{
+    const size_t kind = (size_t)input_generator_below(generator, 3U);
+    if (kind == 0U) {
+        *observed = *before;
+    } else if (kind == 1U) {
+        *observed = *after;
+    } else {
+        draw_state(generator, observed);
+    }
+    return kind;
+}
+
+static void expect_cut_verdict(const struct oracle_state *before, const struct oracle_state *after,
+                               const struct oracle_state *observed, uint64_t seed, size_t index)
+{
+    struct ref_model *before_model = create_oracle_model();
+    struct ref_model *after_model = create_oracle_model();
+    struct ref_model *observed_model = create_oracle_model();
+    build_model(before_model, before);
+    build_model(after_model, after);
+    build_model(observed_model, observed);
+    const struct kv_store store = ref_model_as_store(observed_model);
+    struct oracle_result result = {ORACLE_RULE_NONE, KV_STATUS_OK};
+    const enum oracle_status status = oracle_check_cut_atomicity(
+        &store, before_model, after_model, oracle_key, sizeof(oracle_key), &result);
+    const bool accepted =
+        same_value(observed->value, observed->value_length, before->value, before->value_length) ||
+        same_value(observed->value, observed->value_length, after->value, after->value_length);
+    if (accepted) {
+        if (status != ORACLE_STATUS_OK || result.rule != ORACLE_RULE_NONE) {
+            fail_oracle_case(seed, index);
+        }
+    } else if (status != ORACLE_STATUS_VIOLATION || result.rule != ORACLE_RULE_CUT_PARTIAL_VALUE) {
+        fail_oracle_case(seed, index);
+    }
+    ref_model_destroy(observed_model);
+    ref_model_destroy(after_model);
+    ref_model_destroy(before_model);
+}
+
+static void expect_cut_atomicity_accepts_only_the_old_or_new_state_for_seed(uint64_t seed)
+{
+    struct input_generator generator = {seed};
+    size_t kind_counts[3] = {0U, 0U, 0U};
+    for (size_t index = 0U; index < ORACLE_GENERATED_CASES; ++index) {
+        struct oracle_state before = {{0U, 0U, 0U}, 0U};
+        struct oracle_state after = {{0U, 0U, 0U}, 0U};
+        struct oracle_state observed = {{0U, 0U, 0U}, 0U};
+        draw_state(&generator, &before);
+        draw_state(&generator, &after);
+        const size_t kind = draw_observed(&generator, &before, &after, &observed);
+        kind_counts[kind] += 1U;
+        expect_cut_verdict(&before, &after, &observed, seed, index);
+    }
+    TEST_ASSERT_TRUE(kind_counts[0] > 0U);
+    TEST_ASSERT_TRUE(kind_counts[1] > 0U);
+    TEST_ASSERT_TRUE(kind_counts[2] > 0U);
+}
+
+static void test_cut_atomicity_accepts_only_the_old_or_new_state_for_three_seeds(void)
+{
+    for (size_t seed_index = 0U; seed_index < sizeof(oracle_seeds) / sizeof(oracle_seeds[0]);
+         ++seed_index) {
+        expect_cut_atomicity_accepts_only_the_old_or_new_state_for_seed(oracle_seeds[seed_index]);
+    }
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -597,5 +745,6 @@ int main(void)
     RUN_TEST(test_mount_determinism_cannot_compare_two_values_that_do_not_fit);
     RUN_TEST(test_write_probe_reports_a_present_probe_key_as_a_ghost_value);
     RUN_TEST(test_write_probe_reports_the_status_of_a_failed_first_read);
+    RUN_TEST(test_cut_atomicity_accepts_only_the_old_or_new_state_for_three_seeds);
     return UNITY_END();
 }

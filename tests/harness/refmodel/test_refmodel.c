@@ -1,8 +1,15 @@
+/* Statuses that no test returns, with their reasons. REF_STATUS_NO_MEMORY is not reached: the
+ * allocation failures of this host module are not simulated. */
+
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include <refmodel/refmodel.h>
 #include <unity.h>
+
+#include "input_generator.h"
 
 void setUp(void)
 {
@@ -270,6 +277,233 @@ static void test_put_rejects_capacity_without_mutating_model(void)
     ref_model_destroy(model);
 }
 
+static void test_get_and_delete_report_a_missing_key_as_not_found(void)
+{
+    static const uint8_t key[] = {0x31U};
+    static const uint8_t value[] = {0xA1U};
+    uint8_t buffer[1] = {0x5AU};
+    size_t value_length = 77U;
+    struct ref_model *model = NULL;
+    if (ref_model_create(2U, 1U, 1U, &model) != REF_STATUS_OK) {
+        TEST_FAIL_MESSAGE("the reference model cannot be created");
+    }
+    TEST_ASSERT_EQUAL(REF_STATUS_NOT_FOUND, ref_model_get(model, key, sizeof(key), buffer,
+                                                          sizeof(buffer), &value_length));
+    TEST_ASSERT_EQUAL_UINT8(0x5AU, buffer[0]);
+    TEST_ASSERT_EQUAL_UINT(77U, value_length);
+    TEST_ASSERT_EQUAL(REF_STATUS_NOT_FOUND, ref_model_delete(model, key, sizeof(key)));
+    TEST_ASSERT_EQUAL(REF_STATUS_OK, ref_model_put(model, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL(REF_STATUS_OK, ref_model_delete(model, key, sizeof(key)));
+    TEST_ASSERT_EQUAL(REF_STATUS_NOT_FOUND, ref_model_delete(model, key, sizeof(key)));
+    TEST_ASSERT_EQUAL(REF_STATUS_NOT_FOUND, ref_model_get(model, key, sizeof(key), buffer,
+                                                          sizeof(buffer), &value_length));
+    ref_model_destroy(model);
+}
+
+static void test_key_length_accepts_the_maximum_and_refuses_one_byte_more(void)
+{
+    static const uint8_t maximal_key[] = {0x01U, 0x02U, 0x03U};
+    static const uint8_t longer_key[] = {0x01U, 0x02U, 0x03U, 0x04U};
+    static const uint8_t value[] = {0xB2U, 0xB3U};
+    static const uint8_t longer_value[] = {0xB2U, 0xB3U, 0xB4U};
+    struct ref_model *model = NULL;
+    if (ref_model_create(1U, 3U, 2U, &model) != REF_STATUS_OK) {
+        TEST_FAIL_MESSAGE("the reference model cannot be created");
+    }
+    TEST_ASSERT_EQUAL(REF_STATUS_OK,
+                      ref_model_put(model, maximal_key, sizeof(maximal_key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL(REF_STATUS_INVALID_ARGUMENT,
+                      ref_model_put(model, longer_key, sizeof(longer_key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL(
+        REF_STATUS_INVALID_ARGUMENT,
+        ref_model_put(model, maximal_key, sizeof(maximal_key), longer_value, sizeof(longer_value)));
+    TEST_ASSERT_EQUAL_UINT32(1U, ref_model_known_key_count(model));
+    ref_model_destroy(model);
+}
+
+/* The expected state of one key of the generated sequence, in the model of a linear map. */
+struct ref_expected {
+    bool present;
+    bool tracked;
+    uint8_t value[3];
+    size_t value_length;
+};
+
+/* Counts the operations of a generated sequence, by the statuses they returned. */
+struct ref_counts {
+    size_t found_gets;
+    size_t missing_gets;
+    size_t deletes;
+    size_t missing_deletes;
+    size_t empty_puts;
+};
+
+#define REF_GENERATED_CASES 128U
+#define REF_KEY_COUNT       4U
+#define REF_MAX_KEY_BYTES   3U
+#define REF_MAX_VALUE_BYTES 3U
+
+static const uint8_t ref_keys[REF_KEY_COUNT][REF_MAX_KEY_BYTES] = {
+    {0x01U, 0x00U, 0x00U}, {0x02U, 0x03U, 0x00U}, {0x04U, 0x05U, 0x06U}, {0x07U, 0x00U, 0x00U}};
+static const size_t ref_key_lengths[REF_KEY_COUNT] = {1U, 2U, 3U, 1U};
+static const uint64_t ref_seeds[] = {UINT64_C(0x20261018), UINT64_C(0),
+                                     UINT64_C(0xFFFFFFFFFFFFFFFF)};
+
+/* Stops the test, naming the seed and the case index of a generated check that failed. */
+static void fail_ref_case(uint64_t seed, size_t index)
+{
+    char message[64];
+    (void)snprintf(message, sizeof(message), "seed %llu, case %zu", (unsigned long long)seed,
+                   index);
+    TEST_FAIL_MESSAGE(message);
+}
+
+static void expect_status(enum ref_status actual, enum ref_status expected, uint64_t seed,
+                          size_t index)
+{
+    if (actual != expected) {
+        fail_ref_case(seed, index);
+    }
+}
+
+static void apply_put(struct ref_model *model, struct ref_expected *expected,
+                      struct input_generator *generator, size_t key, uint64_t seed, size_t index,
+                      struct ref_counts *counts)
+{
+    uint8_t value[REF_MAX_VALUE_BYTES] = {0U};
+    const size_t value_length = (size_t)input_generator_below(generator, REF_MAX_VALUE_BYTES + 1U);
+    for (size_t offset = 0U; offset < value_length; ++offset) {
+        value[offset] = (uint8_t)input_generator_below(generator, 256U);
+    }
+    expect_status(ref_model_put(model, ref_keys[key], ref_key_lengths[key], value, value_length),
+                  REF_STATUS_OK, seed, index);
+    expected[key].present = true;
+    expected[key].tracked = true;
+    expected[key].value_length = value_length;
+    for (size_t offset = 0U; offset < value_length; ++offset) {
+        expected[key].value[offset] = value[offset];
+    }
+    if (value_length == 0U) {
+        counts->empty_puts += 1U;
+    }
+}
+
+static void apply_get(const struct ref_model *model, const struct ref_expected *expected,
+                      size_t key, uint64_t seed, size_t index, struct ref_counts *counts)
+{
+    uint8_t buffer[REF_MAX_VALUE_BYTES] = {0U};
+    size_t value_length = 0U;
+    const enum ref_status status = ref_model_get(model, ref_keys[key], ref_key_lengths[key], buffer,
+                                                 sizeof(buffer), &value_length);
+    if (!expected[key].present) {
+        expect_status(status, REF_STATUS_NOT_FOUND, seed, index);
+        counts->missing_gets += 1U;
+        return;
+    }
+    expect_status(status, REF_STATUS_OK, seed, index);
+    if (value_length != expected[key].value_length) {
+        fail_ref_case(seed, index);
+    }
+    for (size_t offset = 0U; offset < value_length; ++offset) {
+        if (buffer[offset] != expected[key].value[offset]) {
+            fail_ref_case(seed, index);
+        }
+    }
+    counts->found_gets += 1U;
+}
+
+static void apply_delete(struct ref_model *model, struct ref_expected *expected, size_t key,
+                         uint64_t seed, size_t index, struct ref_counts *counts)
+{
+    if (!expected[key].present) {
+        expect_status(ref_model_delete(model, ref_keys[key], ref_key_lengths[key]),
+                      REF_STATUS_NOT_FOUND, seed, index);
+        counts->missing_deletes += 1U;
+        return;
+    }
+    expect_status(ref_model_delete(model, ref_keys[key], ref_key_lengths[key]), REF_STATUS_OK, seed,
+                  index);
+    expected[key].present = false;
+    counts->deletes += 1U;
+}
+
+static void apply_track(struct ref_model *model, struct ref_expected *expected, size_t key,
+                        uint64_t seed, size_t index)
+{
+    expect_status(ref_model_track_key(model, ref_keys[key], ref_key_lengths[key]), REF_STATUS_OK,
+                  seed, index);
+    expected[key].tracked = true;
+}
+
+/* Applies one operation of a generated sequence to the model and to the linear map. */
+static void apply_operation(struct ref_model *model, struct ref_expected *expected,
+                            struct input_generator *generator, uint64_t seed, size_t index,
+                            struct ref_counts *counts)
+{
+    const size_t key = (size_t)input_generator_below(generator, REF_KEY_COUNT);
+    const uint64_t operation = input_generator_below(generator, 4U);
+    if (operation == 0U) {
+        apply_put(model, expected, generator, key, seed, index, counts);
+    } else if (operation == 1U) {
+        apply_get(model, expected, key, seed, index, counts);
+    } else if (operation == 2U) {
+        apply_delete(model, expected, key, seed, index, counts);
+    } else {
+        apply_track(model, expected, key, seed, index);
+    }
+}
+
+/* Checks that the model counts the same tracked keys as the linear map. */
+static void expect_known_key_count(const struct ref_model *model,
+                                   const struct ref_expected *expected, uint64_t seed, size_t index)
+{
+    size_t tracked_count = 0U;
+    for (size_t slot = 0U; slot < REF_KEY_COUNT; ++slot) {
+        if (expected[slot].tracked) {
+            tracked_count += 1U;
+        }
+    }
+    if (ref_model_known_key_count(model) != tracked_count) {
+        fail_ref_case(seed, index);
+    }
+}
+
+/* Asserts that a generated sequence reached each kind of operation and each empty value. */
+static void expect_every_operation_class(const struct ref_counts *counts)
+{
+    TEST_ASSERT_TRUE(counts->found_gets > 0U);
+    TEST_ASSERT_TRUE(counts->missing_gets > 0U);
+    TEST_ASSERT_TRUE(counts->deletes > 0U);
+    TEST_ASSERT_TRUE(counts->missing_deletes > 0U);
+    TEST_ASSERT_TRUE(counts->empty_puts > 0U);
+}
+
+static void expect_ref_model_matches_linear_map_for_seed(uint64_t seed)
+{
+    struct input_generator generator = {seed};
+    struct ref_model *model = NULL;
+    struct ref_expected expected[REF_KEY_COUNT] = {{false, false, {0U, 0U, 0U}, 0U}};
+    struct ref_counts counts = {0U, 0U, 0U, 0U, 0U};
+    if (ref_model_create(REF_KEY_COUNT, REF_MAX_KEY_BYTES, REF_MAX_VALUE_BYTES, &model) !=
+        REF_STATUS_OK) {
+        TEST_FAIL_MESSAGE("the reference model cannot be created");
+    }
+    for (size_t index = 0U; index < REF_GENERATED_CASES; ++index) {
+        apply_operation(model, expected, &generator, seed, index, &counts);
+        expect_known_key_count(model, expected, seed, index);
+    }
+    ref_model_destroy(model);
+    expect_every_operation_class(&counts);
+}
+
+static void test_generated_sequences_match_a_linear_map_for_three_seeds(void)
+{
+    for (size_t seed_index = 0U; seed_index < sizeof(ref_seeds) / sizeof(ref_seeds[0]);
+         ++seed_index) {
+        expect_ref_model_matches_linear_map_for_seed(ref_seeds[seed_index]);
+    }
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -288,5 +522,8 @@ int main(void)
     RUN_TEST(test_delete_keeps_key_in_the_tracked_universe);
     RUN_TEST(test_get_buffer_too_small_preserves_output);
     RUN_TEST(test_put_rejects_capacity_without_mutating_model);
+    RUN_TEST(test_get_and_delete_report_a_missing_key_as_not_found);
+    RUN_TEST(test_key_length_accepts_the_maximum_and_refuses_one_byte_more);
+    RUN_TEST(test_generated_sequences_match_a_linear_map_for_three_seeds);
     return UNITY_END();
 }

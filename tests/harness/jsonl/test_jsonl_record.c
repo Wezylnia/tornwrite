@@ -1,3 +1,7 @@
+/* Statuses that no test returns, with their reasons. JSONL_STATUS_NO_MEMORY is not reached: an
+ * allocation failure in this host module is not simulated. JSONL_STATUS_COUNTER_OVERFLOW is not
+ * reached: the text of one record would need SIZE_MAX bytes. */
+
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -5,6 +9,7 @@
 
 #include <jsonl/jsonl.h>
 
+#include "input_generator.h"
 #include "unity.h"
 
 void setUp(void)
@@ -284,6 +289,201 @@ static void test_boolean_member_with_null_record_is_rejected(void)
     TEST_ASSERT_EQUAL_INT(JSONL_STATUS_INVALID_ARGUMENT, jsonl_put_bool(NULL, "on", true));
 }
 
+/* Creates a record holding one string member `value`, and returns the status of writing it. */
+static enum jsonl_status put_text_value(const char *value)
+{
+    struct jsonl_record *record = NULL;
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_record_create(&record));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_begin_object(record));
+    const enum jsonl_status status = jsonl_put_string(record, "c", value);
+    jsonl_record_destroy(record);
+    return status;
+}
+
+static void test_utf8_code_point_boundaries_are_accepted_and_refused_at_their_limits(void)
+{
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, put_text_value("\x7F"));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, put_text_value("\xC2\x80"));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, put_text_value("\xDF\xBF"));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, put_text_value("\xE0\xA0\x80"));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, put_text_value("\xED\x9F\xBF"));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, put_text_value("\xEE\x80\x80"));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, put_text_value("\xEF\xBF\xBF"));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, put_text_value("\xF0\x90\x80\x80"));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, put_text_value("\xF4\x8F\xBF\xBF"));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_INVALID_ARGUMENT, put_text_value("\xC1\xBF"));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_INVALID_ARGUMENT, put_text_value("\xE0\x9F\xBF"));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_INVALID_ARGUMENT, put_text_value("\xED\xA0\x80"));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_INVALID_ARGUMENT, put_text_value("\xF4\x90\x80\x80"));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_INVALID_ARGUMENT, put_text_value("\xF5\x80\x80\x80"));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_INVALID_ARGUMENT, put_text_value("\x80"));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_INVALID_ARGUMENT, put_text_value("\xF0\x90\x80"));
+}
+
+static void test_empty_key_and_empty_value_are_written_as_empty_strings(void)
+{
+    struct jsonl_record *record = NULL;
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_record_create(&record));
+    FILE *stream = tmpfile();
+    if (stream == NULL) {
+        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
+    }
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_begin_object(record));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_put_string(record, "", ""));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_end_object(record));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_write_line(record, stream));
+    expect_stream_text(stream, "{\"\":\"\"}\n");
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+    jsonl_record_destroy(record);
+}
+
+static void test_write_to_a_read_only_stream_reports_io_error_and_keeps_the_record(void)
+{
+    struct jsonl_record *record = NULL;
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_record_create(&record));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_begin_object(record));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_put_uint(record, "n", 7U));
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_end_object(record));
+    FILE *read_only = fopen("/dev/null", "rb");
+    if (read_only == NULL) {
+        TEST_FAIL_MESSAGE("the read-only stream cannot be opened");
+    }
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_IO_ERROR, jsonl_write_line(record, read_only));
+    TEST_ASSERT_EQUAL_INT(0, fclose(read_only));
+    FILE *stream = tmpfile();
+    if (stream == NULL) {
+        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
+    }
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_write_line(record, stream));
+    expect_stream_text(stream, "{\"n\":7}\n");
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+    jsonl_record_destroy(record);
+}
+
+#define JSONL_GENERATED_CASES      64U
+#define JSONL_GENERATED_TEXT_BYTES 24U
+#define JSONL_LINE_BYTES           256U
+
+static const uint64_t jsonl_seeds[] = {UINT64_C(0x20261018), UINT64_C(0),
+                                       UINT64_C(0xFFFFFFFFFFFFFFFF)};
+
+/* Stops the test, naming the seed and the case index of a generated check that failed. */
+static void fail_jsonl_case(uint64_t seed, size_t index)
+{
+    char message[64];
+    (void)snprintf(message, sizeof(message), "seed %llu, case %zu", (unsigned long long)seed,
+                   index);
+    TEST_FAIL_MESSAGE(message);
+}
+
+/* Copies the one line that `record` writes into `line`. */
+static void read_record_line(struct jsonl_record *record, char *line, size_t capacity)
+{
+    FILE *stream = tmpfile();
+    if (stream == NULL) {
+        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
+    }
+    TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_write_line(record, stream));
+    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
+    const size_t count = fread(line, 1U, capacity - 1U, stream);
+    line[count] = '\0';
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* The model of a JSON string member: a quote and a backslash are escaped, and every other
+ * printable byte is copied. */
+static void model_escape(const char *value, char *escaped)
+{
+    size_t out = 0U;
+    for (size_t index = 0U; value[index] != '\0'; ++index) {
+        if (value[index] == '"' || value[index] == '\\') {
+            escaped[out] = '\\';
+            ++out;
+        }
+        escaped[out] = value[index];
+        ++out;
+    }
+    escaped[out] = '\0';
+}
+
+static void expect_generated_strings_escape_as_modelled(uint64_t seed)
+{
+    struct input_generator generator = {seed};
+    size_t quote_cases = 0U;
+    size_t backslash_cases = 0U;
+    for (size_t index = 0U; index < JSONL_GENERATED_CASES; ++index) {
+        char value[JSONL_GENERATED_TEXT_BYTES + 1U] = {0};
+        char escaped[(2U * JSONL_GENERATED_TEXT_BYTES) + 1U] = {0};
+        char expected[JSONL_LINE_BYTES] = {0};
+        char line[JSONL_LINE_BYTES] = {0};
+        const size_t length = (size_t)input_generator_below(&generator, JSONL_GENERATED_TEXT_BYTES);
+        for (size_t offset = 0U; offset < length; ++offset) {
+            value[offset] = (char)(0x20U + (uint32_t)input_generator_below(&generator, 95U));
+        }
+        model_escape(value, escaped);
+        (void)snprintf(expected, sizeof(expected), "{\"value\":\"%s\"}\n", escaped);
+        struct jsonl_record *record = NULL;
+        TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_record_create(&record));
+        TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_begin_object(record));
+        TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_put_string(record, "value", value));
+        TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_end_object(record));
+        read_record_line(record, line, sizeof(line));
+        jsonl_record_destroy(record);
+        if (strcmp(expected, line) != 0) {
+            fail_jsonl_case(seed, index);
+        }
+        if (strchr(value, '"') != NULL) {
+            ++quote_cases;
+        }
+        if (strchr(value, '\\') != NULL) {
+            ++backslash_cases;
+        }
+    }
+    TEST_ASSERT_TRUE(quote_cases > 0U);
+    TEST_ASSERT_TRUE(backslash_cases > 0U);
+}
+
+static void expect_generated_integers_print_as_decimal(uint64_t seed)
+{
+    struct input_generator generator = {seed};
+    for (size_t index = 0U; index < JSONL_GENERATED_CASES; ++index) {
+        const uint64_t unsigned_value = input_generator_next(&generator);
+        const int64_t signed_value = (int64_t)input_generator_next(&generator);
+        char expected[JSONL_LINE_BYTES] = {0};
+        char line[JSONL_LINE_BYTES] = {0};
+        (void)snprintf(expected, sizeof(expected), "{\"u\":%llu,\"i\":%lld}\n",
+                       (unsigned long long)unsigned_value, (long long)signed_value);
+        struct jsonl_record *record = NULL;
+        TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_record_create(&record));
+        TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_begin_object(record));
+        TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_put_uint(record, "u", unsigned_value));
+        TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_put_int(record, "i", signed_value));
+        TEST_ASSERT_EQUAL_INT(JSONL_STATUS_OK, jsonl_end_object(record));
+        read_record_line(record, line, sizeof(line));
+        jsonl_record_destroy(record);
+        if (strcmp(expected, line) != 0) {
+            fail_jsonl_case(seed, index);
+        }
+    }
+}
+
+static void test_generated_strings_escape_as_the_model_for_three_seeds(void)
+{
+    for (size_t seed_index = 0U; seed_index < sizeof(jsonl_seeds) / sizeof(jsonl_seeds[0]);
+         ++seed_index) {
+        expect_generated_strings_escape_as_modelled(jsonl_seeds[seed_index]);
+    }
+}
+
+static void test_generated_integers_print_as_decimal_for_three_seeds(void)
+{
+    for (size_t seed_index = 0U; seed_index < sizeof(jsonl_seeds) / sizeof(jsonl_seeds[0]);
+         ++seed_index) {
+        expect_generated_integers_print_as_decimal(jsonl_seeds[seed_index]);
+    }
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -302,5 +502,10 @@ int main(void)
     RUN_TEST(test_rejected_string_member_leaves_the_record_unchanged);
     RUN_TEST(test_boolean_members_are_written_as_json_literals);
     RUN_TEST(test_boolean_member_with_null_record_is_rejected);
+    RUN_TEST(test_utf8_code_point_boundaries_are_accepted_and_refused_at_their_limits);
+    RUN_TEST(test_empty_key_and_empty_value_are_written_as_empty_strings);
+    RUN_TEST(test_write_to_a_read_only_stream_reports_io_error_and_keeps_the_record);
+    RUN_TEST(test_generated_strings_escape_as_the_model_for_three_seeds);
+    RUN_TEST(test_generated_integers_print_as_decimal_for_three_seeds);
     return UNITY_END();
 }

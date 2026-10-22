@@ -2,6 +2,7 @@
 flash_durability_add_test(input_generator.core SOURCE input_generator/test_input_generator.c)
 target_include_directories(test_input_generator PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(jsonl.record SOURCE harness/jsonl/test_jsonl_record.c LIBRARIES jsonl)
+target_include_directories(test_jsonl_record PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(choice.core SOURCE harness/choice/test_choice.c LIBRARIES choice)
 target_include_directories(test_choice PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 
@@ -25,10 +26,12 @@ flash_durability_add_test(flashsim.first_read_resolution
 
 flash_durability_add_test(refmodel.core
     SOURCE harness/refmodel/test_refmodel.c LIBRARIES refmodel)
+target_include_directories(test_refmodel PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(workload.core
     SOURCE harness/workload/test_workload.c LIBRARIES workload)
 flash_durability_add_test(oracle.rules
     SOURCE harness/oracle/test_oracle.c LIBRARIES oracle refmodel)
+target_include_directories(test_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(scan.record SOURCE harness/scan/test_scan_record.c LIBRARIES scan)
 flash_durability_add_test(scan.littlefs SOURCE harness/scan/test_scan.c LIBRARIES scan littlefs_scan_target)
 flash_durability_add_test(scan.cold_restart
