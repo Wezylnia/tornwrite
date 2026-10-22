@@ -8,6 +8,7 @@
 
 #include <choice/choice.h>
 
+#include "inexact_assertions.h"
 #include "input_generator.h"
 #include "unity.h"
 
@@ -420,9 +421,9 @@ static void expect_each_bound_class(const uint32_t *bounds, size_t count)
             ++large;
         }
     }
-    TEST_ASSERT_TRUE(ones > 0U);
-    TEST_ASSERT_TRUE(small > 0U);
-    TEST_ASSERT_TRUE(large > 0U);
+    ASSERT_CLASS_REACHED(ones);
+    ASSERT_CLASS_REACHED(small);
+    ASSERT_CLASS_REACHED(large);
 }
 
 static void expect_random_picks_stay_below_their_bounds(uint64_t seed)

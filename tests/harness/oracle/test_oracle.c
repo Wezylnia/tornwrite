@@ -10,6 +10,7 @@
 #include <refmodel/refmodel.h>
 #include <unity.h>
 
+#include "inexact_assertions.h"
 #include "input_generator.h"
 
 void setUp(void)
@@ -705,9 +706,9 @@ static void expect_cut_atomicity_accepts_only_the_old_or_new_state_for_seed(uint
         kind_counts[kind] += 1U;
         expect_cut_verdict(&before, &after, &observed, seed, index);
     }
-    TEST_ASSERT_TRUE(kind_counts[0] > 0U);
-    TEST_ASSERT_TRUE(kind_counts[1] > 0U);
-    TEST_ASSERT_TRUE(kind_counts[2] > 0U);
+    ASSERT_CLASS_REACHED(kind_counts[0]);
+    ASSERT_CLASS_REACHED(kind_counts[1]);
+    ASSERT_CLASS_REACHED(kind_counts[2]);
 }
 
 static void test_cut_atomicity_accepts_only_the_old_or_new_state_for_three_seeds(void)

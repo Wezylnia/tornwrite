@@ -5,6 +5,7 @@
 #include <flashsim/flashsim.h>
 #include <unity.h>
 
+#include "inexact_assertions.h"
 #include "input_generator.h"
 
 #define NOR_SECTOR_BYTES 64U
@@ -123,7 +124,7 @@ static void expect_nor_model_holds_for_seed(uint64_t seed)
     }
     check_nor_read(device, model, &generator, seed, NOR_CASES);
     for (size_t kind = 0U; kind < NOR_KIND_COUNT; ++kind) {
-        TEST_ASSERT_TRUE(kind_counts[kind] > 0U);
+        ASSERT_CLASS_REACHED(kind_counts[kind]);
     }
     fsim_device_destroy(device);
 }

@@ -9,6 +9,7 @@
 
 #include <jsonl/jsonl.h>
 
+#include "inexact_assertions.h"
 #include "input_generator.h"
 #include "unity.h"
 
@@ -437,8 +438,8 @@ static void expect_generated_strings_escape_as_modelled(uint64_t seed)
             ++backslash_cases;
         }
     }
-    TEST_ASSERT_TRUE(quote_cases > 0U);
-    TEST_ASSERT_TRUE(backslash_cases > 0U);
+    ASSERT_CLASS_REACHED(quote_cases);
+    ASSERT_CLASS_REACHED(backslash_cases);
 }
 
 static void expect_generated_integers_print_as_decimal(uint64_t seed)
