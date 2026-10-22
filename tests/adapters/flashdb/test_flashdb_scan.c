@@ -1,6 +1,4 @@
-#include <stdbool.h>
 #include <stdio.h>
-#include <string.h>
 
 #include <flashdb_kv/scan_target.h>
 #include <flashsim/flashsim.h>
@@ -8,22 +6,34 @@
 #include <scan/target.h>
 #include <unity.h>
 
-/* Returns true when the whole stream contains `needle`. The stream must fit the buffer, which
- * the test asserts, so no record can be missed by truncation. A weak-sector record carries every
- * replay choice and reaches about one megabyte. */
-static bool stream_contains(FILE *stream, const char *needle)
-{
-    static char buffer[1U << 23];
-    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
-    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_END));
-    const long size = ftell(stream);
-    TEST_ASSERT_TRUE(size >= 0L && (size_t)size < sizeof(buffer));
-    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
-    const size_t length = fread(buffer, 1U, (size_t)size, stream);
-    TEST_ASSERT_EQUAL_UINT(length, (size_t)size);
-    buffer[length] = '\0';
-    return strstr(buffer, needle) != NULL;
-}
+#include "stream_checks.h"
+
+/* The recovery loss of the campaign for seed 0x20261018, as the scan writes it. */
+static const char recovery_loss_record[] =
+    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flash"
+    "db\",\"workload_seed\":539365400,\"cut_operation_index\":156,\"fault_m"
+    "odel\":\"torn_program\",\"choice_sequence\":[0,2,0,1,1,0,0],\"violatio"
+    "n_rule\":\"cut_partial_value\",\"details\":\"recovered state is neithe"
+    "r complete update state\"}\n";
+
+/* The weak-sector loss of the same campaign, as the scan writes it. */
+static const char weak_sector_loss_record[] =
+    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flash"
+    "db\",\"workload_seed\":539365400,\"cut_operation_index\":338,\"fault_m"
+    "odel\":\"weak_sector\",\"choice_sequence\":[1,2,1,1,1,1,0,1,0,1,1,0,2"
+    ",1,2,1,1,0,0,0,1,2,0,0,0,2,0,2,0,2,2,1,0,2,2,2,0,1,0,1,2,2,1,1,0"
+    ",1,0,0,0,1,0,2,2,1,0,0,2,2,0,0,0,2,0,2,1,1,0,1,1,1,0,1,1,1,2,1,2"
+    ",1,1,2,1,1,1,2,0,2,0,1,0,0,2,1,0,0,0,1,0,1,0,1,1,2,0,0,1,1,1,0,2"
+    ",2,0,0,0,2,1,1,2,1,2,2,2,0,2,1,0,1,2,0,1,2,1,1,1,1,2,0,1,1,2,0,2"
+    ",0,1,0,2,0,1,1,0,2,0,2,0,2,2,2,1,2,0,2,0,2,1,0,1,1,0,2,2,2,1,0,1"
+    ",2,1,2,2,1,2,2,1,0,1,0,0,2,2,1,1,0,0,1,0,1,2,2,0,0,2,1,2,2,0,1,2"
+    ",0,1,0,2,1,2,2,0,2,0,0,0,0,0,0,2,2,2,0,0,0,1,1,2,0,2,0,0,1,0,0,0"
+    ",0,0,1,0,0,0,1,1,1,1,1,1,0,0,0,1,1,0,0,1,0,1,0,0,0,0,1,0,0,1,1,0"
+    ",1,1,0,1,0,0,0,1,1,0,1,1,0,0,1,1,0,0,1,0,1,1,1,0,1,1,1,1,1,0,0,0"
+    ",1,0,0,1,1,1,0,0,1,1,1,0,0,1,1,1,1,0,0,0,0,1,0,1,1,1,1,1,1,0,0,1"
+    ",1,0,0,0,0,0,0,0,0,1,1,1,0,0,1,0,1,0,0,1,0,0,0],\"violation_rule\""
+    ":\"confirmed_write_missing\",\"details\":\"committed update differs f"
+    "rom the expected state\"}\n";
 
 void setUp(void)
 {
@@ -76,16 +86,14 @@ static void test_campaign_reports_the_recovery_loss_and_the_weak_sector_loss(voi
     TEST_ASSERT_NOT_NULL(output);
     const enum scan_status status =
         scan_run_campaign(flashdb_scan_target(), &config, output, &summary);
-    const bool recovery_loss = stream_contains(output, "\"violation_rule\":\"cut_partial_value\"");
-    const bool weak_sector_loss =
-        stream_contains(output, "\"violation_rule\":\"confirmed_write_missing\",\"details\":"
-                                "\"committed update differs from the expected state\"");
+    TEST_ASSERT_EQUAL_UINT64(54U, stream_count_lines(output));
+    TEST_ASSERT_EQUAL_UINT64(1U, stream_count_lines_equal(output, recovery_loss_record));
+    TEST_ASSERT_EQUAL_UINT64(1U, stream_count_lines_equal(output, weak_sector_loss_record));
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
+    TEST_ASSERT_EQUAL_UINT64(54U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(2U, summary.violation_count);
-    TEST_ASSERT_TRUE(recovery_loss);
-    TEST_ASSERT_TRUE(weak_sector_loss);
 }
 
 int main(void)

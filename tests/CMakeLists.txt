@@ -89,6 +89,7 @@ target_include_directories(test_flashdb_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/a
 flash_durability_add_test(flashdb.scan
     SOURCE adapters/flashdb/test_flashdb_scan.c
     LIBRARIES flashdb_scan_target)
+target_include_directories(test_flashdb_scan PRIVATE ${PROJECT_SOURCE_DIR}/tests/harness/scan)
 flash_durability_add_test(flashdb.exploration
     SOURCE adapters/flashdb/test_flashdb_exploration.c
     LIBRARIES explore choice flashdb_scan_target)

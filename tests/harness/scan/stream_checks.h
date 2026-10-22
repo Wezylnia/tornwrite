@@ -1,6 +1,7 @@
 #ifndef FLASH_DURABILITY_TESTS_HARNESS_SCAN_STREAM_CHECKS_H
 #define FLASH_DURABILITY_TESTS_HARNESS_SCAN_STREAM_CHECKS_H
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -26,6 +27,20 @@ static inline void expect_stream_text(FILE *stream, const char *expected)
     TEST_ASSERT_EQUAL_STRING(expected, buffer);
 }
 
+/* Reads the next line of `stream` into `line`, which holds `capacity` bytes, and returns false at
+ * the end of the stream. A line that does not fit the buffer is a failure, so every line is
+ * compared whole. */
+static inline bool stream_next_line(FILE *stream, char *line, size_t capacity)
+{
+    if (fgets(line, (int)capacity, stream) == NULL) {
+        return false;
+    }
+    if (strchr(line, '\n') == NULL && !feof(stream)) {
+        TEST_FAIL_MESSAGE("a line of the stream does not fit the line buffer");
+    }
+    return true;
+}
+
 /* Counts the newline characters of `stream`, which is one line per record. */
 static inline unsigned long stream_count_lines(FILE *stream)
 {
@@ -40,19 +55,29 @@ static inline unsigned long stream_count_lines(FILE *stream)
     return count;
 }
 
-/* Counts the lines of `stream` that begin with `prefix`. A line that does not fit the line buffer
- * is a failure, so every line is compared whole. */
+/* Counts the lines of `stream` that begin with `prefix`. */
 static inline unsigned long stream_count_lines_with_prefix(FILE *stream, const char *prefix)
 {
     char line[8192];
     unsigned long count = 0UL;
     const size_t prefix_length = strlen(prefix);
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
-    while (fgets(line, sizeof(line), stream) != NULL) {
-        if (strchr(line, '\n') == NULL && !feof(stream)) {
-            TEST_FAIL_MESSAGE("a line of the stream does not fit the line buffer");
-        }
+    while (stream_next_line(stream, line, sizeof(line))) {
         if (strncmp(line, prefix, prefix_length) == 0) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+/* Counts the lines of `stream` that equal `expected`, newline included. */
+static inline unsigned long stream_count_lines_equal(FILE *stream, const char *expected)
+{
+    char line[8192];
+    unsigned long count = 0UL;
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
+    while (stream_next_line(stream, line, sizeof(line))) {
+        if (strcmp(line, expected) == 0) {
             ++count;
         }
     }
