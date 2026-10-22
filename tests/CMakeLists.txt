@@ -35,6 +35,7 @@ flash_durability_add_test(oracle.rules
 target_include_directories(test_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(scan.record SOURCE harness/scan/test_scan_record.c LIBRARIES scan)
 target_include_directories(test_scan_record PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
+flash_durability_add_test(scan.stream_checks SOURCE harness/scan/test_stream_checks.c)
 flash_durability_add_test(scan.littlefs SOURCE harness/scan/test_scan.c LIBRARIES scan littlefs_scan_target)
 flash_durability_add_test(scan.cold_restart
     SOURCE harness/scan/test_scan_cold_restart.c LIBRARIES scan littlefs_scan_target)
