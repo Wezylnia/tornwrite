@@ -381,7 +381,8 @@ static void test_put_into_a_full_store_reports_no_space(void)
         }
     }
     TEST_ASSERT_TRUE(refused);
-    TEST_ASSERT_TRUE(stored > 0U);
+    /* The store takes 225 keys of this size on this layout before the first NO_SPACE. */
+    TEST_ASSERT_EQUAL_UINT32(225U, stored);
     fill_id_key(stored - 1U, key);
     TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, sizeof(key), output,
                                                   sizeof(output), &output_length));
@@ -436,14 +437,13 @@ static void generate_seeded_operations(uint64_t seed, size_t operation_total,
                           wl_generate(seed, SEEDED_KEY_COUNT, test_operations, operation_total));
     TEST_ASSERT_TRUE(adapter_count_absent_operations(
         test_operations, operation_total, SEEDED_KEY_COUNT, absent_gets_out, absent_deletes_out));
-    TEST_ASSERT_TRUE(*absent_gets_out > 0U);
-    TEST_ASSERT_TRUE(*absent_deletes_out > 0U);
 }
 
 /* Runs one seeded workload of `operation_total` operations, checked against the reference model
  * after every step. The workload must meet a get and a delete of an absent key, and it must erase a
  * sector: NVS garbage-collects a full sector. Releases everything it created. */
-static void run_seeded_workload(uint64_t seed, size_t operation_total)
+static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t expected_absent_gets,
+                                size_t expected_absent_deletes, uint64_t expected_erases)
 {
     size_t absent_gets = 0U;
     size_t absent_deletes = 0U;
@@ -454,13 +454,15 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total)
     test_operations = malloc(operation_total * sizeof(*test_operations));
     TEST_ASSERT_NOT_NULL(test_operations);
     generate_seeded_operations(seed, operation_total, &absent_gets, &absent_deletes);
+    TEST_ASSERT_EQUAL_UINT64(expected_absent_gets, absent_gets);
+    TEST_ASSERT_EQUAL_UINT64(expected_absent_deletes, absent_deletes);
 
     struct adapter_workload workload = {.model = test_model};
     const struct kv_store store = zephyr_nvs_kv_as_store(test_adapter);
     workload.store = &store;
     const uint64_t erases_before = total_erase_count();
     TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_total));
-    TEST_ASSERT_TRUE(total_erase_count() > erases_before);
+    TEST_ASSERT_EQUAL_UINT64(expected_erases, total_erase_count() - erases_before);
 
     ref_model_destroy(test_model);
     test_model = NULL;
@@ -475,9 +477,9 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total)
 /* Three seeds from a fixed list. The first runs 10,000 operations and the others 3,000 each. */
 static void test_seeded_workloads_match_reference_and_erase_sectors(void)
 {
-    run_seeded_workload(UINT64_C(0x7A11CE), 10000U);
-    run_seeded_workload(UINT64_C(0x20261018), 3000U);
-    run_seeded_workload(UINT64_C(0x20261019), 3000U);
+    run_seeded_workload(UINT64_C(0x7A11CE), 10000U, 1667U, 1673U, 23U);
+    run_seeded_workload(UINT64_C(0x20261018), 3000U, 467U, 523U, 6U);
+    run_seeded_workload(UINT64_C(0x20261019), 3000U, 481U, 477U, 7U);
 }
 
 /* A NULL value buffer is valid only with a zero capacity. With a nonzero capacity the call is

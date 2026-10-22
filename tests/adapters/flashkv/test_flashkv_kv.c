@@ -433,7 +433,7 @@ static void test_create_refuses_a_device_that_does_not_read_single_bytes(void)
 
 /* Runs the operations of the seeded workload in sessions of SEEDED_OPERATIONS_PER_SESSION, with a
  * reopen after each session, and checks that the sessions erase a sector. */
-static void run_sessions(size_t operation_total)
+static void run_sessions(size_t operation_total, uint64_t expected_erases)
 {
     struct adapter_workload workload = {.model = test_model};
     const struct kv_store store = flashkv_kv_as_store(test_adapter);
@@ -444,7 +444,7 @@ static void run_sessions(size_t operation_total)
                                               SEEDED_OPERATIONS_PER_SESSION));
         TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.reopen(store.context));
     }
-    TEST_ASSERT_TRUE(total_erase_count() > erases_before);
+    TEST_ASSERT_EQUAL_UINT64(expected_erases, total_erase_count() - erases_before);
 }
 
 /* Runs one seeded workload of `operation_total` operations, reopening the store after every session
@@ -452,7 +452,8 @@ static void run_sessions(size_t operation_total)
  * reclaims no sector within a session, so each reopen writes a snapshot that erases a sector. The
  * reference must match after every step. The workload must meet a get and a delete of an absent
  * key, and the sessions must erase a sector. */
-static void run_seeded_workload(uint64_t seed, size_t operation_total)
+static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t expected_absent_gets,
+                                size_t expected_absent_deletes, uint64_t expected_erases)
 {
     size_t absent_gets = 0U;
     size_t absent_deletes = 0U;
@@ -466,9 +467,9 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total)
                           wl_generate(seed, SEEDED_KEY_COUNT, test_operations, operation_total));
     TEST_ASSERT_TRUE(adapter_count_absent_operations(
         test_operations, operation_total, SEEDED_KEY_COUNT, &absent_gets, &absent_deletes));
-    TEST_ASSERT_TRUE(absent_gets > 0U);
-    TEST_ASSERT_TRUE(absent_deletes > 0U);
-    run_sessions(operation_total);
+    TEST_ASSERT_EQUAL_UINT64(expected_absent_gets, absent_gets);
+    TEST_ASSERT_EQUAL_UINT64(expected_absent_deletes, absent_deletes);
+    run_sessions(operation_total, expected_erases);
     ref_model_destroy(test_model);
     test_model = NULL;
     free(test_operations);
@@ -482,9 +483,9 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total)
 /* Three seeds from a fixed list. The first runs 10,000 operations and the others 3,000 each. */
 static void test_seeded_workloads_with_reopens_match_reference_and_erase_sectors(void)
 {
-    run_seeded_workload(UINT64_C(0x7A11CE), 10000U);
-    run_seeded_workload(UINT64_C(0x20261018), 3000U);
-    run_seeded_workload(UINT64_C(0x20261019), 3000U);
+    run_seeded_workload(UINT64_C(0x7A11CE), 10000U, 1667U, 1673U, 61U);
+    run_seeded_workload(UINT64_C(0x20261018), 3000U, 467U, 523U, 19U);
+    run_seeded_workload(UINT64_C(0x20261019), 3000U, 481U, 477U, 19U);
 }
 
 /* Without a reopen, the seeded workload fills the flash in one session: its 3,028th operation, a

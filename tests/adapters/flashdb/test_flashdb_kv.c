@@ -448,7 +448,8 @@ static void test_put_into_a_full_partition_reports_no_space(void)
         }
     }
     TEST_ASSERT_TRUE(refused);
-    TEST_ASSERT_TRUE(stored > 0U);
+    /* The store takes 615 keys of this size on this layout before the first NO_SPACE. */
+    TEST_ASSERT_EQUAL_UINT32(615U, stored);
     key[0] = (uint8_t)(stored >> 24U);
     key[1] = (uint8_t)(stored >> 16U);
     key[2] = (uint8_t)(stored >> 8U);
@@ -475,7 +476,8 @@ static uint64_t total_erase_count(void)
 
 /* Runs one seeded workload of `operation_total` operations, releases everything it created, and
  * returns the number of sector erases that the workload made. */
-static uint64_t run_seeded_workload(uint64_t seed, size_t operation_total)
+static uint64_t run_seeded_workload(uint64_t seed, size_t operation_total,
+                                    size_t expected_absent_gets, size_t expected_absent_deletes)
 {
     size_t absent_gets = 0U;
     size_t absent_deletes = 0U;
@@ -490,8 +492,8 @@ static uint64_t run_seeded_workload(uint64_t seed, size_t operation_total)
                           wl_generate(seed, SEEDED_KEY_COUNT, test_operations, operation_total));
     TEST_ASSERT_TRUE(adapter_count_absent_operations(
         test_operations, operation_total, SEEDED_KEY_COUNT, &absent_gets, &absent_deletes));
-    TEST_ASSERT_TRUE(absent_gets > 0U);
-    TEST_ASSERT_TRUE(absent_deletes > 0U);
+    TEST_ASSERT_EQUAL_UINT64(expected_absent_gets, absent_gets);
+    TEST_ASSERT_EQUAL_UINT64(expected_absent_deletes, absent_deletes);
 
     struct adapter_workload workload = {.model = test_model};
     const struct kv_store store = flashdb_kv_as_store(test_adapter);
@@ -515,9 +517,9 @@ static uint64_t run_seeded_workload(uint64_t seed, size_t operation_total)
  * asserts that erase. The other two seeds run 1,000 operations each. */
 static void test_seeded_workloads_match_reference_and_erase_sectors(void)
 {
-    TEST_ASSERT_TRUE(run_seeded_workload(UINT64_C(0x7A11CE), 4000U) > 0U);
-    run_seeded_workload(UINT64_C(0x20261018), 1000U);
-    run_seeded_workload(UINT64_C(0x20261019), 1000U);
+    TEST_ASSERT_EQUAL_UINT64(2U, run_seeded_workload(UINT64_C(0x7A11CE), 4000U, 697U, 679U));
+    run_seeded_workload(UINT64_C(0x20261018), 1000U, 154U, 166U);
+    run_seeded_workload(UINT64_C(0x20261019), 1000U, 143U, 151U);
 }
 
 int main(void)

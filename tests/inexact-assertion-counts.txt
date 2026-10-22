@@ -5,11 +5,8 @@
 7 tests/harness/scan/test_scan_preload.c
 6 tests/engine/test_failing_port.c
 5 tests/harness/refmodel/test_refmodel.c
-4 tests/adapters/zephyr_nvs/test_zephyr_nvs_kv.c
-4 tests/adapters/flashdb/test_flashdb_kv.c
 4 tests/harness/workload/test_workload.c
 4 tests/harness/explore/test_explore_campaign.c
-3 tests/adapters/flashkv/test_flashkv_kv.c
 3 tests/harness/scan/test_scan_replay.c
 3 tests/harness/scan/test_scan_record.c
 3 tests/harness/scan/test_scan_arming.c
