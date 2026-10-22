@@ -11,6 +11,11 @@
 #include <scan/target.h>
 #include <unity.h>
 
+/* Statuses that no test returns: NO_MEMORY, which comes only from an allocation failure that the
+ * tests reach through no hook. DEVICE_ERROR from the device statistics and from the library's
+ * format is not reached either, because the simulator does not fail those calls for a valid case.
+ */
+
 static const struct scan_config replay_config = {
     .flash_geometry = {.sector_size_bytes = 4096U,
                        .sector_count = 16U,
@@ -234,12 +239,66 @@ static void test_replay_refuses_an_index_of_another_operation(void)
                                            SCAN_FAULT_TORN_ERASE, 104U, choices, 1U, &result));
 }
 
+/* The replay refuses a NULL target, configuration or result, and a geometry that the target
+ * rejects. */
+static void test_replay_refuses_null_arguments_and_an_unsupported_geometry(void)
+{
+    static const uint32_t choices[] = {1U};
+    struct scan_replay_result result = {0};
+    struct scan_config one_sector = replay_config;
+
+    one_sector.flash_geometry.sector_count = 1U;
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_INVALID_ARGUMENT,
+        scan_replay_case(NULL, &replay_config, SCAN_FAULT_CLEAN_CUT, 30U, choices, 1U, &result));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          scan_replay_case(littlefs_scan_target(), NULL, SCAN_FAULT_CLEAN_CUT, 30U,
+                                           choices, 1U, &result));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          scan_replay_case(littlefs_scan_target(), &replay_config,
+                                           SCAN_FAULT_CLEAN_CUT, 30U, choices, 1U, NULL));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          scan_replay_case(littlefs_scan_target(), &one_sector,
+                                           SCAN_FAULT_CLEAN_CUT, 30U, choices, 1U, &result));
+}
+
+/* A cut index that the update has already passed cannot be armed, so the replay refuses it. */
+static void test_replay_refuses_a_cut_index_the_update_has_passed(void)
+{
+    static const uint32_t choices[] = {1U};
+    struct scan_replay_result result = {0};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          scan_replay_case(littlefs_scan_target(), &replay_config,
+                                           SCAN_FAULT_CLEAN_CUT, 1U, choices, 1U, &result));
+}
+
+/* A cut index past the last operation of the update never fires. The update completes, the case
+ * reports no cut and no violated rule, and it uses only the phase that arming draws. */
+static void test_replay_past_the_last_operation_reports_no_cut(void)
+{
+    static const uint32_t choices[] = {1U};
+    struct scan_replay_result result = {0};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_replay_case(littlefs_scan_target(), &replay_config,
+                                           SCAN_FAULT_CLEAN_CUT, 100000U, choices, 1U, &result));
+    TEST_ASSERT_FALSE(result.cut_triggered);
+    TEST_ASSERT_NULL(result.violation_rule);
+    TEST_ASSERT_EQUAL_STRING("fault target was not a matching operation type or sector",
+                             result.details);
+    TEST_ASSERT_FALSE(result.choices_exhausted);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_replayed_clean_cut_reproduces_the_recorded_outcome);
     RUN_TEST(test_replay_reports_a_sequence_that_runs_out);
     RUN_TEST(test_replay_refuses_invalid_arguments);
+    RUN_TEST(test_replay_refuses_null_arguments_and_an_unsupported_geometry);
+    RUN_TEST(test_replay_refuses_a_cut_index_the_update_has_passed);
+    RUN_TEST(test_replay_past_the_last_operation_reports_no_cut);
     RUN_TEST(test_replayed_torn_erase_reproduces_the_recorded_outcome);
     RUN_TEST(test_replayed_weak_sector_case_reproduces_the_recorded_outcome);
     RUN_TEST(test_replay_refuses_an_index_of_another_operation);
