@@ -2,6 +2,7 @@
 #define TOOLS_SCAN_CLI_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include <flashsim/flashsim.h>
@@ -19,6 +20,22 @@ const struct fsim_geometry *scan_cli_find_geometry(const char *geometry_name);
  * digit. Returns false, leaving `*value_out` unchanged, for a sign, leading white space, trailing
  * text, an empty string, or overflow. */
 bool scan_cli_parse_uint64(const char *text, uint64_t *value_out);
+
+/* Parses a decimal, octal or hexadecimal unsigned integer that fits in 32 bits. Returns false,
+ * leaving `*value_out` unchanged, for any text that scan_cli_parse_uint64 refuses or a larger
+ * value. */
+bool scan_cli_parse_uint32(const char *text, uint32_t *value_out);
+
+/* Parses the switch words "on" and "off". Returns false, leaving `*value_out` unchanged, for any
+ * other text. */
+bool scan_cli_parse_switch(const char *text, bool *value_out);
+
+/* Parses a choice argument: comma-separated decimal values that each fit in 32 bits, the empty
+ * string for the empty sequence, or `@` followed by the path of a file that holds such a sequence.
+ * On success,
+ * `*values_out` is NULL for the empty sequence and otherwise owned by the caller, who frees it. On
+ * failure, `*values_out` is NULL and `*count_out` is zero. */
+bool scan_cli_parse_choice_argument(const char *argument, uint32_t **values_out, size_t *count_out);
 
 /* Writes a diagnostic to standard error. When the text cannot be written, the failure is reported
  * with perror. The caller's exit status is unaffected either way. */

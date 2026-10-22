@@ -17,3 +17,4 @@ nullPointerOutOfResources:tests/harness/scan/test_scan_cold_restart.c
 nullPointerOutOfResources:tests/harness/scan/test_scan_record.c
 nullPointerOutOfResources:tests/harness/scan/test_scan_replay.c
 nullPointerOutOfMemory:tests/harness/scan/test_scan_replay.c
+nullPointerOutOfResources:tests/tools/scan_cli/test_arguments.c

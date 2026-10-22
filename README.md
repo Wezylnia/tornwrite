@@ -18,13 +18,14 @@ harness/            simulator and checking infrastructure, one module per direct
   workload/         seeded workload generator with self-describing values
   oracle/           durability rules checked after every recovery
   scan/             power-cut scan campaigns and their scan_result records
+  explore/          lazy discovery driver: depth-first exploration of deferred cases and their explore_result records
 adapters/           one directory per storage library, binding it to flashsim and kvapi
   flashdb/
   flashkv/
   littlefs/
   spiffs/
   zephyr_nvs/
-tools/              command-line programs built on the harness
+tools/              command-line programs built on the harness: scan and exploration runs, and their replays
 tests/              Unity tests; the tree mirrors the source tree
 docs/               specifications of the interfaces, formats and rules
 cmake/              build options and helper functions

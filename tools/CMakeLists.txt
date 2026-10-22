@@ -12,3 +12,11 @@ flash_durability_enable_warnings(run_scan)
 add_executable(replay_scan replay_scan.c)
 target_link_libraries(replay_scan PRIVATE scan_cli)
 flash_durability_enable_warnings(replay_scan)
+
+add_executable(run_exploration run_exploration.c)
+target_link_libraries(run_exploration PRIVATE scan_cli explore)
+flash_durability_enable_warnings(run_exploration)
+
+add_executable(replay_exploration replay_exploration.c)
+target_link_libraries(replay_exploration PRIVATE scan_cli explore)
+flash_durability_enable_warnings(replay_exploration)
