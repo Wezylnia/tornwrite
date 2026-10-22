@@ -17,29 +17,7 @@
 #include <zephyr_nvs_kv/scan_target.h>
 
 #include "scan_internal.h"
-
-/* Returns how many times `needle` occurs in the whole stream. The stream must fit the buffer, which
- * the test asserts, so no record can be missed by truncation. */
-static size_t count_occurrences(FILE *stream, const char *needle)
-{
-    static char buffer[1U << 23];
-    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
-    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_END));
-    const long size = ftell(stream);
-    if (size < 0L || (size_t)size >= sizeof(buffer)) {
-        TEST_FAIL_MESSAGE("the stream does not fit the buffer");
-    }
-    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
-    const size_t length = fread(buffer, 1U, (size_t)size, stream);
-    TEST_ASSERT_EQUAL_UINT(length, (size_t)size);
-    buffer[length] = '\0';
-    size_t occurrences = 0U;
-    for (const char *found = strstr(buffer, needle); found != NULL;
-         found = strstr(found + strlen(needle), needle)) {
-        ++occurrences;
-    }
-    return occurrences;
-}
+#include "stream_checks.h"
 
 void setUp(void)
 {
@@ -129,6 +107,18 @@ static void test_store_refuses_a_key_whose_low_sixteen_bits_are_the_reserved_id(
     fsim_device_destroy(device);
 }
 
+/* The weak-sector stress record of the plain campaign, which the campaign writes at cut 1606. */
+static const char weak_sector_stress_record[] =
+    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"zephy"
+    "r_nvs\",\"workload_seed\":539365400,\"cut_operation_index\":1606,\"fau"
+    "lt_model\":\"weak_sector\",\"choice_sequence\":[1,2,1,1,1,1,0,1,0,1,1"
+    ",0,2,1,2,1,1,0,0,0,1,2,0,0,0,2,0,2,0,2,2,1,0,2,2,2,0,1,0,1,2,2,1"
+    ",1,0,1,0,0,0,1,0,2,2,1,0,0,2,2,0,0,0,2,0,2,1,1,0,1,1,1,0,1,1,1,2"
+    ",1,2,1,1,2,1,1,1,2,0,2,0,1,0,0,2,1,0,0,0,1,0,1,0,1,1,2,0,0,1,1,1"
+    ",0,2,2,0,0,0,2,1,1,2,1,2,2,2,0,2,1,0,1,2,0,1,2,1,1,1,0,0,0,0,0,0"
+    ",1,0,1,0,0,0],\"violation_rule\":\"confirmed_write_missing\",\"detail"
+    "s\":\"committed update differs from the expected state\"}\n";
+
 /* Pins the campaign result for seed 0x20261018. The update makes 5 flash operations, which give 10
  * clean cuts; with 2 torn programs, 1 weak-sector case and 1 nested recovery case, the campaign
  * writes 14 records. Its one violation is the weak-sector case at cut 1606. The case marks every
@@ -148,19 +138,17 @@ static void test_campaign_finds_only_the_weak_sector_stress_case(void)
     TEST_ASSERT_NOT_NULL(output);
     const enum scan_status status =
         scan_run_campaign(zephyr_nvs_scan_target(), &config, output, &summary);
-    const size_t weak_sector_records = count_occurrences(output, "\"fault_model\":\"weak_sector\"");
-    const size_t weak_sector_cut_records =
-        count_occurrences(output, "\"cut_operation_index\":1606,\"fault_model\":\"weak_sector\"");
-    const size_t committed_state_violations =
-        count_occurrences(output, "\"violation_rule\":\"confirmed_write_missing\"");
+    const unsigned long weak_sector_records =
+        stream_count_lines_with_field(output, "fault_model", "\"weak_sector\"");
+    const unsigned long weak_sector_stress_lines =
+        stream_count_lines_equal(output, weak_sector_stress_record);
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
     TEST_ASSERT_EQUAL_UINT64(14U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
     TEST_ASSERT_EQUAL_UINT(1U, weak_sector_records);
-    TEST_ASSERT_EQUAL_UINT(1U, weak_sector_cut_records);
-    TEST_ASSERT_EQUAL_UINT(1U, committed_state_violations);
+    TEST_ASSERT_EQUAL_UINT(1U, weak_sector_stress_lines);
 }
 
 /* The preloaded campaign of seed 0x20261018 on the flash layout. */
@@ -252,9 +240,10 @@ static void test_preloaded_campaign_finds_only_the_weak_sector_stress_case(void)
     TEST_ASSERT_NOT_NULL(output);
     const enum scan_status status =
         scan_run_campaign(zephyr_nvs_scan_target(), &preload_config, output, &summary);
-    const size_t divergences = count_occurrences(output, "\"violation_rule\":\"mount_divergence\"");
-    const size_t committed_state_violations =
-        count_occurrences(output, "\"violation_rule\":\"confirmed_write_missing\"");
+    const unsigned long divergences =
+        stream_count_lines_with_field(output, "violation_rule", "\"mount_divergence\"");
+    const unsigned long committed_state_violations =
+        stream_count_lines_with_field(output, "violation_rule", "\"confirmed_write_missing\"");
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);

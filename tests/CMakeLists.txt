@@ -151,6 +151,7 @@ flash_durability_add_test(zephyr_nvs.scan
     SOURCE adapters/zephyr_nvs/test_zephyr_nvs_scan.c
     LIBRARIES zephyr_nvs_scan_target)
 target_include_directories(test_zephyr_nvs_scan PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
+target_include_directories(test_zephyr_nvs_scan PRIVATE ${PROJECT_SOURCE_DIR}/tests/harness/scan)
 flash_durability_add_test(spiffs.crc32c
     SOURCE adapters/spiffs/test_crc32c.c LIBRARIES spiffs_kv)
 target_include_directories(test_crc32c PRIVATE ${PROJECT_SOURCE_DIR}/tests)

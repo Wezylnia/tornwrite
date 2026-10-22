@@ -1,8 +1,8 @@
 #ifndef FLASH_DURABILITY_TESTS_HARNESS_SCAN_STREAM_CHECKS_H
 #define FLASH_DURABILITY_TESTS_HARNESS_SCAN_STREAM_CHECKS_H
 
-#include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <unity.h>
@@ -28,69 +28,95 @@ static inline void expect_stream_text(FILE *stream, const char *expected)
     TEST_ASSERT_EQUAL_STRING(expected, buffer);
 }
 
-/* Reads the next line of `stream` into `line`, which holds `capacity` bytes, and returns false at
- * the end of the stream. A line that does not fit the buffer is a failure, so every line is
- * compared whole. */
-static inline bool stream_next_line(FILE *stream, char *line, size_t capacity)
+/* Returns a NUL-terminated copy of the whole stream, of any length, which the caller frees. */
+static inline char *stream_copy(FILE *stream)
 {
-    // cppcheck-suppress ctunullpointerOutOfResources
-    if (fgets(line, (int)capacity, stream) == NULL) {
-        return false;
+    char *text = NULL;
+    size_t length = 0U;
+    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_END));
+    const long size = ftell(stream);
+    if (size < 0L) {
+        TEST_FAIL_MESSAGE("the stream has no length");
     }
-    if (strchr(line, '\n') == NULL && !feof(stream)) {
-        TEST_FAIL_MESSAGE("a line of the stream does not fit the line buffer");
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
+    text = malloc((size_t)size + 1U);
+    if (text == NULL) {
+        TEST_FAIL_MESSAGE("the stream copy cannot be allocated");
     }
-    return true;
+    length = fread(text, 1U, (size_t)size, stream);
+    TEST_ASSERT_EQUAL_UINT(length, (size_t)size);
+    text[length] = '\0';
+    return text;
+}
+
+/* Returns the length of the line that starts at `line`, newline included. A last line without a
+ * newline is measured to the end of the text. */
+static inline size_t stream_line_length(const char *line)
+{
+    const char *end = strchr(line, '\n');
+    return end == NULL ? strlen(line) : (size_t)(end - line) + 1U;
+}
+
+/* Returns the first occurrence of `key` that lies within the first `length` bytes of `line`, or
+ * NULL when there is none. */
+static inline const char *stream_find_in_line(const char *line, size_t length, const char *key)
+{
+    const size_t key_length = strlen(key);
+    for (size_t offset = 0U; offset + key_length <= length; ++offset) {
+        if (strncmp(line + offset, key, key_length) == 0) {
+            return line + offset;
+        }
+    }
+    return NULL;
 }
 
 /* Counts the newline characters of `stream`, which is one line per record. */
 static inline unsigned long stream_count_lines(FILE *stream)
 {
+    char *text = stream_copy(stream);
     unsigned long count = 0UL;
-    int character = 0;
-    // cppcheck-suppress nullPointerOutOfResources
-    // cppcheck-suppress ctunullpointerOutOfResources
-    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
-    // cppcheck-suppress nullPointerOutOfResources
-    // cppcheck-suppress ctunullpointerOutOfResources
-    while ((character = fgetc(stream)) != EOF) {
-        if (character == '\n') {
-            ++count;
-        }
+    const char *newline = strchr(text, '\n');
+    while (newline != NULL) {
+        ++count;
+        newline = strchr(newline + 1, '\n');
     }
+    free(text);
     return count;
 }
 
 /* Counts the lines of `stream` that begin with `prefix`. */
 static inline unsigned long stream_count_lines_with_prefix(FILE *stream, const char *prefix)
 {
-    char line[8192];
-    unsigned long count = 0UL;
+    char *text = stream_copy(stream);
     const size_t prefix_length = strlen(prefix);
-    // cppcheck-suppress nullPointerOutOfResources
-    // cppcheck-suppress ctunullpointerOutOfResources
-    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
-    while (stream_next_line(stream, line, sizeof(line))) {
+    unsigned long count = 0UL;
+    const char *line = text;
+    while (*line != '\0') {
         if (strncmp(line, prefix, prefix_length) == 0) {
             ++count;
         }
+        line += stream_line_length(line);
     }
+    free(text);
     return count;
 }
 
 /* Counts the lines of `stream` that equal `expected`, newline included. */
 static inline unsigned long stream_count_lines_equal(FILE *stream, const char *expected)
 {
-    char line[8192];
+    char *text = stream_copy(stream);
+    const size_t expected_length = strlen(expected);
     unsigned long count = 0UL;
-    // cppcheck-suppress nullPointerOutOfResources
-    // cppcheck-suppress ctunullpointerOutOfResources
-    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
-    while (stream_next_line(stream, line, sizeof(line))) {
-        if (strcmp(line, expected) == 0) {
+    const char *line = text;
+    while (*line != '\0') {
+        const size_t length = stream_line_length(line);
+        if (length == expected_length && strncmp(line, expected, length) == 0) {
             ++count;
         }
+        line += length;
     }
+    free(text);
     return count;
 }
 
@@ -100,28 +126,28 @@ static inline unsigned long stream_count_lines_equal(FILE *stream, const char *e
 static inline unsigned long stream_count_lines_with_field(FILE *stream, const char *name,
                                                           const char *token)
 {
-    char line[8192];
     char key[64];
-    unsigned long count = 0UL;
-    const size_t token_length = strlen(token);
     const int key_length = snprintf(key, sizeof(key), "\"%s\":", name);
     if (key_length < 0 || (size_t)key_length >= sizeof(key)) {
         TEST_FAIL_MESSAGE("the field name does not fit the key buffer");
     }
-    // cppcheck-suppress nullPointerOutOfResources
-    // cppcheck-suppress ctunullpointerOutOfResources
-    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
-    while (stream_next_line(stream, line, sizeof(line))) {
-        const char *value = strstr(line, key);
-        if (value == NULL) {
-            continue;
+    char *text = stream_copy(stream);
+    const size_t token_length = strlen(token);
+    unsigned long count = 0UL;
+    const char *line = text;
+    while (*line != '\0') {
+        const size_t length = stream_line_length(line);
+        const char *value = stream_find_in_line(line, length, key);
+        if (value != NULL) {
+            value += key_length;
+            if (strncmp(value, token, token_length) == 0 &&
+                (value[token_length] == ',' || value[token_length] == '}')) {
+                ++count;
+            }
         }
-        value += strlen(key);
-        if (strncmp(value, token, token_length) == 0 &&
-            (value[token_length] == ',' || value[token_length] == '}')) {
-            ++count;
-        }
+        line += length;
     }
+    free(text);
     return count;
 }
 
