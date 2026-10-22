@@ -7,7 +7,6 @@
 
 #include <choice/choice.h>
 #include <littlefs_kv/scan_target.h>
-#include <scan/deferred_case.h>
 #include <scan/replay.h>
 #include <scan/sample.h>
 #include <scan/scan.h>
@@ -29,6 +28,16 @@ static const struct scan_config littlefs_config = {
     .workload_seed = UINT64_C(0x20261018),
 };
 
+/* The first program operation of the LittleFS update is at cut 33. Its torn-program offset is 4:
+ * the cut index minus the operation count before the update, which the update trace of this seed
+ * gives. */
+#define LITTLEFS_FIRST_PROGRAM_CUT 33U
+#define LITTLEFS_FIRST_PROGRAM_OFFSET 4U
+
+/* The details of a case that no oracle rule violated, as the sampler and the eager case state them. */
+#define NO_SAMPLE_VIOLATION_DETAILS "no sample violated an oracle rule"
+#define RECOVERED_STATE_DETAILS "recovered state matches a complete update state"
+
 void setUp(void)
 {
 }
@@ -46,7 +55,7 @@ static void expect_record_text(const struct scan_sample_record *record, const ch
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_sample_record_write(stream, record));
     TEST_ASSERT_EQUAL_INT(0, fflush(stream));
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
-    TEST_ASSERT_TRUE(fread(actual, 1U, sizeof(actual) - 1U, stream) > 0U);
+    TEST_ASSERT_EQUAL_UINT(strlen(expected), fread(actual, 1U, sizeof(actual) - 1U, stream));
     TEST_ASSERT_EQUAL_STRING(expected, actual);
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
@@ -88,7 +97,7 @@ static void test_sample_record_without_a_violation_writes_null_and_no_choices(vo
 {
     const struct scan_sample_result result = {
         .sample_count = 2U,
-        .details = "no sample violated an oracle rule",
+        .details = NO_SAMPLE_VIOLATION_DETAILS,
     };
     const struct scan_sample_record record = {
         .library = "littlefs",
@@ -168,80 +177,61 @@ static void test_sample_cut_refuses_invalid_arguments(void)
                                           SCAN_SAMPLE_PER_BIT, 2U, 1U, NULL));
 }
 
-/* Samples the cut with `model`, three samples in all, and checks the counts. Without a violation,
- * the details say so and the rule is NULL; with one, the first violating sample is within the
- * count. */
-static void expect_sample_counts(uint64_t cut, enum scan_sample_model model)
+/* Three samples of the first program cut of the LittleFS update, with 2 value changes, under the
+ * given model: none violates a rule, so the sample says so and names no rule. */
+static void expect_three_samples_without_violation(enum scan_sample_model model)
 {
     struct scan_sample_result result = {0};
-    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_sample_cut(littlefs_scan_target(), &littlefs_config,
-                                                          cut, model, 2U, 3U, &result));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_sample_cut(littlefs_scan_target(), &littlefs_config,
+                                          LITTLEFS_FIRST_PROGRAM_CUT, model, 2U, 3U, &result));
     TEST_ASSERT_EQUAL_UINT64(3U, result.sample_count);
-    TEST_ASSERT_TRUE(result.violating_sample_count <= 3U);
-    if (result.violation_rule == NULL) {
-        TEST_ASSERT_EQUAL_UINT64(0U, result.violating_sample_count);
-        TEST_ASSERT_EQUAL_UINT64(0U, result.first_violation_sample);
-        TEST_ASSERT_EQUAL_STRING("no sample violated an oracle rule", result.details);
-    } else {
-        TEST_ASSERT_TRUE(result.first_violation_sample >= 1U);
-        TEST_ASSERT_TRUE(result.first_violation_sample <= 3U);
-    }
+    TEST_ASSERT_EQUAL_UINT64(0U, result.violating_sample_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, result.first_violation_sample);
+    TEST_ASSERT_NULL(result.violation_rule);
+    TEST_ASSERT_EQUAL_STRING(NO_SAMPLE_VIOLATION_DETAILS, result.details);
     scan_sample_result_destroy(&result);
 }
 
-/* Samples of a program cut of the update stay within the sample count under both models. */
+/* The first program cut of the LittleFS update gives three samples without a violation, under both
+ * sampling models. */
 static void test_sample_cut_counts_its_samples_under_both_models(void)
 {
-    uint64_t *indices = NULL;
-    size_t count = 0U;
-    TEST_ASSERT_EQUAL_INT(
-        SCAN_STATUS_OK,
-        scan_list_program_targets(littlefs_scan_target(), &littlefs_config, &indices, &count));
-    TEST_ASSERT_TRUE(count > 0U);
-    const uint64_t cut = indices[0];
-    free(indices);
-
-    expect_sample_counts(cut, SCAN_SAMPLE_PER_BIT);
-    expect_sample_counts(cut, SCAN_SAMPLE_PER_BYTE);
+    expect_three_samples_without_violation(SCAN_SAMPLE_PER_BIT);
+    expect_three_samples_without_violation(SCAN_SAMPLE_PER_BYTE);
 }
 
-/* Sample 0 of the per-bit model is the eager torn-program case: it draws from the random driver
- * that the campaign seeds with the workload seed plus the operation's offset. A run with that
- * driver gives the same violated rule. */
-static void test_first_per_bit_sample_is_the_eager_torn_program_case(void)
+/* Sample 0 of the per-bit model has the outcome of the eager torn-program case at the same cut. The
+ * eager case draws from the random driver that the campaign seeds with the workload seed plus the
+ * operation's offset, which is what sample 0 draws from too. */
+static void test_first_per_bit_sample_has_the_eager_outcome(void)
 {
     const struct scan_campaign campaign = {.target = littlefs_scan_target(),
                                            .geometry = littlefs_config.flash_geometry};
-    uint64_t *indices = NULL;
-    size_t count = 0U;
-    TEST_ASSERT_EQUAL_INT(
-        SCAN_STATUS_OK,
-        scan_list_program_targets(littlefs_scan_target(), &littlefs_config, &indices, &count));
-    TEST_ASSERT_TRUE(count > 0U);
-    const uint64_t cut = indices[0];
-    free(indices);
     uint64_t offset = 0U;
-    TEST_ASSERT_EQUAL_INT(
-        SCAN_STATUS_OK,
-        scan_torn_program_offset(&campaign, littlefs_config.workload_seed, cut, &offset));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_torn_program_offset(&campaign, littlefs_config.workload_seed,
+                                                   LITTLEFS_FIRST_PROGRAM_CUT, &offset));
+    TEST_ASSERT_EQUAL_UINT64(LITTLEFS_FIRST_PROGRAM_OFFSET, offset);
+
     struct choice_driver *driver = NULL;
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
                           choice_create_random(littlefs_config.workload_seed + offset, &driver));
     struct scan_replay_result replay = {0};
-    TEST_ASSERT_EQUAL_INT(
-        SCAN_STATUS_OK,
-        scan_run_torn_program_case(littlefs_scan_target(), &littlefs_config, cut, driver, &replay));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_run_torn_program_case(littlefs_scan_target(), &littlefs_config,
+                                                     LITTLEFS_FIRST_PROGRAM_CUT, driver, &replay));
     choice_driver_destroy(driver);
+    TEST_ASSERT_NULL(replay.violation_rule);
+    TEST_ASSERT_EQUAL_STRING(RECOVERED_STATE_DETAILS, replay.details);
 
     struct scan_sample_result sample = {0};
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
-                          scan_sample_cut(littlefs_scan_target(), &littlefs_config, cut,
-                                          SCAN_SAMPLE_PER_BIT, 0U, 1U, &sample));
-    TEST_ASSERT_EQUAL_UINT64((replay.violation_rule != NULL) ? 1U : 0U,
-                             sample.violating_sample_count);
-    if (replay.violation_rule != NULL) {
-        TEST_ASSERT_EQUAL_STRING(replay.violation_rule, sample.violation_rule);
-    }
+                          scan_sample_cut(littlefs_scan_target(), &littlefs_config,
+                                          LITTLEFS_FIRST_PROGRAM_CUT, SCAN_SAMPLE_PER_BIT, 2U, 1U,
+                                          &sample));
+    TEST_ASSERT_EQUAL_UINT64(0U, sample.violating_sample_count);
+    TEST_ASSERT_NULL(sample.violation_rule);
     scan_sample_result_destroy(&sample);
 }
 
@@ -277,7 +267,7 @@ int main(void)
     RUN_TEST(test_invalid_sample_records_write_no_bytes);
     RUN_TEST(test_sample_cut_refuses_invalid_arguments);
     RUN_TEST(test_sample_cut_counts_its_samples_under_both_models);
-    RUN_TEST(test_first_per_bit_sample_is_the_eager_torn_program_case);
+    RUN_TEST(test_first_per_bit_sample_has_the_eager_outcome);
     RUN_TEST(test_torn_program_case_refuses_invalid_arguments);
     RUN_TEST(test_sample_result_destroy_accepts_a_result_without_choices);
     return UNITY_END();
