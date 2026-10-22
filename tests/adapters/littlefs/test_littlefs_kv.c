@@ -1,3 +1,9 @@
+/* Statuses that no test returns: NO_MEMORY, from the host allocation of the adapter in
+ * lfs_kv_create, and from the library, which allocates nothing here because the adapter gives it
+ * fixed buffers. NOT_MOUNTED is returned by no path of the adapter, and its header does not
+ * document it. */
+
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,6 +16,9 @@
 #include <workload/workload.h>
 
 #include "adapter_workload.h"
+
+/* The seeded workloads: keys of the reference model. */
+#define SEEDED_KEY_COUNT 24U
 
 static struct fsim_device *test_device;
 static struct lfs_kv *test_adapter;
@@ -332,21 +341,288 @@ static void test_weak_sector_writes_use_the_supplied_choice_driver(void)
     TEST_ASSERT_EQUAL_UINT64(cleared_bits, recorded_count);
 }
 
-static void test_seeded_operations_match_reference_after_each_step(void)
+/* Counts the gets and deletes that name a key absent at that point, from a presence model of the
+ * operations. */
+static void count_absent_operations(const struct wl_operation *operations, size_t operation_total,
+                                    size_t *absent_gets_out, size_t *absent_deletes_out)
 {
-    const size_t operation_count = 1000U;
+    bool present[SEEDED_KEY_COUNT] = {false};
+    *absent_gets_out = 0U;
+    *absent_deletes_out = 0U;
+    for (size_t index = 0U; index < operation_total; ++index) {
+        const uint32_t key_id = operations[index].key_id;
+        TEST_ASSERT_TRUE(key_id < SEEDED_KEY_COUNT);
+        if (operations[index].kind == WL_OPERATION_PUT) {
+            present[key_id] = true;
+        } else if (operations[index].kind == WL_OPERATION_DELETE) {
+            *absent_deletes_out += present[key_id] ? 0U : 1U;
+            present[key_id] = false;
+        } else {
+            *absent_gets_out += present[key_id] ? 0U : 1U;
+        }
+    }
+}
+
+/* Runs one seeded workload of `operation_total` operations, checking the store against the
+ * reference model after every step. The workload must meet a get and a delete of an absent key, and
+ * it must erase a sector: the library writes each put into a new file, so the sectors are reused.
+ * Releases everything it created. */
+static void run_seeded_workload(uint64_t seed, size_t operation_total)
+{
+    size_t absent_gets = 0U;
+    size_t absent_deletes = 0U;
+
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
     TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_OK, create_format_test_store());
-    TEST_ASSERT_EQUAL_INT(REF_STATUS_OK,
-                          ref_model_create(24U, WL_KEY_BYTES, WL_VALUE_BYTES, &test_model));
-    test_operations = malloc(operation_count * sizeof(*test_operations));
+    TEST_ASSERT_EQUAL_INT(REF_STATUS_OK, ref_model_create(SEEDED_KEY_COUNT, WL_KEY_BYTES,
+                                                          WL_VALUE_BYTES, &test_model));
+    test_operations = malloc(operation_total * sizeof(*test_operations));
     TEST_ASSERT_NOT_NULL(test_operations);
     TEST_ASSERT_EQUAL_INT(WL_STATUS_OK,
-                          wl_generate(UINT64_C(0x7A11CE), 24U, test_operations, operation_count));
+                          wl_generate(seed, SEEDED_KEY_COUNT, test_operations, operation_total));
+    count_absent_operations(test_operations, operation_total, &absent_gets, &absent_deletes);
+    TEST_ASSERT_TRUE(absent_gets > 0U);
+    TEST_ASSERT_TRUE(absent_deletes > 0U);
+
     struct adapter_workload workload = {.model = test_model};
     const struct kv_store store = lfs_kv_as_store(test_adapter);
     workload.store = &store;
-    TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_count));
+    const uint64_t erases_before = total_erase_count();
+    TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_total));
+    TEST_ASSERT_TRUE(total_erase_count() > erases_before);
+
+    ref_model_destroy(test_model);
+    test_model = NULL;
+    free(test_operations);
+    test_operations = NULL;
+    lfs_kv_destroy(test_adapter);
+    test_adapter = NULL;
+    fsim_device_destroy(test_device);
+    test_device = NULL;
+}
+
+/* Three seeds from a fixed list, each run for 1,000 operations. */
+static void test_seeded_workloads_match_reference_and_erase_sectors(void)
+{
+    run_seeded_workload(UINT64_C(0x7A11CE), 1000U);
+    run_seeded_workload(UINT64_C(0x20261018), 1000U);
+    run_seeded_workload(UINT64_C(0x20261019), 1000U);
+}
+
+/* Keys of 1 to LFS_KV_MAX_KEY_LENGTH_BYTES bytes are accepted, and the key of zero bytes is
+ * refused. The longest key is read back. */
+static void test_key_length_bounds_are_the_name_limit(void)
+{
+    uint8_t key[LFS_KV_MAX_KEY_LENGTH_BYTES];
+    static const uint8_t value[] = {0x01U};
+    uint8_t output[1] = {0U};
+    size_t output_length = 0U;
+
+    memset(key, 0x5A, sizeof(key));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = lfs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_INVALID_ARGUMENT,
+                          store.put(store.context, key, 0U, value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, key, 1U, value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, key, LFS_KV_MAX_KEY_LENGTH_BYTES,
+                                                  value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, LFS_KV_MAX_KEY_LENGTH_BYTES,
+                                                  output, sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT32(1U, output_length);
+    TEST_ASSERT_EQUAL_HEX8(0x01U, output[0]);
+}
+
+/* Values of 1 and of LFS_KV_MAX_VALUE_BYTES bytes are accepted. A capacity one below the longest
+ * value is too small, and the capacity of the whole value reads it back. */
+static void test_value_length_bounds_are_the_value_limit(void)
+{
+    static const uint8_t key[] = {0x41U};
+    uint8_t value[LFS_KV_MAX_VALUE_BYTES];
+    uint8_t output[LFS_KV_MAX_VALUE_BYTES];
+    size_t output_length = 0U;
+
+    for (size_t index = 0U; index < sizeof(value); ++index) {
+        value[index] = (uint8_t)(index + 1U);
+    }
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = lfs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, key, sizeof(key), value, 1U));
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_OK, store.put(store.context, key, sizeof(key), value, LFS_KV_MAX_VALUE_BYTES));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_BUFFER_TOO_SMALL,
+                          store.get(store.context, key, sizeof(key), output,
+                                    LFS_KV_MAX_VALUE_BYTES - 1U, &output_length));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, sizeof(key), output,
+                                                  sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT32(LFS_KV_MAX_VALUE_BYTES, output_length);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(value, output, LFS_KV_MAX_VALUE_BYTES);
+}
+
+/* Creates an adapter over the test device with `geometry` and destroys it again. Returns the status
+ * of the create. */
+static enum lfs_kv_status create_with_geometry(const struct lfs_kv_geometry *geometry)
+{
+    struct lfs_kv *adapter = NULL;
+    const enum lfs_kv_status status = lfs_kv_create(test_device, geometry, &adapter);
+    lfs_kv_destroy(adapter);
+    return status;
+}
+
+/* Each geometry field is refused at zero and at a value the device or the cache cannot hold. The
+ * read size equal to the cache and the block count equal to the device are accepted. */
+static void test_geometry_fields_have_their_own_limits(void)
+{
+    struct lfs_kv_geometry geometry = {.block_size_bytes = 4096U,
+                                       .block_count = 32U,
+                                       .read_size_bytes = 16U,
+                                       .program_size_bytes = 16U};
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    geometry.block_size_bytes = 0U;
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_INVALID_ARGUMENT, create_with_geometry(&geometry));
+    geometry.block_size_bytes = 4096U;
+    geometry.block_count = 0U;
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_INVALID_ARGUMENT, create_with_geometry(&geometry));
+    geometry.block_count = 32U;
+    geometry.read_size_bytes = 0U;
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_INVALID_ARGUMENT, create_with_geometry(&geometry));
+    geometry.read_size_bytes = 512U;
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_INVALID_ARGUMENT, create_with_geometry(&geometry));
+    geometry.read_size_bytes = 256U;
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_OK, create_with_geometry(&geometry));
+    geometry.read_size_bytes = 16U;
+    geometry.program_size_bytes = 0U;
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_INVALID_ARGUMENT, create_with_geometry(&geometry));
+    geometry.program_size_bytes = 16U;
+    geometry.block_count = 33U;
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_INVALID_ARGUMENT, create_with_geometry(&geometry));
+    geometry.block_count = 32U;
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_OK, create_with_geometry(&geometry));
+}
+
+/* A NULL device, geometry or output is refused, and the output stays NULL. */
+static void test_create_refuses_null_arguments(void)
+{
+    const struct lfs_kv_geometry geometry = {.block_size_bytes = 4096U,
+                                             .block_count = 32U,
+                                             .read_size_bytes = 16U,
+                                             .program_size_bytes = 16U};
+    struct lfs_kv *adapter = NULL;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_INVALID_ARGUMENT, lfs_kv_create(NULL, &geometry, &adapter));
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_INVALID_ARGUMENT,
+                          lfs_kv_create(test_device, NULL, &adapter));
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_INVALID_ARGUMENT,
+                          lfs_kv_create(test_device, &geometry, NULL));
+    TEST_ASSERT_NULL(adapter);
+}
+
+/* A formatted store is mounted, so mounting it again reports ALREADY_MOUNTED. */
+static void test_mount_reports_already_mounted_when_the_store_is_mounted(void)
+{
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_OK, create_format_test_store());
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_ALREADY_MOUNTED, lfs_kv_format_and_mount(test_adapter));
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_ALREADY_MOUNTED, lfs_kv_mount(test_adapter));
+}
+
+/* A blank device holds no LittleFS image, so mounting it reports LITTLEFS_ERROR. */
+static void test_mount_of_a_blank_device_reports_littlefs_error(void)
+{
+    const struct lfs_kv_geometry geometry = {.block_size_bytes = 4096U,
+                                             .block_count = 32U,
+                                             .read_size_bytes = 16U,
+                                             .program_size_bytes = 16U};
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_OK, lfs_kv_create(test_device, &geometry, &test_adapter));
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_LITTLEFS_ERROR, lfs_kv_mount(test_adapter));
+}
+
+/* Key `index` is four bytes, big-endian. */
+static void fill_key(uint32_t index, uint8_t key[4])
+{
+    key[0] = (uint8_t)(index >> 24U);
+    key[1] = (uint8_t)(index >> 16U);
+    key[2] = (uint8_t)(index >> 8U);
+    key[3] = (uint8_t)index;
+}
+
+/* The value of key `index` is the full length of values, each byte offset by the key's index. */
+static void fill_value(uint32_t index, uint8_t value[LFS_KV_MAX_VALUE_BYTES])
+{
+    for (size_t position = 0U; position < LFS_KV_MAX_VALUE_BYTES; ++position) {
+        value[position] = (uint8_t)(index + position);
+    }
+}
+
+/* Puts keys until the filesystem refuses one with NO_SPACE. The refused key stays absent, and the
+ * last key that was stored still reads back its value. */
+static void test_put_into_a_full_filesystem_reports_no_space(void)
+{
+    uint8_t key[4];
+    uint8_t value[LFS_KV_MAX_VALUE_BYTES];
+    uint8_t output[LFS_KV_MAX_VALUE_BYTES];
+    size_t output_length = 0U;
+    uint32_t stored = 0U;
+    bool refused = false;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = lfs_kv_as_store(test_adapter);
+    for (uint32_t index = 0U; index < 1000U && !refused; ++index) {
+        fill_key(index, key);
+        fill_value(index, value);
+        const enum kv_status status =
+            store.put(store.context, key, sizeof(key), value, sizeof(value));
+        refused = status == KV_STATUS_NO_SPACE;
+        if (!refused) {
+            TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, status);
+            stored = index + 1U;
+        }
+    }
+    TEST_ASSERT_TRUE(refused);
+    TEST_ASSERT_TRUE(stored > 0U);
+    fill_key(stored - 1U, key);
+    fill_value(stored - 1U, value);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, sizeof(key), output,
+                                                  sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT32(sizeof(value), output_length);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(value, output, sizeof(value));
+    fill_key(stored, key);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, key, sizeof(key), output,
+                                                         sizeof(output), &output_length));
+}
+
+/* A power cut before the first operation of a put makes the put fail with IO_ERROR, and the key
+ * stays absent. */
+static void test_put_cut_by_a_power_cut_reports_io_error(void)
+{
+    static const uint8_t key[] = {0x31U};
+    static const uint8_t value[] = {0x01U};
+    static const uint32_t cut_before_the_operation[] = {0U};
+    uint8_t output[1] = {0U};
+    size_t output_length = 0U;
+    struct fsim_stats stats = {0U, 0U};
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(LFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = lfs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_replay(cut_before_the_operation, 1U, &test_write_choices));
+    TEST_ASSERT_EQUAL_INT(
+        FSIM_STATUS_OK,
+        fsim_device_arm_clean_cut(test_device, stats.operation_count + 1U, test_write_choices));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(test_device));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.reopen(store.context));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, key, sizeof(key), output,
+                                                         sizeof(output), &output_length));
 }
 
 /* A NULL value buffer is valid only with a zero capacity. With a nonzero capacity the call is
@@ -383,6 +659,14 @@ int main(void)
     RUN_TEST(test_value_beyond_the_value_limit_is_rejected);
     RUN_TEST(test_geometry_must_match_the_flash_device);
     RUN_TEST(test_weak_sector_writes_use_the_supplied_choice_driver);
-    RUN_TEST(test_seeded_operations_match_reference_after_each_step);
+    RUN_TEST(test_key_length_bounds_are_the_name_limit);
+    RUN_TEST(test_value_length_bounds_are_the_value_limit);
+    RUN_TEST(test_geometry_fields_have_their_own_limits);
+    RUN_TEST(test_create_refuses_null_arguments);
+    RUN_TEST(test_mount_reports_already_mounted_when_the_store_is_mounted);
+    RUN_TEST(test_mount_of_a_blank_device_reports_littlefs_error);
+    RUN_TEST(test_put_into_a_full_filesystem_reports_no_space);
+    RUN_TEST(test_put_cut_by_a_power_cut_reports_io_error);
+    RUN_TEST(test_seeded_workloads_match_reference_and_erase_sectors);
     return UNITY_END();
 }
