@@ -5,9 +5,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <choice/choice.h>
 #include <flashsim/flashsim.h>
 #include <flashsim/trace.h>
 #include <kvapi/kvapi.h>
+#include <scan/deferred_case.h>
+#include <scan/sample.h>
 #include <scan/scan.h>
 #include <scan/target.h>
 #include <unity.h>
@@ -257,9 +260,94 @@ static void test_preloaded_campaign_finds_only_the_weak_sector_stress_case(void)
     TEST_ASSERT_EQUAL_UINT(1U, committed_state_violations);
 }
 
+/* The configuration of the per-byte sampling checks: 16 sectors of 4096 bytes in the one layout
+ * that the target accepts, with the workload seed of the pilot. */
+static const struct scan_config nvs_sample_config = {
+    .flash_geometry = {.sector_size_bytes = 4096U,
+                       .sector_count = 16U,
+                       .read_unit_bytes = 1U,
+                       .program_unit_bytes = 1U},
+    .workload_seed = UINT64_C(0x20261018),
+};
+
+/* The program operation at cut 810 has torn-program offset 4. scan_torn_program_offset gives the
+ * offset as the cut index minus the operation count before the update (harness/scan/src/replay.c).
+ */
+#define NVS_SAMPLED_CUT    810U
+#define NVS_SAMPLED_OFFSET 4U
+
+/* The rule and details of the first violating per-byte sample at cut 810: the write probe after the
+ * recovery is rejected. */
+#define NVS_VIOLATION_RULE    "recovery_not_writable"
+#define NVS_VIOLATION_DETAILS "store could not write, read back and remove the probe key"
+
+/* Sample 0 of the per-byte model, with one value change at cut 810, reports no violation. The
+ * deferred case that draws from the same seed, the workload seed plus the offset, reports none too.
+ */
+static void test_first_per_byte_sample_has_the_deferred_outcome(void)
+{
+    const struct scan_campaign campaign = {.target = zephyr_nvs_scan_target(),
+                                           .geometry = nvs_sample_config.flash_geometry};
+    uint64_t offset = 0U;
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_torn_program_offset(&campaign, nvs_sample_config.workload_seed,
+                                                   NVS_SAMPLED_CUT, &offset));
+    TEST_ASSERT_EQUAL_UINT64(NVS_SAMPLED_OFFSET, offset);
+
+    struct scan_sample_result sample = {0};
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_sample_cut(zephyr_nvs_scan_target(), &nvs_sample_config,
+                                          NVS_SAMPLED_CUT, SCAN_SAMPLE_PER_BYTE, 1U, 1U, &sample));
+    TEST_ASSERT_EQUAL_UINT64(0U, sample.violating_sample_count);
+    TEST_ASSERT_NULL(sample.violation_rule);
+    TEST_ASSERT_EQUAL_STRING("no sample violated an oracle rule", sample.details);
+    scan_sample_result_destroy(&sample);
+
+    struct choice_driver *driver = NULL;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_random(nvs_sample_config.workload_seed + offset, &driver));
+    struct scan_deferred_result deferred = {0};
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_run_deferred_case(zephyr_nvs_scan_target(), &nvs_sample_config,
+                                                 NVS_SAMPLED_CUT, 1U, driver, NULL, &deferred));
+    choice_driver_destroy(driver);
+    TEST_ASSERT_NULL(deferred.violation_rule);
+    TEST_ASSERT_EQUAL_STRING("recovered state matches a complete update state", deferred.details);
+}
+
+/* A sample count of 6 holds the samples 0 to 5, and the first violation is the sixth, sample 5. The
+ * deferred case of that violation runs from the seed of sample 5: the workload seed plus the offset
+ * plus 5 shifted by 32 bits. */
+static void test_first_violating_per_byte_sample_has_the_deferred_outcome_of_its_seed(void)
+{
+    struct scan_sample_result sample = {0};
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_sample_cut(zephyr_nvs_scan_target(), &nvs_sample_config,
+                                          NVS_SAMPLED_CUT, SCAN_SAMPLE_PER_BYTE, 1U, 6U, &sample));
+    TEST_ASSERT_EQUAL_UINT64(1U, sample.violating_sample_count);
+    TEST_ASSERT_EQUAL_UINT64(6U, sample.first_violation_sample);
+    TEST_ASSERT_EQUAL_STRING(NVS_VIOLATION_RULE, sample.violation_rule);
+    TEST_ASSERT_EQUAL_STRING(NVS_VIOLATION_DETAILS, sample.details);
+    scan_sample_result_destroy(&sample);
+
+    const uint64_t sample_seed =
+        nvs_sample_config.workload_seed + NVS_SAMPLED_OFFSET + (UINT64_C(5) << 32U);
+    struct choice_driver *driver = NULL;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_random(sample_seed, &driver));
+    struct scan_deferred_result deferred = {0};
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_run_deferred_case(zephyr_nvs_scan_target(), &nvs_sample_config,
+                                                 NVS_SAMPLED_CUT, 1U, driver, NULL, &deferred));
+    choice_driver_destroy(driver);
+    TEST_ASSERT_EQUAL_STRING(NVS_VIOLATION_RULE, deferred.violation_rule);
+    TEST_ASSERT_EQUAL_STRING(NVS_VIOLATION_DETAILS, deferred.details);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_first_per_byte_sample_has_the_deferred_outcome);
+    RUN_TEST(test_first_violating_per_byte_sample_has_the_deferred_outcome_of_its_seed);
     RUN_TEST(test_preload_plan_of_zephyr_nvs_is_the_smallest_count_that_erases);
     RUN_TEST(test_preloaded_nvs_update_programs_the_close_ate_of_a_sector);
     RUN_TEST(test_preloaded_campaign_finds_only_the_weak_sector_stress_case);
