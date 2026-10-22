@@ -1,3 +1,7 @@
+/* Statuses that no test returns: NO_MEMORY and DEVICE_ERROR, which the campaign returns from
+ * scan_list_program_targets and explore_case when a layer below fails, as the case tests describe,
+ * and COUNTER_OVERFLOW from the record writer, a 64-bit counter overflow that no record reaches. */
+
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -50,7 +54,7 @@ static void test_campaign_writes_one_record_per_program_target(void)
 {
     const struct scan_target *target = littlefs_scan_target();
     const struct explore_limits limits = {0U, 2U, true};
-    struct explore_summary summary = {0U, 0U, 0U, 0U};
+    struct explore_summary summary = {0};
     uint64_t *indices = NULL;
     size_t program_count = 0U;
     FILE *stream = tmpfile();
@@ -76,7 +80,7 @@ static void test_campaign_rejects_null_arguments(void)
 {
     const struct scan_target *target = littlefs_scan_target();
     const struct explore_limits limits = {0U, 2U, true};
-    struct explore_summary summary = {0U, 0U, 0U, 0U};
+    struct explore_summary summary = {0};
     FILE *stream = tmpfile();
     TEST_ASSERT_NOT_NULL(stream);
 
@@ -92,10 +96,68 @@ static void test_campaign_rejects_null_arguments(void)
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
+/* With one run per case, every case has one run, so the summary counts one run per program target.
+ */
+static void test_campaign_with_one_run_per_case_counts_one_run_per_target(void)
+{
+    const struct scan_target *target = littlefs_scan_target();
+    const struct explore_limits limits = {0U, 1U, true};
+    struct explore_summary summary = {0};
+    uint64_t *indices = NULL;
+    size_t program_count = 0U;
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_list_program_targets(target, &campaign_config,
+                                                                    &indices, &program_count));
+    TEST_ASSERT_TRUE(program_count > 0U);
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK, explore_run_campaign(target, &campaign_config, &limits, stream, &summary));
+    TEST_ASSERT_EQUAL_UINT64(program_count, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(program_count, summary.run_count);
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+    free(indices);
+}
+
+/* A zero run limit is refused by the first case, and the campaign returns that status. */
+static void test_campaign_refuses_a_zero_run_limit(void)
+{
+    const struct scan_target *target = littlefs_scan_target();
+    const struct explore_limits limits = {0U, 0U, true};
+    struct explore_summary summary = {0};
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_INVALID_ARGUMENT,
+        explore_run_campaign(target, &campaign_config, &limits, stream, &summary));
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* A stream that cannot be written makes the campaign return the record writer's IO_ERROR. */
+static void test_campaign_reports_a_write_error(void)
+{
+    const struct scan_target *target = littlefs_scan_target();
+    const struct explore_limits limits = {0U, 2U, true};
+    struct explore_summary summary = {0};
+    FILE *stream = fopen("/dev/null", "r");
+    TEST_ASSERT_NOT_NULL(stream);
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_IO_ERROR, explore_run_campaign(target, &campaign_config,
+                                                                     &limits, stream, &summary));
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_campaign_writes_one_record_per_program_target);
     RUN_TEST(test_campaign_rejects_null_arguments);
+    RUN_TEST(test_campaign_with_one_run_per_case_counts_one_run_per_target);
+    RUN_TEST(test_campaign_refuses_a_zero_run_limit);
+    RUN_TEST(test_campaign_reports_a_write_error);
     return UNITY_END();
 }
