@@ -1,7 +1,6 @@
 /* Statuses that no test returns: NO_MEMORY, from the host allocation of the adapter in
  * lfs_kv_create, and from the library, which allocates nothing here because the adapter gives it
- * fixed buffers. NOT_MOUNTED is returned by no path of the adapter, and its header does not
- * document it. */
+ * fixed buffers. */
 
 #include <stdbool.h>
 #include <stdint.h>

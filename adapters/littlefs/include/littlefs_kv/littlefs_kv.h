@@ -22,8 +22,7 @@ enum lfs_kv_status {
     LFS_KV_STATUS_INVALID_ARGUMENT = -1,
     LFS_KV_STATUS_NO_MEMORY = -2,
     LFS_KV_STATUS_ALREADY_MOUNTED = -3,
-    LFS_KV_STATUS_NOT_MOUNTED = -4,
-    LFS_KV_STATUS_LITTLEFS_ERROR = -5
+    LFS_KV_STATUS_LITTLEFS_ERROR = -4
 };
 
 struct lfs_kv_geometry {
