@@ -20,7 +20,7 @@ the number of runs that one case may
 make, and `on` or `off` for state pruning. The tool prints one summary line:
 
 ```text
-records=54 runs=1234 pruned_runs=56 violating_runs=2
+records=8 runs=1293 pruned_runs=395 violating_runs=38
 ```
 
 It exits with status zero only when no run violated an oracle rule and the output was written and
@@ -59,9 +59,9 @@ cut_triggered=1 violation_rule=cut_partial_value details=... choices_exhausted=0
 
 - Clean cuts, torn erases, weak-sector cases and the nested recovery case are not explored. They
   stay in the eager campaign (`run_scan`).
-- The tree of a case grows with the number of bytes that are accessed after the cut. For the first
-  program of the littlefs update on the `256x8` geometry with 16-byte program units, the tree passed
-  20 000 runs without completing, so the explorations use the `16x4096-prog1` geometry.
+- The tree of a case grows with the number of bytes that are accessed after the cut, and a program
+  unit of more than one byte adds the bytes of the unit. The explorations therefore use the
+  `16x4096-prog1` geometry, whose interrupted unit is one byte.
 - A case that reaches its run limit is incomplete. Its record says so, and its violations are the
   ones found before the limit.
 - The state digest covers the flash state, the deferred and unstable markers, the last read values
