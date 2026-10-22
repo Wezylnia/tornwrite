@@ -200,6 +200,18 @@ static enum kv_status flashdb_put(void *context, const uint8_t *key, size_t key_
     }
 }
 
+/* Maps a lookup that found no entry to its status. The library returns NULL both for an absent key
+ * and for a failed flash read, so the device state tells the two apart. */
+static enum kv_status flashdb_lookup_failure(const struct flashdb_kv *adapter)
+{
+    bool interrupted = false;
+    if (fsim_device_is_interrupted(adapter->device, &interrupted) != FSIM_STATUS_OK ||
+        interrupted) {
+        return KV_STATUS_IO_ERROR;
+    }
+    return KV_STATUS_NOT_FOUND;
+}
+
 /* Finds the key with one library lookup and copies the value from the address that the lookup
  * found. The lookup checks the record's CRC32 but keeps none of the bytes it read, so the copy
  * reads the value from flash again; the library offers no call that returns the checked bytes. */
@@ -218,7 +230,7 @@ static enum kv_status flashdb_get(void *context, const uint8_t *key, size_t key_
     }
     struct fdb_kv stored;
     if (fdb_kv_get_obj(&adapter->kvdb, name, &stored) == NULL) {
-        return KV_STATUS_NOT_FOUND;
+        return flashdb_lookup_failure(adapter);
     }
     if (stored.value_len > value_capacity_bytes) {
         return KV_STATUS_BUFFER_TOO_SMALL;
@@ -243,7 +255,7 @@ static enum kv_status flashdb_remove(void *context, const uint8_t *key, size_t k
     }
     struct fdb_kv stored;
     if (fdb_kv_get_obj(&adapter->kvdb, name, &stored) == NULL) {
-        return KV_STATUS_NOT_FOUND;
+        return flashdb_lookup_failure(adapter);
     }
     return fdb_kv_del(&adapter->kvdb, name) == FDB_NO_ERR ? KV_STATUS_OK : KV_STATUS_IO_ERROR;
 }
