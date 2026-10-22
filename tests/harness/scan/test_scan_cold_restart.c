@@ -11,6 +11,10 @@
 
 #include "scan_internal.h"
 
+/* Statuses that no test returns: NO_MEMORY from the adapter's allocation and from the campaign's
+ * allocations, which the tests reach through no hook; DEVICE_ERROR from the flash reopen, which the
+ * simulator does not fail. */
+
 /* A pass-through target that counts the library instances it creates, destroys and mounts. Every
  * mount can be made to fail, or to return success without touching the flash. Mount number
  * `fail_mount_number` fails, and the instance of mount number `reject_puts_of_mount` rejects every
@@ -316,10 +320,31 @@ static void test_weak_sector_rejected_update_is_checked_for_a_complete_state(voi
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
+/* A library that does not mount after the cold restart fails the recovery of that case. The failure
+ * is recorded as a violation of the case, and the record is still written. */
+static void test_restart_mount_failure_is_recorded_as_recovery_failure(void)
+{
+    struct scan_summary summary = {0};
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+    mount_mode = COUNTING_MOUNT_FORWARD;
+    fail_mount_number = 1U;
+
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK,
+        scan_clean_target(&counting_campaign, stream, UINT64_C(0x20261018), 1U, 0U, &summary));
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
+    TEST_ASSERT_TRUE(stream_contains(stream, "\"violation_rule\":\"recovery_mount_failed\""));
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_clean_cut_restarts_the_library_cold);
+    RUN_TEST(test_restart_mount_failure_is_recorded_as_recovery_failure);
     RUN_TEST(test_nested_mount_failure_without_a_cut_is_recorded_as_recovery_failure);
     RUN_TEST(test_nested_mount_success_without_a_cut_is_recorded_as_not_observed);
     RUN_TEST(test_weak_sector_mount_failure_is_recorded_as_recovery_failure);

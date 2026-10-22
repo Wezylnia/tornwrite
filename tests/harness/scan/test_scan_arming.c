@@ -10,6 +10,10 @@
 
 #include "scan_internal.h"
 
+/* Statuses that no test returns: NO_MEMORY from the choice drivers and from the trace list, which
+ * the campaign reaches only through an allocation failure; DEVICE_ERROR from arming a valid index,
+ * which the simulator does not refuse. */
+
 /* Counts the programs and erases of one measured update. */
 struct operation_counts {
     uint64_t programs;
@@ -76,9 +80,33 @@ static void test_campaign_arms_torn_faults_only_on_matching_operations(void)
     TEST_ASSERT_EQUAL_UINT64(counts.erases, summary.torn_erase_cases);
 }
 
+/* Each operation of the update gets a clean cut in both phases, and none is skipped. The clean-cut
+ * case count is therefore twice the operation count of the measured update. */
+static void test_campaign_cuts_each_update_operation_in_both_phases(void)
+{
+    const struct scan_config config = {
+        .flash_geometry = {.sector_size_bytes = 256U,
+                           .sector_count = 8U,
+                           .read_unit_bytes = 16U,
+                           .program_unit_bytes = 16U},
+        .workload_seed = UINT64_C(0x20261018),
+    };
+    struct scan_summary summary = {0};
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_run_campaign(littlefs_scan_target(), &config, stream, &summary));
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+    TEST_ASSERT_TRUE(summary.flash_operations_per_update > 0U);
+    TEST_ASSERT_EQUAL_UINT64(2U * summary.flash_operations_per_update, summary.clean_cut_cases);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.skipped_target_count);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_campaign_arms_torn_faults_only_on_matching_operations);
+    RUN_TEST(test_campaign_cuts_each_update_operation_in_both_phases);
     return UNITY_END();
 }
