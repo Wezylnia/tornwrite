@@ -198,6 +198,36 @@ static const struct scan_target wrapped_target = {
     .as_store = wrapped_as_store,
 };
 
+/* Checks the records of the LittleFS campaign of seed 0x20261018 in `output` against its summary:
+ * the counts, one scan_result line per case, and the records of each fault model. The nested case
+ * is a clean cut too, so the clean-cut records are the 376 clean cuts and it. */
+static void assert_campaign_records_match_summary(FILE *output, const struct scan_summary *summary)
+{
+    TEST_ASSERT_EQUAL_UINT64(382U, summary->record_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary->violation_count);
+    TEST_ASSERT_EQUAL_UINT64(376U, summary->clean_cut_cases);
+    TEST_ASSERT_EQUAL_UINT64(3U, summary->torn_program_cases);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary->torn_erase_cases);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary->weak_sector_cases);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary->nested_recovery_cases);
+    TEST_ASSERT_EQUAL_UINT64(382U, stream_count_lines(output));
+    TEST_ASSERT_EQUAL_UINT64(382U,
+                             stream_count_lines_with_prefix(
+                                 output, "{\"schema_version\":1,\"record_type\":\"scan_result\","));
+    TEST_ASSERT_EQUAL_UINT64(377U,
+                             stream_count_lines_with_field(output, "fault_model", "\"clean_cut\""));
+    TEST_ASSERT_EQUAL_UINT64(
+        3U, stream_count_lines_with_field(output, "fault_model", "\"torn_program\""));
+    TEST_ASSERT_EQUAL_UINT64(
+        1U, stream_count_lines_with_field(output, "fault_model", "\"torn_erase\""));
+    TEST_ASSERT_EQUAL_UINT64(
+        1U, stream_count_lines_with_field(output, "fault_model", "\"weak_sector\""));
+    TEST_ASSERT_EQUAL_UINT64(
+        1U, stream_count_lines_with_field(
+                output, "details",
+                "\"nested recovery cut interrupted first mount; retry restored atomic state\""));
+}
+
 static void test_campaign_writes_deterministic_jsonl(void)
 {
     struct scan_summary first_summary = {0};
@@ -211,43 +241,15 @@ static void test_campaign_writes_deterministic_jsonl(void)
         scan_run_campaign(littlefs_scan_target(), &config, first_output, &first_summary);
     const enum scan_status second_status =
         scan_run_campaign(littlefs_scan_target(), &config, second_output, &second_summary);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, first_status);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, second_status);
+    assert_campaign_records_match_summary(first_output, &first_summary);
     const bool outputs_equal = streams_equal(first_output, second_output);
-    const unsigned long line_count = stream_count_lines(first_output);
-    const unsigned long scan_result_lines = stream_count_lines_with_prefix(
-        first_output, "{\"schema_version\":1,\"record_type\":\"scan_result\",");
-    // The nested record is a clean cut too, so the clean-cut records are the 376 clean cuts and it.
-    const unsigned long clean_cut_records =
-        stream_count_lines_with_field(first_output, "fault_model", "\"clean_cut\"");
-    const unsigned long torn_program_records =
-        stream_count_lines_with_field(first_output, "fault_model", "\"torn_program\"");
-    const unsigned long torn_erase_records =
-        stream_count_lines_with_field(first_output, "fault_model", "\"torn_erase\"");
-    const unsigned long weak_sector_records =
-        stream_count_lines_with_field(first_output, "fault_model", "\"weak_sector\"");
-    const unsigned long nested_records = stream_count_lines_with_field(
-        first_output, "details",
-        "\"nested recovery cut interrupted first mount; retry restored atomic state\"");
     // cppcheck-suppress nullPointerOutOfResources
     const int second_close_status = fclose(second_output);
     // cppcheck-suppress nullPointerOutOfResources
     const int first_close_status = fclose(first_output);
-    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, first_status);
-    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, second_status);
     TEST_ASSERT_EQUAL_UINT64(first_summary.record_count, second_summary.record_count);
-    TEST_ASSERT_EQUAL_UINT64(382U, first_summary.record_count);
-    TEST_ASSERT_EQUAL_UINT64(0U, first_summary.violation_count);
-    TEST_ASSERT_EQUAL_UINT64(376U, first_summary.clean_cut_cases);
-    TEST_ASSERT_EQUAL_UINT64(3U, first_summary.torn_program_cases);
-    TEST_ASSERT_EQUAL_UINT64(1U, first_summary.torn_erase_cases);
-    TEST_ASSERT_EQUAL_UINT64(1U, first_summary.weak_sector_cases);
-    TEST_ASSERT_EQUAL_UINT64(1U, first_summary.nested_recovery_cases);
-    TEST_ASSERT_EQUAL_UINT64(382U, line_count);
-    TEST_ASSERT_EQUAL_UINT64(382U, scan_result_lines);
-    TEST_ASSERT_EQUAL_UINT64(377U, clean_cut_records);
-    TEST_ASSERT_EQUAL_UINT64(3U, torn_program_records);
-    TEST_ASSERT_EQUAL_UINT64(1U, torn_erase_records);
-    TEST_ASSERT_EQUAL_UINT64(1U, weak_sector_records);
-    TEST_ASSERT_EQUAL_UINT64(1U, nested_records);
     TEST_ASSERT_TRUE(outputs_equal);
     TEST_ASSERT_EQUAL_INT(0, second_close_status);
     TEST_ASSERT_EQUAL_INT(0, first_close_status);
