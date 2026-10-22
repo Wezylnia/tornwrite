@@ -7,7 +7,8 @@
 
 #include <unity.h>
 
-/* Exact checks of the text that a scan writes to a stream. The streams come from tmpfile(). */
+/* Exact checks of the text that a scan writes to a stream. The streams come from tmpfile(), and
+ * their callers check them for NULL, which cppcheck does not follow. */
 
 /* Asserts that the whole stream holds `expected`, byte for byte. The stream must fit the buffer, so
  * no record can be missed by truncation. */
@@ -32,6 +33,7 @@ static inline void expect_stream_text(FILE *stream, const char *expected)
  * compared whole. */
 static inline bool stream_next_line(FILE *stream, char *line, size_t capacity)
 {
+    // cppcheck-suppress ctunullpointerOutOfResources
     if (fgets(line, (int)capacity, stream) == NULL) {
         return false;
     }
@@ -46,7 +48,11 @@ static inline unsigned long stream_count_lines(FILE *stream)
 {
     unsigned long count = 0UL;
     int character = 0;
+    // cppcheck-suppress nullPointerOutOfResources
+    // cppcheck-suppress ctunullpointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
+    // cppcheck-suppress nullPointerOutOfResources
+    // cppcheck-suppress ctunullpointerOutOfResources
     while ((character = fgetc(stream)) != EOF) {
         if (character == '\n') {
             ++count;
@@ -61,6 +67,8 @@ static inline unsigned long stream_count_lines_with_prefix(FILE *stream, const c
     char line[8192];
     unsigned long count = 0UL;
     const size_t prefix_length = strlen(prefix);
+    // cppcheck-suppress nullPointerOutOfResources
+    // cppcheck-suppress ctunullpointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
     while (stream_next_line(stream, line, sizeof(line))) {
         if (strncmp(line, prefix, prefix_length) == 0) {
@@ -75,6 +83,8 @@ static inline unsigned long stream_count_lines_equal(FILE *stream, const char *e
 {
     char line[8192];
     unsigned long count = 0UL;
+    // cppcheck-suppress nullPointerOutOfResources
+    // cppcheck-suppress ctunullpointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
     while (stream_next_line(stream, line, sizeof(line))) {
         if (strcmp(line, expected) == 0) {
@@ -98,6 +108,8 @@ static inline unsigned long stream_count_lines_with_field(FILE *stream, const ch
     if (key_length < 0 || (size_t)key_length >= sizeof(key)) {
         TEST_FAIL_MESSAGE("the field name does not fit the key buffer");
     }
+    // cppcheck-suppress nullPointerOutOfResources
+    // cppcheck-suppress ctunullpointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
     while (stream_next_line(stream, line, sizeof(line))) {
         const char *value = strstr(line, key);
