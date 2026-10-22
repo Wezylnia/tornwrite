@@ -1,3 +1,7 @@
+/* Statuses that no test returns: NO_MEMORY, from the host allocations of the choice driver, the
+ * measurement and the program list. DEVICE_ERROR, from arming the torn program and from reading the
+ * statistics of the device, acts on a device the module created itself, and no test reaches it. */
+
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -354,6 +358,187 @@ static void test_completed_units_match_the_eager_torn_program_record(void)
     free(trace.operations);
 }
 
+/* Counts the create and format calls that the wrapped target receives, and fails the call whose
+ * number is `failing_call_number`. Zero fails no call. */
+static unsigned target_call_count;
+static unsigned failing_call_number;
+
+static void arm_failing_call(unsigned call_number)
+{
+    target_call_count = 0U;
+    failing_call_number = call_number;
+}
+
+/* The wrapper forwards every other call to the LittleFS target. */
+static bool failing_supports_geometry(const struct fsim_geometry *geometry)
+{
+    return littlefs_scan_target()->supports_geometry(geometry);
+}
+
+static enum scan_status failing_create(struct fsim_device *device, void **adapter_out)
+{
+    ++target_call_count;
+    if (target_call_count == failing_call_number) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    return littlefs_scan_target()->create(device, adapter_out);
+}
+
+static void failing_destroy(void *adapter)
+{
+    littlefs_scan_target()->destroy(adapter);
+}
+
+static enum scan_status failing_format_and_mount(void *adapter)
+{
+    ++target_call_count;
+    if (target_call_count == failing_call_number) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    return littlefs_scan_target()->format_and_mount(adapter);
+}
+
+static enum scan_status failing_mount(void *adapter)
+{
+    return littlefs_scan_target()->mount(adapter);
+}
+
+static struct kv_store failing_as_store(void *adapter)
+{
+    return littlefs_scan_target()->as_store(adapter);
+}
+
+static const struct scan_target failing_target = {
+    .name = "littlefs",
+    .supports_geometry = failing_supports_geometry,
+    .create = failing_create,
+    .destroy = failing_destroy,
+    .format_and_mount = failing_format_and_mount,
+    .mount = failing_mount,
+    .as_store = failing_as_store,
+};
+
+/* The program list and the deferred run refuse NULL arguments before they touch the flash. */
+static void test_list_and_deferred_refuse_null_arguments(void)
+{
+    uint64_t *indices = NULL;
+    size_t count = 0U;
+    struct choice_driver *choices = NULL;
+    struct scan_deferred_result result = {0};
+
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(NULL, 0U, &choices));
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_INVALID_ARGUMENT,
+        scan_list_program_targets(littlefs_scan_target(), &deferred_config, NULL, &count));
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_INVALID_ARGUMENT,
+        scan_list_program_targets(littlefs_scan_target(), &deferred_config, &indices, NULL));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          scan_list_program_targets(NULL, &deferred_config, &indices, &count));
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_INVALID_ARGUMENT,
+        scan_list_program_targets(littlefs_scan_target(), NULL, &indices, &count));
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_INVALID_ARGUMENT,
+        scan_run_deferred_case(NULL, &deferred_config, 1U, 0U, choices, NULL, &result));
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_INVALID_ARGUMENT,
+        scan_run_deferred_case(littlefs_scan_target(), NULL, 1U, 0U, choices, NULL, &result));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          scan_run_deferred_case(littlefs_scan_target(), &deferred_config, 1U, 0U,
+                                                 NULL, NULL, &result));
+    choice_driver_destroy(choices);
+}
+
+/* A geometry with one sector is below the two sectors that the LittleFS target supports, so the
+ * program list and the deferred run refuse it. */
+static void test_list_and_deferred_refuse_a_geometry_with_one_sector(void)
+{
+    struct scan_config one_sector = deferred_config;
+    uint64_t *indices = NULL;
+    size_t count = 0U;
+    struct choice_driver *choices = NULL;
+    struct scan_deferred_result result = {0};
+
+    one_sector.flash_geometry.sector_count = 1U;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(NULL, 0U, &choices));
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_INVALID_ARGUMENT,
+        scan_list_program_targets(littlefs_scan_target(), &one_sector, &indices, &count));
+    TEST_ASSERT_NULL(indices);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          scan_run_deferred_case(littlefs_scan_target(), &one_sector, 1U, 0U,
+                                                 choices, NULL, &result));
+    choice_driver_destroy(choices);
+}
+
+/* A sector size whose bit count does not fit in size_t is refused. The two sizes are the largest
+ * that the first check admits and the first size above it, which the second check refuses. The
+ * read and program units are 1, so that the geometry check admits both sizes. */
+static void test_list_refuses_sector_sizes_whose_bit_count_overflows(void)
+{
+    struct scan_config config = deferred_config;
+    uint64_t *indices = NULL;
+    size_t count = 0U;
+    const size_t largest_byte_count = SIZE_MAX / 8U;
+
+    config.flash_geometry.read_unit_bytes = 1U;
+    config.flash_geometry.program_unit_bytes = 1U;
+    config.flash_geometry.sector_size_bytes = largest_byte_count;
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_INVALID_ARGUMENT,
+        scan_list_program_targets(littlefs_scan_target(), &config, &indices, &count));
+    config.flash_geometry.sector_size_bytes = largest_byte_count + 1U;
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_INVALID_ARGUMENT,
+        scan_list_program_targets(littlefs_scan_target(), &config, &indices, &count));
+    TEST_ASSERT_NULL(indices);
+}
+
+/* A failed create or format call of the target makes the program list fail with DEVICE_ERROR. The
+ * measurement makes each of these calls once, so the first two calls are the ones that can fail. */
+static void test_list_reports_a_failed_target_call_as_device_error(void)
+{
+    for (unsigned call_number = 1U; call_number <= 2U; ++call_number) {
+        uint64_t *indices = NULL;
+        size_t count = 0U;
+        arm_failing_call(call_number);
+        TEST_ASSERT_EQUAL_INT(
+            SCAN_STATUS_DEVICE_ERROR,
+            scan_list_program_targets(&failing_target, &deferred_config, &indices, &count));
+        TEST_ASSERT_EQUAL_UINT(call_number, target_call_count);
+        TEST_ASSERT_NULL(indices);
+        TEST_ASSERT_EQUAL_UINT(0U, count);
+    }
+    arm_failing_call(0U);
+}
+
+/* A failed create or format call of the target makes the deferred run fail with DEVICE_ERROR. The
+ * measurement makes the first two calls and the run makes the next two. */
+static void test_deferred_case_reports_a_failed_target_call_as_device_error(void)
+{
+    uint64_t *indices = NULL;
+    size_t count = 0U;
+
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK,
+        scan_list_program_targets(littlefs_scan_target(), &deferred_config, &indices, &count));
+    TEST_ASSERT_TRUE(count > 0U);
+    for (unsigned call_number = 1U; call_number <= 4U; ++call_number) {
+        struct choice_driver *choices = NULL;
+        struct scan_deferred_result result = {0};
+        TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(NULL, 0U, &choices));
+        arm_failing_call(call_number);
+        TEST_ASSERT_EQUAL_INT(SCAN_STATUS_DEVICE_ERROR,
+                              scan_run_deferred_case(&failing_target, &deferred_config, indices[0],
+                                                     0U, choices, NULL, &result));
+        TEST_ASSERT_EQUAL_UINT(call_number, target_call_count);
+        choice_driver_destroy(choices);
+    }
+    arm_failing_call(0U);
+    free(indices);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -365,6 +550,11 @@ int main(void)
     RUN_TEST(test_the_checkpoint_digest_repeats_for_the_same_run);
     RUN_TEST(test_exhausted_choices_are_reported_without_a_violation);
     RUN_TEST(test_run_rejects_a_null_result);
+    RUN_TEST(test_list_and_deferred_refuse_null_arguments);
+    RUN_TEST(test_list_and_deferred_refuse_a_geometry_with_one_sector);
+    RUN_TEST(test_list_refuses_sector_sizes_whose_bit_count_overflows);
+    RUN_TEST(test_list_reports_a_failed_target_call_as_device_error);
+    RUN_TEST(test_deferred_case_reports_a_failed_target_call_as_device_error);
     RUN_TEST(test_continued_run_makes_operations_after_its_checkpoint);
     RUN_TEST(test_completed_units_match_the_eager_torn_program_record);
     return UNITY_END();

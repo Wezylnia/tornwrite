@@ -1,3 +1,6 @@
+/* Statuses that no test returns: NO_MEMORY, from the host allocations of the wrapped library and of
+ * the campaign, and COUNTER_OVERFLOW, a 64-bit counter overflow that no campaign reaches. */
+
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -130,6 +133,7 @@ static unsigned wrapped_fail_put_number;
 static unsigned wrapped_mount_count;
 static unsigned wrapped_fail_mount_number;
 static unsigned wrapped_empty_mount_number;
+static unsigned wrapped_skip_put_number;
 
 static void reset_wrapped_faults(unsigned fail_put_number, unsigned fail_mount_number,
                                  unsigned empty_mount_number)
@@ -139,6 +143,7 @@ static void reset_wrapped_faults(unsigned fail_put_number, unsigned fail_mount_n
     wrapped_mount_count = 0U;
     wrapped_fail_mount_number = fail_mount_number;
     wrapped_empty_mount_number = empty_mount_number;
+    wrapped_skip_put_number = 0U;
 }
 
 static bool wrapped_supports_geometry(const struct fsim_geometry *geometry)
@@ -196,6 +201,9 @@ static enum kv_status wrapped_put(void *context, const uint8_t *key, size_t key_
     ++wrapped_put_count;
     if (wrapped_put_count == wrapped_fail_put_number) {
         return KV_STATUS_IO_ERROR;
+    }
+    if (wrapped_put_count == wrapped_skip_put_number) {
+        return KV_STATUS_OK;
     }
     const struct kv_store store = adapter->inner->as_store(adapter->inner_adapter);
     return store.put(store.context, key, key_length_bytes, value, value_length_bytes);
@@ -428,9 +436,89 @@ static void test_campaign_reports_a_rejected_write_probe(void)
     assert_single_violation_with(5U, 0U, 0U, "\"violation_rule\":\"recovery_not_writable\"");
 }
 
+/* The configuration of the LittleFS campaign with the retry of an interrupted update switched on.
+ */
+static struct scan_config retry_littlefs_config(void)
+{
+    struct scan_config config = littlefs_config();
+    config.retry_interrupted_update = true;
+    return config;
+}
+
+/* Runs the wrapped LittleFS campaign with the retry on and the given faults, and checks that it
+ * records a violation whose record contains `needle`. Puts 1 and 2 belong to the measurement, and
+ * puts 3 and 4 to the first cut case, a clean cut before the first operation of the update. So put
+ * 5 is the retry of that case's update. */
+static void assert_retry_violation(unsigned fail_put_number, unsigned empty_mount_number,
+                                   unsigned skip_put_number, const char *needle)
+{
+    const struct scan_config config = retry_littlefs_config();
+    struct scan_summary summary = {0};
+    FILE *output = tmpfile();
+    TEST_ASSERT_NOT_NULL(output);
+    reset_wrapped_faults(fail_put_number, 0U, empty_mount_number);
+    wrapped_skip_put_number = skip_put_number;
+    const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
+    const bool contains_needle = stream_contains(output, needle);
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(output));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
+    TEST_ASSERT_TRUE(summary.violation_count >= 1U);
+    TEST_ASSERT_TRUE(contains_needle);
+}
+
+/* The first check of a retried case is the cut-atomicity check of the recovered state. The
+ * recovered instance hides the key's value, so that state is neither the state before nor after the
+ * update, and the case records that failure without retrying the put. */
+static void test_retry_reports_a_recovered_state_that_is_neither_state(void)
+{
+    assert_retry_violation(0U, 1U, 0U,
+                           "\"details\":\"recovered state is neither complete update state\"");
+}
+
+/* The retried put of the new value fails on the recovered instance, and the case records that. */
+static void test_retry_reports_a_put_that_the_recovered_library_rejects(void)
+{
+    assert_retry_violation(5U, 0U, 0U, "\"violation_rule\":\"recovery_not_writable\"");
+}
+
+/* The retried put reports OK, but the store does not hold the new value after it. */
+static void test_retry_reports_a_committed_state_without_the_new_value(void)
+{
+    assert_retry_violation(0U, 0U, 5U,
+                           "\"details\":\"retried update does not hold the new value\"");
+}
+
+/* A retry campaign writes scan_retry_result records only, and runs no weak-sector or nested
+ * recovery case, so both of their counts stay zero. */
+static void test_retry_campaign_writes_retry_records_and_no_stress_cases(void)
+{
+    const struct scan_config config = retry_littlefs_config();
+    struct scan_summary summary = {0};
+    FILE *output = tmpfile();
+    TEST_ASSERT_NOT_NULL(output);
+    reset_wrapped_faults(0U, 0U, 0U);
+    const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
+    const bool retry_records = stream_contains(output, "\"record_type\":\"scan_retry_result\"");
+    const bool result_records = stream_contains(output, "\"record_type\":\"scan_result\"");
+    const bool weak_sector_records = stream_contains(output, "\"fault_model\":\"weak_sector\"");
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(output));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
+    TEST_ASSERT_TRUE(retry_records);
+    TEST_ASSERT_FALSE(result_records);
+    TEST_ASSERT_FALSE(weak_sector_records);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.weak_sector_cases);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.nested_recovery_cases);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_retry_reports_a_recovered_state_that_is_neither_state);
+    RUN_TEST(test_retry_reports_a_put_that_the_recovered_library_rejects);
+    RUN_TEST(test_retry_reports_a_committed_state_without_the_new_value);
+    RUN_TEST(test_retry_campaign_writes_retry_records_and_no_stress_cases);
     RUN_TEST(test_campaign_writes_deterministic_jsonl);
     RUN_TEST(test_campaign_rejects_missing_arguments);
     RUN_TEST(test_campaign_rejects_geometry_the_library_cannot_use);
