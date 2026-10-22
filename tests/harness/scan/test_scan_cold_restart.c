@@ -241,6 +241,7 @@ static void test_nested_mount_failure_without_a_cut_is_recorded_as_recovery_fail
                        "odel\":\"clean_cut\",\"choice_sequence\":[0,0],\"violation_rule\":\"reco"
                        "very_mount_failed\",\"details\":\"library did not mount during recov"
                        "ery without a power cut\"}\n");
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -262,6 +263,7 @@ static void test_nested_mount_success_without_a_cut_is_recorded_as_not_observed(
                        "odel\":\"clean_cut\",\"choice_sequence\":[0,0],\"violation_rule\":\"reco"
                        "very_cut_not_observed\",\"details\":\"the scheduled recovery cut did"
                        " not interrupt the first mount\"}\n");
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -292,6 +294,7 @@ static void test_weak_sector_mount_failure_is_recorded_as_recovery_failure(void)
                        "odel\":\"weak_sector\",\"choice_sequence\":[],\"violation_rule\":\"recov"
                        "ery_mount_failed\",\"details\":\"library did not mount with weak sec"
                        "tors present\"}\n");
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -318,6 +321,7 @@ static void test_weak_sector_choices_include_old_and_unstable_bits(void)
                        ",0,1,0,2,0,1,1,0,2,0,2,1,1,0,1,1,0,0,0,0,0,0,0,1,0,1,0,0,0,1,1,0"
                        ",0,0,1,1,1,0,0,0,0,1,0,1,1,0,0,1,1,0,1,0,0],\"violation_rule\":nul"
                        "l,\"details\":\"update committed with weak-sector choices\"}\n");
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -341,6 +345,7 @@ static void test_nested_recovery_reports_a_failed_second_mount(void)
                        "odel\":\"clean_cut\",\"choice_sequence\":[0,0],\"violation_rule\":\"moun"
                        "t_divergence\",\"details\":\"second cold mount failed after the firs"
                        "t one succeeded\"}\n");
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
@@ -370,6 +375,7 @@ static void test_weak_sector_rejected_update_is_checked_for_a_complete_state(voi
                        ",0,0,1,1,1,0,0,0,0,1,0,1,1,0,0,1,1,0,1,0,0,0,1,1,0,1],\"violation"
                        "_rule\":null,\"details\":\"update rejected with weak-sector choices;"
                        " a complete update state remains\"}\n");
+    // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
