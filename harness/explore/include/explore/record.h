@@ -29,4 +29,24 @@ struct explore_record {
 EXPLORE_WARN_UNUSED_RESULT enum scan_status
 explore_record_write(FILE *stream, const struct explore_record *record);
 
+/* Returns the record type of an explore_result line written with the given options: explore_result,
+ * with the word retry, with the word preload, or with both. */
+const char *explore_record_type_name(bool retry, bool preload);
+
+/* The fields of an explore_result line that the sampling tool reads. */
+struct explore_result_line {
+    uint64_t cut_operation_index;
+    uint64_t run_count;
+};
+
+/* Reads the cut index and the run count of one explore_result line of the exploration with the
+ * given library, workload seed and options. The line's record type must be the one that the options
+ * name, and its library and workload seed must match. Each field is found by its JSON name, and the
+ * other fields are not checked. Each number must be followed by ',' or '}' and must fit in 64 bits.
+ * Stores the fields in `*result_out` on success and leaves it unchanged otherwise. Returns
+ * INVALID_ARGUMENT for a NULL argument and for a line that does not match. */
+EXPLORE_WARN_UNUSED_RESULT enum scan_status
+explore_read_result_line(const char *line, const char *library, uint64_t workload_seed, bool retry,
+                         bool preload, struct explore_result_line *result_out);
+
 #endif

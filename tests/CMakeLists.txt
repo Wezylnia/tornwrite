@@ -64,6 +64,8 @@ flash_durability_add_test(explore.case
     SOURCE harness/explore/test_explore_case.c LIBRARIES explore flashdb_scan_target littlefs_scan_target zephyr_nvs_scan_target)
 flash_durability_add_test(explore.record
     SOURCE harness/explore/test_explore_record.c LIBRARIES explore)
+flash_durability_add_test(explore.result_line
+    SOURCE harness/explore/test_explore_result_line.c LIBRARIES explore)
 flash_durability_add_test(explore.campaign
     SOURCE harness/explore/test_explore_campaign.c LIBRARIES explore littlefs_scan_target)
 

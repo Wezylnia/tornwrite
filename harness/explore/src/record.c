@@ -42,7 +42,7 @@ static enum scan_status explore_status_from_jsonl(enum jsonl_status status)
 
 /* Returns the record type of an exploration. The preload and the retry each add a word to the base
  * name. */
-static const char *explore_record_type_name(bool retry, bool preload)
+const char *explore_record_type_name(bool retry, bool preload)
 {
     if (preload) {
         return retry ? "explore_preload_retry_result" : "explore_preload_result";
