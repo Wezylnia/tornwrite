@@ -3,7 +3,9 @@
 #include <string.h>
 
 #include <scan/record.h>
+#include <scan/target.h>
 
+#include "scan_internal.h"
 #include "unity.h"
 
 void setUp(void)
@@ -225,6 +227,53 @@ static void test_write_to_read_only_stream_reports_io_error(void)
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
+/* A target that only names itself: the record writer reads nothing else of the target. */
+static const struct scan_target counter_target = {.name = "boundary"};
+static const struct scan_campaign counter_campaign = {.target = &counter_target, .geometry = {0}};
+
+static void test_write_record_refuses_a_record_count_at_its_limit_before_writing(void)
+{
+    struct scan_summary summary = {0};
+    FILE *stream = tmpfile();
+    if (stream == NULL) {
+        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
+    }
+    summary.record_count = UINT64_MAX;
+    TEST_ASSERT_EQUAL(SCAN_STATUS_COUNTER_OVERFLOW,
+                      scan_write_record(&counter_campaign, stream, UINT64_C(1), 1U,
+                                        SCAN_FAULT_CLEAN_CUT, NULL, NULL, NULL, &summary));
+    TEST_ASSERT_EQUAL_UINT64(UINT64_MAX, summary.record_count);
+    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
+    TEST_ASSERT_EQUAL_INT64(0, (int64_t)ftell(stream));
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+static void test_write_record_counts_violations_up_to_their_limit(void)
+{
+    struct scan_summary summary = {0};
+    FILE *stream = tmpfile();
+    if (stream == NULL) {
+        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
+    }
+    summary.violation_count = UINT64_MAX - 1U;
+    TEST_ASSERT_EQUAL(SCAN_STATUS_OK,
+                      scan_write_record(&counter_campaign, stream, UINT64_C(1), 1U,
+                                        SCAN_FAULT_CLEAN_CUT, NULL, "rule", "details", &summary));
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(UINT64_MAX, summary.violation_count);
+    TEST_ASSERT_EQUAL(SCAN_STATUS_COUNTER_OVERFLOW,
+                      scan_write_record(&counter_campaign, stream, UINT64_C(1), 2U,
+                                        SCAN_FAULT_CLEAN_CUT, NULL, "rule", "details", &summary));
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(UINT64_MAX, summary.violation_count);
+    TEST_ASSERT_EQUAL(SCAN_STATUS_OK,
+                      scan_write_record(&counter_campaign, stream, UINT64_C(1), 3U,
+                                        SCAN_FAULT_CLEAN_CUT, NULL, NULL, "pass", &summary));
+    TEST_ASSERT_EQUAL_UINT64(2U, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(UINT64_MAX, summary.violation_count);
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -236,5 +285,7 @@ int main(void)
     RUN_TEST(test_structurally_invalid_records_are_rejected_without_output);
     RUN_TEST(test_every_fault_model_has_its_stable_name);
     RUN_TEST(test_write_to_read_only_stream_reports_io_error);
+    RUN_TEST(test_write_record_refuses_a_record_count_at_its_limit_before_writing);
+    RUN_TEST(test_write_record_counts_violations_up_to_their_limit);
     return UNITY_END();
 }
