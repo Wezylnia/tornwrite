@@ -154,9 +154,30 @@ static void test_campaign_finds_only_the_weak_sector_stress_case(void)
     TEST_ASSERT_EQUAL_UINT(1U, committed_state_violations);
 }
 
+/* The Zephyr NVS update, preloaded with filler puts, reaches an erase at a filler count within the
+ * cap. A preloaded campaign of this target then writes its records. */
+static void test_preload_plan_of_zephyr_nvs_reaches_an_erase_within_the_cap(void)
+{
+    const struct scan_config config = {
+        .flash_geometry = {.sector_size_bytes = 4096U,
+                           .sector_count = 16U,
+                           .read_unit_bytes = 1U,
+                           .program_unit_bytes = 1U},
+        .workload_seed = UINT64_C(0x20261018),
+        .preload_before_update = true,
+    };
+    struct scan_preload_plan plan = {false, 0U};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_plan_preload(zephyr_nvs_scan_target(), &config, &plan));
+    TEST_ASSERT_TRUE(plan.reached);
+    TEST_ASSERT_TRUE(plan.filler_put_count <= SCAN_PRELOAD_MAX_FILLER_PUTS);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_preload_plan_of_zephyr_nvs_reaches_an_erase_within_the_cap);
     RUN_TEST(test_scan_target_is_named_zephyr_nvs);
     RUN_TEST(test_scan_target_supports_only_the_flash_layout);
     RUN_TEST(test_store_addresses_an_entry_by_the_low_sixteen_bits_of_its_key);
