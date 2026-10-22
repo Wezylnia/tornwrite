@@ -1,3 +1,7 @@
+/* scan_cli_diagnose has no test: its only failure path is a write error on standard error, which
+ * the tests do not produce. Each other function has a test for each of its documented results. */
+
+#include <inttypes.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -7,6 +11,7 @@
 #include <scan/target.h>
 #include <unity.h>
 
+#include "input_generator.h"
 #include "scan_cli.h"
 
 void setUp(void)
@@ -212,9 +217,333 @@ static void test_choice_argument_refuses_a_missing_file(void)
     TEST_ASSERT_EQUAL_UINT(0U, count);
 }
 
+/* Writes `text` to the file at `path`. The caller removes the file. */
+static void write_text_file(const char *path, const char *text)
+{
+    FILE *file = fopen(path, "wb");
+    TEST_ASSERT_NOT_NULL_MESSAGE(file, "the test file cannot be written");
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_UINT(strlen(text), fwrite(text, 1U, strlen(text), file));
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(file));
+}
+
+static void test_parse_uint64_reads_zero_and_the_largest_hexadecimal_value(void)
+{
+    uint64_t value = 7U;
+
+    TEST_ASSERT_TRUE(scan_cli_parse_uint64("0", &value));
+    TEST_ASSERT_EQUAL_UINT64(0U, value);
+    TEST_ASSERT_TRUE(scan_cli_parse_uint64("0xFFFFFFFFFFFFFFFF", &value));
+    TEST_ASSERT_EQUAL_UINT64(UINT64_MAX, value);
+    assert_refused("0x10000000000000000");
+}
+
+static void test_parse_uint64_refuses_a_digit_outside_the_octal_base(void)
+{
+    assert_refused("08");
+    assert_refused("0129");
+}
+
+static void test_parse_uint32_accepts_zero(void)
+{
+    uint32_t value = 7U;
+
+    TEST_ASSERT_TRUE(scan_cli_parse_uint32("0", &value));
+    TEST_ASSERT_EQUAL_UINT32(0U, value);
+}
+
+static void test_choice_argument_reads_one_value_and_the_largest_value(void)
+{
+    uint32_t *values = NULL;
+    size_t count = 0U;
+
+    TEST_ASSERT_TRUE(scan_cli_parse_choice_argument("0", &values, &count));
+    TEST_ASSERT_EQUAL_UINT(1U, count);
+    TEST_ASSERT_EQUAL_UINT32(0U, values[0]);
+    free(values);
+    values = NULL;
+    TEST_ASSERT_TRUE(scan_cli_parse_choice_argument("4294967295", &values, &count));
+    TEST_ASSERT_EQUAL_UINT(1U, count);
+    TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, values[0]);
+    free(values);
+}
+
+/* A sign and a white space before a value are refused, as the 64-bit parser refuses them. */
+static void test_choice_argument_refuses_a_sign_and_leading_white_space(void)
+{
+    static const char *const refused[] = {"+1", " 1", "\t1", "1,+2", "1, 2"};
+    uint32_t *values = NULL;
+    size_t count = 9U;
+
+    for (size_t index = 0U; index < sizeof(refused) / sizeof(refused[0]); ++index) {
+        TEST_ASSERT_FALSE_MESSAGE(scan_cli_parse_choice_argument(refused[index], &values, &count),
+                                  refused[index]);
+        TEST_ASSERT_NULL(values);
+        TEST_ASSERT_EQUAL_UINT(0U, count);
+    }
+}
+
+static void test_choice_argument_refuses_an_at_sign_without_a_path(void)
+{
+    uint32_t *values = NULL;
+    size_t count = 9U;
+
+    TEST_ASSERT_FALSE(scan_cli_parse_choice_argument("@", &values, &count));
+    TEST_ASSERT_NULL(values);
+    TEST_ASSERT_EQUAL_UINT(0U, count);
+}
+
+static void test_choice_argument_reads_an_empty_file_as_the_empty_sequence(void)
+{
+    static const char path[] = "scan-cli-empty-choices-test.txt";
+    char argument[sizeof(path) + 1U] = {0};
+    uint32_t *values = NULL;
+    size_t count = 9U;
+
+    write_text_file(path, "");
+    argument[0] = '@';
+    memcpy(&argument[1], path, sizeof(path));
+    TEST_ASSERT_TRUE(scan_cli_parse_choice_argument(argument, &values, &count));
+    TEST_ASSERT_NULL(values);
+    TEST_ASSERT_EQUAL_UINT(0U, count);
+    TEST_ASSERT_EQUAL_INT(0, remove(path));
+}
+
+static void test_choice_argument_refuses_a_file_with_malformed_content(void)
+{
+    static const char path[] = "scan-cli-malformed-choices-test.txt";
+    char argument[sizeof(path) + 1U] = {0};
+    uint32_t *values = NULL;
+    size_t count = 9U;
+
+    write_text_file(path, "1,,2\n");
+    argument[0] = '@';
+    memcpy(&argument[1], path, sizeof(path));
+    TEST_ASSERT_FALSE(scan_cli_parse_choice_argument(argument, &values, &count));
+    TEST_ASSERT_NULL(values);
+    TEST_ASSERT_EQUAL_UINT(0U, count);
+    TEST_ASSERT_EQUAL_INT(0, remove(path));
+}
+
+/* Generated tests draw this many cases per seed, and this many values per choice sequence. */
+#define GENERATED_SEED_COUNT     3U
+#define GENERATED_CASES_PER_SEED 200U
+#define GENERATED_MAX_CHOICES    4U
+#define GENERATED_TEXT_BYTES     48U
+
+/* Fails the test with the seed and the case index of a generated case that breaks its rule. */
+static void fail_generated_case(uint64_t seed, size_t case_index)
+{
+    char message[64];
+    (void)snprintf(message, sizeof(message), "seed %llu, case %zu", (unsigned long long)seed,
+                   case_index);
+    TEST_FAIL_MESSAGE(message);
+}
+
+/* Draws a value of a random width: a full 64-bit value shifted right by a random amount. */
+static uint64_t draw_magnitude(struct input_generator *generator)
+{
+    return input_generator_next(generator) >> input_generator_below(generator, 64U);
+}
+
+/* Draws a 32-bit choice value: zero, one, the largest value, or a random magnitude. */
+static uint32_t draw_choice_value(struct input_generator *generator)
+{
+    switch (input_generator_below(generator, 4U)) {
+    case 0U:
+        return 0U;
+    case 1U:
+        return 1U;
+    case 2U:
+        return UINT32_MAX;
+    default:
+        return (uint32_t)draw_magnitude(generator);
+    }
+}
+
+/* Parses `text` as a 64-bit value and fails the case unless it reads back as `expected`. */
+static void expect_reads_back(uint64_t seed, size_t case_index, const char *text, uint64_t expected)
+{
+    uint64_t parsed = 0U;
+    if (!scan_cli_parse_uint64(text, &parsed) || parsed != expected) {
+        fail_generated_case(seed, case_index);
+    }
+}
+
+/* Reads one generated value back from its decimal, octal and hexadecimal text, and checks the
+ * 32-bit parser against the 32-bit range. Returns true when the value fits in 32 bits. */
+static bool check_generated_value(uint64_t seed, size_t case_index, uint64_t value)
+{
+    char text[GENERATED_TEXT_BYTES];
+    const bool fits = value <= UINT32_MAX;
+    uint32_t narrow = 7U;
+
+    (void)snprintf(text, sizeof(text), "%" PRIu64, value);
+    expect_reads_back(seed, case_index, text, value);
+    (void)snprintf(text, sizeof(text), "0%" PRIo64, value);
+    expect_reads_back(seed, case_index, text, value);
+    (void)snprintf(text, sizeof(text), "0x%" PRIx64, value);
+    expect_reads_back(seed, case_index, text, value);
+    (void)snprintf(text, sizeof(text), "%" PRIu64, value);
+    if (scan_cli_parse_uint32(text, &narrow) != fits || (fits && narrow != (uint32_t)value) ||
+        (!fits && narrow != 7U)) {
+        fail_generated_case(seed, case_index);
+    }
+    return fits;
+}
+
+/* Reads generated values from three fixed seeds in each base. The text comes from printf, which the
+ * parsers do not use. The draws reach a value that fits in 32 bits and one that does not. */
+static void test_parsers_read_generated_values_in_each_base(void)
+{
+    const uint64_t seeds[GENERATED_SEED_COUNT] = {UINT64_C(0x20261018), UINT64_C(0),
+                                                  UINT64_C(0xFFFFFFFFFFFFFFFF)};
+    bool reached_32_bit = false;
+    bool reached_wider = false;
+    for (size_t seed_index = 0U; seed_index < GENERATED_SEED_COUNT; ++seed_index) {
+        struct input_generator generator = {seeds[seed_index]};
+        for (size_t case_index = 0U; case_index < GENERATED_CASES_PER_SEED; ++case_index) {
+            if (check_generated_value(seeds[seed_index], case_index, draw_magnitude(&generator))) {
+                reached_32_bit = true;
+            } else {
+                reached_wider = true;
+            }
+        }
+    }
+    TEST_ASSERT_TRUE(reached_32_bit);
+    TEST_ASSERT_TRUE(reached_wider);
+}
+
+/* Writes `values` as comma-separated decimal text into `text`. */
+static void format_sequence(const uint32_t *values, size_t count, char *text)
+{
+    size_t length = 0U;
+    for (size_t index = 0U; index < count; ++index) {
+        const int written = snprintf(&text[length], GENERATED_TEXT_BYTES - length, "%s%" PRIu32,
+                                     index == 0U ? "" : ",", values[index]);
+        TEST_ASSERT_TRUE(written > 0);
+        length += (size_t)written;
+    }
+}
+
+/* Reads back the text of a generated choice sequence, and fails the case unless every value
+ * matches. */
+static void check_generated_sequence(uint64_t seed, size_t case_index, const uint32_t *values,
+                                     size_t count)
+{
+    char text[GENERATED_TEXT_BYTES] = {0};
+    uint32_t *parsed = NULL;
+    size_t parsed_count = 0U;
+    format_sequence(values, count, text);
+    bool same =
+        scan_cli_parse_choice_argument(text, &parsed, &parsed_count) && parsed_count == count;
+    for (size_t index = 0U; same && index < count; ++index) {
+        same = parsed[index] == values[index];
+    }
+    free(parsed);
+    if (!same) {
+        fail_generated_case(seed, case_index);
+    }
+}
+
+/* Reads generated choice sequences of one to four values from three fixed seeds. The draws reach
+ * the values zero and UINT32_MAX. */
+static void test_choice_argument_reads_generated_sequences(void)
+{
+    const uint64_t seeds[GENERATED_SEED_COUNT] = {UINT64_C(0x20261018), UINT64_C(0),
+                                                  UINT64_C(0xFFFFFFFFFFFFFFFF)};
+    bool reached_zero = false;
+    bool reached_largest = false;
+    for (size_t seed_index = 0U; seed_index < GENERATED_SEED_COUNT; ++seed_index) {
+        struct input_generator generator = {seeds[seed_index]};
+        for (size_t case_index = 0U; case_index < GENERATED_CASES_PER_SEED; ++case_index) {
+            uint32_t values[GENERATED_MAX_CHOICES] = {0U};
+            const size_t count =
+                1U + (size_t)input_generator_below(&generator, GENERATED_MAX_CHOICES);
+            for (size_t index = 0U; index < count; ++index) {
+                values[index] = draw_choice_value(&generator);
+                reached_zero = reached_zero || values[index] == 0U;
+                reached_largest = reached_largest || values[index] == UINT32_MAX;
+            }
+            check_generated_sequence(seeds[seed_index], case_index, values, count);
+        }
+    }
+    TEST_ASSERT_TRUE(reached_zero);
+    TEST_ASSERT_TRUE(reached_largest);
+}
+
+/* Absent option words leave both options off. */
+static void test_absent_option_words_leave_both_options_off(void)
+{
+    char *no_options[] = {"tool", "a", "b", "c", "d"};
+    bool retry = true;
+    bool preload = true;
+
+    TEST_ASSERT_TRUE(scan_cli_parse_options(5, 5, no_options, &retry, &preload));
+    TEST_ASSERT_FALSE(retry);
+    TEST_ASSERT_FALSE(preload);
+}
+
+/* Parses the `argc` words of `argv` from index 5 and checks the options they give. Both outputs
+ * start at the opposite of their expected value, so the call must write them. */
+static void expect_option_words(int argc, char **argv, bool retry_expected, bool preload_expected)
+{
+    bool retry = !retry_expected;
+    bool preload = !preload_expected;
+    TEST_ASSERT_TRUE(scan_cli_parse_options(5, argc, argv, &retry, &preload));
+    TEST_ASSERT_EQUAL_INT(retry_expected, retry);
+    TEST_ASSERT_EQUAL_INT(preload_expected, preload);
+}
+
+/* The word retry turns on the retry alone. */
+static void test_retry_option_word_turns_on_the_retry_alone(void)
+{
+    char *retry_word[] = {"tool", "a", "b", "c", "d", "retry"};
+    expect_option_words(6, retry_word, true, false);
+}
+
+/* The word preload turns on the preload alone. */
+static void test_preload_option_word_turns_on_the_preload_alone(void)
+{
+    char *preload_word[] = {"tool", "a", "b", "c", "d", "preload"};
+    expect_option_words(6, preload_word, false, true);
+}
+
+/* The two words turn on both options, in either order. */
+static void test_both_option_words_turn_on_both_options_in_either_order(void)
+{
+    char *both_words[] = {"tool", "a", "b", "c", "d", "preload", "retry"};
+    char *reversed_words[] = {"tool", "a", "b", "c", "d", "retry", "preload"};
+    expect_option_words(7, both_words, true, true);
+    expect_option_words(7, reversed_words, true, true);
+}
+
+/* A repeated word, a word in another case and an empty word are refused, and the outputs keep the
+ * values they had before the call. */
+static void test_repeated_or_unknown_option_words_are_refused_and_leave_outputs(void)
+{
+    char *repeated_word[] = {"tool", "a", "b", "c", "d", "retry", "retry"};
+    char *other_case[] = {"tool", "a", "b", "c", "d", "Retry"};
+    char *empty_word[] = {"tool", "a", "b", "c", "d", ""};
+    bool retry = true;
+    bool preload = true;
+
+    TEST_ASSERT_FALSE(scan_cli_parse_options(5, 7, repeated_word, &retry, &preload));
+    TEST_ASSERT_FALSE(scan_cli_parse_options(5, 6, other_case, &retry, &preload));
+    TEST_ASSERT_FALSE(scan_cli_parse_options(5, 6, empty_word, &retry, &preload));
+    TEST_ASSERT_TRUE(retry);
+    TEST_ASSERT_TRUE(preload);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_absent_option_words_leave_both_options_off);
+    RUN_TEST(test_retry_option_word_turns_on_the_retry_alone);
+    RUN_TEST(test_preload_option_word_turns_on_the_preload_alone);
+    RUN_TEST(test_both_option_words_turn_on_both_options_in_either_order);
+    RUN_TEST(test_repeated_or_unknown_option_words_are_refused_and_leave_outputs);
     RUN_TEST(test_parse_uint64_reads_decimal_octal_and_hexadecimal);
     RUN_TEST(test_parse_uint64_refuses_a_sign_and_leading_white_space);
     RUN_TEST(test_parse_uint64_refuses_empty_trailing_and_overflowing_text);
@@ -230,5 +559,15 @@ int main(void)
     RUN_TEST(test_choice_argument_refuses_malformed_sequences);
     RUN_TEST(test_choice_argument_reads_a_file_named_after_the_at_sign);
     RUN_TEST(test_choice_argument_refuses_a_missing_file);
+    RUN_TEST(test_parse_uint64_reads_zero_and_the_largest_hexadecimal_value);
+    RUN_TEST(test_parse_uint64_refuses_a_digit_outside_the_octal_base);
+    RUN_TEST(test_parse_uint32_accepts_zero);
+    RUN_TEST(test_choice_argument_reads_one_value_and_the_largest_value);
+    RUN_TEST(test_choice_argument_refuses_a_sign_and_leading_white_space);
+    RUN_TEST(test_choice_argument_refuses_an_at_sign_without_a_path);
+    RUN_TEST(test_choice_argument_reads_an_empty_file_as_the_empty_sequence);
+    RUN_TEST(test_choice_argument_refuses_a_file_with_malformed_content);
+    RUN_TEST(test_parsers_read_generated_values_in_each_base);
+    RUN_TEST(test_choice_argument_reads_generated_sequences);
     return UNITY_END();
 }
