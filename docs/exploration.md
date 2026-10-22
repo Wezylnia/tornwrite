@@ -15,7 +15,8 @@ build/gcc/tools/run_exploration flashdb 16x4096-prog1 explore.jsonl 0x20261018 2
 ```
 
 The arguments are the library, the geometry, the output file, the workload seed, the largest number
-of value changes that one unstable byte may show over a run, the number of runs that one case may
+of value changes that the device may make over a run, counted over all its unstable bytes together,
+the number of runs that one case may
 make, and `on` or `off` for state pruning. The tool prints one summary line:
 
 ```text

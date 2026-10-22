@@ -17,7 +17,8 @@
 
 /* The bounds of one exploration. */
 struct explore_limits {
-    /* The number of value changes that one unstable byte may show over a run. */
+    /* The number of value changes that the device may make over a run, counted over all its
+     * unstable bytes together. */
     uint32_t max_value_changes;
     /* The number of runs that one case may make before it stops. Must be at least one. */
     uint64_t max_runs_per_case;

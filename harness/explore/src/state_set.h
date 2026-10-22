@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <explore/explore.h>
 #include <scan/scan.h>
 
 /* A set of checkpoint states, each identified by a 64-bit key. */
@@ -12,15 +13,16 @@ struct explore_state_set;
 
 /* Creates an empty set. Clears `set_out` on failure. Returns INVALID_ARGUMENT for a NULL output and
  * NO_MEMORY on allocation failure. */
-enum scan_status explore_state_set_create(struct explore_state_set **set_out);
+EXPLORE_WARN_UNUSED_RESULT enum scan_status
+explore_state_set_create(struct explore_state_set **set_out);
 
 /* Releases a set. Accepts NULL. */
 void explore_state_set_destroy(struct explore_state_set *set);
 
 /* Adds `key` and sets `*inserted_out` to true when the key was not in the set. Returns
  * INVALID_ARGUMENT for a NULL set or output, and NO_MEMORY when the set cannot grow. */
-enum scan_status explore_state_set_insert(struct explore_state_set *set, uint64_t key,
-                                          bool *inserted_out);
+EXPLORE_WARN_UNUSED_RESULT enum scan_status
+explore_state_set_insert(struct explore_state_set *set, uint64_t key, bool *inserted_out);
 
 /* Returns the number of keys in the set. */
 size_t explore_state_set_count(const struct explore_state_set *set);

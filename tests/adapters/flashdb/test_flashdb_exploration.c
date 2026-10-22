@@ -15,7 +15,7 @@
  * 16x4096-prog1, so each interrupted unit is one byte. With no value changes, the exploration finds
  * no cut_partial_value violation. With two value changes, the first violating run of each case
  * reports the rule below, and its choices replay to the same rule. The first violating run at cut
- * 163 is mount_divergence: the unpruned walk gives it at run 32, and a pruned walk must give the
+ * 163 is mount_divergence: the unpruned walk gives it at run 32, and a pruned walk gives the
  * same first violation. */
 
 static const struct scan_config seed_0x20261018_config = {

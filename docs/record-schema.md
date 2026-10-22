@@ -49,7 +49,7 @@ A campaign writes its records in this order: the clean-cut, torn-program and tor
 | `library` | string | Adapter identifier, such as `littlefs`. |
 | `workload_seed` | unsigned 64-bit integer | Seed used to generate the workload. |
 | `cut_operation_index` | unsigned 64-bit integer | One-based flash operation where the torn program is cut. |
-| `max_value_changes` | unsigned 32-bit integer | Value changes that one unstable byte may show over a run. |
+| `max_value_changes` | unsigned 32-bit integer | Value changes that the device may make over a run, counted over all its unstable bytes together. |
 | `max_runs_per_case` | unsigned 64-bit integer | Runs that the case may make before it stops. |
 | `state_pruning` | boolean | Whether a run that reaches a checkpoint state an earlier run reached, with other choices before the checkpoint, stops there. |
 | `run_count` | unsigned 64-bit integer | Runs made for the case. |
