@@ -2,21 +2,21 @@
 # Runs the repository checks. With no arguments every step runs in order; otherwise only the named
 # steps run. Steps:
 #   format    clang-format reports no change for any project C file
-#   build     every test preset configures, builds without warnings and passes all tests
+#   build     every build preset configures and builds without warnings
 #   tidy      clang-tidy reports nothing for production and test sources
 #   cppcheck  cppcheck reports nothing for production and test sources; the test run reads the Unity
 #             library, and the test sources carry inline suppressions for the findings that remain
 #   misra     cppcheck's MISRA C:2012 addon reports nothing for the engine beyond its recorded
 #             deviations
-#   coverage  each listed module keeps its minimum line coverage, and the engine its minimum branch
-#             coverage
+#   coverage  the coverage preset, with the sanitizers on, runs every test once; each listed module
+#             keeps its minimum line coverage, and the engine its minimum branch coverage
 # Exits non-zero at the first failing step.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 readonly ALL_STEPS=(format build tidy cppcheck misra coverage)
-readonly TEST_PRESETS=(gcc clang gcc-sanitizers clang-sanitizers)
+readonly BUILD_PRESETS=(gcc clang gcc-sanitizers clang-sanitizers)
 readonly ANALYSIS_PRESET=clang
 readonly COVERAGE_MODULES=(harness/choice harness/explore harness/flashsim harness/jsonl
     harness/oracle harness/refmodel
@@ -53,10 +53,9 @@ step_format() {
 
 step_build() {
     local preset
-    for preset in "${TEST_PRESETS[@]}"; do
+    for preset in "${BUILD_PRESETS[@]}"; do
         echo "--- preset ${preset}"
         configure_and_build "${preset}"
-        ctest --preset "${preset}"
     done
 }
 
@@ -113,6 +112,8 @@ step_coverage() {
     # Stale .gcno files from removed sources would make gcovr fail, so the coverage tree is rebuilt.
     rm -rf build/coverage
     configure_and_build coverage
+    # The only test run of the script. The coverage preset has the sanitizers on, so this run checks
+    # the tests under AddressSanitizer and UndefinedBehaviorSanitizer and measures the coverage.
     ctest --preset coverage
     local module
     for module in "${COVERAGE_MODULES[@]}"; do

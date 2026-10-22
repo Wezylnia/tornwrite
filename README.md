@@ -29,7 +29,7 @@ tools/              command-line programs built on the harness: scan and explora
 tests/              Unity tests; the tree mirrors the source tree
 docs/               specifications of the interfaces, formats and rules
 cmake/              build options and helper functions
-scripts/check.sh    the complete check: formatting, build and test matrix, analysis, MISRA, coverage
+scripts/check.sh    the complete check: formatting, builds, analysis, MISRA, coverage and the test run
 third_party/        pinned Git submodules, never modified
 ```
 
@@ -47,7 +47,8 @@ ctest --preset gcc
 ```
 
 Presets: `gcc`, `clang`, `gcc-sanitizers`, `clang-sanitizers` (AddressSanitizer and
-UndefinedBehaviorSanitizer) and `coverage`. Each builds into `build/<preset>/`.
+UndefinedBehaviorSanitizer) and `coverage` (gcov coverage, with the sanitizers on). Each builds into
+`build/<preset>/`.
 
 ## Checks
 
@@ -59,11 +60,11 @@ scripts/check.sh format build    # selected steps
 | Step | Passes when |
 |---|---|
 | `format` | `clang-format` reports no change in any project C file |
-| `build` | all four test presets build without warnings and pass every test |
+| `build` | all four build presets build without warnings |
 | `tidy` | `clang-tidy` reports nothing for production sources |
 | `cppcheck` | `cppcheck` reports nothing for production sources |
 | `misra` | the MISRA C:2012 addon of `cppcheck` reports nothing for the engine beyond the deviations in [misra-deviations.md](docs/misra-deviations.md) |
-| `coverage` | `choice`, `flashsim`, `jsonl`, `oracle`, `refmodel` and `engine` each keep at least 90% line coverage; `engine` keeps at least 80% branch coverage |
+| `coverage` | every test passes in one run with the sanitizers on; `choice`, `flashsim`, `jsonl`, `oracle`, `refmodel` and `engine` each keep at least 90% line coverage; `engine` keeps at least 80% branch coverage |
 
 Additional tools: clang-format, clang-tidy, cppcheck and gcovr.
 

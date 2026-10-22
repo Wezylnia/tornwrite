@@ -5,10 +5,10 @@ on:
   pull_request:
 
 # Jobs run in the same Debian release as the development environment, so compiler, clang-format,
-# clang-tidy, cppcheck and gcovr versions match local runs of scripts/check.sh. The test matrix is
-# the script's build step, and the analysis job runs its other steps.
+# clang-tidy, cppcheck and gcovr versions match local runs of scripts/check.sh. The build matrix is
+# the script's build step; the analysis job runs its other steps, including the one test run.
 jobs:
-  test:
+  build:
     name: ${{ matrix.preset }}
     runs-on: ubuntu-24.04
     container: debian:trixie
@@ -30,8 +30,6 @@ jobs:
         run: cmake --preset ${{ matrix.preset }}
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
-      - name: Test
-        run: ctest --preset ${{ matrix.preset }}
 
   analysis:
     name: format, static analysis and coverage

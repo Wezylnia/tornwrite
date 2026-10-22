@@ -27,7 +27,10 @@
     {
       "name": "coverage",
       "inherits": "gcc",
-      "cacheVariables": { "FLASH_DURABILITY_ENABLE_COVERAGE": "ON" }
+      "cacheVariables": {
+        "FLASH_DURABILITY_ENABLE_COVERAGE": "ON",
+        "FLASH_DURABILITY_ENABLE_SANITIZERS": "ON"
+      }
     }
   ],
   "buildPresets": [
