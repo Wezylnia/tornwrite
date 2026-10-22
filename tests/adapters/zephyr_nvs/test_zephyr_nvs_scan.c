@@ -26,7 +26,9 @@ static size_t count_occurrences(FILE *stream, const char *needle)
     TEST_ASSERT_EQUAL_INT(0, fflush(stream));
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_END));
     const long size = ftell(stream);
-    TEST_ASSERT_TRUE(size >= 0L && (size_t)size < sizeof(buffer));
+    if (size < 0L || (size_t)size >= sizeof(buffer)) {
+        TEST_FAIL_MESSAGE("the stream does not fit the buffer");
+    }
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
     const size_t length = fread(buffer, 1U, (size_t)size, stream);
     TEST_ASSERT_EQUAL_UINT(length, (size_t)size);
@@ -210,7 +212,9 @@ static void test_preload_plan_of_zephyr_nvs_is_the_smallest_count_that_erases(vo
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_plan_preload(zephyr_nvs_scan_target(), &preload_config, &plan));
     TEST_ASSERT_TRUE(plan.reached);
-    TEST_ASSERT_TRUE(plan.filler_put_count > 0U);
+    /* The update of this layout erases a sector after 168 filler puts, and the update after 167
+     * does not, as the assertions below show. */
+    TEST_ASSERT_EQUAL_UINT32(168U, plan.filler_put_count);
     struct scan_update_trace before = measure_update_after(plan.filler_put_count - 1U);
     struct scan_update_trace planned = measure_update_after(plan.filler_put_count);
     const size_t erases_before = count_trace_operations(&before, FSIM_TRACE_OPERATION_ERASE, 4096U);
@@ -219,7 +223,8 @@ static void test_preload_plan_of_zephyr_nvs_is_the_smallest_count_that_erases(vo
     free(before.operations);
     free(planned.operations);
     TEST_ASSERT_EQUAL_UINT(0U, erases_before);
-    TEST_ASSERT_TRUE(erases_planned > 0U);
+    /* The update after 168 filler puts erases one sector. */
+    TEST_ASSERT_EQUAL_UINT(1U, erases_planned);
 }
 
 /* The preloaded update closes a sector: NVS writes the close ATE, 8 bytes, into the last 8 bytes of
