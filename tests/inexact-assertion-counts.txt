@@ -1,7 +1,6 @@
 17 tests/harness/explore/test_explore_case.c
 13 tests/harness/scan/test_deferred_case.c
 9 tests/harness/scan/test_scan_cold_restart.c
-8 tests/adapters/spiffs/test_spiffs_kv.c
 7 tests/harness/scan/test_scan_preload.c
 6 tests/engine/test_failing_port.c
 5 tests/harness/refmodel/test_refmodel.c

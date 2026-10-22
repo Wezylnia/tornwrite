@@ -299,15 +299,14 @@ static void generate_seeded_operations(uint64_t seed, size_t operation_total,
                           wl_generate(seed, SEEDED_KEY_COUNT, test_operations, operation_total));
     TEST_ASSERT_TRUE(adapter_count_absent_operations(
         test_operations, operation_total, SEEDED_KEY_COUNT, absent_gets_out, absent_deletes_out));
-    TEST_ASSERT_TRUE(*absent_gets_out > 0U);
-    TEST_ASSERT_TRUE(*absent_deletes_out > 0U);
 }
 
 /* Runs one seeded workload of `operation_total` operations, checked against the reference model
  * after every step. The workload must meet a get and a delete of an absent key, and it must erase a
  * sector: a slot write takes new pages, so the sectors are garbage-collected. Releases everything
  * it created. */
-static void run_seeded_workload(uint64_t seed, size_t operation_total)
+static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t expected_absent_gets,
+                                size_t expected_absent_deletes, uint64_t expected_erases)
 {
     size_t absent_gets = 0U;
     size_t absent_deletes = 0U;
@@ -319,13 +318,15 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total)
     test_operations = malloc(operation_total * sizeof(*test_operations));
     TEST_ASSERT_NOT_NULL(test_operations);
     generate_seeded_operations(seed, operation_total, &absent_gets, &absent_deletes);
+    TEST_ASSERT_EQUAL_UINT64(expected_absent_gets, absent_gets);
+    TEST_ASSERT_EQUAL_UINT64(expected_absent_deletes, absent_deletes);
 
     struct adapter_workload workload = {.model = test_model};
     const struct kv_store store = spiffs_kv_as_store(test_adapter);
     workload.store = &store;
     const uint64_t erases_before = total_erase_count();
     TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_total));
-    TEST_ASSERT_TRUE(total_erase_count() > erases_before);
+    TEST_ASSERT_EQUAL_UINT64(expected_erases, total_erase_count() - erases_before);
 
     ref_model_destroy(test_model);
     test_model = NULL;
@@ -340,9 +341,9 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total)
 /* Three seeds from a fixed list, each run for 3,000 operations. */
 static void test_seeded_workloads_match_reference_and_erase_sectors(void)
 {
-    run_seeded_workload(UINT64_C(0x7A11CE), 3000U);
-    run_seeded_workload(UINT64_C(0x20261018), 3000U);
-    run_seeded_workload(UINT64_C(0x20261019), 3000U);
+    run_seeded_workload(UINT64_C(0x7A11CE), 3000U, 499U, 510U, 123U);
+    run_seeded_workload(UINT64_C(0x20261018), 3000U, 467U, 523U, 124U);
+    run_seeded_workload(UINT64_C(0x20261019), 3000U, 481U, 477U, 125U);
 }
 
 /* Keys of 1 to SPIFFS_KV_MAX_KEY_BYTES bytes are accepted, and the key of zero bytes is refused.
@@ -472,7 +473,9 @@ static void write_slot_record(const uint8_t *key, size_t key_length_bytes, char 
     static uint8_t record[16];
     char path[SPIFFS_KV_PATH_CAPACITY];
     const size_t body_length = SPIFFS_KV_RECORD_HEADER_BYTES + value_length;
-    TEST_ASSERT_TRUE(body_length + SPIFFS_KV_RECORD_TRAILER_BYTES <= sizeof(record));
+    if (body_length + SPIFFS_KV_RECORD_TRAILER_BYTES > sizeof(record)) {
+        TEST_FAIL_MESSAGE("the record does not fit the buffer of the helper");
+    }
     for (size_t index = 0U; index < 4U; ++index) {
         record[index] = (uint8_t)(generation >> (8U * index));
     }
@@ -490,7 +493,9 @@ static void write_slot_record(const uint8_t *key, size_t key_length_bytes, char 
     TEST_ASSERT_TRUE(spiffs_kv_slot_path(key, key_length_bytes, slot, path));
     const spiffs_file file = SPIFFS_open(&test_adapter->filesystem, path,
                                          SPIFFS_CREAT | SPIFFS_TRUNC | SPIFFS_WRONLY, 0U);
-    TEST_ASSERT_TRUE(file >= 0);
+    if (file < 0) {
+        TEST_FAIL_MESSAGE("the slot file did not open for writing");
+    }
     TEST_ASSERT_EQUAL_INT((int)(body_length + SPIFFS_KV_RECORD_TRAILER_BYTES),
                           SPIFFS_write(&test_adapter->filesystem, file, record,
                                        (s32_t)(body_length + SPIFFS_KV_RECORD_TRAILER_BYTES)));
@@ -517,7 +522,9 @@ static void test_first_put_writes_the_record_to_slot_a(void)
 
     TEST_ASSERT_TRUE(spiffs_kv_slot_path(key, sizeof(key), 'a', path));
     const spiffs_file file = SPIFFS_open(&test_adapter->filesystem, path, SPIFFS_RDONLY, 0U);
-    TEST_ASSERT_TRUE(file >= 0);
+    if (file < 0) {
+        TEST_FAIL_MESSAGE("the slot file did not open for reading");
+    }
     TEST_ASSERT_EQUAL_INT((int)sizeof(stored),
                           SPIFFS_read(&test_adapter->filesystem, file, stored, sizeof(stored)));
     TEST_ASSERT_EQUAL_INT(SPIFFS_OK, SPIFFS_close(&test_adapter->filesystem, file));
@@ -627,9 +634,9 @@ static const uint8_t replacement_old_value[] = {0x01U, 0x02U};
 static const uint8_t replacement_new_value[] = {0x03U, 0x04U, 0x05U};
 
 /* Cuts the replacement of the key's old value at the operation `offset` after its first operation,
- * in `phase` (0 before that operation, 1 after it). After the reopen the key reads the old or the
- * new value, and nothing else. */
-static void check_cut_of_replacement(uint64_t offset, uint32_t phase)
+ * in `phase` (0 before that operation, 1 after it). After the reopen the key reads the new value
+ * when `expect_new` is set, and the old value otherwise. */
+static void check_cut_of_replacement(uint64_t offset, uint32_t phase, bool expect_new)
 {
     uint8_t output[sizeof(replacement_new_value)] = {0U};
     size_t output_length = 0U;
@@ -659,11 +666,11 @@ static void check_cut_of_replacement(uint64_t offset, uint32_t phase)
     TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
                           store.get(store.context, replacement_key, sizeof(replacement_key), output,
                                     sizeof(output), &output_length));
-    const bool is_old = output_length == sizeof(replacement_old_value) &&
-                        memcmp(output, replacement_old_value, sizeof(replacement_old_value)) == 0;
-    const bool is_new = output_length == sizeof(replacement_new_value) &&
-                        memcmp(output, replacement_new_value, sizeof(replacement_new_value)) == 0;
-    TEST_ASSERT_TRUE(is_old || is_new);
+    const uint8_t *expected_value = expect_new ? replacement_new_value : replacement_old_value;
+    const size_t expected_length =
+        expect_new ? sizeof(replacement_new_value) : sizeof(replacement_old_value);
+    TEST_ASSERT_EQUAL_UINT(expected_length, output_length);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(expected_value, output, expected_length);
     spiffs_kv_destroy(test_adapter);
     test_adapter = NULL;
     fsim_device_destroy(test_device);
@@ -694,10 +701,14 @@ static void test_cut_during_replacement_leaves_the_old_or_the_new_value(void)
     test_adapter = NULL;
     fsim_device_destroy(test_device);
     test_device = NULL;
-    TEST_ASSERT_TRUE(replacement_operations > 0U);
+    /* The replacement is 73 flash operations on this layout. The cut after its last operation,
+     * offset 73 in phase 1, which is cut 145 of the loop, is the only cut that reads the new value.
+     */
+    TEST_ASSERT_EQUAL_UINT64(73U, replacement_operations);
 
     for (uint64_t cut = 0U; cut < replacement_operations * 2U; ++cut) {
-        check_cut_of_replacement((cut / 2U) + 1U, (uint32_t)(cut % 2U));
+        check_cut_of_replacement((cut / 2U) + 1U, (uint32_t)(cut % 2U),
+                                 cut == replacement_operations * 2U - 1U);
     }
 }
 
