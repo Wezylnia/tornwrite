@@ -31,12 +31,13 @@ static const struct scan_config littlefs_config = {
 /* The first program operation of the LittleFS update is at cut 33. Its torn-program offset is 4:
  * the cut index minus the operation count before the update, which the update trace of this seed
  * gives. */
-#define LITTLEFS_FIRST_PROGRAM_CUT 33U
+#define LITTLEFS_FIRST_PROGRAM_CUT    33U
 #define LITTLEFS_FIRST_PROGRAM_OFFSET 4U
 
-/* The details of a case that no oracle rule violated, as the sampler and the eager case state them. */
+/* The details of a case that no oracle rule violated, as the sampler and the eager case state them.
+ */
 #define NO_SAMPLE_VIOLATION_DETAILS "no sample violated an oracle rule"
-#define RECOVERED_STATE_DETAILS "recovered state matches a complete update state"
+#define RECOVERED_STATE_DETAILS     "recovered state matches a complete update state"
 
 void setUp(void)
 {
@@ -226,10 +227,9 @@ static void test_first_per_bit_sample_has_the_eager_outcome(void)
     TEST_ASSERT_EQUAL_STRING(RECOVERED_STATE_DETAILS, replay.details);
 
     struct scan_sample_result sample = {0};
-    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
-                          scan_sample_cut(littlefs_scan_target(), &littlefs_config,
-                                          LITTLEFS_FIRST_PROGRAM_CUT, SCAN_SAMPLE_PER_BIT, 2U, 1U,
-                                          &sample));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_sample_cut(littlefs_scan_target(), &littlefs_config,
+                                                          LITTLEFS_FIRST_PROGRAM_CUT,
+                                                          SCAN_SAMPLE_PER_BIT, 2U, 1U, &sample));
     TEST_ASSERT_EQUAL_UINT64(0U, sample.violating_sample_count);
     TEST_ASSERT_NULL(sample.violation_rule);
     scan_sample_result_destroy(&sample);
