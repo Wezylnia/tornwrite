@@ -129,6 +129,9 @@ target_include_directories(test_transactions PRIVATE ${PROJECT_SOURCE_DIR}/engin
 flash_durability_add_test(engine.full_store
     SOURCE engine/test_full_store.c LIBRARIES flashkv_kv flashsim)
 target_include_directories(test_full_store PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+flash_durability_add_test(engine.compaction
+    SOURCE engine/test_compaction.c LIBRARIES flashkv_kv flashsim choice)
+target_include_directories(test_compaction PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 flash_durability_add_test(engine.recovery
     SOURCE engine/test_recovery.c LIBRARIES flashkv_kv flashsim)
 target_include_directories(test_recovery PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
@@ -149,7 +152,8 @@ flash_durability_add_test(flashkv.port
 flash_durability_add_test(flashkv.kv
     SOURCE adapters/flashkv/test_flashkv_kv.c
     LIBRARIES flashkv_kv workload refmodel oracle flashsim choice)
-target_include_directories(test_flashkv_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters)
+target_include_directories(test_flashkv_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters
+    ${PROJECT_SOURCE_DIR}/tests/engine ${PROJECT_SOURCE_DIR}/engine/src)
 flash_durability_add_test(flashkv.scan
     SOURCE adapters/flashkv/test_flashkv_scan.c
     LIBRARIES flashkv_scan_target)

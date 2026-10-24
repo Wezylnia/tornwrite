@@ -1,0 +1,73 @@
+#include "sector_allocation.h"
+
+#include "format.h"
+
+static size_t unit_bytes(const struct fkv_flash_port *port, size_t length_bytes)
+{
+    return fkv_round_up(length_bytes, port->program_unit_bytes);
+}
+
+/* The records of a full snapshot: FKV_MAX_KEYS puts of the longest key and value, and a commit. */
+static size_t full_snapshot_record_bytes(const struct fkv_flash_port *port)
+{
+    return (FKV_MAX_KEYS *
+            unit_bytes(port, fkv_record_size_bytes(FKV_MAX_KEY_BYTES, FKV_MAX_VALUE_BYTES))) +
+           unit_bytes(port, fkv_record_size_bytes(0U, FKV_COMMIT_VALUE_BYTES));
+}
+
+/* The records of the largest transaction: FKV_MAX_TRANSACTION_OPERATIONS puts of the longest key
+ * and value, and a commit. */
+static size_t largest_transaction_record_bytes(const struct fkv_flash_port *port)
+{
+    return (FKV_MAX_TRANSACTION_OPERATIONS *
+            unit_bytes(port, fkv_record_size_bytes(FKV_MAX_KEY_BYTES, FKV_MAX_VALUE_BYTES))) +
+           unit_bytes(port, fkv_record_size_bytes(0U, FKV_COMMIT_VALUE_BYTES));
+}
+
+bool sector_allocation_holds_the_largest_writes(const struct fkv_flash_port *port)
+{
+    size_t header = unit_bytes(port, FKV_SECTOR_HEADER_BYTES);
+
+    return header + full_snapshot_record_bytes(port) <= port->sector_size_bytes &&
+           header + largest_transaction_record_bytes(port) <= port->sector_size_bytes;
+}
+
+size_t sector_allocation_reserve(const struct fkv_flash_port *port)
+{
+    size_t together = unit_bytes(port, FKV_SECTOR_HEADER_BYTES) + full_snapshot_record_bytes(port) +
+                      largest_transaction_record_bytes(port);
+
+    return together <= port->sector_size_bytes ? 1U : 2U;
+}
+
+size_t sector_allocation_chain_limit(const struct fkv_flash_port *port)
+{
+    size_t reserve = sector_allocation_reserve(port);
+    size_t room = port->sector_count > reserve ? port->sector_count - 1U - reserve : 0U;
+
+    return room < FKV_MAX_CHAIN_SECTORS ? room : FKV_MAX_CHAIN_SECTORS;
+}
+
+size_t sector_allocation_chain_length(const struct fkv_store *store)
+{
+    size_t length = 0U;
+
+    for (size_t sector = 0U; sector < store->port.sector_count; ++sector) {
+        length += store->sector_in_chain[sector] ? 1U : 0U;
+    }
+    return length;
+}
+
+size_t sector_allocation_next_free(const struct fkv_store *store)
+{
+    size_t count = store->port.sector_count;
+
+    for (size_t step = 1U; step <= count; ++step) {
+        size_t sector = (store->last_allocated_sector + step) % count;
+
+        if (!store->sector_in_chain[sector] && !store->sector_protected[sector]) {
+            return sector;
+        }
+    }
+    return count;
+}

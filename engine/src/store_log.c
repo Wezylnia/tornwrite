@@ -4,6 +4,7 @@
 
 #include "codec.h"
 #include "format.h"
+#include "sector_allocation.h"
 
 /* Program units are at most this long, so every slot buffer has a fixed size. */
 #define FKV_MAX_PROGRAM_UNIT_BYTES 32U
@@ -60,24 +61,11 @@ void store_log_clear_sector_marks(struct fkv_store *store)
     }
 }
 
-/* Returns the lowest-indexed sector that is neither in the live chain nor protected, or the sector
- * count when every sector is in use. */
-static size_t first_free_sector(const struct fkv_store *store)
-{
-    size_t sector = 0U;
-
-    while (sector < store->port.sector_count &&
-           (store->sector_in_chain[sector] || store->sector_protected[sector])) {
-        ++sector;
-    }
-    return sector;
-}
-
-/* Erases the first free sector and writes its header. The chain is not changed; the caller marks
+/* Erases the next free sector and writes its header. The chain is not changed; the caller marks
  * the sector once the write that needs it has begun. */
 static enum fkv_status allocate_sector(struct fkv_store *store, bool snapshot)
 {
-    size_t sector = first_free_sector(store);
+    size_t sector = sector_allocation_next_free(store);
     uint8_t slot[FKV_SLOT_BUFFER_BYTES];
     struct fkv_sector_header header = {store->next_sequence, snapshot};
     enum fkv_status status;
@@ -85,6 +73,7 @@ static enum fkv_status allocate_sector(struct fkv_store *store, bool snapshot)
     if (sector == store->port.sector_count || store->next_sequence == FKV_NUMBER_EXHAUSTED) {
         return FKV_NO_SPACE;
     }
+    store->last_allocated_sector = sector;
     status = store_log_erase_sector(store, sector);
     if (status != FKV_OK) {
         return status;
@@ -142,9 +131,9 @@ static enum fkv_status append_commit(struct fkv_store *store, uint32_t transacti
     return append_record(store, &commit);
 }
 
-/* Writes the snapshot sector that starts a session: every live key as a put, then a commit. The
- * snapshot is a transaction of its own; the old chain and the protected sectors stay in use until
- * its commit is written. */
+/* Writes a snapshot sector, which starts a session or compacts the chain: every live key as a put,
+ * then a commit. The snapshot is a transaction of its own; the old chain and the protected sectors
+ * stay in use until its commit is written, and then the snapshot's sector is the whole chain. */
 static enum fkv_status write_snapshot(struct fkv_store *store)
 {
     uint32_t transaction = store->next_transaction;
@@ -173,10 +162,10 @@ static enum fkv_status write_snapshot(struct fkv_store *store)
     return status;
 }
 
-/* A transaction takes one transaction number. The first write of a session also numbers the
- * snapshot that starts it. */
-#define FKV_TRANSACTION_NUMBERS 1U
-#define FKV_FIRST_WRITE_NUMBERS 2U
+/* A transaction takes one transaction number. A write that starts with a snapshot, the first of a
+ * session or a compaction, also numbers the snapshot. */
+#define FKV_TRANSACTION_NUMBERS    1U
+#define FKV_SNAPSHOT_WRITE_NUMBERS 2U
 
 /* Returns true when the transaction counter still holds count numbers. */
 static bool transaction_numbers_remain(const struct fkv_store *store, uint32_t count)
@@ -204,26 +193,48 @@ static size_t transaction_bytes(const struct fkv_store *store, const struct fkv_
     return total;
 }
 
+static bool fits_in_active_sector(const struct fkv_store *store, size_t length_bytes)
+{
+    return length_bytes <= store->port.sector_size_bytes - store->active_offset_bytes;
+}
+
+/* Reports whether records of length_bytes compact the chain before they are written: the session
+ * has started, they need a sector, and the chain already has as many sectors as its limit. */
+static bool compacts_before(const struct fkv_store *store, size_t length_bytes)
+{
+    return store->session_started && !fits_in_active_sector(store, length_bytes) &&
+           sector_allocation_chain_length(store) >= sector_allocation_chain_limit(&store->port);
+}
+
+/* Allocates the next free sector and adds it to the chain. */
+static enum fkv_status allocate_chain_sector(struct fkv_store *store)
+{
+    enum fkv_status status = allocate_sector(store, false);
+
+    if (status == FKV_OK) {
+        store->sector_in_chain[store->active_sector] = true;
+    }
+    return status;
+}
+
 enum fkv_status store_log_write_transaction(struct fkv_store *store,
                                             const struct fkv_record *operations,
                                             size_t operation_count)
 {
+    size_t length_bytes = transaction_bytes(store, operations, operation_count);
+    bool snapshot_first = !store->session_started || compacts_before(store, length_bytes);
     uint32_t transaction;
     enum fkv_status status = FKV_OK;
 
-    if (!transaction_numbers_remain(store, store->session_started ? FKV_TRANSACTION_NUMBERS
-                                                                  : FKV_FIRST_WRITE_NUMBERS)) {
+    if (!transaction_numbers_remain(store, snapshot_first ? FKV_SNAPSHOT_WRITE_NUMBERS
+                                                          : FKV_TRANSACTION_NUMBERS)) {
         return FKV_NO_SPACE;
     }
-    if (!store->session_started) {
+    if (snapshot_first) {
         status = write_snapshot(store);
     }
-    if (status == FKV_OK && transaction_bytes(store, operations, operation_count) >
-                                store->port.sector_size_bytes - store->active_offset_bytes) {
-        status = allocate_sector(store, false);
-        if (status == FKV_OK) {
-            store->sector_in_chain[store->active_sector] = true;
-        }
+    if (status == FKV_OK && !fits_in_active_sector(store, length_bytes)) {
+        status = allocate_chain_sector(store);
     }
     transaction = store->next_transaction;
     for (size_t index = 0U; status == FKV_OK && index < operation_count; ++index) {
@@ -251,17 +262,22 @@ static uint32_t last_transaction(const struct fkv_store *store)
 
 enum fkv_status store_log_write_seal(struct fkv_store *store)
 {
-    struct fkv_record seal = {.type = FKV_RECORD_SEAL, .transaction = last_transaction(store)};
+    struct fkv_record seal = {.type = FKV_RECORD_SEAL};
+    size_t length_bytes = record_slot_bytes(store, &seal);
+    bool compacts = compacts_before(store, length_bytes);
     enum fkv_status status = FKV_OK;
 
-    if (record_slot_bytes(store, &seal) >
-        store->port.sector_size_bytes - store->active_offset_bytes) {
-        status = allocate_sector(store, false);
-        if (status == FKV_OK) {
-            store->sector_in_chain[store->active_sector] = true;
-        }
+    if (compacts && !transaction_numbers_remain(store, FKV_TRANSACTION_NUMBERS)) {
+        return FKV_NO_SPACE;
+    }
+    if (compacts) {
+        status = write_snapshot(store);
+    }
+    if (status == FKV_OK && !fits_in_active_sector(store, length_bytes)) {
+        status = allocate_chain_sector(store);
     }
     if (status == FKV_OK) {
+        seal.transaction = last_transaction(store);
         status = append_record(store, &seal);
     }
     return status;

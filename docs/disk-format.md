@@ -79,7 +79,8 @@ records.
 ## Write protocol
 
 1. A transaction fits in one sector. Its PUT and DELETE records are written in order, then its COMMIT.
-   If the active sector has no room, a new sector is allocated first.
+   If the active sector has no room, a new sector is allocated first; when the live chain already has
+   as many sectors as the chain limit, the write compacts the chain first (point 8).
 2. The call that writes the COMMIT returns success only after the COMMIT program call succeeds. That is
    the durability point.
 3. The first write of a session starts with a snapshot. A session starts at open or format. Before any
@@ -88,19 +89,37 @@ records.
    started the session wrote a snapshot (see "Durable decision on open"), that snapshot is the
    session's first write, and later writes append to its sector. No program call ever targets a
    sector that a previous session wrote.
-4. Sector allocation picks the lowest-indexed sector that is outside the live chain and not
-   protected (point 6 of "Durable decision on open"). The sector is erased completely, then its
-   header is written. Its sequence number is one more than the largest sequence
+4. Sector allocation picks the first sector after the most recently allocated one, in cyclic order
+   of sector index, that is outside the live chain and not protected (point 6 of "Durable decision on
+   open"). After `format` the first allocation takes sector 0; after `open` the order continues after
+   the last sector of the live chain. The sector is erased completely, then its header is written. Its sequence number is one more than the largest sequence
    number of any valid header read. If no sector is free, or the sequence number would pass
    `0xFFFFFFFF`, the result is `NO_SPACE`.
 5. A transaction number is one more than the largest transaction number read. The snapshot is a
-   transaction too, so the first write of a session needs two numbers. When the numbers a write needs
+   transaction too, so the first write of a session and a write that compacts need two numbers, and a
+   seal that compacts needs one. When the numbers a write needs
    would pass `0xFFFFFFFF`, the write returns `NO_SPACE` before any program or erase call, and the
    store stays open. Numbers never wrap.
 6. `close` writes a SEAL record when the session has written to a sector and the last record there is
-   not a SEAL. When the active sector has no room for the seal, a new sector is allocated first, as for a
-   transaction. The seal carries the number of the last committed transaction.
+   not a SEAL. When the active sector has no room for the seal, a new sector is allocated first, and
+   compacted first, as for a transaction. The seal carries the number of the last committed
+   transaction.
 7. A `program` or `erase` error closes the store.
+8. **Compaction.**
+   - The reserve is 1 when a full snapshot and the largest transaction fit together in one sector with
+     its header, and 2 otherwise.
+   - The chain limit is the smaller of `FKV_MAX_CHAIN_SECTORS` (`flashkv/config.h`) and the sector
+     count minus 1 minus the reserve.
+   - When a transaction or a seal needs a sector and the live chain already has as many sectors as the
+     chain limit, the engine first writes a snapshot of the live entries into a newly allocated sector,
+     as the first write of a session does. Once its COMMIT is written, that sector is the whole live
+     chain and the sectors of the old chain are free. The transaction or the seal then goes into the
+     snapshot's sector, or into one more allocated sector when it does not fit there.
+   - The first write of a session never compacts: its snapshot already starts a chain of one sector.
+   - A write therefore writes at most one snapshot, erases at most two sectors and writes at most two
+     sector headers.
+   - Allocation in cyclic order erases the sectors in turn. Every live entry is rewritten at each
+     compaction, so no sector keeps data while the others wear.
 
 ## Recovery (open)
 
@@ -174,7 +193,11 @@ the old state or no acknowledged snapshot, which opens as the empty store.
 - a full snapshot (header, `FKV_MAX_KEYS` largest PUT records, and a COMMIT) and the largest
   transaction (`FKV_MAX_TRANSACTION_OPERATIONS` largest records, and a COMMIT) each fit in one sector
   together with the sector header. They do not have to fit together: when they do not, the first
-  write of a session puts its transaction into a new sector after the snapshot sector.
+  write of a session puts its transaction into a new sector after the snapshot sector;
+- the chain limit (write protocol 8) is not below the reserve: at least 3 sectors with a reserve of
+  1, and 5 with a reserve of 2. After a cut right after a compaction's COMMIT, the next open keeps
+  the older chain (point 6 of "Durable decision on open") and needs room for the new chain, that
+  older chain and one free sector for its own snapshot.
 
 With the default capacities, 4096-byte sectors are accepted and 256-byte sectors are refused.
 

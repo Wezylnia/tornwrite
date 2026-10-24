@@ -24,4 +24,11 @@
 #define FKV_MAX_SECTORS 64U
 #endif
 
+/* The most sectors of the live chain. A write that needs a sector when the chain has this many
+ * first compacts the chain into one snapshot sector. The geometry may lower the limit; see the
+ * write protocol of docs/disk-format.md. */
+#ifndef FKV_MAX_CHAIN_SECTORS
+#define FKV_MAX_CHAIN_SECTORS 4U
+#endif
+
 #endif

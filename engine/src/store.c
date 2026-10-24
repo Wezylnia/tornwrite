@@ -7,6 +7,7 @@
 #include "flashkv/flashkv.h"
 #include "format.h"
 #include "recovery.h"
+#include "sector_allocation.h"
 #include "sector_table.h"
 #include "store_log.h"
 
@@ -21,29 +22,18 @@ static bool port_is_complete(const struct fkv_flash_port *port)
     return port->read != NULL && port->program != NULL && port->erase != NULL;
 }
 
-/* The full snapshot and the largest transaction each fit in one sector together with its header. */
-static bool sectors_hold_the_largest_transactions(const struct fkv_flash_port *port)
-{
-    size_t header = fkv_round_up(FKV_SECTOR_HEADER_BYTES, port->program_unit_bytes);
-    size_t put = fkv_round_up(fkv_record_size_bytes(FKV_MAX_KEY_BYTES, FKV_MAX_VALUE_BYTES),
-                              port->program_unit_bytes);
-    size_t commit =
-        fkv_round_up(fkv_record_size_bytes(0U, FKV_COMMIT_VALUE_BYTES), port->program_unit_bytes);
-    size_t snapshot = header + (FKV_MAX_KEYS * put) + commit;
-    size_t transaction = header + (FKV_MAX_TRANSACTION_OPERATIONS * put) + commit;
-
-    return snapshot <= port->sector_size_bytes && transaction <= port->sector_size_bytes;
-}
-
 /* Refuses a port whose device size, the sector count times the sector size, does not fit in size_t.
- * The sector count is checked first, so the division does not divide by zero. */
+ * The sector count is checked first, so the division does not divide by zero. A chain limit below
+ * the reserve is refused, so that an open after a cut right after a compaction finds room for the
+ * new chain, the older chain and one free sector. */
 static enum fkv_status validate_port(const struct fkv_flash_port *port)
 {
     if (!program_unit_is_supported(port->program_unit_bytes) || !port_is_complete(port) ||
         port->sector_size_bytes % port->program_unit_bytes != 0U || port->sector_count < 2U ||
         port->sector_count > FKV_MAX_SECTORS ||
         port->sector_size_bytes > SIZE_MAX / port->sector_count ||
-        !sectors_hold_the_largest_transactions(port)) {
+        !sector_allocation_holds_the_largest_writes(port) ||
+        sector_allocation_chain_limit(port) < sector_allocation_reserve(port)) {
         return FKV_INVALID_ARGUMENT;
     }
     return FKV_OK;
@@ -56,6 +46,8 @@ static void reset_state(struct fkv_store *store)
     store_log_clear_sector_marks(store);
     store->active_sector = 0U;
     store->active_offset_bytes = store->port.sector_size_bytes;
+    /* The first allocation after a reset takes sector 0, the next in cyclic order. */
+    store->last_allocated_sector = store->port.sector_count - 1U;
     store->session_started = false;
     store->next_sequence = FKV_FIRST_NUMBER;
     store->next_transaction = FKV_FIRST_NUMBER;

@@ -14,6 +14,7 @@
 #include <workload/workload.h>
 
 #include "adapter_workload.h"
+#include "engine_fixture.h"
 
 /* The seeded workloads: keys of the reference model, and operations per session before a reopen. */
 #define SEEDED_KEY_COUNT              24U
@@ -68,12 +69,25 @@ static uint64_t operation_count(void)
     return stats.operation_count;
 }
 
-/* Returns the erases of all 16 sectors of the comparison geometry. */
-static uint64_t total_erase_count(void)
+/* Reads the erase count of each of the 16 sectors of the comparison geometry into counts. */
+static void read_sector_erase_counts(uint64_t *counts)
 {
-    uint64_t total = 0U;
-    TEST_ASSERT_TRUE(adapter_total_erase_count(test_device, 16U, &total));
-    return total;
+    for (size_t sector = 0U; sector < FIXTURE_SECTOR_COUNT; ++sector) {
+        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                              fsim_get_erase_count(test_device, sector, &counts[sector]));
+    }
+}
+
+/* Checks that each sector was erased expected[sector] times since counts_before was read. */
+static void expect_sector_erases_since(const uint64_t *counts_before, const uint64_t *expected)
+{
+    uint64_t counts_after[FIXTURE_SECTOR_COUNT] = {0U};
+
+    read_sector_erase_counts(counts_after);
+    for (size_t sector = 0U; sector < FIXTURE_SECTOR_COUNT; ++sector) {
+        counts_after[sector] -= counts_before[sector];
+    }
+    TEST_ASSERT_EQUAL_UINT64_ARRAY(expected, counts_after, FIXTURE_SECTOR_COUNT);
 }
 
 static void test_format_put_get_and_remove_round_trip(void)
@@ -306,12 +320,13 @@ static enum flashkv_kv_status format_with_sector_count(size_t sector_count)
     return status;
 }
 
-/* The engine formats a flash of 2 to 64 sectors. One sector and 65 sectors are refused, and format
- * reports ENGINE_ERROR for them. */
-static void test_format_accepts_two_to_sixty_four_sectors_only(void)
+/* The engine formats a flash of 3 to 64 sectors of 4096 bytes. Two sectors leave a chain limit of
+ * 0, below the reserve of 1, and 65 sectors are above FKV_MAX_SECTORS; format reports ENGINE_ERROR
+ * for them. */
+static void test_format_accepts_three_to_sixty_four_sectors_only(void)
 {
-    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_ENGINE_ERROR, format_with_sector_count(1U));
-    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, format_with_sector_count(2U));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_ENGINE_ERROR, format_with_sector_count(2U));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, format_with_sector_count(3U));
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, format_with_sector_count(64U));
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_ENGINE_ERROR, format_with_sector_count(65U));
 }
@@ -432,28 +447,30 @@ static void test_create_refuses_a_device_that_does_not_read_single_bytes(void)
 }
 
 /* Runs the operations of the seeded workload in sessions of SEEDED_OPERATIONS_PER_SESSION, with a
- * reopen after each session, and checks that the sessions erase a sector. */
-static void run_sessions(size_t operation_total, uint64_t expected_erases)
+ * reopen after each session, and checks the erases of each sector. */
+static void run_sessions(size_t operation_total, const uint64_t *expected_sector_erases)
 {
     struct adapter_workload workload = {.model = test_model};
     const struct kv_store store = flashkv_kv_as_store(test_adapter);
     workload.store = &store;
-    const uint64_t erases_before = total_erase_count();
+    uint64_t erases_before[FIXTURE_SECTOR_COUNT] = {0U};
+
+    read_sector_erase_counts(erases_before);
     for (size_t first = 0U; first < operation_total; first += SEEDED_OPERATIONS_PER_SESSION) {
         TEST_ASSERT_TRUE(adapter_workload_run(&workload, &test_operations[first],
                                               SEEDED_OPERATIONS_PER_SESSION));
         TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.reopen(store.context));
     }
-    TEST_ASSERT_EQUAL_UINT64(expected_erases, total_erase_count() - erases_before);
+    expect_sector_erases_since(erases_before, expected_sector_erases);
 }
 
 /* Runs one seeded workload of `operation_total` operations, reopening the store after every session
- * of SEEDED_OPERATIONS_PER_SESSION operations, and releases everything it created. The engine
- * reclaims no sector within a session, so each reopen writes a snapshot that erases a sector. The
- * reference must match after every step. The workload must meet a get and a delete of an absent
- * key, and the sessions must erase a sector. */
+ * of SEEDED_OPERATIONS_PER_SESSION operations, and releases everything it created. The reference
+ * must match after every step. The workload must meet a get and a delete of an absent key, and the
+ * sessions must erase each sector as expected_sector_erases says. */
 static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t expected_absent_gets,
-                                size_t expected_absent_deletes, uint64_t expected_erases)
+                                size_t expected_absent_deletes,
+                                const uint64_t *expected_sector_erases)
 {
     size_t absent_gets = 0U;
     size_t absent_deletes = 0U;
@@ -469,7 +486,7 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t ex
         test_operations, operation_total, SEEDED_KEY_COUNT, &absent_gets, &absent_deletes));
     TEST_ASSERT_EQUAL_UINT64(expected_absent_gets, absent_gets);
     TEST_ASSERT_EQUAL_UINT64(expected_absent_deletes, absent_deletes);
-    run_sessions(operation_total, expected_erases);
+    run_sessions(operation_total, expected_sector_erases);
     ref_model_destroy(test_model);
     test_model = NULL;
     free(test_operations);
@@ -481,61 +498,77 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t ex
 }
 
 /* Three seeds from a fixed list. The first runs 10,000 operations and the others 3,000 each. The
- * engine erases a sector each time it allocates one, the lowest-indexed sector outside the live
- * chain: when its write sector fills, and for the snapshot that starts each session. The traces
- * show only sectors 0 to 6 in use: 10 erases each of sectors 0 to 4, 6 of sector 5 and 5 of sector
- * 6 for the first seed (61), and 3 each of sectors 0 to 4 and 2 each of sectors 5 and 6 for the
- * others (19). The absent counts come from the generator that docs/record-schema.md describes and
- * a model in which a put makes its key present and a delete absent, computed outside the code under
- * test. */
+ * engine erases one sector at each allocation: for the snapshot that starts a session, for a write
+ * whose sector is full, and for a compaction. Allocation takes the next sector in cyclic order
+ * after the last allocated one, and the live chain always ends at that sector, so allocation k
+ * after the format erases sector k mod 16. The runs count 61 allocations for the first seed, 3 * 16
+ * + 13, so sectors 0 to 12 are erased 4 times and sectors 13 to 15 3 times, and 19 for each of the
+ * others, 16 + 3, so sectors 0 to 2 twice and the rest once. The absent counts come from the
+ * generator that docs/record-schema.md describes and a model in which a put makes its key present
+ * and a delete absent, computed outside the code under test. */
 static void test_seeded_workloads_with_reopens_match_reference_and_erase_sectors(void)
 {
-    run_seeded_workload(UINT64_C(0x7A11CE), 10000U, 1667U, 1673U, 61U);
-    run_seeded_workload(UINT64_C(0x20261018), 3000U, 467U, 523U, 19U);
-    run_seeded_workload(UINT64_C(0x20261019), 3000U, 481U, 477U, 19U);
+    static const uint64_t erases_of_61[FIXTURE_SECTOR_COUNT] = {4U, 4U, 4U, 4U, 4U, 4U, 4U, 4U,
+                                                                4U, 4U, 4U, 4U, 4U, 3U, 3U, 3U};
+    static const uint64_t erases_of_19[FIXTURE_SECTOR_COUNT] = {2U, 2U, 2U, 1U, 1U, 1U, 1U, 1U,
+                                                                1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U};
+
+    run_seeded_workload(UINT64_C(0x7A11CE), 10000U, 1667U, 1673U, erases_of_61);
+    run_seeded_workload(UINT64_C(0x20261018), 3000U, 467U, 523U, erases_of_19);
+    run_seeded_workload(UINT64_C(0x20261019), 3000U, 481U, 477U, erases_of_19);
 }
 
-/* Without a reopen, the seeded workload fills the flash in one session: its 3,028th operation, a
- * delete, finds no free sector. */
-static void test_one_session_ends_in_no_space_when_the_flash_is_full(void)
+/* Without a reopen, the first seeded workload runs all 10,000 operations in one session and matches
+ * the reference after every step: compaction frees the chain whenever it reaches its limit of 4,
+ * so the session never runs out of sectors. Allocation k after the format erases sector k mod 16,
+ * as in the test above. The run counts 55 allocations, 3 * 16 + 7, so sectors 0 to 6 are erased 4
+ * times and sectors 7 to 15 3 times. */
+static void test_one_long_session_compacts_and_matches_the_reference(void)
 {
-    const size_t operation_total = 3028U;
+    static const uint64_t expected_erases[FIXTURE_SECTOR_COUNT] = {4U, 4U, 4U, 4U, 4U, 4U, 4U, 3U,
+                                                                   3U, 3U, 3U, 3U, 3U, 3U, 3U, 3U};
+    const size_t operation_total = 10000U;
+    uint64_t erases_before[FIXTURE_SECTOR_COUNT] = {0U};
 
     create_formatted_store();
-    TEST_ASSERT_EQUAL_INT(REF_STATUS_OK,
-                          ref_model_create(24U, WL_KEY_BYTES, WL_VALUE_BYTES, &test_model));
+    TEST_ASSERT_EQUAL_INT(REF_STATUS_OK, ref_model_create(SEEDED_KEY_COUNT, WL_KEY_BYTES,
+                                                          WL_VALUE_BYTES, &test_model));
     test_operations = malloc(operation_total * sizeof(*test_operations));
     TEST_ASSERT_NOT_NULL(test_operations);
-    TEST_ASSERT_EQUAL_INT(WL_STATUS_OK,
-                          wl_generate(UINT64_C(0x7A11CE), 24U, test_operations, operation_total));
+    TEST_ASSERT_EQUAL_INT(WL_STATUS_OK, wl_generate(UINT64_C(0x7A11CE), SEEDED_KEY_COUNT,
+                                                    test_operations, operation_total));
     struct adapter_workload workload = {.model = test_model};
     const struct kv_store store = flashkv_kv_as_store(test_adapter);
     workload.store = &store;
-    TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_total - 1U));
-    const struct wl_operation *last = &test_operations[operation_total - 1U];
-    uint8_t key[WL_KEY_BYTES];
-    TEST_ASSERT_EQUAL_INT(WL_OPERATION_DELETE, last->kind);
-    TEST_ASSERT_EQUAL_INT(WL_STATUS_OK, wl_encode_key(last->key_id, key));
-    TEST_ASSERT_EQUAL_INT(KV_STATUS_NO_SPACE, store.remove(store.context, key, sizeof(key)));
+    read_sector_erase_counts(erases_before);
+    TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_total));
+    expect_sector_erases_since(erases_before, expected_erases);
 }
 
-/* The same full flash cannot take the snapshot that a reopen writes, so the reopen reports
- * NO_SPACE. A new adapter that mounts the same image reports ENGINE_ERROR. */
-static void test_reopen_and_mount_of_a_full_flash_report_no_space_and_engine_error(void)
+/* No write of the engine builds a chain longer than its limit of 4, so a chain over all 16 sectors
+ * is programmed by hand after the format: a snapshot of key k with sequence 1 in sector 0, and a
+ * put of key k in each of sectors 1 to 15 with sequences 2 to 16, without a seal. The reopen must
+ * write a snapshot, finds no free sector, and reports NO_SPACE. A new adapter that mounts the same
+ * image reports ENGINE_ERROR. */
+static void
+test_reopen_and_mount_of_a_chain_over_every_sector_report_no_space_and_engine_error(void)
 {
-    const size_t operation_total = 3028U;
+    static const uint8_t key_k[1] = {0x6BU};
+    static const uint8_t value_k[1] = {0x31U};
+    struct sector_image image;
 
     create_formatted_store();
-    TEST_ASSERT_EQUAL_INT(REF_STATUS_OK,
-                          ref_model_create(24U, WL_KEY_BYTES, WL_VALUE_BYTES, &test_model));
-    test_operations = malloc(operation_total * sizeof(*test_operations));
-    TEST_ASSERT_NOT_NULL(test_operations);
-    TEST_ASSERT_EQUAL_INT(WL_STATUS_OK,
-                          wl_generate(UINT64_C(0x7A11CE), 24U, test_operations, operation_total));
-    struct adapter_workload workload = {.model = test_model};
+    image_begin(&image, 1U, true);
+    image_put(&image, 1U, key_k, sizeof(key_k), value_k, sizeof(value_k));
+    image_commit(&image, 1U, 1U);
+    fixture_program_sector(test_device, 0U, &image);
+    for (uint32_t sector = 1U; sector < FIXTURE_SECTOR_COUNT; ++sector) {
+        image_begin(&image, sector + 1U, false);
+        image_put(&image, sector + 1U, key_k, sizeof(key_k), value_k, sizeof(value_k));
+        image_commit(&image, sector + 1U, 1U);
+        fixture_program_sector(test_device, sector, &image);
+    }
     const struct kv_store store = flashkv_kv_as_store(test_adapter);
-    workload.store = &store;
-    TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_total - 1U));
     TEST_ASSERT_EQUAL_INT(KV_STATUS_NO_SPACE, store.reopen(store.context));
     flashkv_kv_destroy(test_adapter);
     test_adapter = NULL;
@@ -578,14 +611,14 @@ int main(void)
     RUN_TEST(test_value_length_bounds_are_the_engine_limits);
     RUN_TEST(test_a_key_beyond_the_engine_limit_is_no_space);
     RUN_TEST(test_a_store_that_is_not_open_reports_io_error);
-    RUN_TEST(test_format_accepts_two_to_sixty_four_sectors_only);
+    RUN_TEST(test_format_accepts_three_to_sixty_four_sectors_only);
     RUN_TEST(test_values_survive_reopen_and_removed_keys_stay_absent);
     RUN_TEST(test_reopen_after_a_power_cut_recovers_the_acknowledged_value);
     RUN_TEST(test_destroy_writes_nothing_to_flash);
     RUN_TEST(test_mount_opens_the_image_of_an_earlier_adapter);
     RUN_TEST(test_create_refuses_a_device_that_does_not_read_single_bytes);
     RUN_TEST(test_seeded_workloads_with_reopens_match_reference_and_erase_sectors);
-    RUN_TEST(test_one_session_ends_in_no_space_when_the_flash_is_full);
-    RUN_TEST(test_reopen_and_mount_of_a_full_flash_report_no_space_and_engine_error);
+    RUN_TEST(test_one_long_session_compacts_and_matches_the_reference);
+    RUN_TEST(test_reopen_and_mount_of_a_chain_over_every_sector_report_no_space_and_engine_error);
     return UNITY_END();
 }

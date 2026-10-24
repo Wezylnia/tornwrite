@@ -107,9 +107,11 @@ step_misra() {
     for rule in "${MISRA_DEVIATIONS[@]}"; do
         suppressions+=("--suppress=misra-c2012-${rule}")
     done
+    # The exhaustive level analyses every branch of the engine; the normal level limits branches and
+    # reports that limit as a finding.
     cppcheck --addon=misra --std=c11 -I engine/include -I engine/src --enable=style \
-        --suppress=missingIncludeSystem "${suppressions[@]}" --error-exitcode=1 --quiet \
-        engine/src/*.c
+        --check-level=exhaustive --suppress=missingIncludeSystem "${suppressions[@]}" \
+        --error-exitcode=1 --quiet engine/src/*.c
     echo "misra: engine sources checked; deviations ${MISRA_DEVIATIONS[*]}"
 }
 

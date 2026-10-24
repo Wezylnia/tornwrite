@@ -272,8 +272,9 @@ static enum fkv_status find_start(struct scan_context *context, size_t end, bool
 /* Joins the valid non-snapshot sectors after the starting sector. A sector joins only when its
  * sequence number is one more than that of the previous sector of the chain. The chain ends at the
  * first sector that does not join, and after a sector that ends in a torn record. A live chain is
- * applied and marked as the live chain; any other chain is marked as protected. ended_torn_out
- * tells whether the last sector of the chain ends in a torn record. */
+ * applied and marked as the live chain, and its last sector becomes the most recently allocated
+ * one, so that allocation continues after it; any other chain is marked as protected.
+ * ended_torn_out tells whether the last sector of the chain ends in a torn record. */
 static enum fkv_status join_chain(struct scan_context *context, const struct chain_start *start,
                                   bool live, bool *ended_torn_out)
 {
@@ -286,6 +287,9 @@ static enum fkv_status join_chain(struct scan_context *context, const struct cha
     enum fkv_status status = FKV_OK;
 
     marks[start_sector] = true;
+    if (live) {
+        context->store->last_allocated_sector = start_sector;
+    }
     for (size_t position = start->position + 1U;
          position < context->table.valid_count && !ended_torn && status == FKV_OK; ++position) {
         size_t sector = context->table.order[position];
@@ -296,6 +300,9 @@ static enum fkv_status join_chain(struct scan_context *context, const struct cha
             break;
         }
         marks[sector] = true;
+        if (live) {
+            context->store->last_allocated_sector = sector;
+        }
         status = scan_sector(context, sector, member, &outcome);
         ended_torn = outcome.ended_torn;
         expected_sequence += 1U;

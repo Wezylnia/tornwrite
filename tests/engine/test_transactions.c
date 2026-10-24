@@ -234,8 +234,8 @@ static void test_transaction_moves_to_the_next_sector_when_the_active_sector_has
  * first session fills sector 0 with 32 keys of two bytes and 64-byte values: 32 bytes of snapshot,
  * 32 puts of 94 bytes and a 12-byte seal, 3052 bytes. The first write of the next session writes
  * its snapshot, 2528 bytes with sequence 2, into sector 1. Its transaction of eight puts, 640
- * bytes, does not fit after the snapshot, so it goes into sector 0, which the committed snapshot
- * has freed, with sequence 3. */
+ * bytes, does not fit after the snapshot, so it goes into sector 2, the next in cyclic order, with
+ * sequence 3; sector 0 keeps its header until the allocation order comes back to it. */
 static void test_first_write_moves_a_transaction_that_does_not_fit_after_its_snapshot(void)
 {
     const struct fsim_geometry geometry = {.sector_size_bytes = 3072U,
@@ -270,7 +270,8 @@ static void test_first_write_moves_a_transaction_that_does_not_fit_after_its_sna
     TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_commit(&store));
 
     fixture_expect_sector_header(test_device, 3072U, 1U, 2U, true);
-    fixture_expect_sector_header(test_device, 3072U, 0U, 3U, false);
+    fixture_expect_sector_header(test_device, 3072U, 2U, 3U, false);
+    fixture_expect_sector_header(test_device, 3072U, 0U, 1U, true);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));
     for (size_t index = 0U; index < FKV_MAX_KEYS; ++index) {
         uint8_t out[FKV_MAX_VALUE_BYTES] = {0U};

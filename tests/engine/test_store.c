@@ -160,9 +160,12 @@ static void test_store_that_was_never_opened_refuses_every_call(void)
 
 /* Each refused geometry breaks one limit: a program unit of 3 or 0 bytes, a program unit of 64
  * bytes even in 8192-byte sectors that would hold its slots, a sector size that is not a multiple
- * of the unit, 1, 0 or 65 sectors, and sectors of 0, 256 or 2975 bytes. A sector must hold a full
- * snapshot: its 16-byte header, 32 PUTs of a 16-byte key and a 64-byte value at 92 bytes each, and
- * a 16-byte COMMIT, 2976 bytes. */
+ * of the unit, 2, 1, 0 or 65 sectors, 4 sectors of 2976 bytes, and sectors of 0, 256 or 2975
+ * bytes. A sector must hold a full snapshot: its 16-byte header, 32 PUTs of a 16-byte key and a
+ * 64-byte value at 92 bytes each, and a 16-byte COMMIT, 2976 bytes. The chain limit, the sector
+ * count minus 1 minus the reserve, must not be below the reserve: 4096-byte sectors hold a full
+ * snapshot and the largest transaction together, a reserve of 1, so 2 sectors are too few;
+ * 2976-byte sectors do not, a reserve of 2, so 4 sectors are too few. */
 static void test_geometry_outside_the_engine_limits_is_refused(void)
 {
     struct fkv_store store;
@@ -182,7 +185,11 @@ static void test_geometry_outside_the_engine_limits_is_refused(void)
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
     port = dummy_port(4095U, 16U, 2U);
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
+    port = dummy_port(4096U, 2U, 1U);
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
     port = dummy_port(4096U, 1U, 1U);
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
+    port = dummy_port(2976U, 4U, 1U);
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
     port = dummy_port(4096U, 65U, 1U);
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
@@ -208,8 +215,9 @@ static void test_device_size_must_fit_in_size_t(void)
     TEST_ASSERT_EQUAL(FKV_OK, fkv_format(&store, &port));
 }
 
-/* The limits themselves are accepted: program units of 32 and 1 bytes, 2 sectors, and sectors of
- * 2976 bytes, the size of a full snapshot. */
+/* The limits themselves are accepted: program units of 32 and 1 bytes, 3 sectors of 4096 bytes and
+ * 5 of 2976 bytes, the fewest whose chain limit equals the reserve, and sectors of 2976 bytes, the
+ * size of a full snapshot. */
 static void test_geometry_within_the_engine_limits_opens(void)
 {
     struct fkv_store store;
@@ -218,7 +226,9 @@ static void test_geometry_within_the_engine_limits_opens(void)
     TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));
     port = dummy_port(4096U, 16U, 1U);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));
-    port = dummy_port(4096U, 2U, 1U);
+    port = dummy_port(4096U, 3U, 1U);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));
+    port = dummy_port(2976U, 5U, 1U);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));
     port = dummy_port(2976U, 16U, 1U);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));

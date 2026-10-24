@@ -266,22 +266,36 @@ static void test_open_snapshot_keeps_the_chain_that_a_later_open_may_fall_back_t
     fixture_expect_absent(&store, key_j, sizeof(key_j));
 }
 
-/* With two sectors, sector 0 holds the sealed chain and sector 1 the snapshot with the unstable
- * commit. The first open reads that commit as valid; sector 1 is the chain and sector 0 is
- * protected, so no sector is free: the open returns NO_SPACE and writes nothing. The second open
- * reads the commit as torn and recovers key k from sector 0, whose seal needs no snapshot. */
+/* Three sectors hold an unsealed chain that an open must keep whole: sector 0 a snapshot of key k
+ * with sequence 1, sector 1 a put of key j with sequence 2, and sector 2 a snapshot of keys j and k
+ * with sequence 3 whose commit is its last record. The open starts from sector 2 and, because that
+ * commit is the last record, protects the older chain, sectors 0 and 1. No sector is left for the
+ * open's snapshot, so the open returns NO_SPACE and writes nothing, the second time as well. The
+ * chain limit of three sectors is 1, so no write of the engine leaves an older chain of two
+ * sectors; the image is programmed by hand. */
 static void test_open_returns_no_space_when_every_free_sector_is_protected(void)
 {
+    struct sector_image image;
     struct fkv_store store;
 
-    leave_an_unstable_snapshot_commit(2U);
+    test_device = fixture_create_sized_device(FIXTURE_SECTOR_SIZE_BYTES, 3U);
+    image_begin(&image, 1U, true);
+    image_put(&image, 1U, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    image_commit(&image, 1U, 1U);
+    fixture_program_sector(test_device, 0U, &image);
+    image_begin(&image, 2U, false);
+    image_put(&image, 2U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+    image_commit(&image, 2U, 1U);
+    fixture_program_sector(test_device, 1U, &image);
+    image_begin(&image, 3U, true);
+    image_put(&image, 3U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+    image_put(&image, 3U, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    image_commit(&image, 3U, 2U);
+    fixture_program_sector(test_device, 2U, &image);
     start_write_log();
     TEST_ASSERT_EQUAL(FKV_NO_SPACE, fixture_open(test_device, &store));
+    TEST_ASSERT_EQUAL(FKV_NO_SPACE, fixture_open(test_device, &store));
     TEST_ASSERT_EQUAL_UINT64(0U, test_writes.count);
-    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
-    TEST_ASSERT_EQUAL_UINT64(0U, test_writes.count);
-    fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
-    fixture_expect_absent(&store, key_j, sizeof(key_j));
 }
 
 /* The protected chain includes the sectors that join the older snapshot. With three sectors, index
@@ -407,12 +421,15 @@ static void test_torn_erase_at_open_leaves_an_old_header_that_is_not_read(void)
     fixture_expect_absent(&store, key_j, sizeof(key_j));
 }
 
-/* The open snapshot frees the sectors of the old chain. Index 0 holds a snapshot of key k with
- * sequence 1 and index 1 a put of key j with sequence 2, without a seal. The open writes its
- * snapshot to index 2 with sequence 3: a header and three 16-byte records, 64 bytes. Each put of
- * key k with a 64-byte value then takes a 77-byte record and a 16-byte commit, 93 bytes, so 43
- * puts fill index 2 up to byte 4063. The 44th put needs a new sector and takes index 0, the lowest
- * one outside the chain, with sequence 4. */
+/* The open snapshot frees the sectors of the old chain, and allocation reaches them again in cyclic
+ * order. On four sectors, whose chain limit is 2, index 0 holds a snapshot of key k with sequence 1
+ * and index 1 a put of key j with sequence 2, without a seal. The open writes its snapshot to index
+ * 2, the next after the chain, with sequence 3: a header and three 16-byte records, 64 bytes. Each
+ * put of key k with a 64-byte value then takes a 77-byte record and a 16-byte commit, 93 bytes, so
+ * puts 0 to 42 fill index 2 up to byte 4063. Put 43 takes index 3 with sequence 4, and puts 43 to
+ * 85 fill it up to byte 16 + 43 * 93 = 4015. The chain, indices 2 and 3, is then at its limit, so
+ * put 86 compacts into index 0, the next in cyclic order and a sector of the old chain, with
+ * sequence 5. Index 1 keeps its header. */
 static void test_sectors_of_the_old_chain_are_reused_after_the_open_snapshot(void)
 {
     struct sector_image image;
@@ -421,7 +438,7 @@ static void test_sectors_of_the_old_chain_are_reused_after_the_open_snapshot(voi
     uint8_t value[FKV_MAX_VALUE_BYTES];
     uint8_t expected[FKV_MAX_VALUE_BYTES];
 
-    test_device = fixture_create_device();
+    test_device = fixture_create_sized_device(FIXTURE_SECTOR_SIZE_BYTES, 4U);
     image_begin(&image, 1U, true);
     image_put(&image, 1U, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
     image_commit(&image, 1U, 1U);
@@ -434,18 +451,19 @@ static void test_sectors_of_the_old_chain_are_reused_after_the_open_snapshot(voi
     expect_sector_header(2U, 3U, true);
 
     memset(value, 0x58, sizeof(value));
-    for (uint8_t put = 0U; put < 43U; ++put) {
+    for (uint8_t put = 0U; put < 86U; ++put) {
         value[0] = put;
         TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, sizeof(key_k), value, sizeof(value)));
     }
+    expect_sector_header(3U, 4U, false);
     expect_sector_header(0U, 1U, true);
-    value[0] = 43U;
+    value[0] = 86U;
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, sizeof(key_k), value, sizeof(value)));
-    expect_sector_header(0U, 4U, false);
+    expect_sector_header(0U, 5U, true);
     expect_sector_header(1U, 2U, false);
 
     memset(expected, 0x58, sizeof(expected));
-    expected[0] = 0x2BU;
+    expected[0] = 0x56U;
     TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &reopened));
     fixture_expect_value(&reopened, key_k, sizeof(key_k), expected, sizeof(expected));
     fixture_expect_value(&reopened, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));

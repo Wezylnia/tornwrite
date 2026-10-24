@@ -1,6 +1,6 @@
 # The flashkv storage engine. It depends on no other module of the project; its public headers are in
 # include/flashkv and its internal units in src.
 flash_durability_add_module(flashkv
-    SOURCES src/crc32c.c src/codec.c src/entries.c src/format.c src/recovery.c src/sector_table.c
-            src/store.c src/store_log.c
+    SOURCES src/crc32c.c src/codec.c src/entries.c src/format.c src/recovery.c
+            src/sector_allocation.c src/sector_table.c src/store.c src/store_log.c
 )

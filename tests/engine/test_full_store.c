@@ -5,12 +5,12 @@
 
 #include "engine_fixture.h"
 
-/* The store at the end of its space: a write that fills the active sector to its last byte, a write
- * one byte longer, and the NO_SPACE status of each writing call when no sector is free. With
- * 4096-byte sectors programmed one byte at a time, the first write of a session puts 32 bytes after
- * the start of its sector: the 16-byte sector header and the 16-byte COMMIT of the empty snapshot.
- * A put of the one-byte key "k" with an n-byte value then takes 12 + 1 + n bytes of PUT and 16
- * bytes of COMMIT, so a 64-byte value takes 93 bytes. A SEAL takes 12 bytes. */
+/* The active sector at its end: a write that fills it to its last byte, and a write one byte
+ * longer, which moves to the next sector. The writes at the chain limit are in test_compaction.c.
+ * With 4096-byte sectors programmed one byte at a time, the first write of a session puts 32 bytes
+ * after the start of its sector: the 16-byte sector header and the 16-byte COMMIT of the empty
+ * snapshot. A put of the one-byte key "k" with an n-byte value then takes 12 + 1 + n bytes of PUT
+ * and 16 bytes of COMMIT, so a 64-byte value takes 93 bytes. A SEAL takes 12 bytes. */
 
 static struct fsim_device *test_device;
 
@@ -25,7 +25,6 @@ void tearDown(void)
 }
 
 static const uint8_t key_k[1] = {0x6BU};
-static const uint8_t key_j[1] = {0x6AU};
 static const uint8_t erased_byte[1] = {0xFFU};
 
 /* Puts key k count times with a value of value_length bytes of fill, and checks each status. */
@@ -46,16 +45,6 @@ static void fill_sector_zero(struct fkv_store *store)
 {
     put_values(store, 43U, 0x58U, 64U);
     put_values(store, 1U, 0x59U, 36U);
-}
-
-/* Fills both sectors of a formatted two-sector store to their last bytes. Sector 1 takes its
- * 16-byte header, 43 puts of 64-byte values up to byte 16 + 43 * 93 = 4015, and a put of a 52-byte
- * value, which takes the 81 bytes left. Key k then holds 52 bytes of 0x5A. */
-static void fill_both_sectors(struct fkv_store *store)
-{
-    fill_sector_zero(store);
-    put_values(store, 43U, 0x58U, 64U);
-    put_values(store, 1U, 0x5AU, 52U);
 }
 
 static void expect_key_k_filled(const struct fkv_store *store, uint8_t fill, size_t value_length)
@@ -148,79 +137,6 @@ static void test_seal_without_room_moves_to_the_next_sector(void)
     expect_key_k_filled(&reopened, 0x59U, 25U);
 }
 
-/* With two sectors, 43 puts of 64-byte values end at byte 4031 of sector 0 and 43 more at byte 4015
- * of sector 1. The 87th put needs 93 bytes and a third sector, so it returns NO_SPACE without a
- * flash operation, and the store stays open with the 86th value. */
-static void test_put_reports_no_space_after_86_puts_and_stays_open(void)
-{
-    struct fkv_store store;
-    uint8_t value[FKV_MAX_VALUE_BYTES];
-    uint64_t before;
-
-    test_device = fixture_create_formatted_device(2U, &store);
-    put_values(&store, 86U, 0x58U, 64U);
-    before = fixture_operation_count(test_device);
-    memset(value, 0x57, sizeof(value));
-    TEST_ASSERT_EQUAL(FKV_NO_SPACE, fkv_put(&store, key_k, sizeof(key_k), value, sizeof(value)));
-    TEST_ASSERT_EQUAL_UINT64(before, fixture_operation_count(test_device));
-    expect_key_k_filled(&store, 0x58U, 64U);
-}
-
-/* A delete of key k takes 13 bytes of DELETE and 16 of COMMIT, and no sector has room or is free,
- * so it returns NO_SPACE without a flash operation and key k keeps its value. */
-static void test_delete_reports_no_space_when_every_sector_is_full(void)
-{
-    struct fkv_store store;
-    uint64_t before;
-
-    test_device = fixture_create_formatted_device(2U, &store);
-    fill_both_sectors(&store);
-    before = fixture_operation_count(test_device);
-    TEST_ASSERT_EQUAL(FKV_NO_SPACE, fkv_delete(&store, key_k, sizeof(key_k)));
-    TEST_ASSERT_EQUAL_UINT64(before, fixture_operation_count(test_device));
-    expect_key_k_filled(&store, 0x5AU, 52U);
-}
-
-/* The commit of a put of key j returns NO_SPACE without a flash operation. The transaction stays
- * open, so the close is refused until the transaction is aborted, and key j stays absent. */
-static void test_commit_reports_no_space_and_keeps_the_transaction_open(void)
-{
-    static const uint8_t value_j[1] = {0x6AU};
-    struct fkv_store store;
-    uint64_t before;
-
-    test_device = fixture_create_formatted_device(2U, &store);
-    fill_both_sectors(&store);
-    before = fixture_operation_count(test_device);
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_begin(&store));
-    TEST_ASSERT_EQUAL(FKV_OK,
-                      fkv_transaction_put(&store, key_j, sizeof(key_j), value_j, sizeof(value_j)));
-    TEST_ASSERT_EQUAL(FKV_NO_SPACE, fkv_transaction_commit(&store));
-    TEST_ASSERT_EQUAL_UINT64(before, fixture_operation_count(test_device));
-    TEST_ASSERT_EQUAL(FKV_TRANSACTION_STATE, fkv_close(&store));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_abort(&store));
-    fixture_expect_absent(&store, key_j, sizeof(key_j));
-    expect_key_k_filled(&store, 0x5AU, 52U);
-}
-
-/* The SEAL has no room in sector 1 and no sector is free, so the close returns NO_SPACE without a
- * flash operation and the store stays open. The session then has no seal, so an open must write a
- * snapshot, and with no free sector the open returns NO_SPACE too. */
-static void test_close_reports_no_space_when_the_seal_has_no_room_and_stays_open(void)
-{
-    struct fkv_store store;
-    struct fkv_store reopened;
-    uint64_t before;
-
-    test_device = fixture_create_formatted_device(2U, &store);
-    fill_both_sectors(&store);
-    before = fixture_operation_count(test_device);
-    TEST_ASSERT_EQUAL(FKV_NO_SPACE, fkv_close(&store));
-    TEST_ASSERT_EQUAL_UINT64(before, fixture_operation_count(test_device));
-    expect_key_k_filled(&store, 0x5AU, 52U);
-    TEST_ASSERT_EQUAL(FKV_NO_SPACE, fixture_open(test_device, &reopened));
-}
-
 int main(void)
 {
     UNITY_BEGIN();
@@ -228,9 +144,5 @@ int main(void)
     RUN_TEST(test_put_one_byte_longer_than_the_room_moves_to_the_next_sector);
     RUN_TEST(test_seal_that_fits_exactly_stays_in_the_active_sector);
     RUN_TEST(test_seal_without_room_moves_to_the_next_sector);
-    RUN_TEST(test_put_reports_no_space_after_86_puts_and_stays_open);
-    RUN_TEST(test_delete_reports_no_space_when_every_sector_is_full);
-    RUN_TEST(test_commit_reports_no_space_and_keeps_the_transaction_open);
-    RUN_TEST(test_close_reports_no_space_when_the_seal_has_no_room_and_stays_open);
     return UNITY_END();
 }

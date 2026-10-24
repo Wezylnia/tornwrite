@@ -32,10 +32,12 @@ error closed, are `IO_ERROR`. Every store callback returns `INVALID_ARGUMENT` fo
 
 ## Space
 
-The engine reclaims no sector within a session: old sectors become free only when an open writes a
-snapshot. A long session therefore ends in `NO_SPACE` once every sector is in the live chain. In the
-comparison geometry, the seeded workload of the adapter test with 24 keys fills the flash at its
-3,028th operation. The engine has no garbage collection.
+Within a session, a write that needs a sector when the live chain is at its limit, 4 sectors in the
+comparison geometry, first compacts the chain into a snapshot sector (write protocol 8 of
+`disk-format.md`), so a session never runs out of sectors. Allocation takes the sectors in cyclic
+order, so the erases spread over every sector. `NO_SPACE` comes from the key limit, from exhausted
+sequence or transaction numbers, and from an open whose snapshot finds no free sector, which only a
+flash image that the engine did not write leaves.
 
 ## Scan target
 
@@ -50,7 +52,8 @@ power cut the scanner destroys the adapter, which writes nothing, and mounts the
 - `tests/adapters/flashkv/test_flashkv_kv.c`: round trips, a get that does not fit, the NULL adapter,
   the empty value, the key limit, values across `reopen`, recovery after a power cut, a destroy that
   writes nothing, a mount by a new adapter, a refused device, 10,000 seeded operations with a
-  `reopen` every 1,000 compared with the reference model after every step, and the `NO_SPACE` that
-  ends one long session.
+  `reopen` every 1,000 compared with the reference model after every step and with the erases of
+  each sector, the same operations in one session that compacts, and the `NO_SPACE` of a reopen on a
+  chain over every sector.
 - `tests/adapters/flashkv/test_flashkv_scan.c`: the target name and geometry, and the campaign for
   seed `0x20261018`, which must finish without a violation.

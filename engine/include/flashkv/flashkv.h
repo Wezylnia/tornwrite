@@ -41,6 +41,7 @@ struct fkv_store {
     bool sector_protected[FKV_MAX_SECTORS];
     size_t active_sector;
     size_t active_offset_bytes;
+    size_t last_allocated_sector;
     bool session_started;
     uint32_t next_sequence;
     uint32_t next_transaction;
@@ -74,17 +75,20 @@ FKV_WARN_UNUSED_RESULT enum fkv_status fkv_get(const struct fkv_store *store, co
                                                size_t key_length, uint8_t *value, size_t capacity,
                                                size_t *length_out);
 
-/* Stores value under key as one transaction. Returns INVALID_ARGUMENT for a NULL store or key, a
- * key_length outside 1 to FKV_MAX_KEY_BYTES, a value_length above FKV_MAX_VALUE_BYTES, or a NULL
- * value with a nonzero length; TRANSACTION_STATE while a transaction is open; CAPACITY, writing
- * nothing, for a new key beyond FKV_MAX_KEYS; and NO_SPACE when no sector is free. */
+/* Stores value under key as one transaction. When the transaction needs a sector and the chain is
+ * at its limit, the put first compacts the chain into a snapshot sector. Returns INVALID_ARGUMENT
+ * for a NULL store or key, a key_length outside 1 to FKV_MAX_KEY_BYTES, a value_length above
+ * FKV_MAX_VALUE_BYTES, or a NULL value with a nonzero length; TRANSACTION_STATE while a
+ * transaction is open; CAPACITY, writing nothing, for a new key beyond FKV_MAX_KEYS; and NO_SPACE
+ * when the sector or transaction numbers are used up. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_put(struct fkv_store *store, const uint8_t *key,
                                                size_t key_length, const uint8_t *value,
                                                size_t value_length);
 
-/* Removes key as one transaction. Returns INVALID_ARGUMENT for a NULL store or key or a key_length
- * outside 1 to FKV_MAX_KEY_BYTES; TRANSACTION_STATE while a transaction is open; NOT_FOUND, writing
- * nothing, when the key is absent; and NO_SPACE when no sector is free. */
+/* Removes key as one transaction, compacting first as fkv_put does. Returns INVALID_ARGUMENT for a
+ * NULL store or key or a key_length outside 1 to FKV_MAX_KEY_BYTES; TRANSACTION_STATE while a
+ * transaction is open; NOT_FOUND, writing nothing, when the key is absent; and NO_SPACE when the
+ * sector or transaction numbers are used up. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_delete(struct fkv_store *store, const uint8_t *key,
                                                   size_t key_length);
 
@@ -109,11 +113,12 @@ FKV_WARN_UNUSED_RESULT enum fkv_status fkv_transaction_put(struct fkv_store *sto
 FKV_WARN_UNUSED_RESULT enum fkv_status
 fkv_transaction_delete(struct fkv_store *store, const uint8_t *key, size_t key_length);
 
-/* Writes the queued operations as one transaction and applies them to RAM in order. Returns
- * INVALID_ARGUMENT for a NULL store, TRANSACTION_STATE when no transaction is open, CAPACITY,
- * writing nothing, when an operation would take the store above FKV_MAX_KEYS keys, and NO_SPACE
- * when no sector is free; after CAPACITY and NO_SPACE the transaction stays open, so the caller may
- * abort it. An empty transaction writes nothing. */
+/* Writes the queued operations as one transaction, compacting first as fkv_put does, and applies
+ * them to RAM in order. Returns INVALID_ARGUMENT for a NULL store, TRANSACTION_STATE when no
+ * transaction is open, CAPACITY, writing nothing, when an operation would take the store above
+ * FKV_MAX_KEYS keys, and NO_SPACE when the sector or transaction numbers are used up; after
+ * CAPACITY and NO_SPACE the transaction stays open, so the caller may abort it. An empty
+ * transaction writes nothing. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_transaction_commit(struct fkv_store *store);
 
 /* Discards the queued operations and closes the transaction. Returns INVALID_ARGUMENT for a NULL
@@ -121,8 +126,10 @@ FKV_WARN_UNUSED_RESULT enum fkv_status fkv_transaction_commit(struct fkv_store *
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_transaction_abort(struct fkv_store *store);
 
 /* Closes the store. The first close of a session writes a seal after the last record, unless the
- * last record already is one. Returns TRANSACTION_STATE while a transaction is open. When the seal
- * needs a sector and none is free, returns NO_SPACE and the store stays open. */
+ * last record already is one; a seal that needs a sector when the chain is at its limit compacts
+ * first. Returns TRANSACTION_STATE while a transaction is open. When that compaction finds no
+ * transaction number left, or the sector numbers are used up, returns NO_SPACE and the store stays
+ * open. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_close(struct fkv_store *store);
 
 #endif
