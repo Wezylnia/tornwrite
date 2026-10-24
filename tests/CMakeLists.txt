@@ -135,6 +135,9 @@ target_include_directories(test_compaction PRIVATE ${PROJECT_SOURCE_DIR}/engine/
 flash_durability_add_test(engine.failing_sectors
     SOURCE engine/test_failing_sectors.c LIBRARIES flashkv_kv flashsim)
 target_include_directories(test_failing_sectors PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+flash_durability_add_test(engine.worst_case_cost
+    SOURCE engine/test_worst_case_cost.c LIBRARIES flashkv_kv flashsim)
+target_include_directories(test_worst_case_cost PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 flash_durability_add_test(engine.recovery
     SOURCE engine/test_recovery.c LIBRARIES flashkv_kv flashsim)
 target_include_directories(test_recovery PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)

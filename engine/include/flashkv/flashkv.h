@@ -55,6 +55,33 @@ struct fkv_store {
     struct fkv_operation operations[FKV_MAX_TRANSACTION_OPERATIONS];
 };
 
+/* The flash work of one engine call: erase calls, program calls and the bytes they program, and
+ * read calls and the bytes they read. */
+struct fkv_operation_cost {
+    size_t erase_count;
+    size_t program_count;
+    size_t program_bytes;
+    size_t read_count;
+    size_t read_bytes;
+};
+
+/* The most flash work of each call on one geometry. write covers fkv_put, fkv_delete and
+ * fkv_transaction_commit. */
+struct fkv_worst_case {
+    struct fkv_operation_cost write;
+    struct fkv_operation_cost close;
+    struct fkv_operation_cost open;
+};
+
+/* Computes the most flash work that one write, one close and one open do on the geometry of port
+ * when no flash call fails. Each sector that fails during a call adds at most the write cost to
+ * that call. The open's reads hold for any flash content, because recovery reads each sector
+ * header once and each sector at most once. The functions of port are not called. Returns
+ * INVALID_ARGUMENT, leaving cost_out unchanged, for a NULL argument or a geometry that fkv_format
+ * refuses. */
+FKV_WARN_UNUSED_RESULT enum fkv_status fkv_worst_case_cost(const struct fkv_flash_port *port,
+                                                           struct fkv_worst_case *cost_out);
+
 /* Erases every sector of the flash behind port and opens an empty store on it. Returns
  * INVALID_ARGUMENT for a NULL argument or a geometry the engine does not accept, and FLASH_ERROR
  * when an erase fails; the store is then closed. */

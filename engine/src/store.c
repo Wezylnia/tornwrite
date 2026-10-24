@@ -10,6 +10,7 @@
 #include "sector_allocation.h"
 #include "sector_table.h"
 #include "store_log.h"
+#include "worst_case_cost.h"
 
 static bool program_unit_is_supported(size_t program_unit_bytes)
 {
@@ -68,6 +69,16 @@ static enum fkv_status begin_store(struct fkv_store *store, const struct fkv_fla
     }
     store->port = *port;
     reset_state(store);
+    return FKV_OK;
+}
+
+enum fkv_status fkv_worst_case_cost(const struct fkv_flash_port *port,
+                                    struct fkv_worst_case *cost_out)
+{
+    if (port == NULL || cost_out == NULL || validate_port(port) != FKV_OK) {
+        return FKV_INVALID_ARGUMENT;
+    }
+    worst_case_cost_compute(port, cost_out);
     return FKV_OK;
 }
 

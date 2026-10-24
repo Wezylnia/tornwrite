@@ -110,7 +110,8 @@ records.
    the whole write to another sector: a snapshot is written again, and a transaction or a seal is
    written after a compaction, with a new transaction number. When no sector is left, the write
    returns `FLASH_ERROR` and closes the store. The marks are kept in RAM only: after a reopen, a
-   failing sector fails again at its next erase or program.
+   failing sector fails again at its next erase or program. Each failing sector adds at most the
+   work of one write to the call, as `fkv_worst_case_cost` reports it.
 8. **Compaction.**
    - The reserve is 1 when a full snapshot and the largest transaction fit together in one sector with
      its header, and 2 otherwise.
@@ -155,6 +156,11 @@ records.
    records than an open transaction can queue, or when the recovered state holds more than
    `FKV_MAX_KEYS` keys. The engine's own writes never produce either.
 10. Recovery itself only reads. What `open` writes after it is described in the next section.
+11. Each sector is read at most once. The search of point 2 reads snapshot sectors at or above the
+    starting sector, the chain of point 3 reads sectors above it, and the chain that point 6 of
+    "Durable decision on open" protects lies below it. An open therefore reads every header and,
+    at most, every sector once from its first record slot to its end, whatever the flash holds;
+    `fkv_worst_case_cost` gives this bound in calls and bytes.
 
 ## Durable decision on open
 
@@ -172,7 +178,8 @@ differently. `open` therefore records its reading on cleanly programmed flash be
 3. The snapshot needs a sequence number and a transaction number. When either counter is used up,
    or no sector is free, `open` returns `NO_SPACE` before any write and the store stays closed. A
    store whose last session ended with a seal needs neither and opens.
-4. When a write of the snapshot fails, `open` returns `FLASH_ERROR` and the store stays closed.
+4. A sector that fails while the snapshot is written is handled as in point 7 of the write
+   protocol. When no sector is left, `open` returns `FLASH_ERROR` and the store stays closed.
    Allocation never takes a sector of the live chain or a protected sector (point 6), so a cut
    during the snapshot leaves both the chain that this open read and the chain that a later open
    may fall back to.
