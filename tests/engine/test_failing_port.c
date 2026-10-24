@@ -150,6 +150,7 @@ static void test_commit_failing_at_any_flash_call_applies_neither_put(void)
         state.calls = 0U;
         state.fail_call_number = fail_call;
         TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fkv_transaction_commit(&store));
+        TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_transaction_abort(&store));
         reopen_and_expect_neither_put(device);
         fsim_device_destroy(device);
     }
@@ -180,6 +181,8 @@ static void test_delete_failing_at_any_flash_call_keeps_the_old_value(void)
         state.calls = 0U;
         state.fail_call_number = fail_call;
         TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fkv_delete(&store, key_k, sizeof(key_k)));
+        TEST_ASSERT_EQUAL(FKV_NOT_OPEN,
+                          fkv_get(&store, key_k, sizeof(key_k), actual, sizeof(actual), &length));
         TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(device, &normal));
         TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&reopened, &normal));
         TEST_ASSERT_EQUAL(
@@ -220,6 +223,7 @@ static void test_open_failing_at_any_flash_call_keeps_the_acknowledged_value(voi
         port = failing_port_wrap(&state, &normal);
         state.fail_call_number = fail_call;
         TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fkv_open(&reopened, &port));
+        TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_close(&reopened));
         reopen_and_expect_value(device, value_old);
         fsim_device_destroy(device);
     }
@@ -251,6 +255,7 @@ static void test_close_failing_at_any_flash_call_keeps_the_acknowledged_put(void
         state.calls = 0U;
         state.fail_call_number = fail_call;
         TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fkv_close(&store));
+        TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_close(&store));
         reopen_and_expect_value(device, value_new);
         fsim_device_destroy(device);
     }

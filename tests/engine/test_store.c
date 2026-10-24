@@ -158,12 +158,27 @@ static void test_store_that_was_never_opened_refuses_every_call(void)
     TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_close(&store));
 }
 
+/* Each refused geometry breaks one limit: a program unit of 3 or 0 bytes, a program unit of 64
+ * bytes even in 8192-byte sectors that would hold its slots, a sector size that is not a multiple
+ * of the unit, 1, 0 or 65 sectors, and sectors of 0, 256 or 2975 bytes. A sector must hold a full
+ * snapshot: its 16-byte header, 32 PUTs of a 16-byte key and a 64-byte value at 92 bytes each, and
+ * a 16-byte COMMIT, 2976 bytes. */
 static void test_geometry_outside_the_engine_limits_is_refused(void)
 {
     struct fkv_store store;
     struct fkv_flash_port port;
 
     port = dummy_port(4096U, 16U, 3U);
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
+    port = dummy_port(4096U, 16U, 0U);
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
+    port = dummy_port(8192U, 16U, 64U);
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
+    port = dummy_port(4096U, 0U, 1U);
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
+    port = dummy_port(0U, 16U, 1U);
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
+    port = dummy_port(2975U, 16U, 1U);
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
     port = dummy_port(4095U, 16U, 2U);
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
@@ -193,6 +208,8 @@ static void test_device_size_must_fit_in_size_t(void)
     TEST_ASSERT_EQUAL(FKV_OK, fkv_format(&store, &port));
 }
 
+/* The limits themselves are accepted: program units of 32 and 1 bytes, 2 sectors, and sectors of
+ * 2976 bytes, the size of a full snapshot. */
 static void test_geometry_within_the_engine_limits_opens(void)
 {
     struct fkv_store store;
@@ -200,6 +217,10 @@ static void test_geometry_within_the_engine_limits_opens(void)
 
     TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));
     port = dummy_port(4096U, 16U, 1U);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));
+    port = dummy_port(4096U, 2U, 1U);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));
+    port = dummy_port(2976U, 16U, 1U);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));
 }
 
@@ -224,10 +245,69 @@ static void test_invalid_arguments_are_refused_before_any_write(void)
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_put(NULL, key_a, 1U, value, 1U));
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_put(&store, key_a, 1U, NULL, 1U));
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_delete(&store, key_a, 0U));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_delete(&store, key_a, 17U));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_delete(&store, NULL, 1U));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_delete(NULL, key_a, 1U));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_get(&store, key_a, 0U, out, 1U, &length));
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_get(&store, key_a, 17U, out, 1U, &length));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_get(&store, NULL, 1U, out, 1U, &length));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_get(NULL, key_a, 1U, out, 1U, &length));
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_get(&store, key_a, 1U, out, 1U, NULL));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_format(NULL, &port));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_format(&store, NULL));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, NULL));
+    TEST_ASSERT_EQUAL_UINT64(0U, length);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &after));
     TEST_ASSERT_EQUAL_UINT64(before.operation_count, after.operation_count);
+}
+
+/* A 16-byte key, the longest, with a 64-byte value, the longest, is stored, read back, queued in a
+ * transaction and deleted. */
+static void test_longest_key_and_value_are_stored_read_and_deleted(void)
+{
+    struct fkv_store store;
+    uint8_t key[FKV_MAX_KEY_BYTES];
+    uint8_t value[FKV_MAX_VALUE_BYTES];
+    uint8_t out[FKV_MAX_VALUE_BYTES] = {0U};
+    size_t length = 0U;
+
+    memset(key, 0x6B, sizeof(key));
+    memset(value, 0x76, sizeof(value));
+    test_device = fixture_create_formatted_device(16U, &store);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_get(&store, key, sizeof(key), out, sizeof(out), &length));
+    TEST_ASSERT_EQUAL_UINT(64U, length);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(value, out, sizeof(out));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_begin(&store));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_put(&store, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_delete(&store, key, sizeof(key)));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_commit(&store));
+    TEST_ASSERT_EQUAL(FKV_NOT_FOUND, fkv_get(&store, key, sizeof(key), out, sizeof(out), &length));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key, sizeof(key), value, 1U));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_delete(&store, key, sizeof(key)));
+    TEST_ASSERT_EQUAL(FKV_NOT_FOUND, fkv_get(&store, key, sizeof(key), out, sizeof(out), &length));
+}
+
+/* An empty value may come from a NULL buffer, and is read back into a NULL buffer of capacity 0. A
+ * three-byte value does not fit a capacity of 0 or 1: the length is reported and nothing is
+ * copied. */
+static void test_empty_value_is_stored_and_read_with_a_null_buffer(void)
+{
+    struct fkv_store store;
+    uint8_t out[1] = {0xA5U};
+    size_t length = 77U;
+
+    test_device = fixture_create_formatted_device(16U, &store);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_a, 1U, NULL, 0U));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_get(&store, key_a, 1U, NULL, 0U, &length));
+    TEST_ASSERT_EQUAL_UINT(0U, length);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_b, 1U, value_abc, 3U));
+    TEST_ASSERT_EQUAL(FKV_BUFFER_TOO_SMALL, fkv_get(&store, key_b, 1U, NULL, 0U, &length));
+    TEST_ASSERT_EQUAL_UINT(3U, length);
+    length = 77U;
+    TEST_ASSERT_EQUAL(FKV_BUFFER_TOO_SMALL, fkv_get(&store, key_b, 1U, out, 1U, &length));
+    TEST_ASSERT_EQUAL_UINT(3U, length);
+    TEST_ASSERT_EQUAL_HEX8(0xA5U, out[0]);
 }
 
 static void test_first_put_writes_the_snapshot_then_the_transaction(void)
@@ -373,28 +453,6 @@ static void test_get_into_a_too_small_buffer_reports_the_length_and_copies_nothi
     }
 }
 
-/* Two sectors hold 86 transactions of 64-byte values: the first sector takes 43 after its
- * snapshot, the second takes 43. The 87th put has no free sector and must report NO_SPACE while the
- * store stays open. */
-static void test_put_reports_no_space_when_every_sector_is_in_use_and_stays_open(void)
-{
-    struct fkv_store store;
-    uint8_t full_value[FKV_MAX_VALUE_BYTES];
-    uint8_t out[FKV_MAX_VALUE_BYTES];
-    size_t length = 0U;
-    enum fkv_status status = FKV_OK;
-
-    test_device = fixture_create_formatted_device(2U, &store);
-    memset(full_value, 0x58, sizeof(full_value));
-    for (size_t writes = 0U; writes < 200U && status == FKV_OK; ++writes) {
-        status = fkv_put(&store, key_k, 1U, full_value, sizeof(full_value));
-    }
-    TEST_ASSERT_EQUAL(FKV_NO_SPACE, status);
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_get(&store, key_k, 1U, out, sizeof(out), &length));
-    TEST_ASSERT_EQUAL_UINT(FKV_MAX_VALUE_BYTES, length);
-    TEST_ASSERT_EQUAL_HEX8_ARRAY(full_value, out, sizeof(out));
-}
-
 /* A clean cut at the first operation of a write makes the write fail; the store is then closed
  * until it is opened again, and no call may reach the flash. */
 static void test_port_error_during_a_write_closes_the_store(void)
@@ -498,6 +556,8 @@ int main(void)
     RUN_TEST(test_device_size_must_fit_in_size_t);
     RUN_TEST(test_geometry_within_the_engine_limits_opens);
     RUN_TEST(test_invalid_arguments_are_refused_before_any_write);
+    RUN_TEST(test_longest_key_and_value_are_stored_read_and_deleted);
+    RUN_TEST(test_empty_value_is_stored_and_read_with_a_null_buffer);
     RUN_TEST(test_first_put_writes_the_snapshot_then_the_transaction);
     RUN_TEST(test_second_put_in_a_session_writes_no_snapshot);
     RUN_TEST(test_delete_writes_a_delete_record_and_then_the_key_is_absent);
@@ -507,7 +567,6 @@ int main(void)
     RUN_TEST(test_put_moves_to_the_next_sector_when_the_active_sector_is_full);
     RUN_TEST(test_put_refuses_a_new_key_beyond_the_key_limit_without_writing);
     RUN_TEST(test_get_into_a_too_small_buffer_reports_the_length_and_copies_nothing);
-    RUN_TEST(test_put_reports_no_space_when_every_sector_is_in_use_and_stays_open);
     RUN_TEST(test_port_error_during_a_write_closes_the_store);
     RUN_TEST(test_port_error_on_a_sector_header_closes_the_store);
     RUN_TEST(test_open_stops_when_a_sector_header_cannot_be_read);

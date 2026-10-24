@@ -51,6 +51,7 @@ static void test_transaction_calls_out_of_order_are_refused(void)
     TEST_ASSERT_EQUAL(FKV_TRANSACTION_STATE, fkv_transaction_commit(&store));
     TEST_ASSERT_EQUAL(FKV_TRANSACTION_STATE, fkv_transaction_abort(&store));
     TEST_ASSERT_EQUAL(FKV_TRANSACTION_STATE, fkv_transaction_put(&store, key_k, 1U, value_abc, 3U));
+    TEST_ASSERT_EQUAL(FKV_TRANSACTION_STATE, fkv_transaction_delete(&store, key_k, 1U));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_begin(&store));
     TEST_ASSERT_EQUAL(FKV_TRANSACTION_STATE, fkv_transaction_begin(&store));
     TEST_ASSERT_EQUAL(FKV_TRANSACTION_STATE, fkv_put(&store, key_k, 1U, value_abc, 3U));
@@ -93,6 +94,8 @@ static void test_transaction_abort_discards_its_operations(void)
     TEST_ASSERT_EQUAL_UINT64(before, fixture_operation_count(test_device));
 }
 
+/* Eight operations, the limit, are queued. A ninth put or delete is refused, and the commit applies
+ * the eight puts alone. */
 static void test_transaction_refuses_more_operations_than_its_limit(void)
 {
     struct fkv_store store;
@@ -109,7 +112,44 @@ static void test_transaction_refuses_more_operations_than_its_limit(void)
     key[1] = 0x20U;
     TEST_ASSERT_EQUAL(FKV_CAPACITY,
                       fkv_transaction_put(&store, key, sizeof(key), value, sizeof(value)));
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_abort(&store));
+    key[1] = 0x00U;
+    TEST_ASSERT_EQUAL(FKV_CAPACITY, fkv_transaction_delete(&store, key, sizeof(key)));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_commit(&store));
+    for (size_t index = 0U; index < FKV_MAX_TRANSACTION_OPERATIONS; ++index) {
+        key[1] = (uint8_t)index;
+        fixture_expect_value(&store, key, sizeof(key), value, sizeof(value));
+    }
+    key[1] = 0x20U;
+    fixture_expect_absent(&store, key, sizeof(key));
+}
+
+/* Each argument that fkv_put or fkv_delete refuses is refused by the queueing calls too, and a NULL
+ * store by every transaction call. Nothing is queued: the commit that follows writes nothing. */
+static void test_transaction_calls_refuse_invalid_arguments_and_queue_nothing(void)
+{
+    struct fkv_store store;
+    const uint8_t value[FKV_MAX_VALUE_BYTES + 1U] = {0U};
+    uint64_t before;
+
+    test_device = fixture_create_formatted_device(16U, &store);
+    before = fixture_operation_count(test_device);
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_transaction_begin(NULL));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_begin(&store));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_transaction_put(NULL, key_k, 1U, value, 1U));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_transaction_put(&store, NULL, 1U, value, 1U));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_transaction_put(&store, key_k, 0U, value, 1U));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_transaction_put(&store, key_k, 17U, value, 1U));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_transaction_put(&store, key_k, 1U, value, 65U));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_transaction_put(&store, key_k, 1U, NULL, 1U));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_transaction_delete(NULL, key_k, 1U));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_transaction_delete(&store, NULL, 1U));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_transaction_delete(&store, key_k, 0U));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_transaction_delete(&store, key_k, 17U));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_transaction_commit(NULL));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_transaction_abort(NULL));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_commit(&store));
+    TEST_ASSERT_EQUAL_UINT64(before, fixture_operation_count(test_device));
+    fixture_expect_absent(&store, key_k, sizeof(key_k));
 }
 
 /* A delete inside a transaction must name a key that is present at that point of the transaction,
@@ -288,6 +328,7 @@ int main(void)
     RUN_TEST(test_transaction_writes_its_operations_and_one_commit);
     RUN_TEST(test_transaction_abort_discards_its_operations);
     RUN_TEST(test_transaction_refuses_more_operations_than_its_limit);
+    RUN_TEST(test_transaction_calls_refuse_invalid_arguments_and_queue_nothing);
     RUN_TEST(test_transaction_delete_needs_the_key_at_that_point);
     RUN_TEST(test_transaction_exceeding_the_key_limit_is_refused_without_writing);
     RUN_TEST(test_transaction_moves_to_the_next_sector_when_the_active_sector_has_no_room);
