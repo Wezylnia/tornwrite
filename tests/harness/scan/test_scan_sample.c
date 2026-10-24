@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include <choice/choice.h>
+#include <flashdb_kv/scan_target.h>
 #include <littlefs_kv/scan_target.h>
 #include <scan/replay.h>
 #include <scan/sample.h>
@@ -28,16 +29,20 @@ static const struct scan_config littlefs_config = {
     .workload_seed = UINT64_C(0x20261018),
 };
 
-/* The first program operation of the LittleFS update is at cut 33. Its torn-program offset is 4:
- * the cut index minus the operation count before the update, which the update trace of this seed
- * gives. */
-#define LITTLEFS_FIRST_PROGRAM_CUT    33U
-#define LITTLEFS_FIRST_PROGRAM_OFFSET 4U
+/* FlashDB in 16 sectors of 4096 bytes with one-byte units. */
+static const struct scan_config flashdb_config = {
+    .flash_geometry = {.sector_size_bytes = 4096U,
+                       .sector_count = 16U,
+                       .read_unit_bytes = 1U,
+                       .program_unit_bytes = 1U},
+    .workload_seed = UINT64_C(0x20261018),
+};
 
-/* The details of a case that no oracle rule violated, as the sampler and the eager case state them.
- */
+/* The first program operation of the LittleFS update is at cut 33. */
+#define LITTLEFS_FIRST_PROGRAM_CUT 33U
+
+/* The details of a case that no oracle rule violated, as the sampler states them. */
 #define NO_SAMPLE_VIOLATION_DETAILS "no sample violated an oracle rule"
-#define RECOVERED_STATE_DETAILS     "recovered state matches a complete update state"
 
 void setUp(void)
 {
@@ -202,36 +207,51 @@ static void test_sample_cut_counts_its_samples_under_both_models(void)
     expect_three_samples_without_violation(SCAN_SAMPLE_PER_BYTE);
 }
 
-/* Sample 0 of the per-bit model has the outcome of the eager torn-program case at the same cut. The
- * eager case draws from the random driver that the campaign seeds with the workload seed plus the
- * operation's offset, which is what sample 0 draws from too. */
-static void test_first_per_bit_sample_has_the_eager_outcome(void)
+/* Sample 0 of the per-bit model is the eager torn-program case of the same cut: both draw from the
+ * random driver seeded with the workload seed plus the cut's offset in the update. FlashDB cut 156
+ * at seed 0x20261018 is operation 13 of its update, which starts after 143 operations. The eager
+ * case there draws the choices 0, 2, 0, 1, 1, 0, 0 and violates cut_partial_value, as the eager
+ * campaign records it, and per-bit sampling with one sample finds the same violation in sample 1.
+ */
+static void test_first_per_bit_sample_has_the_eager_violation(void)
 {
-    const struct scan_campaign campaign = {.target = littlefs_scan_target(),
-                                           .geometry = littlefs_config.flash_geometry};
+    static const uint32_t eager_choices[7] = {0U, 2U, 0U, 1U, 1U, 0U, 0U};
+    const struct scan_campaign campaign = {.target = flashdb_scan_target(),
+                                           .geometry = flashdb_config.flash_geometry};
     uint64_t offset = 0U;
-    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
-                          scan_torn_program_offset(&campaign, littlefs_config.workload_seed,
-                                                   LITTLEFS_FIRST_PROGRAM_CUT, &offset));
-    TEST_ASSERT_EQUAL_UINT64(LITTLEFS_FIRST_PROGRAM_OFFSET, offset);
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK,
+        scan_torn_program_offset(&campaign, flashdb_config.workload_seed, 156U, &offset));
+    TEST_ASSERT_EQUAL_UINT64(13U, offset);
 
     struct choice_driver *driver = NULL;
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
-                          choice_create_random(littlefs_config.workload_seed + offset, &driver));
-    struct scan_replay_result replay = {0};
-    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
-                          scan_run_torn_program_case(littlefs_scan_target(), &littlefs_config,
-                                                     LITTLEFS_FIRST_PROGRAM_CUT, driver, &replay));
+                          choice_create_random(flashdb_config.workload_seed + 13U, &driver));
+    struct scan_replay_result eager = {0};
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK,
+        scan_run_torn_program_case(flashdb_scan_target(), &flashdb_config, 156U, driver, &eager));
+    const uint32_t *recorded = NULL;
+    size_t recorded_count = 0U;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_get_recorded(driver, &recorded, &recorded_count));
+    TEST_ASSERT_EQUAL_UINT(7U, recorded_count);
+    TEST_ASSERT_EQUAL_UINT32_ARRAY(eager_choices, recorded, 7U);
     choice_driver_destroy(driver);
-    TEST_ASSERT_NULL(replay.violation_rule);
-    TEST_ASSERT_EQUAL_STRING(RECOVERED_STATE_DETAILS, replay.details);
+    TEST_ASSERT_EQUAL_STRING("cut_partial_value", eager.violation_rule);
+    TEST_ASSERT_EQUAL_STRING("recovered state is neither complete update state", eager.details);
 
     struct scan_sample_result sample = {0};
-    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_sample_cut(littlefs_scan_target(), &littlefs_config,
-                                                          LITTLEFS_FIRST_PROGRAM_CUT,
-                                                          SCAN_SAMPLE_PER_BIT, 2U, 1U, &sample));
-    TEST_ASSERT_EQUAL_UINT64(0U, sample.violating_sample_count);
-    TEST_ASSERT_NULL(sample.violation_rule);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_sample_cut(flashdb_scan_target(), &flashdb_config, 156U,
+                                          SCAN_SAMPLE_PER_BIT, 0U, 1U, &sample));
+    TEST_ASSERT_EQUAL_UINT64(1U, sample.sample_count);
+    TEST_ASSERT_EQUAL_UINT64(1U, sample.violating_sample_count);
+    TEST_ASSERT_EQUAL_UINT64(1U, sample.first_violation_sample);
+    TEST_ASSERT_EQUAL_STRING("cut_partial_value", sample.violation_rule);
+    TEST_ASSERT_EQUAL_STRING("recovered state is neither complete update state", sample.details);
+    TEST_ASSERT_EQUAL_UINT(7U, sample.choice_count);
+    TEST_ASSERT_EQUAL_UINT32_ARRAY(eager_choices, sample.choices, 7U);
     scan_sample_result_destroy(&sample);
 }
 
@@ -267,7 +287,7 @@ int main(void)
     RUN_TEST(test_invalid_sample_records_write_no_bytes);
     RUN_TEST(test_sample_cut_refuses_invalid_arguments);
     RUN_TEST(test_sample_cut_counts_its_samples_under_both_models);
-    RUN_TEST(test_first_per_bit_sample_has_the_eager_outcome);
+    RUN_TEST(test_first_per_bit_sample_has_the_eager_violation);
     RUN_TEST(test_torn_program_case_refuses_invalid_arguments);
     RUN_TEST(test_sample_result_destroy_accepts_a_result_without_choices);
     return UNITY_END();
