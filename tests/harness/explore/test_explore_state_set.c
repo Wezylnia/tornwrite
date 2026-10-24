@@ -207,26 +207,41 @@ static void test_destroy_accepts_null(void)
     explore_state_set_destroy(NULL);
 }
 
+/* The literal keys of the tests below are the FNV-1a 64 of a state's bytes: the eight bytes of the
+ * flash digest, least significant first, the presence byte, the eight bytes of the hashed value
+ * length (0 for an absent value), and the value bytes. They were computed from that byte layout
+ * outside the code under test. */
+
+/* Each key differs from the key of the first state in one part of the state: the flash digest, a
+ * value byte, the value length, or the presence. */
 static void test_state_key_depends_on_each_part_of_the_state(void)
 {
     const uint8_t first_value[2] = {0x01U, 0x02U};
     const uint8_t second_value[2] = {0x01U, 0x03U};
-    const uint64_t base = explore_state_key(7U, true, first_value, 2U);
 
-    TEST_ASSERT_TRUE(base == explore_state_key(7U, true, first_value, 2U));
-    TEST_ASSERT_TRUE(base != explore_state_key(8U, true, first_value, 2U));
-    TEST_ASSERT_TRUE(base != explore_state_key(7U, true, second_value, 2U));
-    TEST_ASSERT_TRUE(base != explore_state_key(7U, true, first_value, 1U));
-    TEST_ASSERT_TRUE(base != explore_state_key(7U, false, first_value, 2U));
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x6072E11CC7B2D144),
+                            explore_state_key(7U, true, first_value, 2U));
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x0D0E2A11DF45B9E5),
+                            explore_state_key(8U, true, first_value, 2U));
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x6072E21CC7B2D2F7),
+                            explore_state_key(7U, true, second_value, 2U));
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x8D266BF4DC3E40DB),
+                            explore_state_key(7U, true, first_value, 1U));
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x617481168B6EF446),
+                            explore_state_key(7U, false, first_value, 2U));
 }
 
+/* An absent value hashes no value bytes and a length of 0, so two absent values with different
+ * bytes give the same key. */
 static void test_absent_value_contributes_no_value_bytes(void)
 {
     const uint8_t first_value[2] = {0x01U, 0x02U};
     const uint8_t second_value[2] = {0x09U, 0x0AU};
 
-    TEST_ASSERT_TRUE(explore_state_key(3U, false, first_value, 0U) ==
-                     explore_state_key(3U, false, second_value, 0U));
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x9CD190F83ECFCE12),
+                            explore_state_key(3U, false, first_value, 0U));
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x9CD190F83ECFCE12),
+                            explore_state_key(3U, false, second_value, 0U));
 }
 
 /* A present value of no bytes has a presence flag that an absent value lacks. */
@@ -234,8 +249,8 @@ static void test_present_empty_value_differs_from_absent_value(void)
 {
     const uint8_t value[1] = {0x01U};
 
-    TEST_ASSERT_TRUE(explore_state_key(3U, true, value, 0U) !=
-                     explore_state_key(3U, false, value, 0U));
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x303BE655D36AC425), explore_state_key(3U, true, value, 0U));
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x9CD190F83ECFCE12), explore_state_key(3U, false, value, 0U));
 }
 
 /* Returns whether `key` is among the keys of `model`, by a linear search. */
