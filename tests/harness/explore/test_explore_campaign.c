@@ -55,9 +55,14 @@ static void test_campaign_writes_one_record_per_program_target(void)
         program_count, stream_count_lines_with_prefix(
                            stream, "{\"schema_version\":1,\"record_type\":\"explore_result\","));
     TEST_ASSERT_EQUAL_UINT64(program_count, stream_count_lines(stream));
-    /* Each of the three cases makes its two runs, and none of them is pruned on this layout. */
+    /* A cut of a 16-byte program unit leaves more than one deferred byte, so each tree has more
+     * than two runs, and the limit of two runs stops each of the three cases: 3 * 2 = 6 runs, and
+     * every record says the case is not complete. Two runs whose choices before the checkpoint
+     * differ leave the deferred bytes in different states, so the second run of a case either
+     * reaches a new state or continues the first, and pruning stops no run. */
     TEST_ASSERT_EQUAL_UINT64(6U, summary.run_count);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.pruned_run_count);
+    TEST_ASSERT_EQUAL_UINT64(3U, stream_count_lines_with_field(stream, "complete", "false"));
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
     free(indices);
@@ -102,7 +107,9 @@ static void test_campaign_with_one_run_per_case_counts_one_run_per_target(void)
     TEST_ASSERT_EQUAL_INT(
         SCAN_STATUS_OK, explore_run_campaign(target, &campaign_config, &limits, stream, &summary));
     TEST_ASSERT_EQUAL_UINT64(program_count, summary.record_count);
+    /* The limit of one run stops each of the three cases after its first run. */
     TEST_ASSERT_EQUAL_UINT64(3U, summary.run_count);
+    TEST_ASSERT_EQUAL_UINT64(3U, stream_count_lines_with_field(stream, "complete", "false"));
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
     free(indices);
