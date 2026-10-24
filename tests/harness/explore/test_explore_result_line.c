@@ -141,31 +141,45 @@ static void test_result_line_refuses_an_absent_field(void)
     TEST_ASSERT_EQUAL_UINT64(88U, fields.run_count);
 }
 
+/* A library name that differs, or that is a prefix of the line's, is refused, and the outputs keep
+ * their values; the same line with its own library is read. */
 static void test_result_line_refuses_a_different_library(void)
 {
-    struct explore_result_line fields = {0U, 0U};
+    struct explore_result_line fields = {77U, 88U};
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
                           explore_read_result_line(LINE_START LINE_MIDDLE "20" LINE_END, "flashdb",
                                                    1U, false, false, &fields));
+    TEST_ASSERT_EQUAL_UINT64(77U, fields.cut_operation_index);
+    TEST_ASSERT_EQUAL_UINT64(88U, fields.run_count);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
                           explore_read_result_line(LINE_START LINE_MIDDLE "20" LINE_END, "littlef",
                                                    1U, false, false, &fields));
+    TEST_ASSERT_EQUAL_UINT64(77U, fields.cut_operation_index);
+    TEST_ASSERT_EQUAL_UINT64(88U, fields.run_count);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           explore_read_result_line(LINE_START LINE_MIDDLE "20" LINE_END, "littlefs",
                                                    1U, false, false, &fields));
+    TEST_ASSERT_EQUAL_UINT64(33U, fields.cut_operation_index);
+    TEST_ASSERT_EQUAL_UINT64(20U, fields.run_count);
 }
 
+/* A workload seed that differs is refused, and the outputs keep their values; the line's own seed
+ * is read. */
 static void test_result_line_refuses_a_different_workload_seed(void)
 {
-    struct explore_result_line fields = {0U, 0U};
+    struct explore_result_line fields = {77U, 88U};
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
                           explore_read_result_line(LINE_START LINE_MIDDLE "20" LINE_END, "littlefs",
                                                    2U, false, false, &fields));
+    TEST_ASSERT_EQUAL_UINT64(77U, fields.cut_operation_index);
+    TEST_ASSERT_EQUAL_UINT64(88U, fields.run_count);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           explore_read_result_line(LINE_START LINE_MIDDLE "20" LINE_END, "littlefs",
                                                    1U, false, false, &fields));
+    TEST_ASSERT_EQUAL_UINT64(33U, fields.cut_operation_index);
+    TEST_ASSERT_EQUAL_UINT64(20U, fields.run_count);
 }
 
 static void test_result_line_accepts_only_the_record_type_of_its_options(void)
@@ -202,15 +216,20 @@ static void test_result_line_accepts_only_the_record_type_of_its_options(void)
     }
 }
 
+/* A NULL line, library or output is refused; with an output, it keeps its values. */
 static void test_result_line_refuses_a_null_argument(void)
 {
-    struct explore_result_line fields = {0U, 0U};
+    struct explore_result_line fields = {77U, 88U};
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
                           explore_read_result_line(NULL, "littlefs", 1U, false, false, &fields));
+    TEST_ASSERT_EQUAL_UINT64(77U, fields.cut_operation_index);
+    TEST_ASSERT_EQUAL_UINT64(88U, fields.run_count);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
                           explore_read_result_line(LINE_START LINE_MIDDLE "20" LINE_END, NULL, 1U,
                                                    false, false, &fields));
+    TEST_ASSERT_EQUAL_UINT64(77U, fields.cut_operation_index);
+    TEST_ASSERT_EQUAL_UINT64(88U, fields.run_count);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
                           explore_read_result_line(LINE_START LINE_MIDDLE "20" LINE_END, "littlefs",
                                                    1U, false, false, NULL));
