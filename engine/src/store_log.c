@@ -59,23 +59,26 @@ void store_log_clear_sector_marks(struct fkv_store *store)
     }
 }
 
+/* What preparing a sector for use did. */
+enum sector_preparation { SECTOR_PREPARED, SECTOR_ERASE_FAILED, SECTOR_HEADER_FAILED };
+
 /* Erases sector and writes its header with the next sequence number. The number is used up even
  * when the program fails, so no two headers that a program may have written share it. */
-static enum fkv_status prepare_sector(struct fkv_store *store, size_t sector, bool snapshot)
+static enum sector_preparation prepare_sector(struct fkv_store *store, size_t sector, bool snapshot)
 {
     uint8_t slot[FKV_SLOT_BUFFER_BYTES];
     struct fkv_sector_header header = {store->next_sequence, snapshot};
     enum fkv_status status;
 
     if (store->port.erase(store->port.context, sector) != FKV_PORT_OK) {
-        return FKV_FLASH_ERROR;
+        return SECTOR_ERASE_FAILED;
     }
     fkv_fill_bytes(slot, FKV_ERASED_BYTE, sizeof(slot));
     fkv_sector_header_encode(&header, slot);
     status =
         port_program(store, sector * store->port.sector_size_bytes, slot, header_slot_bytes(store));
     store->next_sequence = fkv_next_number(store->next_sequence);
-    return status;
+    return status == FKV_OK ? SECTOR_PREPARED : SECTOR_HEADER_FAILED;
 }
 
 /* Returns the status of an allocation that finds no sector: FLASH_ERROR, closing the store, when a
@@ -92,12 +95,18 @@ static enum fkv_status no_sector_left(struct fkv_store *store)
 }
 
 /* Erases the next free sector and writes its header. A sector whose erase or header program fails
- * is marked failed, and the next free sector is tried. The chain is not changed; the caller marks
- * the sector once the write that needs it has begun. */
-static enum fkv_status allocate_sector(struct fkv_store *store, bool snapshot)
+ * is marked failed. A failed erase moves to the next free sector. A failed header program uses up
+ * its sequence number: a snapshot sector moves to the next free sector, since it starts a chain of
+ * its own, but a chain sector stops with FLASH_ERROR and sets chain_broken_out, since the number of
+ * the next sector would not follow the chain's at recovery. The chain is not changed; the caller
+ * marks the sector once the write that needs it has begun. */
+static enum fkv_status allocate_sector(struct fkv_store *store, bool snapshot,
+                                       bool *chain_broken_out)
 {
+    *chain_broken_out = false;
     for (size_t attempt = 0U; attempt < store->port.sector_count; ++attempt) {
         size_t sector = sector_allocation_next_free(store);
+        enum sector_preparation preparation;
 
         if (sector == store->port.sector_count) {
             return no_sector_left(store);
@@ -106,12 +115,17 @@ static enum fkv_status allocate_sector(struct fkv_store *store, bool snapshot)
             return FKV_NO_SPACE;
         }
         store->last_allocated_sector = sector;
-        if (prepare_sector(store, sector, snapshot) == FKV_OK) {
+        preparation = prepare_sector(store, sector, snapshot);
+        if (preparation == SECTOR_PREPARED) {
             store->active_sector = sector;
             store->active_offset_bytes = header_slot_bytes(store);
             return FKV_OK;
         }
         store->sector_failed[sector] = true;
+        if (preparation == SECTOR_HEADER_FAILED && !snapshot) {
+            *chain_broken_out = true;
+            return FKV_FLASH_ERROR;
+        }
     }
     return no_sector_left(store);
 }
@@ -189,7 +203,9 @@ static enum fkv_status write_snapshot(struct fkv_store *store)
     bool records_failed = true;
 
     for (size_t attempt = 0U; records_failed && attempt < store->port.sector_count; ++attempt) {
-        status = allocate_sector(store, true);
+        bool chain_broken = false;
+
+        status = allocate_sector(store, true, &chain_broken);
         records_failed = false;
         if (status == FKV_OK) {
             status = write_snapshot_records(store, transaction);
@@ -255,10 +271,11 @@ static bool compacts_before(const struct fkv_store *store, size_t length_bytes)
            sector_allocation_chain_length(store) >= sector_allocation_chain_limit(&store->port);
 }
 
-/* Allocates the next free sector and adds it to the chain. */
-static enum fkv_status allocate_chain_sector(struct fkv_store *store)
+/* Allocates the next free sector and adds it to the chain. chain_broken_out tells whether a header
+ * program failed, so that the write must be redone after a compaction. */
+static enum fkv_status allocate_chain_sector(struct fkv_store *store, bool *chain_broken_out)
 {
-    enum fkv_status status = allocate_sector(store, false);
+    enum fkv_status status = allocate_sector(store, false, chain_broken_out);
 
     if (status == FKV_OK) {
         store->sector_in_chain[store->active_sector] = true;
@@ -287,12 +304,12 @@ static enum fkv_status write_transaction_records(struct fkv_store *store,
 
 /* One attempt of a transaction: a snapshot first when the session has not started, when the chain
  * is at its limit, or when compact asks for it after a failed attempt; then a new sector when the
- * records do not fit; then the records. records_failed_out tells whether a record failed in the
- * active sector, whose transaction number is then used up. */
+ * records do not fit; then the records. redo_out tells whether the write must be redone after a
+ * compaction: a record failed in the active sector, which is marked failed and whose transaction
+ * number is used up, or the header of a new chain sector failed. */
 static enum fkv_status write_transaction_once(struct fkv_store *store,
                                               const struct fkv_record *operations,
-                                              size_t operation_count, bool compact,
-                                              bool *records_failed_out)
+                                              size_t operation_count, bool compact, bool *redo_out)
 {
     size_t length_bytes = transaction_bytes(store, operations, operation_count);
     bool snapshot_first =
@@ -300,7 +317,7 @@ static enum fkv_status write_transaction_once(struct fkv_store *store,
     uint32_t transaction;
     enum fkv_status status = FKV_OK;
 
-    *records_failed_out = false;
+    *redo_out = false;
     if (!transaction_numbers_remain(store, snapshot_first ? FKV_SNAPSHOT_WRITE_NUMBERS
                                                           : FKV_TRANSACTION_NUMBERS)) {
         return FKV_NO_SPACE;
@@ -309,7 +326,7 @@ static enum fkv_status write_transaction_once(struct fkv_store *store,
         status = write_snapshot(store);
     }
     if (status == FKV_OK && !fits_in_active_sector(store, length_bytes)) {
-        status = allocate_chain_sector(store);
+        status = allocate_chain_sector(store, redo_out);
     }
     if (status != FKV_OK) {
         return status;
@@ -317,7 +334,10 @@ static enum fkv_status write_transaction_once(struct fkv_store *store,
     transaction = store->next_transaction;
     status = write_transaction_records(store, operations, operation_count, transaction);
     store->next_transaction = fkv_next_number(transaction);
-    *records_failed_out = status == FKV_FLASH_ERROR;
+    if (status == FKV_FLASH_ERROR) {
+        store->sector_failed[store->active_sector] = true;
+        *redo_out = true;
+    }
     return status;
 }
 
@@ -325,16 +345,14 @@ enum fkv_status store_log_write_transaction(struct fkv_store *store,
                                             const struct fkv_record *operations,
                                             size_t operation_count)
 {
-    bool records_failed = false;
+    bool redo = false;
     enum fkv_status status =
-        write_transaction_once(store, operations, operation_count, false, &records_failed);
+        write_transaction_once(store, operations, operation_count, false, &redo);
 
-    for (size_t attempt = 0U; records_failed && attempt < store->port.sector_count; ++attempt) {
-        store->sector_failed[store->active_sector] = true;
-        status = write_transaction_once(store, operations, operation_count, true, &records_failed);
+    for (size_t attempt = 0U; redo && attempt < store->port.sector_count; ++attempt) {
+        status = write_transaction_once(store, operations, operation_count, true, &redo);
     }
-    if (records_failed) {
-        store->sector_failed[store->active_sector] = true;
+    if (redo) {
         store->open = false;
     }
     return status;
@@ -349,16 +367,17 @@ static uint32_t last_transaction(const struct fkv_store *store)
 }
 
 /* One attempt of the seal, compacting first when the chain is at its limit or when compact asks
- * for it after a failed attempt. seal_failed_out tells whether the seal record failed in the active
- * sector. */
-static enum fkv_status write_seal_once(struct fkv_store *store, bool compact, bool *seal_failed_out)
+ * for it after a failed attempt. redo_out tells whether the seal must be redone after a compaction:
+ * the seal record failed in the active sector, which is marked failed, or the header of a new chain
+ * sector failed. */
+static enum fkv_status write_seal_once(struct fkv_store *store, bool compact, bool *redo_out)
 {
     struct fkv_record seal = {.type = FKV_RECORD_SEAL};
     size_t length_bytes = record_slot_bytes(store, &seal);
     bool compacts = compact || compacts_before(store, length_bytes);
     enum fkv_status status = FKV_OK;
 
-    *seal_failed_out = false;
+    *redo_out = false;
     if (compacts && !transaction_numbers_remain(store, FKV_TRANSACTION_NUMBERS)) {
         return FKV_NO_SPACE;
     }
@@ -366,27 +385,28 @@ static enum fkv_status write_seal_once(struct fkv_store *store, bool compact, bo
         status = write_snapshot(store);
     }
     if (status == FKV_OK && !fits_in_active_sector(store, length_bytes)) {
-        status = allocate_chain_sector(store);
+        status = allocate_chain_sector(store, redo_out);
     }
     if (status == FKV_OK) {
         seal.transaction = last_transaction(store);
         status = append_record(store, &seal);
-        *seal_failed_out = status == FKV_FLASH_ERROR;
+        if (status == FKV_FLASH_ERROR) {
+            store->sector_failed[store->active_sector] = true;
+            *redo_out = true;
+        }
     }
     return status;
 }
 
 enum fkv_status store_log_write_seal(struct fkv_store *store)
 {
-    bool seal_failed = false;
-    enum fkv_status status = write_seal_once(store, false, &seal_failed);
+    bool redo = false;
+    enum fkv_status status = write_seal_once(store, false, &redo);
 
-    for (size_t attempt = 0U; seal_failed && attempt < store->port.sector_count; ++attempt) {
-        store->sector_failed[store->active_sector] = true;
-        status = write_seal_once(store, true, &seal_failed);
+    for (size_t attempt = 0U; redo && attempt < store->port.sector_count; ++attempt) {
+        status = write_seal_once(store, true, &redo);
     }
-    if (seal_failed) {
-        store->sector_failed[store->active_sector] = true;
+    if (redo) {
         store->open = false;
     }
     return status;

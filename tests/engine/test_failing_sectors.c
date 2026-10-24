@@ -151,11 +151,70 @@ static void test_flash_failing_at_every_call_closes_the_store_after_each_sector_
     fixture_expect_value(&reopened, key_k, sizeof(key_k), value_old, sizeof(value_old));
 }
 
+/* On sixteen sectors the first put of the session writes its snapshot and the put into sector 1,
+ * 16 + 32 + 93 = 141 bytes, and 42 more puts fill it to byte 4047. Put 44 needs a chain sector:
+ * the erase of sector 2 succeeds and its header program, the second call, fails. A chain sector
+ * after it would take sequence 4 and leave a gap after sector 1's 2, so the put compacts instead:
+ * sector 3 takes a snapshot with sequence 4, the erase, the header, the snapshot's PUT and COMMIT
+ * and the put's PUT and COMMIT, eight calls in all. A reopen finds the put. */
+static void test_chain_sector_whose_header_fails_moves_the_write_into_a_snapshot(void)
+{
+    struct failing_port_state state = {0};
+    struct fkv_store store;
+    struct fkv_store reopened;
+    uint8_t expected[FKV_MAX_VALUE_BYTES];
+
+    open_sealed_store(FIXTURE_SECTOR_COUNT, value_old, sizeof(value_old), &state, &store);
+    put_fill(&store, 43U, 0x41U);
+    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 1U, 2U, true);
+    failing_port_clear_counts(&state);
+    state.fail_call_number = 2U;
+    put_fill(&store, 1U, 0x42U);
+    TEST_ASSERT_EQUAL_UINT(8U, state.calls);
+    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 3U, 4U, true);
+    memset(expected, 0x42, sizeof(expected));
+    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &reopened));
+    fixture_expect_value(&reopened, key_k, sizeof(key_k), expected, sizeof(expected));
+}
+
+/* As above, sector 1 is filled to byte 4047, and a put with a 20-byte value, 12 + 1 + 20 + 16 = 49
+ * bytes, fills it to its end. The close needs a chain sector for its seal, and the header program
+ * of sector 2 fails, so the close compacts into sector 3 with sequence 4 and seals there. A reopen
+ * finds the seal at the end of the chain and writes nothing. */
+static void test_chain_sector_whose_header_fails_moves_the_seal_after_a_snapshot(void)
+{
+    static const uint8_t value_twenty[20] = {0x14U, 0x14U, 0x14U, 0x14U, 0x14U, 0x14U, 0x14U,
+                                             0x14U, 0x14U, 0x14U, 0x14U, 0x14U, 0x14U, 0x14U,
+                                             0x14U, 0x14U, 0x14U, 0x14U, 0x14U, 0x14U};
+    struct failing_port_state state = {0};
+    struct failing_port_state reopen_state = {0};
+    struct fkv_store store;
+    struct fkv_store reopened;
+    struct fkv_flash_port normal = {0};
+
+    open_sealed_store(FIXTURE_SECTOR_COUNT, value_old, sizeof(value_old), &state, &store);
+    put_fill(&store, 43U, 0x41U);
+    TEST_ASSERT_EQUAL(FKV_OK,
+                      fkv_put(&store, key_k, sizeof(key_k), value_twenty, sizeof(value_twenty)));
+    failing_port_clear_counts(&state);
+    state.fail_call_number = 2U;
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
+    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 3U, 4U, true);
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &normal));
+    const struct fkv_flash_port port = failing_port_wrap(&reopen_state, &normal);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&reopened, &port));
+    TEST_ASSERT_EQUAL_UINT(0U, reopen_state.cost.erase_count);
+    TEST_ASSERT_EQUAL_UINT(0U, reopen_state.cost.program_count);
+    fixture_expect_value(&reopened, key_k, sizeof(key_k), value_twenty, sizeof(value_twenty));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_failed_sector_is_skipped_for_the_rest_of_the_session);
     RUN_TEST(test_record_failing_in_the_active_sector_compacts_and_redoes_the_write);
     RUN_TEST(test_flash_failing_at_every_call_closes_the_store_after_each_sector_once);
+    RUN_TEST(test_chain_sector_whose_header_fails_moves_the_write_into_a_snapshot);
+    RUN_TEST(test_chain_sector_whose_header_fails_moves_the_seal_after_a_snapshot);
     return UNITY_END();
 }

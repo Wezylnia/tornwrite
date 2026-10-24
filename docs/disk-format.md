@@ -105,10 +105,12 @@ records.
    compacted first, as for a transaction. The seal carries the number of the last committed
    transaction.
 7. A sector whose `erase` or `program` fails is marked failed for the rest of the session, and
-   allocation skips it. A failing erase or header program moves the allocation to the next free
-   sector; its sequence number is used up when the header program fails. A failing record moves
-   the whole write to another sector: a snapshot is written again, and a transaction or a seal is
-   written after a compaction, with a new transaction number. When no sector is left, the write
+   allocation skips it. A failing erase moves the allocation to the next free sector. A failing
+   header program uses up its sequence number: a snapshot sector moves to the next free sector,
+   since it starts a chain of its own, and a chain sector moves the whole write, since the next
+   sector's number would not follow the chain's and recovery would end the chain before it. A
+   failing record also moves the whole write to another sector: a snapshot is written again, and a
+   transaction or a seal is written after a compaction, with a new transaction number. When no sector is left, the write
    returns `FLASH_ERROR` and closes the store. The marks are kept in RAM only: after a reopen, a
    failing sector fails again at its next erase or program. Each failing sector adds at most the
    work of one write to the call, as `fkv_worst_case_cost` reports it.
