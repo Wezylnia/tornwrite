@@ -10,3 +10,7 @@ TEST_ASSERT_TRUE(strstr(text, "needle") != NULL);
 TEST_ASSERT_TRUE(output_contains(out, "x"));
 TEST_ASSERT_TRUE_MESSAGE(a || b, "message");
 TEST_ASSERT_FALSE_MESSAGE(x < 3, "message");
+TEST_ASSERT_TRUE(x != 3);
+TEST_ASSERT_FALSE(x == 3);
+TEST_ASSERT_TRUE_MESSAGE(x != 3, "message");
+TEST_ASSERT_FALSE_MESSAGE(x == 3, "message");

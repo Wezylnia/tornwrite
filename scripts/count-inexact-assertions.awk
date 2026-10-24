@@ -1,8 +1,9 @@
 # Counts the inexact assertions of one C test source. An inexact assertion is a Unity assertion whose
 # name contains GREATER, LESS, WITHIN or NOT_EQUAL, or a TEST_ASSERT_TRUE or TEST_ASSERT_FALSE, with
 # or without _MESSAGE, whose argument, with every "->" removed, contains "<", ">", "||", "strstr" or
-# a call whose name contains "contains". The argument is read with its parentheses balanced across
-# lines. The macros of tests/inexact_assertions.h are not counted. Comments are removed and the
+# a call whose name contains "contains"; a TEST_ASSERT_TRUE whose argument contains "!=" and a
+# TEST_ASSERT_FALSE whose argument contains "==" also count. The argument is read with its
+# parentheses balanced across lines. The macros of tests/inexact_assertions.h are not counted. Comments are removed and the
 # contents of string and character literals are masked before the assertions are read. Run with:
 # awk -f scripts/count-inexact-assertions.awk <file>
 
@@ -81,6 +82,12 @@ function is_inexact(name, arg,    a) {
     a = arg
     gsub(/->/, "", a)
     if (a ~ /[<>]/ || a ~ /\|\|/ || a ~ /strstr/ || a ~ /contains[A-Za-z0-9_]*[ \t]*\(/) {
+        return 1
+    }
+    if (name ~ /^TEST_ASSERT_TRUE/ && a ~ /!=/) {
+        return 1
+    }
+    if (name ~ /^TEST_ASSERT_FALSE/ && a ~ /==/) {
         return 1
     }
     return 0

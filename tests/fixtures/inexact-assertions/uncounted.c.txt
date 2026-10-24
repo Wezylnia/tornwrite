@@ -10,3 +10,6 @@ ASSERT_CLASS_REACHED(accepted_count);
 ASSERT_INVARIANT(holds_before(x) || holds_after(x), "seed 1 case 2");
 /* TEST_ASSERT_GREATER_THAN_UINT64(0U, count); */
 // TEST_ASSERT_TRUE(a || b);
+TEST_ASSERT_FALSE(x != 3);
+TEST_ASSERT_TRUE_MESSAGE(x == 3, "a != b");
+TEST_ASSERT_FALSE_MESSAGE(done, "a == b");
