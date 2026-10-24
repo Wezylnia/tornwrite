@@ -16,6 +16,15 @@
 #include <unity.h>
 #include <zephyr_nvs_kv/scan_target.h>
 
+/* The layouts below are 16x4096-prog1 at seed 0x20261018. The LittleFS update programs at the
+ * operations 33, 35 and 117, and the Zephyr NVS update at 810 and 811.
+ *
+ * A cut of a one-byte program leaves one deferred byte. Its first access draws one of three states:
+ * unchanged (0), programmed (1) or unstable (2). The first two give one run each. The unstable
+ * state gives one run for each sequence of read values with at most the bounded number of value
+ * changes: when the byte is read n times on every path, 2 times the sum of C(n - 1, d) over d up to
+ * the bound. With no change allowed, a tree has 1 + 1 + 2 = 4 runs. The checkpoint states of the
+ * unstable branch differ by the byte's last read value and by its value-change count. */
 static const struct scan_config littlefs_config = {
     .flash_geometry = {.sector_size_bytes = 4096U,
                        .sector_count = 16U,
@@ -48,7 +57,7 @@ void tearDown(void)
 {
 }
 
-/* Returns the first program operation of the update of `config`. */
+/* Returns the first program operation of the LittleFS update of `config`, 33. */
 static uint64_t first_program_index(const struct scan_target *target,
                                     const struct scan_config *config)
 {
@@ -56,14 +65,14 @@ static uint64_t first_program_index(const struct scan_target *target,
     size_t count = 0U;
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_list_program_targets(target, config, &indices, &count));
-    /* The update of this layout and seed has three program operations. */
     TEST_ASSERT_EQUAL_UINT(3U, count);
     const uint64_t first = indices[0];
     free(indices);
+    TEST_ASSERT_EQUAL_UINT64(33U, first);
     return first;
 }
 
-/* Returns the last program operation of the update of `config`. */
+/* Returns the last program operation of the LittleFS update of `config`, 117. */
 static uint64_t last_program_index(const struct scan_target *target,
                                    const struct scan_config *config)
 {
@@ -71,15 +80,10 @@ static uint64_t last_program_index(const struct scan_target *target,
     size_t count = 0U;
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_list_program_targets(target, config, &indices, &count));
-    /* The update of this layout and seed has three program operations. */
     TEST_ASSERT_EQUAL_UINT(3U, count);
-    uint64_t last = 0U;
-    for (size_t index = 0U; index < count; ++index) {
-        if (indices[index] > last) {
-            last = indices[index];
-        }
-    }
+    const uint64_t last = indices[count - 1U];
     free(indices);
+    TEST_ASSERT_EQUAL_UINT64(117U, last);
     return last;
 }
 
@@ -94,6 +98,59 @@ static struct explore_case_result explore_or_fail(const struct scan_target *targ
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           explore_case(target, config, cut_operation_index, &limits, &result));
     return result;
+}
+
+/* The exact outcome of a complete walk: its counts and its first violation. A walk without a
+ * violation has a NULL rule and details and no choices. */
+struct walk_outcome {
+    uint64_t run_count;
+    uint64_t pruned_run_count;
+    uint64_t state_count;
+    uint64_t violating_run_count;
+    uint64_t first_violation_run;
+    const char *violation_rule;
+    const char *details;
+    const uint32_t *choices;
+    size_t choice_count;
+};
+
+/* Checks that `actual` is the complete walk `expected`. */
+static void assert_walk(const struct walk_outcome *expected,
+                        const struct explore_case_result *actual)
+{
+    TEST_ASSERT_TRUE(actual->complete);
+    TEST_ASSERT_EQUAL_UINT64(expected->run_count, actual->run_count);
+    TEST_ASSERT_EQUAL_UINT64(expected->pruned_run_count, actual->pruned_run_count);
+    TEST_ASSERT_EQUAL_UINT64(expected->state_count, actual->state_count);
+    TEST_ASSERT_EQUAL_UINT64(expected->violating_run_count, actual->violating_run_count);
+    TEST_ASSERT_EQUAL_UINT64(expected->first_violation_run, actual->first_violation_run);
+    TEST_ASSERT_EQUAL_STRING(expected->violation_rule, actual->violation_rule);
+    TEST_ASSERT_EQUAL_STRING(expected->details, actual->details);
+    TEST_ASSERT_EQUAL_UINT(expected->choice_count, actual->violation_choice_count);
+    for (size_t index = 0U; index < expected->choice_count; ++index) {
+        TEST_ASSERT_EQUAL_UINT32(expected->choices[index], actual->violation_choices[index]);
+    }
+}
+
+/* Explores the case at `cut_operation_index` with two value changes, without and with pruning, and
+ * checks each walk against its expected outcome. */
+static void assert_walks_without_and_with_pruning(const struct scan_target *target,
+                                                  const struct scan_config *config,
+                                                  uint64_t cut_operation_index,
+                                                  const struct walk_outcome *unpruned,
+                                                  const struct walk_outcome *pruned)
+{
+    const struct explore_limits without_pruning = {2U, 4096U, false};
+    const struct explore_limits with_pruning = {2U, 4096U, true};
+    struct explore_case_result unpruned_result =
+        explore_or_fail(target, config, cut_operation_index, without_pruning);
+    struct explore_case_result pruned_result =
+        explore_or_fail(target, config, cut_operation_index, with_pruning);
+
+    assert_walk(unpruned, &unpruned_result);
+    assert_walk(pruned, &pruned_result);
+    explore_case_result_destroy(&unpruned_result);
+    explore_case_result_destroy(&pruned_result);
 }
 
 static void test_limits_need_at_least_one_run_and_arguments_are_checked(void)
@@ -118,6 +175,8 @@ static void test_limits_need_at_least_one_run_and_arguments_are_checked(void)
                           explore_case(target, &littlefs_config, 1U, &one_run, &result));
 }
 
+/* The cut at 33 with no value change: the 4 runs of the tree end in 4 different checkpoint states
+ * (unchanged, programmed, and unstable with a first read of 0 or of 1), so pruning stops none. */
 static void test_a_fully_explored_case_counts_its_runs_and_states(void)
 {
     const struct scan_target *target = littlefs_scan_target();
@@ -126,111 +185,114 @@ static void test_a_fully_explored_case_counts_its_runs_and_states(void)
     struct explore_case_result result = explore_or_fail(target, &littlefs_config, cut, limits);
 
     TEST_ASSERT_TRUE(result.complete);
-    /* The walk of the first LittleFS cut has four runs, four states, and no pruned run. */
     TEST_ASSERT_EQUAL_UINT64(4U, result.run_count);
     TEST_ASSERT_EQUAL_UINT64(4U, result.state_count);
     TEST_ASSERT_EQUAL_UINT64(0U, result.pruned_run_count);
     explore_case_result_destroy(&result);
 }
 
-/* The choices of the unpruned walk's first violation at FlashDB cut 163, seed 0x20261018, with two
- * value changes. That violation is mount_divergence, at run 32. It needs a draw after the
- * checkpoint, so a walk that skips the continuations of a state does not reach it. */
+/* The choices of the first violation at FlashDB cut 163 with two value changes: the unstable state
+ * of the cut byte, ten reads of 0, an eleventh of 1 and a twelfth of 0. The violation is
+ * mount_divergence. It needs a draw after the checkpoint, so a walk that skips the continuations of
+ * a state does not reach it. */
 static const uint32_t flashdb_cut_163_first_violation_choices[] = {2U, 0U, 0U, 0U, 0U, 0U, 0U,
                                                                    0U, 0U, 0U, 0U, 1U, 0U};
 
-/* Checks that `actual` has the first violation of `expected`: the same rule, details and choices.
- * A case without a violation in `expected` has none in `actual`. */
-static void assert_same_first_violation(const struct explore_case_result *expected,
-                                        const struct explore_case_result *actual)
-{
-    if (expected->violation_rule == NULL) {
-        TEST_ASSERT_NULL(actual->violation_rule);
-        TEST_ASSERT_EQUAL_UINT(0U, actual->violation_choice_count);
-        return;
-    }
-    TEST_ASSERT_EQUAL_STRING(expected->violation_rule, actual->violation_rule);
-    TEST_ASSERT_EQUAL_STRING(expected->details, actual->details);
-    TEST_ASSERT_EQUAL_UINT(expected->violation_choice_count, actual->violation_choice_count);
-    for (size_t index = 0U; index < expected->violation_choice_count; ++index) {
-        TEST_ASSERT_EQUAL_UINT32(expected->violation_choices[index],
-                                 actual->violation_choices[index]);
-    }
-}
-
-/* Explores one case with pruning on and off, and checks that both walks have the same first
- * violation. */
-static void assert_pruning_keeps_the_first_violation(const struct scan_target *target,
-                                                     const struct scan_config *config,
-                                                     uint64_t cut_operation_index)
-{
-    const struct explore_limits pruned = {2U, 4096U, true};
-    const struct explore_limits unpruned = {2U, 4096U, false};
-    struct explore_case_result with_pruning =
-        explore_or_fail(target, config, cut_operation_index, pruned);
-    struct explore_case_result without_pruning =
-        explore_or_fail(target, config, cut_operation_index, unpruned);
-
-    assert_same_first_violation(&without_pruning, &with_pruning);
-    explore_case_result_destroy(&with_pruning);
-    explore_case_result_destroy(&without_pruning);
-}
-
-/* Checks the first violation of every program target of the update at `config`, with pruning on
- * and off. */
-static void assert_pruning_keeps_the_first_violation_of_each_case(const struct scan_target *target,
-                                                                  const struct scan_config *config,
-                                                                  size_t expected_count)
-{
-    uint64_t *indices = NULL;
-    size_t count = 0U;
-    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
-                          scan_list_program_targets(target, config, &indices, &count));
-    TEST_ASSERT_EQUAL_UINT(expected_count, count);
-    for (size_t index = 0U; index < count; ++index) {
-        assert_pruning_keeps_the_first_violation(target, config, indices[index]);
-    }
-    free(indices);
-}
-
-/* The unpruned walk of FlashDB cut 163 finds mount_divergence with the choices above, and the
- * pruned walk finds the same violation. */
+/* FlashDB cut 163, two value changes. Both walks reach the same 14 states and find the violation
+ * above first, at run 32 of the depth-first order. Pruning stops 36 runs at states that runs with
+ * other choices reached first, so the walk makes 174 runs instead of 232, and 28 of them violate a
+ * rule instead of 46. */
 static void test_pruning_keeps_the_first_violation_of_flashdb_cut_163(void)
 {
-    const struct explore_limits pruned = {2U, 4096U, true};
-    const struct explore_limits unpruned = {2U, 4096U, false};
-    struct explore_case_result with_pruning =
-        explore_or_fail(flashdb_scan_target(), &flashdb_config, 163U, pruned);
-    struct explore_case_result without_pruning =
-        explore_or_fail(flashdb_scan_target(), &flashdb_config, 163U, unpruned);
+    static const struct walk_outcome unpruned = {232U,
+                                                 0U,
+                                                 14U,
+                                                 46U,
+                                                 32U,
+                                                 "mount_divergence",
+                                                 "second cold mount differs from the first",
+                                                 flashdb_cut_163_first_violation_choices,
+                                                 13U};
+    static const struct walk_outcome pruned = {174U,
+                                               36U,
+                                               14U,
+                                               28U,
+                                               32U,
+                                               "mount_divergence",
+                                               "second cold mount differs from the first",
+                                               flashdb_cut_163_first_violation_choices,
+                                               13U};
 
-    TEST_ASSERT_EQUAL_STRING("mount_divergence", without_pruning.violation_rule);
-    TEST_ASSERT_EQUAL_STRING("second cold mount differs from the first", without_pruning.details);
-    TEST_ASSERT_EQUAL_UINT(13U, without_pruning.violation_choice_count);
-    for (size_t index = 0U; index < 13U; ++index) {
-        TEST_ASSERT_EQUAL_UINT32(flashdb_cut_163_first_violation_choices[index],
-                                 without_pruning.violation_choices[index]);
-    }
-    assert_same_first_violation(&without_pruning, &with_pruning);
-    explore_case_result_destroy(&with_pruning);
-    explore_case_result_destroy(&without_pruning);
+    assert_walks_without_and_with_pruning(flashdb_scan_target(), &flashdb_config, 163U, &unpruned,
+                                          &pruned);
 }
 
-/* Pruning keeps the first violation of every LittleFS case at seed 0x20261018. */
-static void test_pruning_keeps_the_first_violation_of_each_littlefs_case(void)
+/* LittleFS, two value changes, no violation. The byte that the cut at 33 leaves is read twice, and
+ * the byte of 35 or of 117 seven times, so the unpruned trees have 2 * (1 + 1) + 2 = 6 and
+ * 2 * (1 + 6 + 15) + 2 = 46 runs. One read of the byte at 33 comes before the checkpoint, so that
+ * walk reaches 2 + 2 = 4 states; the walks of 35 and 117 reach 2 + 2 * 3 = 8, with a last value of
+ * 0 or 1 and 0 to 2 changes. Pruning stops 2 runs of each of these two walks, which then make 38
+ * runs. */
+static void test_pruning_keeps_the_outcome_of_each_littlefs_case(void)
 {
-    assert_pruning_keeps_the_first_violation_of_each_case(littlefs_scan_target(), &littlefs_config,
-                                                          3U);
+    static const struct walk_outcome cut_33 = {6U, 0U, 4U, 0U, 0U, NULL, NULL, NULL, 0U};
+    static const struct walk_outcome unpruned = {46U, 0U, 8U, 0U, 0U, NULL, NULL, NULL, 0U};
+    static const struct walk_outcome pruned = {38U, 2U, 8U, 0U, 0U, NULL, NULL, NULL, 0U};
+
+    assert_walks_without_and_with_pruning(littlefs_scan_target(), &littlefs_config, 33U, &cut_33,
+                                          &cut_33);
+    assert_walks_without_and_with_pruning(littlefs_scan_target(), &littlefs_config, 35U, &unpruned,
+                                          &pruned);
+    assert_walks_without_and_with_pruning(littlefs_scan_target(), &littlefs_config, 117U, &unpruned,
+                                          &pruned);
 }
 
-/* Pruning keeps the first violation of every Zephyr NVS case at seed 0x20261018. */
-static void test_pruning_keeps_the_first_violation_of_each_zephyr_nvs_case(void)
+/* The choices of the first violation at Zephyr NVS cut 810 with two value changes: the unstable
+ * state, 21 reads of 0, a 22nd read of 1 and a 23rd of 0. */
+static const uint32_t nvs_cut_810_first_violation_choices[] = {
+    2U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U, 0U};
+
+/* Zephyr NVS, two value changes. The byte that the cut at 811 leaves is read nine times, so the
+ * unpruned tree has 2 * (1 + 8 + 28) + 2 = 76 runs; pruning stops 8 of them, and the walk makes 56.
+ * The reads of the byte at 810 differ in number between paths, and its unpruned tree has 511 runs.
+ * Its first violation is run 4 in both walks: runs 1 to 3 are the unchanged state, the programmed
+ * state and the unstable state with its 22 reads at 0, and run 4 reads 1 at the 22nd read and 0 at
+ * a 23rd, after which the store cannot write, read back and remove the probe key. Pruning stops 106
+ * runs of 810, whose walk then makes 295 runs, 107 of them violating instead of 277. Both cuts
+ * reach 8 states. */
+static void test_pruning_keeps_the_outcome_of_each_zephyr_nvs_case(void)
 {
-    assert_pruning_keeps_the_first_violation_of_each_case(zephyr_nvs_scan_target(),
-                                                          &zephyr_nvs_config, 2U);
+    static const struct walk_outcome unpruned_810 = {
+        511U,
+        0U,
+        8U,
+        277U,
+        4U,
+        "recovery_not_writable",
+        "store could not write, read back and remove the probe key",
+        nvs_cut_810_first_violation_choices,
+        24U};
+    static const struct walk_outcome pruned_810 = {
+        295U,
+        106U,
+        8U,
+        107U,
+        4U,
+        "recovery_not_writable",
+        "store could not write, read back and remove the probe key",
+        nvs_cut_810_first_violation_choices,
+        24U};
+    static const struct walk_outcome unpruned_811 = {76U, 0U, 8U, 0U, 0U, NULL, NULL, NULL, 0U};
+    static const struct walk_outcome pruned_811 = {56U, 8U, 8U, 0U, 0U, NULL, NULL, NULL, 0U};
+
+    assert_walks_without_and_with_pruning(zephyr_nvs_scan_target(), &zephyr_nvs_config, 810U,
+                                          &unpruned_810, &pruned_810);
+    assert_walks_without_and_with_pruning(zephyr_nvs_scan_target(), &zephyr_nvs_config, 811U,
+                                          &unpruned_811, &pruned_811);
 }
 
-/* A run limit below the size of the tree stops the case before it completes. */
+/* The tree of the cut at 33 with no value change has 4 runs; a limit of one run stops it after the
+ * first. */
 static void test_run_limit_stops_an_incomplete_case(void)
 {
     const struct scan_target *target = littlefs_scan_target();
@@ -247,51 +309,56 @@ static void test_run_limit_stops_an_incomplete_case(void)
     explore_case_result_destroy(&limited);
 }
 
-/* With no value change allowed, the FlashDB cut 156 of seed 0x20261018 shows no partial value. */
+/* With no value change allowed, the FlashDB cut 156 of seed 0x20261018 shows no partial value: its
+ * tree has 4 runs in 4 states, and none of them violates a rule. */
 static void test_flashdb_cut_without_value_changes_shows_no_violation(void)
 {
     const struct scan_target *target = flashdb_scan_target();
     const struct explore_limits limits = {0U, 256U, true};
     struct explore_case_result result = explore_or_fail(target, &flashdb_config, 156U, limits);
+    static const struct walk_outcome walk = {4U, 0U, 4U, 0U, 0U, NULL, NULL, NULL, 0U};
 
-    TEST_ASSERT_EQUAL_UINT64(0U, result.violating_run_count);
-    TEST_ASSERT_NULL(result.violation_rule);
-    TEST_ASSERT_NULL(result.details);
-    TEST_ASSERT_EQUAL_UINT64(0U, result.first_violation_run);
-    TEST_ASSERT_EQUAL_UINT(0U, result.violation_choice_count);
+    assert_walk(&walk, &result);
     TEST_ASSERT_NULL(result.violation_choices);
     explore_case_result_destroy(&result);
 }
 
-/* With two value changes allowed, the same cut shows the cut_partial_value violation. Its recorded
- * choices replay to the same rule. */
+/* FlashDB cut 156 with two value changes. The first violating run is run 14, with the choices 2, 0,
+ * 0, 1, 0: the unstable state of the cut byte, two reads of 0, a third of 1 and a fourth of 0. The
+ * walk makes 44 runs, one of them pruned, reaches 7 states, and 10 of its runs violate a rule. The
+ * recorded choices replay to the same rule and details. */
 static void test_first_violation_records_choices_that_replay_to_the_same_rule(void)
 {
+    static const uint32_t choices[5] = {2U, 0U, 0U, 1U, 0U};
+    static const struct walk_outcome walk = {44U,
+                                             1U,
+                                             7U,
+                                             10U,
+                                             14U,
+                                             "cut_partial_value",
+                                             "recovered state is neither complete update state",
+                                             choices,
+                                             5U};
     const struct scan_target *target = flashdb_scan_target();
     const struct explore_limits limits = {2U, 4096U, true};
     struct explore_case_result result = explore_or_fail(target, &flashdb_config, 156U, limits);
     struct choice_driver *replay = NULL;
     struct scan_deferred_result replayed = {0};
 
-    /* Of the 44 runs of the walk, 10 violate a rule; the first violating run is run 14, and its
-     * five choices are recorded. */
-    TEST_ASSERT_EQUAL_UINT64(10U, result.violating_run_count);
-    TEST_ASSERT_EQUAL_STRING("cut_partial_value", result.violation_rule);
-    TEST_ASSERT_NOT_NULL(result.details);
-    TEST_ASSERT_EQUAL_UINT64(14U, result.first_violation_run);
-    TEST_ASSERT_EQUAL_UINT64(44U, result.run_count);
-    TEST_ASSERT_EQUAL_UINT(5U, result.violation_choice_count);
+    assert_walk(&walk, &result);
     TEST_ASSERT_EQUAL_INT(
         CHOICE_STATUS_OK,
         choice_create_replay(result.violation_choices, result.violation_choice_count, &replay));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_run_deferred_case(target, &flashdb_config, 156U, 2U,
                                                                  replay, NULL, &replayed));
     TEST_ASSERT_EQUAL_STRING("cut_partial_value", replayed.violation_rule);
+    TEST_ASSERT_EQUAL_STRING("recovered state is neither complete update state", replayed.details);
     choice_driver_destroy(replay);
     explore_case_result_destroy(&result);
 }
 
-/* A run limit equal to the run count of the full walk completes the case with the same runs. */
+/* A run limit equal to the 4 runs of the tree of the cut at 33 with no value change completes the
+ * case with the same runs. */
 static void test_run_limit_equal_to_the_run_count_completes_the_case(void)
 {
     const struct scan_target *target = littlefs_scan_target();
@@ -304,12 +371,12 @@ static void test_run_limit_equal_to_the_run_count_completes_the_case(void)
     TEST_ASSERT_TRUE(full.complete);
     TEST_ASSERT_EQUAL_UINT64(4U, full.run_count);
     TEST_ASSERT_TRUE(limited.complete);
-    TEST_ASSERT_EQUAL_UINT64(full.run_count, limited.run_count);
+    TEST_ASSERT_EQUAL_UINT64(4U, limited.run_count);
     explore_case_result_destroy(&full);
     explore_case_result_destroy(&limited);
 }
 
-/* A run limit one below the run count of the full walk stops the case before it completes. */
+/* A run limit of 3, one below the 4 runs of the same tree, stops the case before it completes. */
 static void test_run_limit_one_below_the_run_count_stops_the_case(void)
 {
     const struct scan_target *target = littlefs_scan_target();
@@ -321,12 +388,13 @@ static void test_run_limit_one_below_the_run_count_stops_the_case(void)
 
     TEST_ASSERT_EQUAL_UINT64(4U, full.run_count);
     TEST_ASSERT_FALSE(limited.complete);
-    TEST_ASSERT_EQUAL_UINT64(full.run_count - 1U, limited.run_count);
+    TEST_ASSERT_EQUAL_UINT64(3U, limited.run_count);
     explore_case_result_destroy(&full);
     explore_case_result_destroy(&limited);
 }
 
-/* The largest run limit completes a case in the same runs as the smaller limit does. */
+/* The largest run limit completes the tree of the cut at 33 in its 4 runs, as the smaller limit
+ * does. */
 static void test_largest_run_limit_completes_the_case_like_a_smaller_one(void)
 {
     const struct scan_target *target = littlefs_scan_target();
@@ -336,14 +404,17 @@ static void test_largest_run_limit_completes_the_case_like_a_smaller_one(void)
     const struct explore_limits largest = {0U, UINT64_MAX, false};
     struct explore_case_result result = explore_or_fail(target, &littlefs_config, cut, largest);
 
+    TEST_ASSERT_TRUE(full.complete);
+    TEST_ASSERT_EQUAL_UINT64(4U, full.run_count);
     TEST_ASSERT_TRUE(result.complete);
-    TEST_ASSERT_EQUAL_UINT64(full.run_count, result.run_count);
+    TEST_ASSERT_EQUAL_UINT64(4U, result.run_count);
     explore_case_result_destroy(&full);
     explore_case_result_destroy(&result);
 }
 
-/* The largest value-change budget is accepted. The case completes in the six runs of its tree,
- * which is below the run limit of 64. */
+/* The largest value-change budget is accepted. With no bound on the changes, the tree of the cut at
+ * 33 holds every sequence of the two reads of its unstable byte, 2 * 2 + 2 = 6 runs, below the run
+ * limit of 64, so the case completes. */
 static void test_largest_value_change_budget_is_accepted(void)
 {
     const struct scan_target *target = littlefs_scan_target();
@@ -351,11 +422,13 @@ static void test_largest_value_change_budget_is_accepted(void)
     const struct explore_limits limits = {UINT32_MAX, 64U, false};
     struct explore_case_result result = explore_or_fail(target, &littlefs_config, cut, limits);
 
+    TEST_ASSERT_TRUE(result.complete);
     TEST_ASSERT_EQUAL_UINT64(6U, result.run_count);
     explore_case_result_destroy(&result);
 }
 
-/* The last program operation of the update is explored. */
+/* The last program operation of the update, 117, is explored: with no value change its tree has 4
+ * runs. */
 static void test_last_program_operation_is_explored(void)
 {
     const struct scan_target *target = littlefs_scan_target();
@@ -363,6 +436,7 @@ static void test_last_program_operation_is_explored(void)
     const struct explore_limits limits = {0U, 4096U, true};
     struct explore_case_result result = explore_or_fail(target, &littlefs_config, last, limits);
 
+    TEST_ASSERT_TRUE(result.complete);
     TEST_ASSERT_EQUAL_UINT64(4U, result.run_count);
     explore_case_result_destroy(&result);
 }
@@ -392,8 +466,8 @@ int main(void)
     RUN_TEST(test_limits_need_at_least_one_run_and_arguments_are_checked);
     RUN_TEST(test_a_fully_explored_case_counts_its_runs_and_states);
     RUN_TEST(test_pruning_keeps_the_first_violation_of_flashdb_cut_163);
-    RUN_TEST(test_pruning_keeps_the_first_violation_of_each_littlefs_case);
-    RUN_TEST(test_pruning_keeps_the_first_violation_of_each_zephyr_nvs_case);
+    RUN_TEST(test_pruning_keeps_the_outcome_of_each_littlefs_case);
+    RUN_TEST(test_pruning_keeps_the_outcome_of_each_zephyr_nvs_case);
     RUN_TEST(test_run_limit_stops_an_incomplete_case);
     RUN_TEST(test_flashdb_cut_without_value_changes_shows_no_violation);
     RUN_TEST(test_first_violation_records_choices_that_replay_to_the_same_rule);
