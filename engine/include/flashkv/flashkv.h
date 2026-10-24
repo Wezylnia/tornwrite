@@ -156,6 +156,52 @@ FKV_WARN_UNUSED_RESULT enum fkv_status fkv_transaction_commit(struct fkv_store *
  * store and TRANSACTION_STATE when no transaction is open. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_transaction_abort(struct fkv_store *store);
 
+/* An iteration over the live keys of a store, held in caller memory. It holds its bound and the
+ * last key it returned, not a position in the store, so a write between two steps neither skips
+ * nor repeats a key that stays live. The engine alone reads and writes its fields. */
+struct fkv_iterator {
+    const struct fkv_store *store;
+    bool by_prefix;
+    uint8_t bound_length;
+    uint8_t bound[FKV_MAX_KEY_BYTES];
+    bool after_from;
+    uint8_t from_length;
+    uint8_t from[FKV_MAX_KEY_BYTES];
+};
+
+/* Starts an iteration over the keys that begin with prefix, in ascending byte order with a shorter
+ * key before a longer one that it begins. A prefix_length of 0 visits every key, and prefix may
+ * then be NULL. Returns INVALID_ARGUMENT for a NULL store or iterator, a prefix_length above
+ * FKV_MAX_KEY_BYTES, or a NULL prefix with a nonzero length, and NOT_OPEN for a closed store; the
+ * iterator is then unchanged. */
+FKV_WARN_UNUSED_RESULT enum fkv_status fkv_iterator_begin_prefix(const struct fkv_store *store,
+                                                                 const uint8_t *prefix,
+                                                                 size_t prefix_length,
+                                                                 struct fkv_iterator *iterator);
+
+/* Starts an iteration over the keys k with start <= k < end, in the order of
+ * fkv_iterator_begin_prefix. A start_length of 0 starts at the first key and an end_length of 0
+ * leaves the end open; the bound may then be NULL. A range whose start is not below its end is
+ * empty. Returns INVALID_ARGUMENT for a NULL store or iterator, a bound longer than
+ * FKV_MAX_KEY_BYTES, or a NULL bound with a nonzero length, and NOT_OPEN for a closed store; the
+ * iterator is then unchanged. */
+FKV_WARN_UNUSED_RESULT enum fkv_status
+fkv_iterator_begin_range(const struct fkv_store *store, const uint8_t *start, size_t start_length,
+                         const uint8_t *end, size_t end_length, struct fkv_iterator *iterator);
+
+/* Copies the first live key after the last one returned, or from the start when none was returned,
+ * that lies within the bound, with its value, and advances past it. Sets key_length_out and
+ * value_length_out. Returns NOT_FOUND, without advancing, when no such key is live; a later call
+ * returns a key added since. Returns BUFFER_TOO_SMALL with both lengths set, copying nothing and
+ * without advancing, when key_capacity or value_capacity is below the length. Returns
+ * INVALID_ARGUMENT for a NULL iterator, length output or store of the iterator, or a NULL key or
+ * value with a nonzero capacity, and NOT_OPEN when the store is closed. */
+FKV_WARN_UNUSED_RESULT enum fkv_status fkv_iterator_next(struct fkv_iterator *iterator,
+                                                         uint8_t *key, size_t key_capacity,
+                                                         size_t *key_length_out, uint8_t *value,
+                                                         size_t value_capacity,
+                                                         size_t *value_length_out);
+
 /* Closes the store. The first close of a session writes a seal after the last record, unless the
  * last record already is one; a seal that needs a sector when the chain is at its limit compacts
  * first. Returns TRANSACTION_STATE while a transaction is open. When that compaction finds no

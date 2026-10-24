@@ -2,9 +2,8 @@
 
 #include "codec.h"
 
-/* Compares two keys byte by byte, a shorter key that is a prefix of a longer one sorting first. */
-static int compare_keys(const uint8_t *left, size_t left_length, const uint8_t *right,
-                        size_t right_length)
+int entries_compare_keys(const uint8_t *left, size_t left_length, const uint8_t *right,
+                         size_t right_length)
 {
     size_t common = left_length < right_length ? left_length : right_length;
 
@@ -25,21 +24,21 @@ size_t entries_find(const struct fkv_store *store, const uint8_t *key, size_t ke
     size_t position = 0U;
 
     while (position < store->entry_count &&
-           compare_keys(store->entries[position].key, store->entries[position].key_length, key,
-                        key_length) < 0) {
+           entries_compare_keys(store->entries[position].key, store->entries[position].key_length,
+                                key, key_length) < 0) {
         ++position;
     }
     *found_out = position < store->entry_count &&
-                 compare_keys(store->entries[position].key, store->entries[position].key_length,
-                              key, key_length) == 0;
+                 entries_compare_keys(store->entries[position].key,
+                                      store->entries[position].key_length, key, key_length) == 0;
     return position;
 }
 
 bool entries_contains(const struct fkv_store *store, const uint8_t *key, size_t key_length)
 {
     for (size_t position = 0U; position < store->entry_count; ++position) {
-        if (compare_keys(store->entries[position].key, store->entries[position].key_length, key,
-                         key_length) == 0) {
+        if (entries_compare_keys(store->entries[position].key, store->entries[position].key_length,
+                                 key, key_length) == 0) {
             return true;
         }
     }
