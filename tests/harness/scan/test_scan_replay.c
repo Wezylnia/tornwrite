@@ -45,7 +45,9 @@ static char *campaign_output(const struct scan_config *config)
     TEST_ASSERT_NOT_NULL(stream);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_run_campaign(littlefs_scan_target(), config, stream, &summary));
-    /* The LittleFS campaign of `erase_config` writes 382 records, one line each. */
+    /* The update of `erase_config` makes 188 flash operations, 3 of them programs and 1 an erase.
+     * Its campaign writes one line for each of their 376 clean cuts, before and after each one, the
+     * 3 torn programs, the torn erase, the weak-sector case and the nested case: 382 records. */
     TEST_ASSERT_EQUAL_UINT64(382U, summary.record_count);
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_END));
@@ -67,16 +69,6 @@ static char *campaign_output(const struct scan_config *config)
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
     return text;
-}
-
-/* Returns the first character of the line of `text` that holds `position`. */
-static const char *line_start(const char *text, const char *position)
-{
-    const char *line = position;
-    while (line > text && line[-1] != '\n') {
-        --line;
-    }
-    return line;
 }
 
 /* Returns the number of separators in the choice sequence that starts at `cursor` and ends at ']'.
@@ -108,22 +100,29 @@ static size_t parse_choice_sequence(const char *cursor, uint32_t *choices, size_
     return count;
 }
 
-/* Finds the record of `text` that contains `marker`, which ends where the record's choice sequence
- * starts. Returns that sequence in an array that the caller frees, and stores its length and the
- * record's cut index. */
-static uint32_t *record_choices(const char *text, const char *marker, size_t *count_out,
-                                uint64_t *index_out)
+/* The start of a record of the LittleFS campaign of `erase_config` whose cut index is `cut`, up to
+ * its fault model. */
+#define ERASE_CONFIG_RECORD_START(cut)                                                             \
+    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"littlefs\","              \
+    "\"workload_seed\":539365400,\"cut_operation_index\":" cut ",\"fault_model\":"
+
+/* Finds the one line of `text` that starts with `record_start`, which runs to the opening bracket
+ * of the record's choice sequence. Returns that sequence in an array that the caller frees, and
+ * stores its length. */
+static uint32_t *record_choices(const char *text, const char *record_start, size_t *count_out)
 {
-    static const char index_field[] = "\"cut_operation_index\":";
-    const char *found = strstr(text, marker);
-    TEST_ASSERT_NOT_NULL(found);
-    const char *index_text = strstr(line_start(text, found), index_field);
-    TEST_ASSERT_NOT_NULL(index_text);
-    if (index_text > found) {
-        TEST_FAIL_MESSAGE("the cut index of the record does not precede its choice sequence");
+    const size_t start_length = strlen(record_start);
+    const char *found = NULL;
+    size_t match_count = 0U;
+    for (const char *line = text; *line != '\0'; line += stream_line_length(line)) {
+        if (strncmp(line, record_start, start_length) == 0) {
+            found = line;
+            ++match_count;
+        }
     }
-    *index_out = strtoull(index_text + sizeof(index_field) - 1U, NULL, 10);
-    const char *cursor = found + strlen(marker);
+    TEST_ASSERT_EQUAL_UINT(1U, match_count);
+    TEST_ASSERT_NOT_NULL(found);
+    const char *cursor = found + start_length;
     const size_t capacity = sequence_separator_count(cursor);
     uint32_t *choices = malloc((capacity + 1U) * sizeof(*choices));
     TEST_ASSERT_NOT_NULL(choices);
@@ -190,13 +189,12 @@ static void test_replayed_torn_erase_reproduces_the_recorded_outcome(void)
 {
     char *output = campaign_output(&erase_config);
     size_t choice_count = 0U;
-    uint64_t cut_index = 0U;
     uint32_t *choices = record_choices(
-        output, "\"cut_operation_index\":105,\"fault_model\":\"torn_erase\",\"choice_sequence\":[",
-        &choice_count, &cut_index);
+        output, ERASE_CONFIG_RECORD_START("105") "\"torn_erase\",\"choice_sequence\":[",
+        &choice_count);
     struct scan_replay_result result = {0};
     const enum scan_status status =
-        scan_replay_case(littlefs_scan_target(), &erase_config, SCAN_FAULT_TORN_ERASE, cut_index,
+        scan_replay_case(littlefs_scan_target(), &erase_config, SCAN_FAULT_TORN_ERASE, 105U,
                          choices, choice_count, &result);
     free(choices);
     free(output);
@@ -213,10 +211,9 @@ static void test_replayed_weak_sector_case_reproduces_the_recorded_outcome(void)
 {
     char *output = campaign_output(&erase_config);
     size_t choice_count = 0U;
-    uint64_t write_index = 0U;
-    uint32_t *choices =
-        record_choices(output, "\"fault_model\":\"weak_sector\",\"choice_sequence\":[",
-                       &choice_count, &write_index);
+    uint32_t *choices = record_choices(
+        output, ERASE_CONFIG_RECORD_START("42") "\"weak_sector\",\"choice_sequence\":[",
+        &choice_count);
     struct scan_replay_result result = {0};
     const enum scan_status status =
         scan_replay_case(littlefs_scan_target(), &erase_config, SCAN_FAULT_WEAK_SECTOR, 42U,
@@ -227,7 +224,6 @@ static void test_replayed_weak_sector_case_reproduces_the_recorded_outcome(void)
                          choices, choice_count, &other_index_result);
     free(choices);
     free(output);
-    TEST_ASSERT_EQUAL_UINT64(42U, write_index);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT, other_index_status);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
     TEST_ASSERT_FALSE(result.cut_triggered);
