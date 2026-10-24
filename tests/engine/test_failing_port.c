@@ -98,6 +98,9 @@ static void test_put_failing_at_any_flash_call_keeps_the_old_value(void)
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, sizeof(key_k), value_new, sizeof(value_new)));
     const size_t put_calls = state.calls;
     fsim_device_destroy(device);
+    /* The put is the first write of the session, so a snapshot comes first (write protocol 3 and 4
+     * of docs/disk-format.md): the erase of the new sector, then five programs, the sector header,
+     * the snapshot's PUT of the key, its COMMIT, the PUT of the new value and its COMMIT. */
     TEST_ASSERT_EQUAL_UINT(6U, put_calls);
 
     // The port wrapper counts the calls through a function pointer, which cppcheck does not follow.
@@ -131,6 +134,8 @@ static void test_commit_failing_at_any_flash_call_applies_neither_put(void)
     TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_commit(&store));
     const size_t commit_calls = state.calls;
     fsim_device_destroy(device);
+    /* The erase, the sector header, the snapshot's PUT and COMMIT, the two PUTs and their COMMIT.
+     */
     TEST_ASSERT_EQUAL_UINT(7U, commit_calls);
 
     // The port wrapper counts the calls through a function pointer, which cppcheck does not follow.
@@ -161,6 +166,7 @@ static void test_delete_failing_at_any_flash_call_keeps_the_old_value(void)
     TEST_ASSERT_EQUAL(FKV_OK, fkv_delete(&store, key_k, sizeof(key_k)));
     const size_t delete_calls = state.calls;
     fsim_device_destroy(device);
+    /* The erase, the sector header, the snapshot's PUT and COMMIT, the DELETE and its COMMIT. */
     TEST_ASSERT_EQUAL_UINT(6U, delete_calls);
 
     // The port wrapper counts the calls through a function pointer, which cppcheck does not follow.
@@ -199,6 +205,12 @@ static void test_open_failing_at_any_flash_call_keeps_the_acknowledged_value(voi
     TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&opened, &port));
     const size_t open_calls = state.calls;
     fsim_device_destroy(device);
+    /* Recovery reads the 16 sector headers, then 7 times in sector 0: the COMMIT of the empty
+     * snapshot that began the session, the PUT and its COMMIT, each as its 12-byte record header
+     * and then its 4 other bytes, and the 12-byte empty slot that ends the log. The session was not
+     * sealed, so the open then writes a snapshot ("Durable decision on open" in
+     * docs/disk-format.md): the erase, the sector header, the PUT and the COMMIT. 16 + 7 + 4 = 27.
+     */
     TEST_ASSERT_EQUAL_UINT(27U, open_calls);
 
     for (size_t fail_call = 1U; fail_call <= open_calls; ++fail_call) {
@@ -227,6 +239,7 @@ static void test_close_failing_at_any_flash_call_keeps_the_acknowledged_put(void
     TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
     const size_t close_calls = state.calls;
     fsim_device_destroy(device);
+    /* The SEAL record (write protocol 6). */
     TEST_ASSERT_EQUAL_UINT(1U, close_calls);
 
     // The port wrapper counts the calls through a function pointer, which cppcheck does not follow.
