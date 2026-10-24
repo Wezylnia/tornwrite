@@ -74,6 +74,7 @@ Additional tools: clang-format, clang-tidy, cppcheck and gcovr.
 |---|---|
 | [architecture.md](docs/architecture.md) | Modules, dependencies, directory and naming conventions |
 | [disk-format.md](docs/disk-format.md) | flashkv disk format v1: sector header, record, transaction, write and recovery protocol |
+| [commit-and-recovery-protocol.md](docs/commit-and-recovery-protocol.md) | flashkv guarantees, why each holds, the tests that check them, and the worst-case cost of each call |
 | [misra-deviations.md](docs/misra-deviations.md) | The engine's MISRA C:2012 deviations and their reasons |
 | [flash-interface.md](docs/flash-interface.md) | Simulator API, timing, faults and library flash contracts |
 | [fault-model.md](docs/fault-model.md) | Fault models and their sources |
@@ -85,5 +86,5 @@ Additional tools: clang-format, clang-tidy, cppcheck and gcovr.
 | [spiffs-adapter.md](docs/spiffs-adapter.md) | SPIFFS adapter |
 | [flashkv-adapter.md](docs/flashkv-adapter.md) | flashkv engine adapter and scan target |
 | [zephyr-nvs-adapter.md](docs/zephyr-nvs-adapter.md) | Zephyr NVS adapter, its flash driver and compatibility headers |
-| [scan-campaign.md](docs/scan-campaign.md) | Running a scan campaign for a target, and replaying one case |
+| [scan-campaign.md](docs/scan-campaign.md) | Running a scan campaign for a target, replaying one case, and sampling cuts on a multi-key workload |
 | [third-party.md](docs/third-party.md) | Third-party components, versions and licenses |
