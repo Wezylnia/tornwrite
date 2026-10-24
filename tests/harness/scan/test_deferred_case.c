@@ -16,8 +16,12 @@
 #include <unity.h>
 
 #include "scan_internal.h"
+#include "stream_checks.h"
 
-/* The layout and seed of the deferred checks. Its update has three program operations. */
+/* The layout and seed of the deferred checks. The trace of its uninterrupted update holds the
+ * operations 30 to 217 of the flash: 29 operations come before it, and it makes 188. Three of them
+ * are programs: operation 33 at address 480 of sector 1, then 193 at address 0 and 216 at address
+ * 144 of sector 0. Operation 105 is its one erase, of sector 0. */
 static const struct scan_config deferred_config = {
     .flash_geometry = {.sector_size_bytes = 256U,
                        .sector_count = 8U,
@@ -90,31 +94,30 @@ static void test_lists_the_program_operations_in_update_order(void)
             ++next;
         }
     }
+    TEST_ASSERT_EQUAL_UINT64(33U, indices[0]);
+    TEST_ASSERT_EQUAL_UINT64(193U, indices[1]);
+    TEST_ASSERT_EQUAL_UINT64(216U, indices[2]);
     free(indices);
     free(trace.operations);
 }
 
+/* Operation 105 is the update's erase, and 218 is the first operation after the update. */
 static void test_rejects_an_index_that_is_not_a_program_operation(void)
 {
     struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U};
     struct scan_deferred_result result = {0};
     struct choice_driver *choices = NULL;
-    uint64_t erase_index = 0U;
 
     measure_update(&trace);
-    for (size_t index = 0U; index < trace.count && erase_index == 0U; ++index) {
-        if (trace.operations[index].kind == FSIM_TRACE_OPERATION_ERASE) {
-            erase_index = trace.base_operation_count + index + 1U;
-        }
-    }
-    TEST_ASSERT_TRUE(erase_index != 0U);
+    TEST_ASSERT_EQUAL_UINT64(29U, trace.base_operation_count);
+    TEST_ASSERT_EQUAL_UINT(188U, trace.count);
+    TEST_ASSERT_EQUAL_INT(FSIM_TRACE_OPERATION_ERASE, trace.operations[105U - 29U - 1U].kind);
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(NULL, 0U, &choices));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
-                          scan_run_deferred_case(littlefs_scan_target(), &deferred_config,
-                                                 erase_index, 0U, choices, NULL, &result));
+                          scan_run_deferred_case(littlefs_scan_target(), &deferred_config, 105U, 0U,
+                                                 choices, NULL, &result));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
-                          scan_run_deferred_case(littlefs_scan_target(), &deferred_config,
-                                                 trace.base_operation_count + trace.count + 1U, 0U,
+                          scan_run_deferred_case(littlefs_scan_target(), &deferred_config, 218U, 0U,
                                                  choices, NULL, &result));
     choice_driver_destroy(choices);
     free(trace.operations);
@@ -226,9 +229,9 @@ static void test_the_checkpoint_digest_repeats_for_the_same_run(void)
     free(indices);
 }
 
-/* Runs the deferred case at `operation_index` with a replay driver that has no values. Returns true
- * when the run ran out of choices, and then checks that it reports no violation. */
-static bool run_out_of_choices(uint64_t operation_index)
+/* Runs the deferred case at `operation_index` with a replay driver that has no values, and checks
+ * that the run runs out of choices and reports no violation. */
+static void expect_run_out_of_choices(uint64_t operation_index)
 {
     struct choice_driver *choices = NULL;
     struct scan_deferred_result result = {0};
@@ -237,31 +240,19 @@ static bool run_out_of_choices(uint64_t operation_index)
                           scan_run_deferred_case(littlefs_scan_target(), &deferred_config,
                                                  operation_index, 0U, choices, NULL, &result));
     choice_driver_destroy(choices);
-    if (result.choices_exhausted) {
-        TEST_ASSERT_NULL(result.violation_rule);
-        TEST_ASSERT_NULL(result.details);
-    }
-    return result.choices_exhausted;
+    TEST_ASSERT_TRUE(result.choices_exhausted);
+    TEST_ASSERT_FALSE(result.stopped);
+    TEST_ASSERT_NULL(result.violation_rule);
+    TEST_ASSERT_NULL(result.details);
 }
 
+/* Each of the three cuts leaves deferred bits in the program unit it interrupts, and the recovery
+ * mount reads that unit, so the first state draw of each run finds no value. */
 static void test_exhausted_choices_are_reported_without_a_violation(void)
 {
-    uint64_t *indices = NULL;
-    size_t count = 0U;
-    size_t exhausted_runs = 0U;
-
-    TEST_ASSERT_EQUAL_INT(
-        SCAN_STATUS_OK,
-        scan_list_program_targets(littlefs_scan_target(), &deferred_config, &indices, &count));
-    TEST_ASSERT_EQUAL_UINT(3U, count);
-    for (size_t target = 0U; target < count; ++target) {
-        if (run_out_of_choices(indices[target])) {
-            ++exhausted_runs;
-        }
-    }
-    /* Every program target runs out of choices when no choice is given. */
-    TEST_ASSERT_EQUAL_UINT(3U, exhausted_runs);
-    free(indices);
+    expect_run_out_of_choices(33U);
+    expect_run_out_of_choices(193U);
+    expect_run_out_of_choices(216U);
 }
 
 static void test_run_rejects_a_null_result(void)
@@ -295,18 +286,24 @@ static void test_continued_run_makes_operations_after_its_checkpoint(void)
                                                  indices[0], 0U, choices, &checkpoint, &result));
     TEST_ASSERT_EQUAL_UINT32(1U, record.calls);
     TEST_ASSERT_FALSE(result.stopped);
-    /* The run makes 31 flash operations after its checkpoint, from the cut at the first program. */
+    /* The cut at operation 33 tears the update's first program, at address 480 of sector 1, with
+     * one of its units completed (see the eager record of that cut below). After the checkpoint the
+     * run makes its second cold mount and its write probe, 31 flash operations in all. */
     TEST_ASSERT_EQUAL_UINT64(31U, result.operations_after_checkpoint);
     choice_driver_destroy(choices);
     free(indices);
 }
 
-/* Returns the first choice of the eager torn-program record at the operation `offset` past the
- * base operation count of the update. That choice is the number of units that the program
- * completes. */
-static uint64_t eager_completed_units(uint64_t offset)
+/* The end of every eager torn-program record of the deferred configuration: none of its cuts
+ * violates a rule. */
+#define EAGER_RECORD_END                                                                           \
+    "],\"violation_rule\":null,\"details\":\"recovered state matches a complete update state\"}\n"
+
+/* Checks the one eager torn-program record that the campaign writes for the program at `offset`
+ * past the 29 operations before the update: its text starts with `expected_start`, which runs to
+ * the first choice of its sequence, and ends with EAGER_RECORD_END. */
+static void expect_eager_record(uint64_t offset, const char *expected_start)
 {
-    static char text[1U << 16U];
     const struct scan_campaign campaign = {.target = littlefs_scan_target(),
                                            .geometry = deferred_config.flash_geometry};
     struct scan_summary summary = {0};
@@ -317,51 +314,56 @@ static uint64_t eager_completed_units(uint64_t offset)
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_torn_program_target(&campaign, stream, deferred_config.workload_seed,
                                                    offset, &summary));
-    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
-    const size_t length = fread(text, 1U, sizeof(text) - 1U, stream);
-    TEST_ASSERT_FALSE(ferror(stream));
+    TEST_ASSERT_EQUAL_UINT64(1U, stream_count_lines(stream));
+    char *text = stream_copy(stream);
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
-    text[length] = '\0';
-    const char marker[] = "\"choice_sequence\":[";
-    const char *digits = strstr(text, marker);
-    TEST_ASSERT_NOT_NULL(digits);
-    digits += sizeof(marker) - 1U;
-    if (*digits < '0' || *digits > '9') {
-        TEST_FAIL_MESSAGE("the choice sequence of the eager record does not start with a digit");
+    const size_t length = strlen(text);
+    const size_t start_length = strlen(expected_start);
+    const size_t end_length = strlen(EAGER_RECORD_END);
+    if (length < start_length + end_length) {
+        TEST_FAIL_MESSAGE("the eager record is shorter than its pinned start and end");
     }
-    return (uint64_t)strtoull(digits, NULL, 10);
+    TEST_ASSERT_EQUAL_STRING_LEN(expected_start, text, start_length);
+    TEST_ASSERT_EQUAL_STRING(EAGER_RECORD_END, &text[length - end_length]);
+    free(text);
 }
 
+/* The start of the eager torn-program record of the cut `cut`, up to the opening bracket of its
+ * choice sequence. */
+#define EAGER_RECORD_START(cut)                                                                    \
+    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"littlefs\","              \
+    "\"workload_seed\":539365400,\"cut_operation_index\":" cut                                     \
+    ",\"fault_model\":\"torn_program\","                                                           \
+    "\"choice_sequence\":["
+
+/* The deferred run of each program target completes as many units as the eager torn-program case
+ * of the same cut: both draw that count first, from the random driver seeded with the workload
+ * seed plus the cut's offset past the 29 operations before the update (4, 164 and 187). The eager
+ * records start their choice sequences with 1, 4 and 0, and the deferred runs complete 1, 4 and 0
+ * units. */
 static void test_completed_units_match_the_eager_torn_program_record(void)
 {
-    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U};
-    uint64_t *indices = NULL;
-    size_t count = 0U;
-    size_t nonzero_count = 0U;
+    static const uint64_t cuts[3] = {33U, 193U, 216U};
+    static const uint64_t completed_units[3] = {1U, 4U, 0U};
+    static const char *const record_starts[3] = {
+        EAGER_RECORD_START("33") "1,",
+        EAGER_RECORD_START("193") "4,",
+        EAGER_RECORD_START("216") "0,",
+    };
 
-    measure_update(&trace);
-    TEST_ASSERT_EQUAL_INT(
-        SCAN_STATUS_OK,
-        scan_list_program_targets(littlefs_scan_target(), &deferred_config, &indices, &count));
-    TEST_ASSERT_EQUAL_UINT(3U, count);
-    for (size_t target = 0U; target < count; ++target) {
+    for (size_t target = 0U; target < 3U; ++target) {
         struct choice_driver *choices = NULL;
         struct scan_deferred_result result = {0};
-        const uint64_t offset = indices[target] - trace.base_operation_count;
         TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(NULL, 0U, &choices));
         TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                               scan_run_deferred_case(littlefs_scan_target(), &deferred_config,
-                                                     indices[target], 0U, choices, NULL, &result));
-        TEST_ASSERT_EQUAL_UINT64(eager_completed_units(offset), result.completed_unit_count);
-        if (result.completed_unit_count > 0U) {
-            ++nonzero_count;
-        }
+                                                     cuts[target], 0U, choices, NULL, &result));
         choice_driver_destroy(choices);
+        TEST_ASSERT_EQUAL_UINT64(completed_units[target], result.completed_unit_count);
+        TEST_ASSERT_NULL(result.violation_rule);
+        TEST_ASSERT_EQUAL_STRING("recovered state matches a complete update state", result.details);
+        expect_eager_record(cuts[target] - 29U, record_starts[target]);
     }
-    /* Two of the three program targets report completed units in their deferred runs. */
-    TEST_ASSERT_EQUAL_UINT(2U, nonzero_count);
-    free(indices);
-    free(trace.operations);
 }
 
 /* Counts the create and format calls that the wrapped target receives, and fails the call whose
