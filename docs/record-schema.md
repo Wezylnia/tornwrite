@@ -105,3 +105,28 @@ The `choice_sequence` of such a record starts with the number of completed units
 | `choice_sequence` | array of unsigned 32-bit integers | Choices of the first violating sample, in call order; empty when none violated a rule. |
 
 Every field is required. The record holds no times.
+
+## Workload sample result record
+
+`sample_workload_cuts` writes one `workload_sample_result` record per sample of a multi-key workload,
+as [`scan-campaign.md`](scan-campaign.md#sampling-cuts-on-a-multi-key-workload) describes.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `workload_sample_result` | Record discriminator. |
+| `library` | string | Adapter identifier, such as `flashkv`. |
+| `workload_seed` | unsigned 64-bit integer | Seed of the workload and of the samples' drivers. |
+| `key_count` | unsigned 32-bit integer | Number of workload key ids. |
+| `operation_count` | unsigned 32-bit integer | Number of workload operations. |
+| `restart_interval` | unsigned 32-bit integer | Operations between two cold restarts, or `0`. |
+| `sample_index` | unsigned 64-bit integer | Zero-based number of the sample. |
+| `cut_operation_index` | unsigned 64-bit integer | One-based flash operation of the cut, counted from the first operation after formatting. |
+| `fault_model` | string enum | `clean_cut`, `torn_program`, or `torn_erase`. |
+| `interrupted_operation` | unsigned 64-bit integer | One-based workload operation that the cut interrupts, or after which the interrupted restart runs. |
+| `interrupted_step` | string enum | `get`, `put`, `delete`, or `restart`. |
+| `choice_sequence` | array of unsigned 32-bit integers | Choices of the sample in call order, starting with the cut. |
+| `violation_rule` | string or `null` | Violated oracle rule, or `null` when no violation occurs. |
+| `details` | string | Short explanation of the observed outcome. |
+
+Every field is required. The record holds no times.

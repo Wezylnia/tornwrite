@@ -54,6 +54,8 @@ target_include_directories(test_scan_preload PRIVATE ${PROJECT_SOURCE_DIR}/harne
 flash_durability_add_test(scan.sample
     SOURCE harness/scan/test_scan_sample.c LIBRARIES scan littlefs_scan_target flashdb_scan_target)
 target_include_directories(test_scan_sample PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
+flash_durability_add_test(scan.workload_sample
+    SOURCE harness/scan/test_workload_sample.c LIBRARIES scan flashkv_scan_target)
 flash_durability_add_test(explore.sequence
     SOURCE harness/explore/test_explore_sequence.c LIBRARIES explore)
 target_include_directories(test_explore_sequence PRIVATE ${PROJECT_SOURCE_DIR}/tests)

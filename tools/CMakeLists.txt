@@ -24,3 +24,7 @@ flash_durability_enable_warnings(replay_exploration)
 add_executable(sample_cuts sample_cuts.c)
 target_link_libraries(sample_cuts PRIVATE scan_cli explore)
 flash_durability_enable_warnings(sample_cuts)
+
+add_executable(sample_workload_cuts sample_workload_cuts.c)
+target_link_libraries(sample_workload_cuts PRIVATE scan_cli)
+flash_durability_enable_warnings(sample_workload_cuts)

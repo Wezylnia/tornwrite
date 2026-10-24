@@ -94,19 +94,34 @@ struct scan_case {
     uint64_t operations_at_checkpoint;
     /* Copied from the campaign: an interrupted update is put again after recovery. */
     bool retry_interrupted_update;
+    /* The number of live keys at which the library refused a put of a new key in a measured run, or
+     * 0. A recovered store that holds that many keys of the case's models may refuse the write
+     * probe's new key with NO_SPACE. */
+    size_t full_key_count;
 };
 
 /* scan.c: the measured update. scan_measure_update runs the update once without a fault and
  * records its operations in `trace_out`; the caller frees `trace_out->operations` in every case.
- * scan_operation_sector returns the sector that an erase entry names. */
+ * scan_operation_sector returns the sector that an erase entry names. scan_record_update_operation
+ * is the flash observer that appends each completed operation to the scan_update_trace of its
+ * context; operations complete in index order, so the order of observation gives each entry its
+ * index, and a list that cannot double without overflowing its allocation size marks the growth
+ * as failed. */
+void scan_record_update_operation(void *context, uint64_t operation_index,
+                                  enum fsim_trace_operation operation, uint64_t address_bytes,
+                                  uint64_t length_bytes);
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_measure_update(const struct scan_campaign *campaign,
                                                              uint64_t seed,
                                                              struct scan_update_trace *trace_out);
 size_t scan_operation_sector(const struct scan_campaign *campaign,
                              const struct scan_update_operation *operation);
 
-/* case.c: case lifecycle. scan_next_operation_index gives the one-based index of the case's next
- * flash operation. */
+/* case.c: case lifecycle. scan_case_mount_empty creates the case's device for the campaign's
+ * geometry, attaches `choices`, and formats and mounts the library on it. scan_next_operation_index
+ * gives the one-based index of the case's next flash operation. */
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_case_mount_empty(const struct scan_campaign *campaign,
+                                                               struct choice_driver *choices,
+                                                               struct scan_case *scan_case);
 void scan_destroy_adapter(struct scan_case *scan_case);
 struct kv_store scan_case_store(const struct scan_case *scan_case);
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_case_mount(const struct scan_case *scan_case);

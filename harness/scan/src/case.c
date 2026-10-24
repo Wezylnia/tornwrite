@@ -31,9 +31,8 @@ void scan_case_destroy(struct scan_case *scan_case)
     memset(scan_case, 0, sizeof(*scan_case));
 }
 
-static enum scan_status scan_case_mount_empty(const struct scan_campaign *campaign,
-                                              struct choice_driver *choices,
-                                              struct scan_case *scan_case)
+enum scan_status scan_case_mount_empty(const struct scan_campaign *campaign,
+                                       struct choice_driver *choices, struct scan_case *scan_case)
 {
     scan_case->target = campaign->target;
     scan_case->geometry = campaign->geometry;

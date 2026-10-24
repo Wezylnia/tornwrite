@@ -180,7 +180,8 @@ static enum scan_status scan_check_second_mount(struct scan_case *scan_case,
                                                 const char **rule_out, const char **details_out)
 {
     struct ref_model *copy = NULL;
-    if (ref_model_create(SCAN_KEY_CAPACITY, WL_KEY_BYTES, WL_VALUE_BYTES, &copy) != REF_STATUS_OK) {
+    if (ref_model_create(ref_model_known_key_count(scan_case->before), WL_KEY_BYTES, WL_VALUE_BYTES,
+                         &copy) != REF_STATUS_OK) {
         return SCAN_STATUS_NO_MEMORY;
     }
     enum scan_status status = scan_copy_instance_values(scan_case, copy, rule_out, details_out);
@@ -191,7 +192,32 @@ static enum scan_status scan_check_second_mount(struct scan_case *scan_case,
     return status;
 }
 
-/* The probe's first read applies the never-written rule to the probe key. */
+/* Reports whether the live instance holds at least `full_key_count` keys of the case's models, a
+ * store that may refuse a new key. A get that fails counts the key as absent. */
+static bool scan_store_is_full(const struct scan_case *scan_case)
+{
+    const struct kv_store store = scan_case_store(scan_case);
+    const size_t key_count = ref_model_known_key_count(scan_case->before);
+    size_t live_count = 0U;
+
+    for (size_t index = 0U; scan_case->full_key_count > 0U && index < key_count; ++index) {
+        uint8_t key[WL_KEY_BYTES];
+        uint8_t value[WL_VALUE_BYTES];
+        size_t key_length = 0U;
+        size_t value_length = 0U;
+
+        if (ref_model_key_at(scan_case->before, index, key, sizeof(key), &key_length, NULL) ==
+                REF_STATUS_OK &&
+            store.get(store.context, key, key_length, value, sizeof(value), &value_length) ==
+                KV_STATUS_OK) {
+            ++live_count;
+        }
+    }
+    return scan_case->full_key_count > 0U && live_count >= scan_case->full_key_count;
+}
+
+/* The probe's first read applies the never-written rule to the probe key. A full store may refuse
+ * the probe's new key with NO_SPACE. */
 static void scan_check_write_probe(const struct scan_case *scan_case, const char **rule_out,
                                    const char **details_out)
 {
@@ -200,6 +226,11 @@ static void scan_check_write_probe(const struct scan_case *scan_case, const char
     const enum oracle_status oracle_status = oracle_check_writable_after_recovery(
         &store, scan_case->probe_key, sizeof(scan_case->probe_key), scan_case->probe_value,
         sizeof(scan_case->probe_value), &oracle_result);
+    if (oracle_status == ORACLE_STATUS_VIOLATION &&
+        oracle_result.rule == ORACLE_RULE_RECOVERY_NOT_WRITABLE &&
+        oracle_result.store_status == KV_STATUS_NO_SPACE && scan_store_is_full(scan_case)) {
+        return;
+    }
     if (oracle_status == ORACLE_STATUS_VIOLATION) {
         *rule_out = scan_rule_name(oracle_result.rule);
         *details_out = oracle_result.rule == ORACLE_RULE_GHOST_VALUE

@@ -160,3 +160,57 @@ ran, whatever it found.
 The replay runs the same code as the campaign, so a record replays to the same rule and details, after
 the same checks. The nested recovery case is not replayable from this command; its record is described
 in [`record-schema.md`](record-schema.md).
+
+## Sampling cuts on a multi-key workload
+
+The `sample_workload_cuts` executable cuts a long workload of many keys at randomly drawn flash
+operations, where the one-key scan cannot reach: sector changes, collection, a full store and
+restarts.
+
+```sh
+build/gcc/tools/sample_workload_cuts flashkv 16x4096-prog1 samples.jsonl 7 100 2000 100 50
+```
+
+The arguments are the library, the geometry, the output path, the workload seed, the key count, the
+operation count, the restart interval and the sample count.
+
+- **The workload.** The operations of `wl_generate` over the key ids 0 to the key count minus 1,
+  applied through `kvapi`. After every restart-interval operations but the last, the library is
+  restarted cold without a cut; an interval of 0 restarts nothing. A put that the library refuses
+  with `NO_SPACE`, such as a new key in a full store, changes nothing and the workload goes on.
+- **The measured run.** The workload first runs once without a fault on a freshly formatted flash.
+  It records the flash operations of each workload operation and restart, the status of each
+  operation, and the kind and address of each flash operation after formatting, numbered from 1 to
+  `F`. A status other than `OK`, `NOT_FOUND` for a get or a delete, or `NO_SPACE` for a put stops
+  the campaign with `IO_ERROR`. It also notes the fewest live keys at which the library refused a
+  new key.
+- **The samples.** Sample `i`, counted from 0, draws from a random driver seeded with the workload
+  seed plus `i << 32`. Its first choice is the cut, uniform over 1 to `F`. On a program or an erase
+  a second choice picks a clean cut (0) or a torn operation (1); a read gets a clean cut. The fault's
+  own choices follow from the same driver, so the record's choice sequence replays the sample with
+  `scan_run_workload_sample` and a replay driver.
+- **The checks.** The workload runs again from a freshly formatted flash until the cut stops it, and
+  the library is restarted cold. A put or a delete that the library accepted in the measured run
+  must leave the state before or after it; any other step, or a restart, the state before it. Both
+  models track every workload key. Mount determinism and the write probe follow, as in
+  [the checks of each case](#checks-of-each-case). The probe's key is the id equal to the key count,
+  which the workload never uses. A recovered store that holds as many keys as the library held when
+  it refused a new key may refuse the probe's new key with `NO_SPACE`; that is not a violation.
+
+The rules that the case applies, each shown reported by a test in
+`tests/harness/scan/test_workload_sample.c`:
+
+| Rule | When |
+|---|---|
+| `cut_partial_value` | A put or a delete is cut, and the store holds neither the state before nor the state after it |
+| `confirmed_write_missing` | A restart or another step that changes nothing is cut, and a key live before it is missing or changed |
+| `ghost_value` | The same, and a key absent before it holds a value: a never-written key or a deleted one; or the probe key holds a value |
+| `mount_divergence` | The second cold mount differs from the first or fails |
+| `recovery_not_writable` | The probe key cannot be written, read back and removed |
+| `recovery_mount_failed` | The first mount after the cut fails |
+
+The deleted-key rule is applied through the models: a deleted key that holds a value after the cut is
+reported as `ghost_value` by the committed state or as `cut_partial_value` by cut atomicity, not under
+the name `deleted_key_resurrected`.
+
+The summary line gives the records, the violations, `F`, the refused puts and the restarts.
