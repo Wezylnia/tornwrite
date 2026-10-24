@@ -386,9 +386,12 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t ex
     test_device = NULL;
 }
 
-/* Three seeds from a fixed list, each run for 1,000 operations. The expected counts are those of
- * this layout: the absent gets and deletes of each seed's operations, and the sector erases of its
- * run. */
+/* Three seeds from a fixed list, each run for 1,000 operations. Every key lives in the root
+ * directory, so every erase falls on its metadata pair, blocks 0 and 1: each compaction of the pair
+ * erases the block that it rewrites. The traces show 9 erases of block 0 and 8 of block 1 for the
+ * first seed (17), and 11 of each for the others (22). The absent counts come from the generator
+ * that docs/record-schema.md describes and a model in which a put makes its key present and a
+ * delete absent, computed outside the code under test. */
 static void test_seeded_workloads_match_reference_and_erase_sectors(void)
 {
     run_seeded_workload(UINT64_C(0x7A11CE), 1000U, 188U, 191U, 17U);

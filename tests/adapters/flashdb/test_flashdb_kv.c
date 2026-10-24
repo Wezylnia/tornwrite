@@ -448,7 +448,12 @@ static void test_put_into_a_full_partition_reports_no_space(void)
         }
     }
     TEST_ASSERT_TRUE(refused);
-    /* The store takes 615 keys of this size on this layout before the first NO_SPACE. */
+    /* Each record is a 24-byte header (struct kv_hdr_data with FDB_WRITE_GRAN 1), the name of 8
+     * hexadecimal digits and the 64-byte value: 96 bytes. A sector has 4,080 bytes after its
+     * 16-byte header, and it takes another record only while more than 96 + 88 bytes remain
+     * (fdb_kvdb.c line 905, where 88 is FDB_SEC_REMAIN_THRESHOLD), so it holds 41 records. FlashDB
+     * takes a new empty sector only while more than one is left (line 928), so 15 of the 16 sectors
+     * fill: 15 * 41 = 615 keys before the first NO_SPACE. */
     TEST_ASSERT_EQUAL_UINT32(615U, stored);
     key[0] = (uint8_t)(stored >> 24U);
     key[1] = (uint8_t)(stored >> 16U);
@@ -513,13 +518,18 @@ static uint64_t run_seeded_workload(uint64_t seed, size_t operation_total,
     return erases;
 }
 
-/* Three seeds from a fixed list. The first seed runs long enough to erase a sector, and the test
- * asserts that erase. The other two seeds run 1,000 operations each. */
+/* Three seeds from a fixed list. The 4,000 operations of the first seed program 64,033 bytes, close
+ * to the 65,536 bytes of the 16 sectors, so FlashDB's garbage collection (gc_collect) formats the
+ * two oldest sectors: its trace shows the erases of sectors 0 and 1, in that order. The 1,000
+ * operations of each other seed program about 16,300 bytes, a quarter of the partition, and erase
+ * no sector. The absent counts come from the generator that docs/record-schema.md describes and a
+ * model in which a put makes its key present and a delete absent, computed outside the code under
+ * test. */
 static void test_seeded_workloads_match_reference_and_erase_sectors(void)
 {
     TEST_ASSERT_EQUAL_UINT64(2U, run_seeded_workload(UINT64_C(0x7A11CE), 4000U, 697U, 679U));
-    run_seeded_workload(UINT64_C(0x20261018), 1000U, 154U, 166U);
-    run_seeded_workload(UINT64_C(0x20261019), 1000U, 143U, 151U);
+    TEST_ASSERT_EQUAL_UINT64(0U, run_seeded_workload(UINT64_C(0x20261018), 1000U, 154U, 166U));
+    TEST_ASSERT_EQUAL_UINT64(0U, run_seeded_workload(UINT64_C(0x20261019), 1000U, 143U, 151U));
 }
 
 int main(void)

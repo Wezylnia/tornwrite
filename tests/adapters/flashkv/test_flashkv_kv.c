@@ -480,7 +480,14 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t ex
     test_device = NULL;
 }
 
-/* Three seeds from a fixed list. The first runs 10,000 operations and the others 3,000 each. */
+/* Three seeds from a fixed list. The first runs 10,000 operations and the others 3,000 each. The
+ * engine erases a sector each time it allocates one, the lowest-indexed sector outside the live
+ * chain: when its write sector fills, and for the snapshot that starts each session. The traces
+ * show only sectors 0 to 6 in use: 10 erases each of sectors 0 to 4, 6 of sector 5 and 5 of sector
+ * 6 for the first seed (61), and 3 each of sectors 0 to 4 and 2 each of sectors 5 and 6 for the
+ * others (19). The absent counts come from the generator that docs/record-schema.md describes and
+ * a model in which a put makes its key present and a delete absent, computed outside the code under
+ * test. */
 static void test_seeded_workloads_with_reopens_match_reference_and_erase_sectors(void)
 {
     run_seeded_workload(UINT64_C(0x7A11CE), 10000U, 1667U, 1673U, 61U);

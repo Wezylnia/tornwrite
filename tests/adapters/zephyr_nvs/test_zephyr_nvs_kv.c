@@ -474,7 +474,13 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t ex
     test_device = NULL;
 }
 
-/* Three seeds from a fixed list. The first runs 10,000 operations and the others 3,000 each. */
+/* Three seeds from a fixed list. The first runs 10,000 operations and the others 3,000 each. When
+ * the write sector fills, NVS moves on, and nvs_gc moves the live entries of the sector after the
+ * new write sector and erases it, in ring order from sector 2. The workloads program 94,728, 28,336
+ * and 28,800 bytes, so they erase one sector for each full 4,096 bytes: 23 (sectors 2 to 15, 0, 1,
+ * then 2 to 8), 6 (2 to 7) and 7 (2 to 8), as the traces show. The absent counts come from the
+ * generator that docs/record-schema.md describes and a model in which a put makes its key present
+ * and a delete absent, computed outside the code under test. */
 static void test_seeded_workloads_match_reference_and_erase_sectors(void)
 {
     run_seeded_workload(UINT64_C(0x7A11CE), 10000U, 1667U, 1673U, 23U);

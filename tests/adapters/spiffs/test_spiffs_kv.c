@@ -338,7 +338,12 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t ex
     test_device = NULL;
 }
 
-/* Three seeds from a fixed list, each run for 3,000 operations. */
+/* Three seeds from a fixed list, each run for 3,000 operations. The garbage collection of SPIFFS
+ * erases the 16 sectors in turn, so the traces show each sector erased 7 or 8 times: 11 sectors 8
+ * times and 5 sectors 7 times for the first seed (123), 12 and 4 for the second (124), and 13 and 3
+ * for the third (125). The absent counts come from the generator that docs/record-schema.md
+ * describes and a model in which a put makes its key present and a delete absent, computed outside
+ * the code under test. */
 static void test_seeded_workloads_match_reference_and_erase_sectors(void)
 {
     run_seeded_workload(UINT64_C(0x7A11CE), 3000U, 499U, 510U, 123U);
