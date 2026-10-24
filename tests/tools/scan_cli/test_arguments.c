@@ -475,41 +475,59 @@ static void test_choice_argument_reads_generated_sequences(void)
     TEST_ASSERT_TRUE(reached_largest);
 }
 
-/* Absent option words leave both options off. */
+/* Absent option words leave the three options off. */
 static void test_absent_option_words_leave_both_options_off(void)
 {
     char *no_options[] = {"tool", "a", "b", "c", "d"};
     bool retry = true;
     bool preload = true;
+    bool units = true;
 
-    TEST_ASSERT_TRUE(scan_cli_parse_options(5, 5, no_options, &retry, &preload));
+    TEST_ASSERT_TRUE(scan_cli_parse_options(5, 5, no_options, &retry, &preload, &units));
     TEST_ASSERT_FALSE(retry);
     TEST_ASSERT_FALSE(preload);
+    TEST_ASSERT_FALSE(units);
 }
 
-/* Parses the `argc` words of `argv` from index 5 and checks the options they give. Both outputs
- * start at the opposite of their expected value, so the call must write them. */
-static void expect_option_words(int argc, char **argv, bool retry_expected, bool preload_expected)
+/* The options that a set of option words gives. */
+struct option_words {
+    bool retry;
+    bool preload;
+    bool units;
+};
+
+/* Parses the `argc` words of `argv` from index 5 and checks the options they give. Each output
+ * starts at the opposite of its expected value, so the call must write it. */
+static void expect_option_words(int argc, char **argv, struct option_words expected)
 {
-    bool retry = !retry_expected;
-    bool preload = !preload_expected;
-    TEST_ASSERT_TRUE(scan_cli_parse_options(5, argc, argv, &retry, &preload));
-    TEST_ASSERT_EQUAL_INT(retry_expected, retry);
-    TEST_ASSERT_EQUAL_INT(preload_expected, preload);
+    bool retry = !expected.retry;
+    bool preload = !expected.preload;
+    bool units = !expected.units;
+    TEST_ASSERT_TRUE(scan_cli_parse_options(5, argc, argv, &retry, &preload, &units));
+    TEST_ASSERT_EQUAL_INT(expected.retry, retry);
+    TEST_ASSERT_EQUAL_INT(expected.preload, preload);
+    TEST_ASSERT_EQUAL_INT(expected.units, units);
 }
 
 /* The word retry turns on the retry alone. */
 static void test_retry_option_word_turns_on_the_retry_alone(void)
 {
     char *retry_word[] = {"tool", "a", "b", "c", "d", "retry"};
-    expect_option_words(6, retry_word, true, false);
+    expect_option_words(6, retry_word, (struct option_words){true, false, false});
 }
 
 /* The word preload turns on the preload alone. */
 static void test_preload_option_word_turns_on_the_preload_alone(void)
 {
     char *preload_word[] = {"tool", "a", "b", "c", "d", "preload"};
-    expect_option_words(6, preload_word, false, true);
+    expect_option_words(6, preload_word, (struct option_words){false, true, false});
+}
+
+/* The word units turns on the chosen completed units alone. */
+static void test_units_option_word_turns_on_the_units_alone(void)
+{
+    char *units_word[] = {"tool", "a", "b", "c", "d", "units"};
+    expect_option_words(6, units_word, (struct option_words){false, false, true});
 }
 
 /* The two words turn on both options, in either order. */
@@ -517,25 +535,89 @@ static void test_both_option_words_turn_on_both_options_in_either_order(void)
 {
     char *both_words[] = {"tool", "a", "b", "c", "d", "preload", "retry"};
     char *reversed_words[] = {"tool", "a", "b", "c", "d", "retry", "preload"};
-    expect_option_words(7, both_words, true, true);
-    expect_option_words(7, reversed_words, true, true);
+    expect_option_words(7, both_words, (struct option_words){true, true, false});
+    expect_option_words(7, reversed_words, (struct option_words){true, true, false});
 }
 
-/* A repeated word, a word in another case and an empty word are refused, and the outputs keep the
- * values they had before the call. */
+/* The three words turn on the three options, with units first, in the middle and last. */
+static void test_three_option_words_turn_on_the_three_options_in_any_order(void)
+{
+    char *units_first[] = {"tool", "a", "b", "c", "d", "units", "retry", "preload"};
+    char *units_middle[] = {"tool", "a", "b", "c", "d", "preload", "units", "retry"};
+    char *units_last[] = {"tool", "a", "b", "c", "d", "retry", "preload", "units"};
+    expect_option_words(8, units_first, (struct option_words){true, true, true});
+    expect_option_words(8, units_middle, (struct option_words){true, true, true});
+    expect_option_words(8, units_last, (struct option_words){true, true, true});
+}
+
+/* A tool that does not take the word units passes no output for it, and refuses the word; the
+ * outputs keep their values. */
+static void test_units_word_is_refused_by_a_tool_without_its_output(void)
+{
+    char *units_word[] = {"tool", "a", "b", "c", "d", "retry", "units"};
+    bool retry = false;
+    bool preload = true;
+
+    TEST_ASSERT_FALSE(scan_cli_parse_options(5, 7, units_word, &retry, &preload, NULL));
+    TEST_ASSERT_FALSE(retry);
+    TEST_ASSERT_TRUE(preload);
+}
+
+/* A tool that does not take the word units still reads the other words. */
+static void test_tool_without_the_units_output_reads_the_other_words(void)
+{
+    char *retry_word[] = {"tool", "a", "b", "c", "d", "retry"};
+    bool retry = false;
+    bool preload = true;
+
+    TEST_ASSERT_TRUE(scan_cli_parse_options(5, 6, retry_word, &retry, &preload, NULL));
+    TEST_ASSERT_TRUE(retry);
+    TEST_ASSERT_FALSE(preload);
+}
+
+/* A repeated word and a word in another case are refused, and the outputs keep the values they had
+ * before the call. */
 static void test_repeated_or_unknown_option_words_are_refused_and_leave_outputs(void)
 {
     char *repeated_word[] = {"tool", "a", "b", "c", "d", "retry", "retry"};
     char *other_case[] = {"tool", "a", "b", "c", "d", "Retry"};
-    char *empty_word[] = {"tool", "a", "b", "c", "d", ""};
     bool retry = true;
     bool preload = true;
+    bool units = true;
 
-    TEST_ASSERT_FALSE(scan_cli_parse_options(5, 7, repeated_word, &retry, &preload));
-    TEST_ASSERT_FALSE(scan_cli_parse_options(5, 6, other_case, &retry, &preload));
-    TEST_ASSERT_FALSE(scan_cli_parse_options(5, 6, empty_word, &retry, &preload));
+    TEST_ASSERT_FALSE(scan_cli_parse_options(5, 7, repeated_word, &retry, &preload, &units));
+    TEST_ASSERT_FALSE(scan_cli_parse_options(5, 6, other_case, &retry, &preload, &units));
     TEST_ASSERT_TRUE(retry);
     TEST_ASSERT_TRUE(preload);
+    TEST_ASSERT_TRUE(units);
+}
+
+/* An empty word is refused, and the outputs keep the values they had before the call. */
+static void test_empty_option_word_is_refused_and_leaves_outputs(void)
+{
+    char *empty_word[] = {"tool", "a", "b", "c", "d", ""};
+    bool retry = false;
+    bool preload = true;
+    bool units = true;
+
+    TEST_ASSERT_FALSE(scan_cli_parse_options(5, 6, empty_word, &retry, &preload, &units));
+    TEST_ASSERT_FALSE(retry);
+    TEST_ASSERT_TRUE(preload);
+    TEST_ASSERT_TRUE(units);
+}
+
+/* A repeated word units is refused, and the outputs keep their values. */
+static void test_repeated_units_word_is_refused_and_leaves_outputs(void)
+{
+    char *repeated_units[] = {"tool", "a", "b", "c", "d", "units", "units"};
+    bool retry = true;
+    bool preload = false;
+    bool units = false;
+
+    TEST_ASSERT_FALSE(scan_cli_parse_options(5, 7, repeated_units, &retry, &preload, &units));
+    TEST_ASSERT_TRUE(retry);
+    TEST_ASSERT_FALSE(preload);
+    TEST_ASSERT_FALSE(units);
 }
 
 int main(void)
@@ -545,7 +627,13 @@ int main(void)
     RUN_TEST(test_retry_option_word_turns_on_the_retry_alone);
     RUN_TEST(test_preload_option_word_turns_on_the_preload_alone);
     RUN_TEST(test_both_option_words_turn_on_both_options_in_either_order);
+    RUN_TEST(test_units_option_word_turns_on_the_units_alone);
+    RUN_TEST(test_three_option_words_turn_on_the_three_options_in_any_order);
+    RUN_TEST(test_units_word_is_refused_by_a_tool_without_its_output);
+    RUN_TEST(test_tool_without_the_units_output_reads_the_other_words);
     RUN_TEST(test_repeated_or_unknown_option_words_are_refused_and_leave_outputs);
+    RUN_TEST(test_empty_option_word_is_refused_and_leaves_outputs);
+    RUN_TEST(test_repeated_units_word_is_refused_and_leaves_outputs);
     RUN_TEST(test_parse_uint64_reads_decimal_octal_and_hexadecimal);
     RUN_TEST(test_parse_uint64_refuses_a_sign_and_leading_white_space);
     RUN_TEST(test_parse_uint64_refuses_empty_trailing_and_overflowing_text);

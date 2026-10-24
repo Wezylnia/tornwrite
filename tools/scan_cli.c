@@ -190,21 +190,28 @@ bool scan_cli_parse_choice_argument(const char *argument, uint32_t **values_out,
     return parsed;
 }
 
-bool scan_cli_parse_options(int first, int argc, char **argv, bool *retry_out, bool *preload_out)
+bool scan_cli_parse_options(int first, int argc, char **argv, bool *retry_out, bool *preload_out,
+                            bool *units_out)
 {
     bool retry_given = false;
     bool preload_given = false;
+    bool units_given = false;
     for (int index = first; index < argc; ++index) {
         if (strcmp(argv[index], "retry") == 0 && !retry_given) {
             retry_given = true;
         } else if (strcmp(argv[index], "preload") == 0 && !preload_given) {
             preload_given = true;
+        } else if (units_out != NULL && strcmp(argv[index], "units") == 0 && !units_given) {
+            units_given = true;
         } else {
             return false;
         }
     }
     *retry_out = retry_given;
     *preload_out = preload_given;
+    if (units_out != NULL) {
+        *units_out = units_given;
+    }
     return true;
 }
 

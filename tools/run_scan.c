@@ -34,7 +34,7 @@ int main(int argc, char **argv)
     }
     bool retry = false;
     bool preload = false;
-    if (!scan_cli_parse_options(5, argc, argv, &retry, &preload)) {
+    if (!scan_cli_parse_options(5, argc, argv, &retry, &preload, NULL)) {
         scan_cli_diagnose("Invalid optional word: expected retry or preload, each at most once\n");
         return EXIT_FAILURE;
     }

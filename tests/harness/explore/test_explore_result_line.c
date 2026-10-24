@@ -37,11 +37,12 @@ static enum scan_status read_run_count(const char *run_count_text,
 {
     char line[512];
     (void)snprintf(line, sizeof(line), LINE_START LINE_MIDDLE "%s" LINE_END, run_count_text);
-    return explore_read_result_line(line, "littlefs", 1U, false, false, fields);
+    return explore_read_result_line(line, "littlefs", 1U, false, false, false, fields);
 }
 
 /* Reads a short line of LittleFS, seed 1, cut 33 and run count 20, with the given record type. */
-static enum scan_status read_record_type(const char *record_type, bool retry, bool preload)
+static enum scan_status read_record_type(const char *record_type, bool retry, bool preload,
+                                         bool units)
 {
     char line[256];
     (void)snprintf(line, sizeof(line),
@@ -49,7 +50,7 @@ static enum scan_status read_record_type(const char *record_type, bool retry, bo
                    "\"workload_seed\":1,\"cut_operation_index\":33,\"run_count\":20}",
                    record_type);
     struct explore_result_line fields = {0U, 0U};
-    return explore_read_result_line(line, "littlefs", 1U, retry, preload, &fields);
+    return explore_read_result_line(line, "littlefs", 1U, retry, preload, units, &fields);
 }
 
 static void test_result_line_reads_the_cut_and_run_count_of_a_matching_line(void)
@@ -58,7 +59,7 @@ static void test_result_line_reads_the_cut_and_run_count_of_a_matching_line(void
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           explore_read_result_line(LINE_START LINE_MIDDLE "20" LINE_END, "littlefs",
-                                                   1U, false, false, &fields));
+                                                   1U, false, false, false, &fields));
     TEST_ASSERT_EQUAL_UINT64(33U, fields.cut_operation_index);
     TEST_ASSERT_EQUAL_UINT64(20U, fields.run_count);
 }
@@ -115,8 +116,8 @@ static void test_result_line_accepts_a_closing_brace_after_the_digits(void)
         "{\"schema_version\":1,\"record_type\":\"explore_result\",\"library\":\"littlefs\","
         "\"workload_seed\":1,\"cut_operation_index\":33,\"run_count\":20}";
 
-    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
-                          explore_read_result_line(line, "littlefs", 1U, false, false, &fields));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, explore_read_result_line(line, "littlefs", 1U, false,
+                                                                   false, false, &fields));
     TEST_ASSERT_EQUAL_UINT64(33U, fields.cut_operation_index);
     TEST_ASSERT_EQUAL_UINT64(20U, fields.run_count);
 }
@@ -133,10 +134,10 @@ static void test_result_line_refuses_an_absent_field(void)
 
     TEST_ASSERT_EQUAL_INT(
         SCAN_STATUS_INVALID_ARGUMENT,
-        explore_read_result_line(without_run_count, "littlefs", 1U, false, false, &fields));
+        explore_read_result_line(without_run_count, "littlefs", 1U, false, false, false, &fields));
     TEST_ASSERT_EQUAL_INT(
         SCAN_STATUS_INVALID_ARGUMENT,
-        explore_read_result_line(without_cut, "littlefs", 1U, false, false, &fields));
+        explore_read_result_line(without_cut, "littlefs", 1U, false, false, false, &fields));
     TEST_ASSERT_EQUAL_UINT64(77U, fields.cut_operation_index);
     TEST_ASSERT_EQUAL_UINT64(88U, fields.run_count);
 }
@@ -149,17 +150,17 @@ static void test_result_line_refuses_a_different_library(void)
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
                           explore_read_result_line(LINE_START LINE_MIDDLE "20" LINE_END, "flashdb",
-                                                   1U, false, false, &fields));
+                                                   1U, false, false, false, &fields));
     TEST_ASSERT_EQUAL_UINT64(77U, fields.cut_operation_index);
     TEST_ASSERT_EQUAL_UINT64(88U, fields.run_count);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
                           explore_read_result_line(LINE_START LINE_MIDDLE "20" LINE_END, "littlef",
-                                                   1U, false, false, &fields));
+                                                   1U, false, false, false, &fields));
     TEST_ASSERT_EQUAL_UINT64(77U, fields.cut_operation_index);
     TEST_ASSERT_EQUAL_UINT64(88U, fields.run_count);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           explore_read_result_line(LINE_START LINE_MIDDLE "20" LINE_END, "littlefs",
-                                                   1U, false, false, &fields));
+                                                   1U, false, false, false, &fields));
     TEST_ASSERT_EQUAL_UINT64(33U, fields.cut_operation_index);
     TEST_ASSERT_EQUAL_UINT64(20U, fields.run_count);
 }
@@ -172,47 +173,47 @@ static void test_result_line_refuses_a_different_workload_seed(void)
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
                           explore_read_result_line(LINE_START LINE_MIDDLE "20" LINE_END, "littlefs",
-                                                   2U, false, false, &fields));
+                                                   2U, false, false, false, &fields));
     TEST_ASSERT_EQUAL_UINT64(77U, fields.cut_operation_index);
     TEST_ASSERT_EQUAL_UINT64(88U, fields.run_count);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           explore_read_result_line(LINE_START LINE_MIDDLE "20" LINE_END, "littlefs",
-                                                   1U, false, false, &fields));
+                                                   1U, false, false, false, &fields));
     TEST_ASSERT_EQUAL_UINT64(33U, fields.cut_operation_index);
     TEST_ASSERT_EQUAL_UINT64(20U, fields.run_count);
 }
 
+/* Each record type with the three options that name it. A line of one type is read only under its
+ * own options: of the 8 x 8 pairs of a type and a set of options, exactly the 8 pairs of a type
+ * with its own options are accepted. */
 static void test_result_line_accepts_only_the_record_type_of_its_options(void)
 {
-    struct record_type_case {
+    struct record_type_options {
         const char *record_type;
         bool retry;
         bool preload;
-        enum scan_status status;
+        bool units;
     };
-    static const struct record_type_case cases[] = {
-        {"explore_result", false, false, SCAN_STATUS_OK},
-        {"explore_result", true, false, SCAN_STATUS_INVALID_ARGUMENT},
-        {"explore_result", false, true, SCAN_STATUS_INVALID_ARGUMENT},
-        {"explore_result", true, true, SCAN_STATUS_INVALID_ARGUMENT},
-        {"explore_retry_result", false, false, SCAN_STATUS_INVALID_ARGUMENT},
-        {"explore_retry_result", true, false, SCAN_STATUS_OK},
-        {"explore_retry_result", false, true, SCAN_STATUS_INVALID_ARGUMENT},
-        {"explore_retry_result", true, true, SCAN_STATUS_INVALID_ARGUMENT},
-        {"explore_preload_result", false, false, SCAN_STATUS_INVALID_ARGUMENT},
-        {"explore_preload_result", true, false, SCAN_STATUS_INVALID_ARGUMENT},
-        {"explore_preload_result", false, true, SCAN_STATUS_OK},
-        {"explore_preload_result", true, true, SCAN_STATUS_INVALID_ARGUMENT},
-        {"explore_preload_retry_result", false, false, SCAN_STATUS_INVALID_ARGUMENT},
-        {"explore_preload_retry_result", true, false, SCAN_STATUS_INVALID_ARGUMENT},
-        {"explore_preload_retry_result", false, true, SCAN_STATUS_INVALID_ARGUMENT},
-        {"explore_preload_retry_result", true, true, SCAN_STATUS_OK},
+    static const struct record_type_options types[8] = {
+        {"explore_result", false, false, false},
+        {"explore_retry_result", true, false, false},
+        {"explore_preload_result", false, true, false},
+        {"explore_preload_retry_result", true, true, false},
+        {"explore_units_result", false, false, true},
+        {"explore_units_retry_result", true, false, true},
+        {"explore_units_preload_result", false, true, true},
+        {"explore_units_preload_retry_result", true, true, true},
     };
-    for (size_t index = 0U; index < sizeof(cases) / sizeof(cases[0]); ++index) {
-        TEST_ASSERT_EQUAL_INT_MESSAGE(
-            cases[index].status,
-            read_record_type(cases[index].record_type, cases[index].retry, cases[index].preload),
-            cases[index].record_type);
+    for (size_t line_type = 0U; line_type < 8U; ++line_type) {
+        for (size_t options = 0U; options < 8U; ++options) {
+            const enum scan_status expected =
+                line_type == options ? SCAN_STATUS_OK : SCAN_STATUS_INVALID_ARGUMENT;
+            TEST_ASSERT_EQUAL_INT_MESSAGE(
+                expected,
+                read_record_type(types[line_type].record_type, types[options].retry,
+                                 types[options].preload, types[options].units),
+                types[line_type].record_type);
+        }
     }
 }
 
@@ -221,18 +222,19 @@ static void test_result_line_refuses_a_null_argument(void)
 {
     struct explore_result_line fields = {77U, 88U};
 
-    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
-                          explore_read_result_line(NULL, "littlefs", 1U, false, false, &fields));
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_INVALID_ARGUMENT,
+        explore_read_result_line(NULL, "littlefs", 1U, false, false, false, &fields));
     TEST_ASSERT_EQUAL_UINT64(77U, fields.cut_operation_index);
     TEST_ASSERT_EQUAL_UINT64(88U, fields.run_count);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
                           explore_read_result_line(LINE_START LINE_MIDDLE "20" LINE_END, NULL, 1U,
-                                                   false, false, &fields));
+                                                   false, false, false, &fields));
     TEST_ASSERT_EQUAL_UINT64(77U, fields.cut_operation_index);
     TEST_ASSERT_EQUAL_UINT64(88U, fields.run_count);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
                           explore_read_result_line(LINE_START LINE_MIDDLE "20" LINE_END, "littlefs",
-                                                   1U, false, false, NULL));
+                                                   1U, false, false, false, NULL));
 }
 
 int main(void)

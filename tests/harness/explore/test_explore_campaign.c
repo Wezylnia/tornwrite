@@ -115,6 +115,32 @@ static void test_campaign_with_one_run_per_case_counts_one_run_per_target(void)
     free(indices);
 }
 
+/* A campaign whose completed units are chosen writes its three records under explore_units_result.
+ * The first run of each case replays no choice, so it completes 0 units and its interrupted unit
+ * keeps its erased bits; it violates no rule, and the limit of one run stops each case. */
+static void test_campaign_with_chosen_units_writes_units_records(void)
+{
+    const struct scan_target *target = littlefs_scan_target();
+    const struct explore_limits limits = {0U, 1U, true};
+    struct scan_config config = campaign_config;
+    config.choose_completed_units = true;
+    struct explore_summary summary = {0};
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          explore_run_campaign(target, &config, &limits, stream, &summary));
+    TEST_ASSERT_EQUAL_UINT64(3U, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(3U, summary.run_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.violating_run_count);
+    TEST_ASSERT_EQUAL_UINT64(
+        3U, stream_count_lines_with_prefix(
+                stream, "{\"schema_version\":1,\"record_type\":\"explore_units_result\","));
+    TEST_ASSERT_EQUAL_UINT64(3U, stream_count_lines(stream));
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
 /* A zero run limit is refused by the first case, and the campaign returns that status. */
 static void test_campaign_refuses_a_zero_run_limit(void)
 {
@@ -152,6 +178,7 @@ int main(void)
     RUN_TEST(test_campaign_writes_one_record_per_program_target);
     RUN_TEST(test_campaign_rejects_null_arguments);
     RUN_TEST(test_campaign_with_one_run_per_case_counts_one_run_per_target);
+    RUN_TEST(test_campaign_with_chosen_units_writes_units_records);
     RUN_TEST(test_campaign_refuses_a_zero_run_limit);
     RUN_TEST(test_campaign_reports_a_write_error);
     return UNITY_END();

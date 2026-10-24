@@ -202,6 +202,53 @@ static void test_preload_case_is_written_under_its_own_record_type(void)
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
+/* Writes a one-run record of LittleFS with the given options and checks its whole line, which
+ * starts with the record type `record_type`. */
+static void expect_record_type(bool retry, bool preload, bool units, const char *record_type)
+{
+    const struct explore_case_result result = {.run_count = 1U, .complete = true};
+    const struct explore_record record = {
+        .library = "littlefs",
+        .workload_seed = 1U,
+        .cut_operation_index = 1U,
+        .limits = {.max_value_changes = 0U, .max_runs_per_case = 1U, .prune_states = true},
+        .retry_interrupted_update = retry,
+        .preload_before_update = preload,
+        .choose_completed_units = units,
+        .result = &result,
+    };
+    char expected[512];
+    (void)snprintf(expected, sizeof(expected),
+                   "{\"schema_version\":1,\"record_type\":\"%s\",\"library\":\"littlefs\","
+                   "\"workload_seed\":1,\"cut_operation_index\":1,\"max_value_changes\":0,"
+                   "\"max_runs_per_case\":1,\"state_pruning\":true,\"run_count\":1,"
+                   "\"pruned_run_count\":0,\"state_count\":0,\"violating_run_count\":0,"
+                   "\"first_violation_run\":0,\"complete\":true,\"violation_rule\":null,"
+                   "\"details\":\"no explored run violated an oracle rule\","
+                   "\"choice_sequence\":[]}\n",
+                   record_type);
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, explore_record_write(stream, &record));
+    expect_stream_text(stream, expected);
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* An exploration whose completed units are chosen writes its records under explore_units_result. */
+static void test_units_case_is_written_under_its_own_record_type(void)
+{
+    expect_record_type(false, false, true, "explore_units_result");
+}
+
+/* With the preload and the retry too, the word units follows the first word, and the preload comes
+ * before the retry. */
+static void test_units_preload_retry_case_puts_its_words_in_order(void)
+{
+    expect_record_type(true, true, true, "explore_units_preload_retry_result");
+}
+
 /* A zero cut index is not a program operation, so the record is refused and no bytes are written.
  */
 static void test_zero_cut_index_writes_no_bytes(void)
@@ -347,5 +394,7 @@ int main(void)
     RUN_TEST(test_read_only_stream_reports_io_error);
     RUN_TEST(test_retry_case_is_written_under_its_own_record_type);
     RUN_TEST(test_preload_case_is_written_under_its_own_record_type);
+    RUN_TEST(test_units_case_is_written_under_its_own_record_type);
+    RUN_TEST(test_units_preload_retry_case_puts_its_words_in_order);
     return UNITY_END();
 }

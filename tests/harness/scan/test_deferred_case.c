@@ -366,6 +366,79 @@ static void test_completed_units_match_the_eager_torn_program_record(void)
     }
 }
 
+/* Runs the deferred case at operation 193 with a prefix driver of the one value `first_choice`,
+ * under `config`, and stores its result in `result_out`. Returns the status of the run. */
+static enum scan_status run_with_first_choice(const struct scan_config *config,
+                                              uint32_t first_choice,
+                                              struct scan_deferred_result *result_out)
+{
+    struct choice_driver *choices = NULL;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(&first_choice, 1U, &choices));
+    const enum scan_status status =
+        scan_run_deferred_case(littlefs_scan_target(), config, 193U, 0U, choices, NULL, result_out);
+    choice_driver_destroy(choices);
+    return status;
+}
+
+/* With the completed units chosen, the first choice of the case is the count. The program at
+ * operation 193 writes 144 bytes at address 0 of sector 0, nine units of 16 bytes, so the counts
+ * run from 0 to 8. Every later choice of the prefix driver is 0, so the deferred bits of the
+ * interrupted unit keep their erased value, and LittleFS recovers the old value. */
+static void test_chosen_completed_units_take_the_first_choice_from_zero_to_the_largest(void)
+{
+    static const uint32_t counts[3] = {0U, 1U, 8U};
+    struct scan_config config = deferred_config;
+    config.choose_completed_units = true;
+
+    for (size_t index = 0U; index < 3U; ++index) {
+        struct scan_deferred_result result = {0};
+        TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                              run_with_first_choice(&config, counts[index], &result));
+        TEST_ASSERT_EQUAL_UINT64(counts[index], result.completed_unit_count);
+        TEST_ASSERT_NULL(result.violation_rule);
+        TEST_ASSERT_EQUAL_STRING("recovered state matches a complete update state", result.details);
+        TEST_ASSERT_FALSE(result.choices_exhausted);
+    }
+}
+
+/* A count of 9 is one past the largest count of the nine-unit program. The driver refuses it, the
+ * simulator makes no cut, and the case refuses the run and clears its result. */
+static void test_chosen_completed_units_refuse_a_count_one_past_the_largest(void)
+{
+    struct scan_config config = deferred_config;
+    config.choose_completed_units = true;
+    struct scan_deferred_result result = {"rule", "details", true, true, 77U, 88U};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          run_with_first_choice(&config, 9U, &result));
+    TEST_ASSERT_NULL(result.violation_rule);
+    TEST_ASSERT_NULL(result.details);
+    TEST_ASSERT_FALSE(result.stopped);
+    TEST_ASSERT_FALSE(result.choices_exhausted);
+    TEST_ASSERT_EQUAL_UINT64(0U, result.completed_unit_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, result.operations_after_checkpoint);
+}
+
+/* With the completed units chosen and no choices to replay, the count is the first choice that runs
+ * out, so the run reports exhausted choices with no completed unit and no violation. */
+static void test_chosen_completed_units_with_no_choices_report_exhausted_choices(void)
+{
+    struct scan_config config = deferred_config;
+    config.choose_completed_units = true;
+    struct choice_driver *choices = NULL;
+    struct scan_deferred_result result = {0};
+
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(NULL, 0U, &choices));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_run_deferred_case(littlefs_scan_target(), &config,
+                                                                 193U, 0U, choices, NULL, &result));
+    choice_driver_destroy(choices);
+    TEST_ASSERT_TRUE(result.choices_exhausted);
+    TEST_ASSERT_FALSE(result.stopped);
+    TEST_ASSERT_EQUAL_UINT64(0U, result.completed_unit_count);
+    TEST_ASSERT_NULL(result.violation_rule);
+    TEST_ASSERT_NULL(result.details);
+}
+
 /* Counts the create and format calls that the wrapped target receives, and fails the call whose
  * number is `failing_call_number`. Zero fails no call. */
 static unsigned target_call_count;
@@ -565,5 +638,8 @@ int main(void)
     RUN_TEST(test_deferred_case_reports_a_failed_target_call_as_device_error);
     RUN_TEST(test_continued_run_makes_operations_after_its_checkpoint);
     RUN_TEST(test_completed_units_match_the_eager_torn_program_record);
+    RUN_TEST(test_chosen_completed_units_take_the_first_choice_from_zero_to_the_largest);
+    RUN_TEST(test_chosen_completed_units_refuse_a_count_one_past_the_largest);
+    RUN_TEST(test_chosen_completed_units_with_no_choices_report_exhausted_choices);
     return UNITY_END();
 }

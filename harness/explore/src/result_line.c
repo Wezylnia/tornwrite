@@ -52,14 +52,15 @@ static bool has_string_field(const char *line, const char *key, const char *expe
 
 enum scan_status explore_read_result_line(const char *line, const char *library,
                                           uint64_t workload_seed, bool retry, bool preload,
-                                          struct explore_result_line *result_out)
+                                          bool units, struct explore_result_line *result_out)
 {
     if (line == NULL || library == NULL || result_out == NULL) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
     uint64_t seed = 0U;
     struct explore_result_line fields = {0U, 0U};
-    if (!has_string_field(line, "\"record_type\":\"", explore_record_type_name(retry, preload)) ||
+    if (!has_string_field(line, "\"record_type\":\"",
+                          explore_record_type_name(retry, preload, units)) ||
         !has_string_field(line, "\"library\":\"", library) ||
         !read_uint64_field(line, "\"workload_seed\":", &seed) || seed != workload_seed ||
         !read_uint64_field(line, "\"cut_operation_index\":", &fields.cut_operation_index) ||

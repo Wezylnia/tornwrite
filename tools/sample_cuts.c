@@ -38,7 +38,7 @@ static enum scan_status sample_line(const struct scan_target *target,
     struct explore_result_line fields = {0U, 0U};
     if (explore_read_result_line(line, target->name, config->workload_seed,
                                  config->retry_interrupted_update, config->preload_before_update,
-                                 &fields) != SCAN_STATUS_OK) {
+                                 config->choose_completed_units, &fields) != SCAN_STATUS_OK) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
     const uint64_t cut_operation_index = fields.cut_operation_index;
@@ -89,7 +89,7 @@ static enum scan_status sample_exploration(const struct scan_target *target,
  * false, after a diagnostic, when one of them is refused. */
 static bool parse_sampling_options(int argc, char **argv, enum scan_sample_model *model_out,
                                    uint32_t *max_value_changes_out, bool *retry_out,
-                                   bool *preload_out)
+                                   bool *preload_out, bool *units_out)
 {
     if (!parse_model(argv[5], model_out)) {
         scan_cli_diagnose("Unknown model, expected per-bit or per-byte: %s\n", argv[5]);
@@ -99,8 +99,9 @@ static bool parse_sampling_options(int argc, char **argv, enum scan_sample_model
         scan_cli_diagnose("Invalid max value changes: %s\n", argv[6]);
         return false;
     }
-    if (!scan_cli_parse_options(8, argc, argv, retry_out, preload_out)) {
-        scan_cli_diagnose("Invalid optional word: expected retry or preload, each at most once\n");
+    if (!scan_cli_parse_options(8, argc, argv, retry_out, preload_out, units_out)) {
+        scan_cli_diagnose(
+            "Invalid optional word: expected retry, preload or units, each at most once\n");
         return false;
     }
     return true;
@@ -144,7 +145,7 @@ int main(int argc, char **argv)
     if (argc < 8) {
         scan_cli_diagnose("Usage: %s <library> <geometry> <output.jsonl> <seed> "
                           "<per-bit|per-byte> <max value changes> <exploration output.jsonl> "
-                          "[retry] [preload]\n",
+                          "[retry] [preload] [units]\n",
                           argv[0]);
         return EXIT_FAILURE;
     }
@@ -152,7 +153,8 @@ int main(int argc, char **argv)
     uint32_t max_value_changes = 0U;
     bool retry = false;
     bool preload = false;
-    if (!parse_sampling_options(argc, argv, &model, &max_value_changes, &retry, &preload)) {
+    bool units = false;
+    if (!parse_sampling_options(argc, argv, &model, &max_value_changes, &retry, &preload, &units)) {
         return EXIT_FAILURE;
     }
     const struct scan_target *target = scan_cli_find_target(argv[1]);
@@ -169,7 +171,8 @@ int main(int argc, char **argv)
     const struct scan_config config = {.flash_geometry = *geometry,
                                        .workload_seed = seed,
                                        .retry_interrupted_update = retry,
-                                       .preload_before_update = preload};
+                                       .preload_before_update = preload,
+                                       .choose_completed_units = units};
     return sample_files(target, &config, model, max_value_changes, argv[7], argv[3]) ? EXIT_SUCCESS
                                                                                      : EXIT_FAILURE;
 }

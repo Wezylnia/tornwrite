@@ -37,6 +37,7 @@ static enum scan_status explore_write_case(const struct scan_target *target,
             .limits = *limits,
             .retry_interrupted_update = config->retry_interrupted_update,
             .preload_before_update = config->preload_before_update,
+            .choose_completed_units = config->choose_completed_units,
             .result = &result,
         };
         status = explore_record_write(stream, &record);

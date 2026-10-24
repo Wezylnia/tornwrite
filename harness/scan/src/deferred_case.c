@@ -145,8 +145,23 @@ static enum scan_status scan_count_operations_after_checkpoint(const struct scan
     return SCAN_STATUS_OK;
 }
 
+/* Tells whether the run's own driver was to draw the completed units and recorded no choice. The
+ * driver then ran out before the count or refused it, and the simulator made no cut: no choice
+ * comes before the count. */
+static bool scan_count_not_drawn(const struct choice_driver *choices,
+                                 const struct choice_driver *torn_choices)
+{
+    const uint32_t *values = NULL;
+    size_t value_count = 0U;
+    return torn_choices == choices &&
+           choice_get_recorded(choices, &values, &value_count) == CHOICE_STATUS_OK &&
+           value_count == 0U;
+}
+
 /* Evaluates the armed torn program of a deferred run and fills the outcome fields of `result_out`.
- * The operations after the checkpoint are counted only when the run reached its checkpoint. */
+ * A run that draws its completed units from `choices` and never drew them is refused with
+ * INVALID_ARGUMENT, or reported as exhausted when the driver ran out. The operations after the
+ * checkpoint are counted only when the run reached its checkpoint. */
 static enum scan_status scan_evaluate_deferred_case(struct scan_case *scan_case,
                                                     struct choice_driver *choices,
                                                     const struct choice_driver *torn_choices,
@@ -156,6 +171,13 @@ static enum scan_status scan_evaluate_deferred_case(struct scan_case *scan_case,
     struct scan_fault_outcome outcome = {false, NULL, NULL};
     const enum scan_status status =
         scan_evaluate_fault(scan_case, choices, cut_operation_index, &outcome);
+    if (scan_count_not_drawn(choices, torn_choices)) {
+        if (!choice_replay_exhausted(choices)) {
+            return SCAN_STATUS_INVALID_ARGUMENT;
+        }
+        result_out->choices_exhausted = true;
+        return SCAN_STATUS_OK;
+    }
     if (status != SCAN_STATUS_OK) {
         return status;
     }
@@ -221,10 +243,12 @@ scan_run_deferred_case_planned(const struct scan_target *target, const struct sc
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
 
-    struct choice_driver *torn_choices = NULL;
-    if (choice_create_random(config->workload_seed + offset, &torn_choices) != CHOICE_STATUS_OK) {
+    struct choice_driver *seeded_choices = NULL;
+    if (!config->choose_completed_units &&
+        choice_create_random(config->workload_seed + offset, &seeded_choices) != CHOICE_STATUS_OK) {
         return SCAN_STATUS_NO_MEMORY;
     }
+    struct choice_driver *torn_choices = config->choose_completed_units ? choices : seeded_choices;
     struct scan_case scan_case = {0};
     scan_case.resolve_at_first_read = true;
     scan_case.max_value_changes = max_value_changes;
@@ -240,6 +264,6 @@ scan_run_deferred_case_planned(const struct scan_target *target, const struct sc
                                              result_out);
     }
     scan_case_destroy(&scan_case);
-    choice_driver_destroy(torn_choices);
+    choice_driver_destroy(seeded_choices);
     return status;
 }

@@ -40,14 +40,23 @@ static enum scan_status explore_status_from_jsonl(enum jsonl_status status)
     return SCAN_STATUS_IO_ERROR;
 }
 
-/* Returns the record type of an exploration. The preload and the retry each add a word to the base
- * name. */
-const char *explore_record_type_name(bool retry, bool preload)
+/* The record types of an exploration, indexed by retry + 2 * preload + 4 * units. The chosen units,
+ * the preload and the retry each add a word to the base name, in that order. */
+static const char *const explore_record_type_names[8] = {
+    "explore_result",
+    "explore_retry_result",
+    "explore_preload_result",
+    "explore_preload_retry_result",
+    "explore_units_result",
+    "explore_units_retry_result",
+    "explore_units_preload_result",
+    "explore_units_preload_retry_result",
+};
+
+const char *explore_record_type_name(bool retry, bool preload, bool units)
 {
-    if (preload) {
-        return retry ? "explore_preload_retry_result" : "explore_preload_result";
-    }
-    return retry ? "explore_retry_result" : "explore_result";
+    const size_t index = (retry ? 1U : 0U) + (preload ? 2U : 0U) + (units ? 4U : 0U);
+    return explore_record_type_names[index];
 }
 
 static enum jsonl_status explore_put_identity(struct jsonl_record *json,
@@ -58,7 +67,8 @@ static enum jsonl_status explore_put_identity(struct jsonl_record *json,
     if (status == JSONL_STATUS_OK) {
         const bool retry = record->retry_interrupted_update;
         status = jsonl_put_string(json, "record_type",
-                                  explore_record_type_name(retry, record->preload_before_update));
+                                  explore_record_type_name(retry, record->preload_before_update,
+                                                           record->choose_completed_units));
     }
     if (status == JSONL_STATUS_OK) {
         status = jsonl_put_string(json, "library", record->library);

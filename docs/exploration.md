@@ -21,9 +21,12 @@ make, and `on` or `off` for state pruning. An optional last word, `retry`, runs 
 the update after recovery, as [`scan-campaign.md`](scan-campaign.md#retrying-the-interrupted-update)
 describes; its records are `explore_retry_result`. The optional word `preload` runs each case after the
 filler puts of [`scan-campaign.md`](scan-campaign.md#preloading-the-update), and its records are
-`explore_preload_result`; the two words together give `explore_preload_retry_result`. The tool prints one
-summary line, and a preload whose plan is not reached adds the line `preload_not_reached=1` and writes no
-records:
+`explore_preload_result`; the two words together give `explore_preload_retry_result`. The optional word
+`units` makes each case choose the number of units that its interrupted program completes, as the first
+choice of every run (see "What an exploration covers"); its records have the word `units` after the
+first word, as in `explore_units_result` and `explore_units_preload_retry_result`. The words come in any
+order, each at most once. The tool prints one summary line, and a preload whose plan is not reached adds
+the line `preload_not_reached=1` and writes no records:
 
 ```text
 records=8 runs=1293 pruned_runs=395 violating_runs=38
@@ -41,7 +44,7 @@ a comma-separated list or as `@` followed by a file that holds it:
 build/gcc/tools/replay_exploration flashdb 16x4096-prog1 0x20261018 156 2 @choices.txt
 ```
 
-The optional words `retry` and `preload` replay a record of a retry or a preloaded exploration. The tool prints one line with the
+The optional words `retry`, `preload` and `units` replay a record of an exploration made with them. The tool prints one line with the
 same fields as `replay_scan`. The cut of a deferred case is always taken
 at a program operation, so `cut_triggered` is always `1`:
 
@@ -55,7 +58,10 @@ cut_triggered=1 violation_rule=cut_partial_value details=... choices_exhausted=0
 - The choices of the interrupted unit: the state of each deferred byte at its first access, and the
   value of each unstable byte at each read. The number of value changes is bounded by the argument.
 - The completed units of the torn program come from a random driver seeded with the workload seed
-  and the operation's offset, as in the eager campaign. They are not explored.
+  and the operation's offset, as in the eager campaign, so each seed explores one cut position. With
+  `units`, they are the first choice of every run, below the number of units of the program, so the
+  walk explores every count in increasing order. A run whose driver refuses the count makes no cut,
+  and `replay_exploration` reports it as a failed replay.
 - Runs are depth first. With pruning on, a run that reaches a checkpoint state an earlier run
   reached stops there, unless it continues that state: its choices before the checkpoint equal
   those of the earlier run. A continuation runs to its end. The checkpoint comes after recovery and
@@ -71,6 +77,9 @@ cut_triggered=1 violation_rule=cut_partial_value details=... choices_exhausted=0
 - The tree of a case grows with the number of bytes that are accessed after the cut, and a program
   unit of more than one byte adds the bytes of the unit. The explorations therefore use the
   `16x4096-prog1` geometry, whose interrupted unit is one byte.
+- With `units`, the tree of a case joins one tree per completed-unit count, so it grows with the
+  number of units of the program. The walk takes the counts in increasing order, so a case that
+  reaches its run limit leaves its largest counts unexplored.
 - A case that reaches its run limit is incomplete. Its record says so, and its violations are the
   ones found before the limit.
 - The state digest covers the flash state, the deferred and unstable markers, the last read values
@@ -87,14 +96,15 @@ build/gcc/tools/sample_cuts flashdb 16x4096-prog1 samples.jsonl 0x20261018 per-b
 ```
 
 The arguments are the library, the geometry, the output file, the workload seed, the model, the
-value-change bound and the exploration output. The optional words `retry` and `preload` select the
-configuration of the exploration that is sampled, as for `run_exploration`. The model is one of:
+value-change bound and the exploration output. The optional words `retry`, `preload` and `units` select
+the configuration of the exploration that is sampled, as for `run_exploration`. The model is one of:
 
 - `per-bit`: the eager torn program of the cut. Sample `i`, counted from 0, draws its bits from a random
   driver seeded with the workload seed plus the operation's offset plus `i << 32`, so sample 0 is the
   eager campaign's case.
 - `per-byte`: the deferred run of the cut with the value-change bound, with drivers seeded in the same
-  way and no checkpoint.
+  way and no checkpoint. With `units`, each sample draws its completed units from its own driver, as
+  a per-bit sample does.
 
 The tool writes one `sample_result` record per exploration record, as [`record-schema.md`](record-schema.md)
 describes. Violations in the samples are data in those records, and they do not change the exit status:

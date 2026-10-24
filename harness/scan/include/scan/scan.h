@@ -37,6 +37,11 @@ struct scan_config {
     /* When true, filler puts precede the update, as scan_plan_preload finds them, and the campaign
      * writes scan_preload_result records. */
     bool preload_before_update;
+    /* When true, a deferred case draws the number of units that its interrupted program completes
+     * from its own choice driver, as the first choice of the run. When false, a random driver
+     * seeded with the workload seed plus the cut's offset draws it, as in the eager campaign. Only
+     * the deferred case reads this switch. */
+    bool choose_completed_units;
 };
 
 /* The filler puts that precede the update of a configuration. `reached` is false when no count up

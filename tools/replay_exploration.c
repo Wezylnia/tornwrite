@@ -80,14 +80,16 @@ int main(int argc, char **argv)
     if (argc < 7) {
         scan_cli_diagnose("Usage: %s <library> <geometry> <seed> <cut index> <max value changes> "
                           "<choices, comma-separated, empty for none, or @file holding them> "
-                          "[retry] [preload]\n",
+                          "[retry] [preload] [units]\n",
                           argv[0]);
         return EXIT_FAILURE;
     }
     bool retry = false;
     bool preload = false;
-    if (!scan_cli_parse_options(7, argc, argv, &retry, &preload)) {
-        scan_cli_diagnose("Invalid optional word: expected retry or preload, each at most once\n");
+    bool units = false;
+    if (!scan_cli_parse_options(7, argc, argv, &retry, &preload, &units)) {
+        scan_cli_diagnose(
+            "Invalid optional word: expected retry, preload or units, each at most once\n");
         return EXIT_FAILURE;
     }
     struct replay_request request = {0};
@@ -96,6 +98,7 @@ int main(int argc, char **argv)
     }
     request.config.retry_interrupted_update = retry;
     request.config.preload_before_update = preload;
+    request.config.choose_completed_units = units;
     struct scan_deferred_result result = {0};
     const bool replayed = run_replay(&request, &result);
     free(request.values);

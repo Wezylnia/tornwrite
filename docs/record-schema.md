@@ -78,6 +78,12 @@ An exploration with the preload writes the same fields with `record_type` `explo
 with the retry `explore_preload_retry_result`. Its cases run after the filler puts of
 [`scan-campaign.md`](scan-campaign.md#preloading-the-update).
 
+An exploration whose cases choose the completed units of the interrupted program writes the same fields
+with the word `units` after the first word of its record type: `explore_units_result`,
+`explore_units_retry_result`, `explore_units_preload_result` and `explore_units_preload_retry_result`.
+The `choice_sequence` of such a record starts with the number of completed units, as
+[`exploration.md`](exploration.md#what-an-exploration-covers) describes.
+
 ## Sample result record
 
 `sample_cuts` writes one `sample_result` record per record of an exploration, for the cut of that record.
