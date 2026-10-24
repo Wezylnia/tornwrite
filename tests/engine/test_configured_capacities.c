@@ -1,0 +1,249 @@
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include <flashkv/flashkv.h>
+#include <flashsim/flashsim.h>
+#include <unity.h>
+
+#include "failing_port.h"
+#include "format.h"
+
+/* The engine built with capacities other than its defaults, as the library flashkv_small_capacities
+ * of tests/CMakeLists.txt: 8 keys of up to 8 bytes, values of up to 16 bytes, transactions of up to
+ * 2 operations and a chain of at most 2 sectors. The adapters are built with the default
+ * capacities, so this test reaches flashsim through a port of its own.
+ *
+ * With a program unit of 1, a sector header slot takes 16 bytes, the largest put 12 + 8 + 16 = 36,
+ * a commit 16 and a seal 12. A full snapshot takes 8 * 36 + 16 = 304 bytes and the largest
+ * transaction 2 * 36 + 16 = 88, and 16 + 304 + 88 = 408 bytes fit in a sector of 512 bytes, so the
+ * reserve is 1 on both geometries of this file. */
+
+#if FKV_MAX_KEYS != 8U || FKV_MAX_KEY_BYTES != 8U || FKV_MAX_VALUE_BYTES != 16U ||                 \
+    FKV_MAX_TRANSACTION_OPERATIONS != 2U || FKV_MAX_CHAIN_SECTORS != 2U
+#error "test_configured_capacities needs the capacities of flashkv_small_capacities"
+#endif
+
+static struct fsim_device *test_device;
+
+void setUp(void)
+{
+}
+
+void tearDown(void)
+{
+    fsim_device_destroy(test_device);
+    test_device = NULL;
+}
+
+static enum fkv_port_status device_read(void *context, size_t address_bytes, uint8_t *buffer,
+                                        size_t length_bytes)
+{
+    return fsim_read(context, address_bytes, buffer, length_bytes) == FSIM_STATUS_OK
+               ? FKV_PORT_OK
+               : FKV_PORT_ERROR;
+}
+
+static enum fkv_port_status device_program(void *context, size_t address_bytes,
+                                           const uint8_t *buffer, size_t length_bytes)
+{
+    return fsim_program(context, address_bytes, buffer, length_bytes) == FSIM_STATUS_OK
+               ? FKV_PORT_OK
+               : FKV_PORT_ERROR;
+}
+
+static enum fkv_port_status device_erase(void *context, size_t sector_index)
+{
+    return fsim_erase_sector(context, sector_index) == FSIM_STATUS_OK ? FKV_PORT_OK
+                                                                      : FKV_PORT_ERROR;
+}
+
+/* Returns a port over test_device with sector_count sectors of sector_size_bytes. */
+static struct fkv_flash_port device_port(size_t sector_size_bytes, size_t sector_count)
+{
+    const struct fkv_flash_port port = {.context = test_device,
+                                        .sector_size_bytes = sector_size_bytes,
+                                        .sector_count = sector_count,
+                                        .program_unit_bytes = 1U,
+                                        .read = device_read,
+                                        .program = device_program,
+                                        .erase = device_erase};
+    return port;
+}
+
+/* Creates test_device with sector_count sectors of sector_size_bytes, programmed one byte at a
+ * time, and returns a counting port over it whose counts live in state. */
+static struct fkv_flash_port create_port(struct failing_port_state *state, size_t sector_size_bytes,
+                                         size_t sector_count)
+{
+    const struct fsim_geometry geometry = {.sector_size_bytes = sector_size_bytes,
+                                           .sector_count = sector_count,
+                                           .read_unit_bytes = 1U,
+                                           .program_unit_bytes = 1U};
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(&geometry, &fsim_profile_generic_nor, &test_device));
+    const struct fkv_flash_port inner = device_port(sector_size_bytes, sector_count);
+    return failing_port_wrap(state, &inner);
+}
+
+static void expect_cost(const struct fkv_operation_cost *expected,
+                        const struct fkv_operation_cost *actual, const char *name)
+{
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(expected->erase_count, actual->erase_count, name);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(expected->program_count, actual->program_count, name);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(expected->program_bytes, actual->program_bytes, name);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(expected->read_count, actual->read_count, name);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(expected->read_bytes, actual->read_bytes, name);
+}
+
+/* Expects the header of sector to hold sequence and the snapshot flag. */
+static void expect_sector_header(size_t sector_size_bytes, size_t sector, uint32_t sequence,
+                                 bool snapshot)
+{
+    uint8_t bytes[FKV_SECTOR_HEADER_BYTES];
+    struct fkv_sector_header header = {0U, false};
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_read(test_device, sector * sector_size_bytes, bytes, sizeof(bytes)));
+    TEST_ASSERT_EQUAL_INT(FKV_SECTOR_VALID, fkv_sector_header_parse(bytes, &header));
+    TEST_ASSERT_EQUAL_UINT32(sequence, header.sequence);
+    TEST_ASSERT_EQUAL(snapshot, header.snapshot);
+}
+
+/* Fills key with 8 bytes of 0x41 + index. */
+static void make_key(size_t index, uint8_t *key)
+{
+    memset(key, (int)(0x41U + index), FKV_MAX_KEY_BYTES);
+}
+
+static void put_key(struct fkv_store *store, size_t index, uint8_t fill)
+{
+    uint8_t key[FKV_MAX_KEY_BYTES];
+    uint8_t value[FKV_MAX_VALUE_BYTES];
+
+    make_key(index, key);
+    memset(value, fill, sizeof(value));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_put(store, key, sizeof(key), value, sizeof(value)));
+}
+
+/* A write programs 1 + 9 + 3 = 13 slots of 408 bytes and a close 1 + 9 + 1 = 11 slots of
+ * 16 + 304 + 12 = 332 bytes; an open programs 10 slots of 320 bytes. Its reads depend only on the
+ * geometry: 16 sectors of 4096 bytes give 16 + 16 * 2 * ceil(4080 / 12) = 10896 calls and
+ * 16 * 16 + 16 * 4080 = 65536 bytes, as with the default capacities; 8 sectors of 512 bytes give
+ * 8 + 8 * 2 * ceil(496 / 12) = 680 calls and 8 * 16 + 8 * 496 = 4096 bytes. */
+static void test_worst_case_cost_follows_the_configured_capacities(void)
+{
+    struct failing_port_state state = {0};
+    const struct fkv_flash_port port = create_port(&state, 4096U, 16U);
+    struct fkv_flash_port small_sectors = port;
+    struct fkv_worst_case cost;
+    const struct fkv_operation_cost write = {1U, 13U, 408U, 0U, 0U};
+    const struct fkv_operation_cost close = {1U, 11U, 332U, 0U, 0U};
+    const struct fkv_operation_cost open = {1U, 10U, 320U, 10896U, 65536U};
+    const struct fkv_operation_cost small_open = {1U, 10U, 320U, 680U, 4096U};
+
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_worst_case_cost(&port, &cost));
+    expect_cost(&write, &cost.write, "write");
+    expect_cost(&close, &cost.close, "close");
+    expect_cost(&open, &cost.open, "open");
+    small_sectors.sector_size_bytes = 512U;
+    small_sectors.sector_count = 8U;
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_worst_case_cost(&small_sectors, &cost));
+    expect_cost(&write, &cost.write, "write on 512-byte sectors");
+    expect_cost(&close, &cost.close, "close on 512-byte sectors");
+    expect_cost(&small_open, &cost.open, "open on 512-byte sectors");
+    TEST_ASSERT_EQUAL_UINT(0U, state.calls);
+}
+
+/* Formats 8 sectors of 512 bytes and puts keys 0 to 7, then 0 to 7 and 0 to 1 again, with 16-byte
+ * values of 0x61. A put takes 36 + 16 = 52 bytes. The first writes an empty snapshot, 16 + 16
+ * bytes, into sector 0, and 9 puts fill it to byte 32 + 9 * 52 = 500; the 10th opens chain sector 1
+ * with sequence 2, which 9 puts fill to byte 16 + 9 * 52 = 484. The chain then has 2 sectors, its
+ * limit, and 28 bytes are left in its last one. */
+static void create_store_at_the_chain_limit(struct failing_port_state *state,
+                                            struct fkv_store *store)
+{
+    const struct fkv_flash_port port = create_port(state, 512U, 8U);
+
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_format(store, &port));
+    for (size_t put = 0U; put < 18U; ++put) {
+        put_key(store, put % 8U, 0x61U);
+    }
+    expect_sector_header(512U, 1U, 2U, false);
+    failing_port_clear_counts(state);
+}
+
+/* The largest transaction, puts of keys 0 and 1 with values of 0x77, needs 88 bytes, and the chain
+ * is at its limit of 2 sectors, so the commit compacts: it erases sector 2 and writes its header
+ * with sequence 3, the 8 entries and their commit, then the 2 puts and their commit: 1 erase,
+ * 1 + 9 + 3 = 13 programs and 16 + 304 + 88 = 408 bytes, the configured write cost. With the
+ * default limit of 4 the transaction would go into chain sector 2 instead: 4 programs of 104 bytes.
+ * A reopen finds the transaction. */
+static void test_write_at_the_configured_chain_limit_compacts_and_does_the_worst_case_work(void)
+{
+    struct failing_port_state state = {0};
+    struct fkv_store store;
+    struct fkv_store reopened;
+    uint8_t key[FKV_MAX_KEY_BYTES];
+    uint8_t value[FKV_MAX_VALUE_BYTES];
+    uint8_t read_back[FKV_MAX_VALUE_BYTES];
+    size_t read_length = 0U;
+    const struct fkv_operation_cost expected = {1U, 13U, 408U, 0U, 0U};
+
+    create_store_at_the_chain_limit(&state, &store);
+    memset(value, 0x77, sizeof(value));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_begin(&store));
+    for (size_t index = 0U; index < 2U; ++index) {
+        make_key(index, key);
+        TEST_ASSERT_EQUAL(FKV_OK,
+                          fkv_transaction_put(&store, key, sizeof(key), value, sizeof(value)));
+    }
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_commit(&store));
+    expect_cost(&expected, &state.cost, "write");
+    expect_sector_header(512U, 2U, 3U, true);
+    const struct fkv_flash_port port = device_port(512U, 8U);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&reopened, &port));
+    TEST_ASSERT_EQUAL(
+        FKV_OK, fkv_get(&reopened, key, sizeof(key), read_back, sizeof(read_back), &read_length));
+    TEST_ASSERT_EQUAL_UINT(16U, read_length);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(value, read_back, sizeof(value));
+}
+
+/* Each capacity accepts its largest value and refuses one past it, writing nothing: a 9th key, a
+ * 9-byte key and a 17-byte value of a put, and a 3rd operation of a transaction. */
+static void test_store_refuses_one_past_each_configured_capacity(void)
+{
+    struct failing_port_state state = {0};
+    struct fkv_store store;
+    uint8_t new_key[FKV_MAX_KEY_BYTES + 1U];
+    uint8_t key[FKV_MAX_KEY_BYTES];
+    uint8_t other_key[FKV_MAX_KEY_BYTES];
+    uint8_t value[FKV_MAX_VALUE_BYTES + 1U];
+
+    create_store_at_the_chain_limit(&state, &store);
+    memset(new_key, 0x51, sizeof(new_key));
+    memset(value, 0x62, sizeof(value));
+    make_key(0U, key);
+    make_key(1U, other_key);
+    TEST_ASSERT_EQUAL(FKV_CAPACITY, fkv_put(&store, new_key, 8U, value, 16U));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_put(&store, new_key, 9U, value, 16U));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_put(&store, key, 8U, value, 17U));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_begin(&store));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_put(&store, key, 8U, value, 16U));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_put(&store, other_key, 8U, value, 16U));
+    TEST_ASSERT_EQUAL(FKV_CAPACITY, fkv_transaction_put(&store, key, 8U, value, 16U));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_abort(&store));
+    TEST_ASSERT_EQUAL_UINT(0U, state.calls);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key, 8U, value, 16U));
+}
+
+int main(void)
+{
+    UNITY_BEGIN();
+    RUN_TEST(test_worst_case_cost_follows_the_configured_capacities);
+    RUN_TEST(test_write_at_the_configured_chain_limit_compacts_and_does_the_worst_case_work);
+    RUN_TEST(test_store_refuses_one_past_each_configured_capacity);
+    return UNITY_END();
+}

@@ -126,7 +126,8 @@ The flash work of each call is at most what `fkv_worst_case_cost` reports, whate
 - **Why.** A call writes at most one snapshot, and recovery reads each sector at most once. The
   derivation is below.
 - **Tests.** `test_worst_case_cost.c`: the formulas on four geometries, and calls that reach the
-  write, close and open costs exactly. `test_recovery.c`:
+  write, close and open costs exactly. `test_configured_capacities.c`: the formulas and a write that
+  reaches the write cost with capacities other than the defaults. `test_recovery.c`:
   `test_open_reads_each_record_once_and_each_header_once`.
 
 ## Worst-case cost
@@ -194,3 +195,19 @@ unit of 1:
 
 The time of a call on a chip is its erases times the chip's erase time per sector, plus its program
 bytes times the program time per byte, plus its read bytes times the read time per byte.
+
+### Configuration
+
+The capacities of `flashkv/config.h` set the latency budget. Each may be redefined before the header
+is included:
+- `FKV_MAX_KEYS`, `FKV_MAX_KEY_BYTES`, `FKV_MAX_VALUE_BYTES` and `FKV_MAX_TRANSACTION_OPERATIONS`
+  set `K`, `P` and `T`, and so the write, close and open costs;
+- `FKV_MAX_CHAIN_SECTORS` sets how often a write compacts, against the chain sectors that an open of
+  the engine's own flash reads; the open's read bound does not depend on it, since it holds for any
+  flash content.
+
+An application calls `fkv_worst_case_cost` on its port and multiplies the costs by its chip's times
+to check them against its budget. `tests/engine/test_configured_capacities.c` builds the engine with
+8 keys of up to 8 bytes, values of up to 16 bytes, transactions of 2 operations and a chain limit
+of 2: a write then costs 1 erase, 13 programs and 408 bytes, and a write that compacts at the chain
+limit of 2 on 8 sectors of 512 bytes reaches that cost exactly.

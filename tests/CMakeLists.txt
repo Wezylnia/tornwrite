@@ -144,6 +144,19 @@ target_include_directories(test_iterator PRIVATE ${PROJECT_SOURCE_DIR}/engine/sr
 flash_durability_add_test(engine.worst_case_cost
     SOURCE engine/test_worst_case_cost.c LIBRARIES flashkv_kv flashsim)
 target_include_directories(test_worst_case_cost PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+# The engine built a second time with capacities other than its defaults. The adapters keep the
+# default capacities, so only a test that reaches the engine through a port of its own links it.
+get_target_property(flashkv_sources flashkv SOURCES)
+get_target_property(flashkv_source_dir flashkv SOURCE_DIR)
+list(TRANSFORM flashkv_sources PREPEND "${flashkv_source_dir}/")
+add_library(flashkv_small_capacities STATIC ${flashkv_sources})
+target_include_directories(flashkv_small_capacities PUBLIC ${flashkv_source_dir}/include)
+target_compile_definitions(flashkv_small_capacities PUBLIC FKV_MAX_KEYS=8U FKV_MAX_KEY_BYTES=8U
+    FKV_MAX_VALUE_BYTES=16U FKV_MAX_TRANSACTION_OPERATIONS=2U FKV_MAX_CHAIN_SECTORS=2U)
+flash_durability_enable_warnings(flashkv_small_capacities)
+flash_durability_add_test(engine.configured_capacities
+    SOURCE engine/test_configured_capacities.c LIBRARIES flashkv_small_capacities flashsim)
+target_include_directories(test_configured_capacities PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 flash_durability_add_test(engine.recovery
     SOURCE engine/test_recovery.c LIBRARIES flashkv_kv flashsim)
 target_include_directories(test_recovery PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)

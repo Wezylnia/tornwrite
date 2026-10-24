@@ -70,6 +70,10 @@ A module directory has the same shape everywhere:
   are in `tests/engine/` under the name `engine.<topic>`, and the tests that replay recorded
   power-cut cases of a library are in `tests/regressions/<library>/` under
   `regressions.<library>.<topic>`.
+- `tests/CMakeLists.txt` also builds the engine's sources a second time as
+  `flashkv_small_capacities`, with capacities other than the defaults of `flashkv/config.h`.
+  The adapters keep the defaults, so only `engine.configured_capacities`, which reaches flashsim
+  through a port of its own, links it.
 - A scan target is the module `<library>_scan_target` in `adapters/<library>/src/scan_target.c`.
 - `tests/input_generator.h` is the SplitMix64 generator of the generated-input tests. Those tests
   draw their inputs from it and never from `choice` or `workload`.
