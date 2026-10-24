@@ -99,11 +99,18 @@ static void test_generate_numbers_each_operation_by_its_position_and_bounds_its_
     TEST_ASSERT_EQUAL_UINT32(1U, single[0].generation);
     TEST_ASSERT_EQUAL_UINT32(0U, single[0].key_id);
     TEST_ASSERT_EQUAL(WL_STATUS_OK, wl_generate(UINT64_C(0x20261018), UINT32_MAX, operations, 5U));
-    /* The key ids that seed 0x20261018 draws from the universe of UINT32_MAX keys, in order. */
+    /* Each operation draws its kind below 3, then its key id below the key count, from the random
+     * driver of the seed: SplitMix64 from the seed, the low 32 bits of each value, and rejection of
+     * the values below (2^32 - bound) mod bound, as docs/record-schema.md states. For seed
+     * 0x20261018 and UINT32_MAX keys, that algorithm, computed outside the code under test, gives
+     * these kinds and key ids, in order. */
+    static const enum wl_operation_kind expected_kinds[5] = {
+        WL_OPERATION_PUT, WL_OPERATION_PUT, WL_OPERATION_PUT, WL_OPERATION_GET, WL_OPERATION_GET};
     static const uint32_t expected_key_ids[5] = {4210098296U, 2383399171U, 2787744670U, 1764441673U,
                                                  1096881946U};
     for (size_t index = 0U; index < 5U; ++index) {
         TEST_ASSERT_EQUAL_UINT32((uint32_t)(index + 1U), operations[index].generation);
+        TEST_ASSERT_EQUAL_INT(expected_kinds[index], operations[index].kind);
         TEST_ASSERT_EQUAL_UINT32(expected_key_ids[index], operations[index].key_id);
     }
     TEST_ASSERT_EQUAL(WL_STATUS_INVALID_ARGUMENT,
