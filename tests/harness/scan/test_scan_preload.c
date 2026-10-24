@@ -100,8 +100,25 @@ static void test_plan_refuses_a_geometry_the_target_rejects_when_preloaded(void)
                           scan_plan_preload(littlefs_scan_target(), &config, &plan));
 }
 
-/* With no filler puts, a preloaded campaign runs the same cases as the plain campaign, and its
- * records carry the preload record type. */
+/* Checks the counts of a LittleFS campaign of this layout without the retry. Its update makes 188
+ * flash operations, 3 of them programs and 1 an erase. Each operation is cut cleanly before and
+ * after it, 376 cases; each program and the erase gets a torn case; a weak-sector case and a nested
+ * recovery case follow: 376 + 3 + 1 + 1 + 1 = 382 records, none of them a violation. */
+static void assert_campaign_counts(const struct scan_summary *summary)
+{
+    TEST_ASSERT_EQUAL_UINT64(382U, summary->record_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary->violation_count);
+    TEST_ASSERT_EQUAL_UINT64(188U, summary->flash_operations_per_update);
+    TEST_ASSERT_EQUAL_UINT64(376U, summary->clean_cut_cases);
+    TEST_ASSERT_EQUAL_UINT64(3U, summary->torn_program_cases);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary->torn_erase_cases);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary->weak_sector_cases);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary->nested_recovery_cases);
+}
+
+/* LittleFS in this layout erases a sector in its update with no filler put, so the plan has none,
+ * and the preloaded campaign runs the cases of the plain campaign. Every line of the preloaded
+ * campaign is a scan_preload_result record. */
 static void test_preload_without_filler_puts_runs_the_same_cases(void)
 {
     struct scan_config preloaded = littlefs_config;
@@ -112,18 +129,8 @@ static void test_preload_without_filler_puts_runs_the_same_cases(void)
     FILE *preload = run_campaign_into_stream(&preloaded, &preload_summary);
 
     TEST_ASSERT_FALSE(preload_summary.preload_not_reached);
-    TEST_ASSERT_EQUAL_UINT64(plain_summary.record_count, preload_summary.record_count);
-    TEST_ASSERT_EQUAL_UINT64(plain_summary.violation_count, preload_summary.violation_count);
-    TEST_ASSERT_EQUAL_UINT64(plain_summary.clean_cut_cases, preload_summary.clean_cut_cases);
-    TEST_ASSERT_EQUAL_UINT64(plain_summary.torn_program_cases, preload_summary.torn_program_cases);
-    TEST_ASSERT_EQUAL_UINT64(plain_summary.torn_erase_cases, preload_summary.torn_erase_cases);
-    TEST_ASSERT_EQUAL_UINT64(plain_summary.weak_sector_cases, preload_summary.weak_sector_cases);
-    TEST_ASSERT_EQUAL_UINT64(plain_summary.nested_recovery_cases,
-                             preload_summary.nested_recovery_cases);
-    TEST_ASSERT_EQUAL_UINT64(plain_summary.flash_operations_per_update,
-                             preload_summary.flash_operations_per_update);
-    /* Both campaigns write the same 382 records, and every line of the preloaded one is a
-     * scan_preload_result record. */
+    assert_campaign_counts(&plain_summary);
+    assert_campaign_counts(&preload_summary);
     TEST_ASSERT_EQUAL_UINT64(382U, stream_count_lines(preload));
     TEST_ASSERT_EQUAL_UINT64(382U, stream_count_lines_with_prefix(preload, PRELOAD_RECORD_PREFIX));
     // cppcheck-suppress nullPointerOutOfResources
@@ -133,7 +140,8 @@ static void test_preload_without_filler_puts_runs_the_same_cases(void)
 }
 
 /* A preloaded retry campaign writes scan_preload_retry_result records. Like a retry campaign, it
- * runs no weak-sector and no nested recovery case. */
+ * runs no weak-sector and no nested recovery case, so it has the 376 clean cuts, the 3 torn
+ * programs and the torn erase: 380 records. */
 static void test_preloaded_retry_campaign_writes_its_own_record_type(void)
 {
     struct scan_config config = littlefs_config;

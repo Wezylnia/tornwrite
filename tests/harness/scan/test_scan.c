@@ -198,9 +198,12 @@ static const struct scan_target wrapped_target = {
     .as_store = wrapped_as_store,
 };
 
-/* Checks the records of the LittleFS campaign of seed 0x20261018 in `output` against its summary:
- * the counts, one scan_result line per case, and the records of each fault model. The nested case
- * is a clean cut too, so the clean-cut records are the 376 clean cuts and it. */
+/* Checks the records of the LittleFS campaign of seed 0xA11CE in `output` against its summary: the
+ * counts, one scan_result line per case, and the records of each fault model. Its update makes 188
+ * flash operations, 3 of them programs and 1 an erase. Each operation is cut cleanly before and
+ * after it, 376 cases; each program and the erase gets a torn case; a weak-sector case and a nested
+ * recovery case follow: 376 + 3 + 1 + 1 + 1 = 382 records. The nested case is a clean cut too, so
+ * the clean-cut records are the 376 clean cuts and it. */
 static void assert_campaign_records_match_summary(FILE *output, const struct scan_summary *summary)
 {
     TEST_ASSERT_EQUAL_UINT64(382U, summary->record_count);

@@ -65,7 +65,8 @@ static void test_campaign_arms_torn_faults_only_on_matching_operations(void)
                                               scan_case.device, count_operation, &counts));
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_case_update(&scan_case));
     scan_case_destroy(&scan_case);
-    /* The observer counts 3 program operations and 1 erase in the uninterrupted update. */
+    /* The uninterrupted update of this layout and seed makes 188 flash operations, from operation
+     * 30 to 217 of the flash: 184 reads, the programs 33, 193 and 216, and the erase 105. */
     TEST_ASSERT_EQUAL_UINT64(3U, counts.programs);
     TEST_ASSERT_EQUAL_UINT64(1U, counts.erases);
 
@@ -99,9 +100,10 @@ static void test_campaign_cuts_each_update_operation_in_both_phases(void)
                           scan_run_campaign(littlefs_scan_target(), &config, stream, &summary));
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
-    /* The campaign measures 188 flash operations in the update of this geometry. */
+    /* The campaign measures the 188 flash operations of the update, 184 reads, 3 programs and 1
+     * erase (see the test above), and cuts each of them before and after it: 376 clean cuts. */
     TEST_ASSERT_EQUAL_UINT64(188U, summary.flash_operations_per_update);
-    TEST_ASSERT_EQUAL_UINT64(2U * summary.flash_operations_per_update, summary.clean_cut_cases);
+    TEST_ASSERT_EQUAL_UINT64(376U, summary.clean_cut_cases);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.skipped_target_count);
 }
 
