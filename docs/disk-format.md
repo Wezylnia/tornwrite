@@ -104,7 +104,13 @@ records.
    not a SEAL. When the active sector has no room for the seal, a new sector is allocated first, and
    compacted first, as for a transaction. The seal carries the number of the last committed
    transaction.
-7. A `program` or `erase` error closes the store.
+7. A sector whose `erase` or `program` fails is marked failed for the rest of the session, and
+   allocation skips it. A failing erase or header program moves the allocation to the next free
+   sector; its sequence number is used up when the header program fails. A failing record moves
+   the whole write to another sector: a snapshot is written again, and a transaction or a seal is
+   written after a compaction, with a new transaction number. When no sector is left, the write
+   returns `FLASH_ERROR` and closes the store. The marks are kept in RAM only: after a reopen, a
+   failing sector fails again at its next erase or program.
 8. **Compaction.**
    - The reserve is 1 when a full snapshot and the largest transaction fit together in one sector with
      its header, and 2 otherwise.

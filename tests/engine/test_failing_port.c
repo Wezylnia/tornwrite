@@ -8,14 +8,19 @@
 #include "engine_fixture.h"
 #include "failing_port.h"
 
-/* This file tests FKV_FLASH_ERROR and FKV_NOT_OPEN, which a failing flash call produces: each
- * operation is failed at every flash call it makes, and the store must close and recover to an
- * acknowledged state. The other statuses are tested in the other engine test files. */
+/* One failing flash call. Each operation is failed at every flash call it makes, once. A failing
+ * erase or program marks its sector failed and the write is redone in the next sector, so the
+ * operation succeeds; a failing read during an open returns FLASH_ERROR and leaves the store
+ * closed, with the acknowledged state on flash. A flash on which every call fails is in
+ * test_failing_sectors.c. */
 
 static const uint8_t key_k[1] = {0x6BU};
 static const uint8_t key_j[1] = {0x6AU};
 static const uint8_t value_old[3] = {0x6FU, 0x6CU, 0x64U};
 static const uint8_t value_new[3] = {0x6EU, 0x65U, 0x77U};
+
+/* The reads of the open of the unsealed store, which the open test derives. */
+#define OPEN_READ_CALLS 23U
 
 void setUp(void)
 {
@@ -67,31 +72,25 @@ static void reopen_and_expect_value(struct fsim_device *device, const uint8_t *v
     TEST_ASSERT_EQUAL_HEX8_ARRAY(value, actual, sizeof(actual));
 }
 
-/* Opens the store that `device` holds through the plain port, and checks that neither put of the
- * transaction is applied: key k holds the old value and key j is absent. */
-static void reopen_and_expect_neither_put(struct fsim_device *device)
+/* Opens the store that `device` holds through the plain port, and checks that both puts of the
+ * transaction are applied: keys k and j hold the new value. */
+static void reopen_and_expect_both_puts(struct fsim_device *device)
 {
     struct fkv_store store;
-    uint8_t k_value[sizeof(value_old)] = {0U};
-    uint8_t j_value[sizeof(value_new)] = {0U};
-    size_t length = 0U;
 
     TEST_ASSERT_EQUAL(FKV_OK, fixture_open(device, &store));
-    TEST_ASSERT_EQUAL(FKV_OK,
-                      fkv_get(&store, key_k, sizeof(key_k), k_value, sizeof(k_value), &length));
-    TEST_ASSERT_EQUAL_HEX8_ARRAY(value_old, k_value, sizeof(k_value));
-    TEST_ASSERT_EQUAL(FKV_NOT_FOUND,
-                      fkv_get(&store, key_j, sizeof(key_j), j_value, sizeof(j_value), &length));
+    fixture_expect_value(&store, key_k, sizeof(key_k), value_new, sizeof(value_new));
+    fixture_expect_value(&store, key_j, sizeof(key_j), value_new, sizeof(value_new));
 }
 
-/* A put that fails at any flash call returns FLASH_ERROR and closes the store, and the store then
- * holds the old value. */
-static void test_put_failing_at_any_flash_call_keeps_the_old_value(void)
+/* A put that fails at its flash call fail_call redoes the six calls of a first write in the next
+ * sector after the failed one: the snapshot and the put when the call failed before the snapshot's
+ * commit, a compaction and the put when it failed after. It returns OK after fail_call + 6 calls,
+ * and the store holds the new value. */
+static void test_put_failing_at_any_flash_call_is_redone_in_the_next_sector(void)
 {
     struct failing_port_state state = {0};
     struct fkv_store store;
-    uint8_t out[sizeof(value_old)] = {0U};
-    size_t length = 0U;
     struct fsim_device *device = create_sealed_store(&state, &store);
 
     state.calls = 0U;
@@ -109,17 +108,18 @@ static void test_put_failing_at_any_flash_call_keeps_the_old_value(void)
         device = create_sealed_store(&state, &store);
         state.calls = 0U;
         state.fail_call_number = fail_call;
-        TEST_ASSERT_EQUAL(FKV_FLASH_ERROR,
+        TEST_ASSERT_EQUAL(FKV_OK,
                           fkv_put(&store, key_k, sizeof(key_k), value_new, sizeof(value_new)));
-        TEST_ASSERT_EQUAL(FKV_NOT_OPEN,
-                          fkv_get(&store, key_k, sizeof(key_k), out, sizeof(out), &length));
-        reopen_and_expect_value(device, value_old);
+        TEST_ASSERT_EQUAL_UINT(fail_call + put_calls, state.calls);
+        fixture_expect_value(&store, key_k, sizeof(key_k), value_new, sizeof(value_new));
+        reopen_and_expect_value(device, value_new);
         fsim_device_destroy(device);
     }
 }
 
-/* A transaction of two puts that fails at any flash call applies neither put. */
-static void test_commit_failing_at_any_flash_call_applies_neither_put(void)
+/* A transaction of two puts that fails at its flash call fail_call redoes its seven calls in the
+ * next sector and applies both puts. */
+static void test_commit_failing_at_any_flash_call_is_redone_and_applies_both_puts(void)
 {
     struct failing_port_state state = {0};
     struct fkv_store store;
@@ -149,15 +149,17 @@ static void test_commit_failing_at_any_flash_call_applies_neither_put(void)
                                                       sizeof(value_new)));
         state.calls = 0U;
         state.fail_call_number = fail_call;
-        TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fkv_transaction_commit(&store));
-        TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_transaction_abort(&store));
-        reopen_and_expect_neither_put(device);
+        TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_commit(&store));
+        TEST_ASSERT_EQUAL_UINT(fail_call + commit_calls, state.calls);
+        TEST_ASSERT_EQUAL(FKV_TRANSACTION_STATE, fkv_transaction_abort(&store));
+        reopen_and_expect_both_puts(device);
         fsim_device_destroy(device);
     }
 }
 
-/* A delete that fails at any flash call leaves the old value in place. */
-static void test_delete_failing_at_any_flash_call_keeps_the_old_value(void)
+/* A delete that fails at its flash call fail_call redoes its six calls in the next sector, and the
+ * key is absent. */
+static void test_delete_failing_at_any_flash_call_is_redone_and_removes_the_key(void)
 {
     struct failing_port_state state = {0};
     struct fkv_store store;
@@ -174,27 +176,21 @@ static void test_delete_failing_at_any_flash_call_keeps_the_old_value(void)
     // cppcheck-suppress unsignedLessThanZero
     for (size_t fail_call = 1U; fail_call <= delete_calls; ++fail_call) {
         struct fkv_store reopened;
-        struct fkv_flash_port normal = {0};
-        uint8_t actual[sizeof(value_old)] = {0U};
-        size_t length = 0U;
         device = create_sealed_store(&state, &store);
         state.calls = 0U;
         state.fail_call_number = fail_call;
-        TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fkv_delete(&store, key_k, sizeof(key_k)));
-        TEST_ASSERT_EQUAL(FKV_NOT_OPEN,
-                          fkv_get(&store, key_k, sizeof(key_k), actual, sizeof(actual), &length));
-        TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(device, &normal));
-        TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&reopened, &normal));
-        TEST_ASSERT_EQUAL(
-            FKV_OK, fkv_get(&reopened, key_k, sizeof(key_k), actual, sizeof(actual), &length));
-        TEST_ASSERT_EQUAL(sizeof(actual), length);
-        TEST_ASSERT_EQUAL_HEX8_ARRAY(value_old, actual, sizeof(actual));
+        TEST_ASSERT_EQUAL(FKV_OK, fkv_delete(&store, key_k, sizeof(key_k)));
+        TEST_ASSERT_EQUAL_UINT(fail_call + delete_calls, state.calls);
+        fixture_expect_absent(&store, key_k, sizeof(key_k));
+        TEST_ASSERT_EQUAL(FKV_OK, fixture_open(device, &reopened));
+        fixture_expect_absent(&reopened, key_k, sizeof(key_k));
         fsim_device_destroy(device);
     }
 }
 
-/* An open that fails at any flash call returns FLASH_ERROR, and the acknowledged value survives
- * it. */
+/* An open that fails at one of its 23 reads returns FLASH_ERROR and stays closed. An open that
+ * fails at one of the four calls of its snapshot redoes them in the next sector after fail_call and
+ * succeeds after fail_call + 4 calls. The acknowledged value survives either. */
 static void test_open_failing_at_any_flash_call_keeps_the_acknowledged_value(void)
 {
     struct failing_port_state state = {0};
@@ -214,9 +210,9 @@ static void test_open_failing_at_any_flash_call_keeps_the_acknowledged_value(voi
      * sealed, so the open then writes a snapshot ("Durable decision on open" in
      * docs/disk-format.md): the erase, the sector header, the PUT and the COMMIT. 16 + 7 + 4 = 27.
      */
-    TEST_ASSERT_EQUAL_UINT(27U, open_calls);
+    TEST_ASSERT_EQUAL_UINT(OPEN_READ_CALLS + 4U, open_calls);
 
-    for (size_t fail_call = 1U; fail_call <= open_calls; ++fail_call) {
+    for (size_t fail_call = 1U; fail_call <= OPEN_READ_CALLS; ++fail_call) {
         struct fkv_store reopened;
         device = create_unsealed_store(&store);
         TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(device, &normal));
@@ -227,11 +223,24 @@ static void test_open_failing_at_any_flash_call_keeps_the_acknowledged_value(voi
         reopen_and_expect_value(device, value_old);
         fsim_device_destroy(device);
     }
+    for (size_t fail_call = OPEN_READ_CALLS + 1U; fail_call <= open_calls; ++fail_call) {
+        struct fkv_store reopened;
+        device = create_unsealed_store(&store);
+        TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(device, &normal));
+        port = failing_port_wrap(&state, &normal);
+        state.fail_call_number = fail_call;
+        TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&reopened, &port));
+        TEST_ASSERT_EQUAL_UINT(fail_call + 4U, state.calls);
+        fixture_expect_value(&reopened, key_k, sizeof(key_k), value_old, sizeof(value_old));
+        reopen_and_expect_value(device, value_old);
+        fsim_device_destroy(device);
+    }
 }
 
-/* A close that fails at any flash call returns FLASH_ERROR, and the acknowledged put survives
- * it. */
-static void test_close_failing_at_any_flash_call_keeps_the_acknowledged_put(void)
+/* A close whose seal fails compacts into the next sector and writes the seal there: the erase, the
+ * header, the snapshot's PUT and COMMIT, and the SEAL, five calls after the failed one. The close
+ * returns OK, and the acknowledged put survives it. */
+static void test_close_failing_at_any_flash_call_is_redone_after_a_compaction(void)
 {
     struct failing_port_state state = {0};
     struct fkv_store store;
@@ -254,7 +263,8 @@ static void test_close_failing_at_any_flash_call_keeps_the_acknowledged_put(void
                           fkv_put(&store, key_k, sizeof(key_k), value_new, sizeof(value_new)));
         state.calls = 0U;
         state.fail_call_number = fail_call;
-        TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fkv_close(&store));
+        TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
+        TEST_ASSERT_EQUAL_UINT(fail_call + 5U, state.calls);
         TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_close(&store));
         reopen_and_expect_value(device, value_new);
         fsim_device_destroy(device);
@@ -264,10 +274,10 @@ static void test_close_failing_at_any_flash_call_keeps_the_acknowledged_put(void
 int main(void)
 {
     UNITY_BEGIN();
-    RUN_TEST(test_put_failing_at_any_flash_call_keeps_the_old_value);
-    RUN_TEST(test_commit_failing_at_any_flash_call_applies_neither_put);
-    RUN_TEST(test_delete_failing_at_any_flash_call_keeps_the_old_value);
+    RUN_TEST(test_put_failing_at_any_flash_call_is_redone_in_the_next_sector);
+    RUN_TEST(test_commit_failing_at_any_flash_call_is_redone_and_applies_both_puts);
+    RUN_TEST(test_delete_failing_at_any_flash_call_is_redone_and_removes_the_key);
     RUN_TEST(test_open_failing_at_any_flash_call_keeps_the_acknowledged_value);
-    RUN_TEST(test_close_failing_at_any_flash_call_keeps_the_acknowledged_put);
+    RUN_TEST(test_close_failing_at_any_flash_call_is_redone_after_a_compaction);
     return UNITY_END();
 }

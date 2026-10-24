@@ -44,6 +44,9 @@ static void reset_state(struct fkv_store *store)
     store->open = false;
     store->entry_count = 0U;
     store_log_clear_sector_marks(store);
+    for (size_t sector = 0U; sector < FKV_MAX_SECTORS; ++sector) {
+        store->sector_failed[sector] = false;
+    }
     store->active_sector = 0U;
     store->active_offset_bytes = store->port.sector_size_bytes;
     /* The first allocation after a reset takes sector 0, the next in cyclic order. */

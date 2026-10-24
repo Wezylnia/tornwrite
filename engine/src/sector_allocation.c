@@ -65,7 +65,8 @@ size_t sector_allocation_next_free(const struct fkv_store *store)
     for (size_t step = 1U; step <= count; ++step) {
         size_t sector = (store->last_allocated_sector + step) % count;
 
-        if (!store->sector_in_chain[sector] && !store->sector_protected[sector]) {
+        if (!store->sector_in_chain[sector] && !store->sector_protected[sector] &&
+            !store->sector_failed[sector]) {
             return sector;
         }
     }

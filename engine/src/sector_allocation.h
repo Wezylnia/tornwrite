@@ -26,8 +26,8 @@ size_t sector_allocation_chain_limit(const struct fkv_flash_port *port);
 /* Returns the number of sectors in the live chain of store. */
 size_t sector_allocation_chain_length(const struct fkv_store *store);
 
-/* Returns the first sector after the most recently allocated one, in cyclic order, that is neither
- * in the live chain nor protected, or the sector count when every sector is in use. */
+/* Returns the first sector after the most recently allocated one, in cyclic order, that is not in
+ * the live chain, not protected and not failed, or the sector count when there is none. */
 size_t sector_allocation_next_free(const struct fkv_store *store);
 
 #endif

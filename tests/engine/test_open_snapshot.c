@@ -498,6 +498,46 @@ static void test_open_that_cannot_number_its_snapshot_returns_no_space_without_w
     expect_open_refused_for_numbers(1U, UINT32_MAX);
 }
 
+/* An open whose snapshot is cut keeps its progress. Key k is in an unsealed session in sector 0, so
+ * each open writes a snapshot into sector 1, the next after the chain. The first open reads the 16
+ * headers and 7 times in sector 0, then erases sector 1 and programs its header, its 25th flash
+ * operation; a cut that completes the header leaves sector 1 a snapshot without records. The next
+ * opens also read that sector's first slot, so their header is the 26th operation. After three such
+ * cuts the fourth open completes. Each open erased sector 1 once, five erases with the format's,
+ * sector 0 has the two of the format and the first session, and no other sector is erased again. */
+static void test_opens_cut_at_their_snapshot_erase_the_same_sector_once_each(void)
+{
+    static const uint64_t header_operations[3] = {25U, 26U, 26U};
+    static const uint64_t expected_erases[FIXTURE_SECTOR_COUNT] = {2U, 5U, 1U, 1U, 1U, 1U, 1U, 1U,
+                                                                   1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U};
+    const uint32_t completed = 1U;
+    uint64_t erases[FIXTURE_SECTOR_COUNT] = {0U};
+    struct fkv_store session;
+    struct fkv_store store;
+
+    format_and_put_k(FIXTURE_SECTOR_COUNT, &session);
+    for (size_t open = 0U; open < 3U; ++open) {
+        struct choice_driver *choices = NULL;
+
+        TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_replay(&completed, 1U, &choices));
+        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                              fsim_device_arm_clean_cut(test_device,
+                                                        fixture_operation_count(test_device) +
+                                                            header_operations[open],
+                                                        choices));
+        choice_driver_destroy(choices);
+        TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fixture_open(test_device, &store));
+        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(test_device));
+    }
+    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
+    fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    for (size_t sector = 0U; sector < FIXTURE_SECTOR_COUNT; ++sector) {
+        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                              fsim_get_erase_count(test_device, sector, &erases[sector]));
+    }
+    TEST_ASSERT_EQUAL_UINT64_ARRAY(expected_erases, erases, FIXTURE_SECTOR_COUNT);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -512,5 +552,6 @@ int main(void)
     RUN_TEST(test_torn_erase_at_open_leaves_an_old_header_that_is_not_read);
     RUN_TEST(test_sectors_of_the_old_chain_are_reused_after_the_open_snapshot);
     RUN_TEST(test_open_that_cannot_number_its_snapshot_returns_no_space_without_writing);
+    RUN_TEST(test_opens_cut_at_their_snapshot_erase_the_same_sector_once_each);
     return UNITY_END();
 }

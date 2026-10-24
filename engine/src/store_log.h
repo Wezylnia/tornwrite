@@ -7,9 +7,11 @@
 #include "format.h"
 
 /* Writes to the flash log of a store: sector allocation, records, transactions and the closing
- * seal. Each function that programs or erases flash closes the store when a port call fails. */
+ * seal. A sector whose erase or program fails is marked failed for the session and the write is
+ * redone in another sector; when no sector is left, the function returns FLASH_ERROR and closes the
+ * store. */
 
-/* Erases the sector at sector_index through the port. */
+/* Erases the sector at sector_index through the port, and closes the store when the erase fails. */
 FKV_WARN_UNUSED_RESULT enum fkv_status store_log_erase_sector(struct fkv_store *store,
                                                               size_t sector_index);
 

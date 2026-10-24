@@ -482,6 +482,64 @@ static void test_torn_erase_of_a_fresh_sector_keeps_the_old_header_readable(void
     expect_key_set(&reopened, KEY_SET_K);
 }
 
+/* The bits of a torn erase that the choices name 0 are erased and the bits named 1 keep their
+ * value. The first 128 bits, the 16-byte header, are erased and the others keep their value. */
+static void choose_an_erased_header_and_the_rest_unchanged(uint32_t *values)
+{
+    for (size_t index = 0U; index < FIXTURE_SECTOR_BIT_COUNT; ++index) {
+        values[index] = index < 128U ? 0U : 1U;
+    }
+}
+
+/* A sealed session of key k is in sector 0, and sector 1 holds an older sector with sequence 9 and
+ * a put of key j with a 64-byte value, which ends at byte 16 + 77 + 16 = 109. The first write of
+ * the next session allocates sector 1, and its erase is torn: the header is erased and the rest
+ * keeps the old bytes. The reopened store sees sector 1 as erased, and the next put allocates it
+ * again: it erases it a second time, three erases with the format's, before it writes its snapshot
+ * and the put, 80 bytes, so byte 100 of the old record reads 0xFF. */
+static void test_sector_left_half_erased_by_a_cut_is_erased_again_before_its_next_use(void)
+{
+    static uint32_t erase_values[FIXTURE_SECTOR_BIT_COUNT];
+    static const uint8_t erased_byte[1] = {0xFFU};
+    uint8_t long_value[FKV_MAX_VALUE_BYTES];
+    struct sector_image image;
+    struct fkv_store store;
+    struct fkv_store reopened;
+    struct choice_driver *choices = NULL;
+    uint64_t sector_one_erases = 0U;
+
+    memset(long_value, 0x4A, sizeof(long_value));
+    test_device = fixture_create_formatted_device(FIXTURE_SECTOR_COUNT, &store);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc)));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
+    image_begin(&image, 9U, false);
+    image_put(&image, 9U, key_j, sizeof(key_j), long_value, sizeof(long_value));
+    image_commit(&image, 9U, 1U);
+    fixture_program_sector(test_device, 1U, &image);
+    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
+
+    choose_an_erased_header_and_the_rest_unchanged(erase_values);
+    TEST_ASSERT_EQUAL(CHOICE_STATUS_OK,
+                      choice_create_replay(erase_values, FIXTURE_SECTOR_BIT_COUNT, &choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_arm_torn_erase(
+                              test_device, fixture_operation_count(test_device) + 1U, 1U, choices));
+    TEST_ASSERT_EQUAL(FKV_FLASH_ERROR,
+                      fkv_put(&store, key_l, sizeof(key_l), value_xyz, sizeof(value_xyz)));
+    choice_driver_destroy(choices);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(test_device));
+
+    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &reopened));
+    TEST_ASSERT_EQUAL(FKV_OK,
+                      fkv_put(&reopened, key_l, sizeof(key_l), value_xyz, sizeof(value_xyz)));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_get_erase_count(test_device, 1U, &sector_one_erases));
+    TEST_ASSERT_EQUAL_UINT64(3U, sector_one_erases);
+    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 1U, 2U, true);
+    fixture_expect_flash(test_device, FIXTURE_SECTOR_SIZE_BYTES + 100U, erased_byte, 1U);
+    expect_key_set(&reopened, KEY_SET_K | KEY_SET_L);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -495,5 +553,6 @@ int main(void)
     RUN_TEST(test_torn_commit_that_reads_torn_is_not_acknowledged);
     RUN_TEST(test_torn_put_record_leaves_the_transaction_unacknowledged);
     RUN_TEST(test_torn_erase_of_a_fresh_sector_keeps_the_old_header_readable);
+    RUN_TEST(test_sector_left_half_erased_by_a_cut_is_erased_again_before_its_next_use);
     return UNITY_END();
 }

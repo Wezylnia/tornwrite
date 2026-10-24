@@ -10,8 +10,11 @@
 #include "flashkv/status.h"
 
 /* Every call below except fkv_format and fkv_open returns NOT_OPEN on a store that is not open. A
- * port call that fails while the engine writes returns FLASH_ERROR and closes the store, so later
- * calls return NOT_OPEN until the store is opened again. */
+ * sector whose erase or program fails while the engine writes is marked failed for the rest of the
+ * session, and the write is redone in another sector, after a compaction when a record failed. When
+ * no sector is left, the call returns FLASH_ERROR and closes the store, so later calls return
+ * NOT_OPEN until the store is opened again. A failing read during fkv_open, and a failing erase
+ * during fkv_format, return FLASH_ERROR. */
 
 /* A live key and its value, held in RAM. The store keeps its entries sorted by key bytes. */
 struct fkv_entry {
@@ -39,6 +42,7 @@ struct fkv_store {
     struct fkv_entry entries[FKV_MAX_KEYS];
     bool sector_in_chain[FKV_MAX_SECTORS];
     bool sector_protected[FKV_MAX_SECTORS];
+    bool sector_failed[FKV_MAX_SECTORS];
     size_t active_sector;
     size_t active_offset_bytes;
     size_t last_allocated_sector;
