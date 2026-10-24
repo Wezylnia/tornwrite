@@ -490,9 +490,17 @@ static void test_digest_separates_pending_outcomes_and_ignores_counters(void)
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(later, 1U, buffer, 1U));
     later_digest = state_digest(later);
 
-    TEST_ASSERT_TRUE_MESSAGE(first_digest != other_pending_digest,
-                             "different deferred masks must give different digests");
-    TEST_ASSERT_EQUAL_UINT64(first_digest, later_digest);
+    /* Each digest is the FNV-1a 64 of the device's 32 stored bytes (0xFF: the cut completed no
+     * unit), its 32 unstable masks (0), its 32 deferred masks, its 32 last read values (0: none
+     * read), its two weak-sector flags (0), the four bytes of its value-change count (0) and its
+     * interrupted flag (0 after the reopen). Only the deferred mask of byte 0 differs: 0xFF for the
+     * request 0x00 and 0xF0 for the request 0x0F, the bits that are one before the program and zero
+     * in its request. The literals were computed from that byte layout outside the code under test.
+     * The read of the stable byte 1 changes the operation count of `later`, which the digest leaves
+     * out. */
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0xE141F50C78AABDDE), first_digest);
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x25125FF61D801897), other_pending_digest);
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0xE141F50C78AABDDE), later_digest);
     fsim_device_destroy(first);
     fsim_device_destroy(other);
     fsim_device_destroy(later);
