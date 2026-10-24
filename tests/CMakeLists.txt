@@ -107,13 +107,19 @@ flash_durability_add_test(regressions.flashdb.recovery_status_reads
 
 flash_durability_add_test(engine.crc32c
     SOURCE engine/test_engine_crc32c.c LIBRARIES flashkv)
-target_include_directories(test_engine_crc32c PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_include_directories(test_engine_crc32c PRIVATE ${PROJECT_SOURCE_DIR}/engine/src
+    ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(engine.codec
     SOURCE engine/test_codec.c LIBRARIES flashkv)
-target_include_directories(test_codec PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_include_directories(test_codec PRIVATE ${PROJECT_SOURCE_DIR}/engine/src
+    ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(engine.format
     SOURCE engine/test_format.c LIBRARIES flashkv)
 target_include_directories(test_format PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+flash_durability_add_test(engine.format_generated
+    SOURCE engine/test_format_generated.c LIBRARIES flashkv)
+target_include_directories(test_format_generated PRIVATE ${PROJECT_SOURCE_DIR}/engine/src
+    ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(engine.store
     SOURCE engine/test_store.c LIBRARIES flashkv_kv flashsim choice)
 target_include_directories(test_store PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
