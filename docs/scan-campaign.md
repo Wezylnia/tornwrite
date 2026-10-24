@@ -213,4 +213,9 @@ The deleted-key rule is applied through the models: a deleted key that holds a v
 reported as `ghost_value` by the committed state or as `cut_partial_value` by cut atomicity, not under
 the name `deleted_key_resurrected`.
 
-The summary line gives the records, the violations, `F`, the refused puts and the restarts.
+The summary line gives the records, the violations, `F`, the refused puts and the restarts. It
+then gives the largest flash work of one put or delete of the uninterrupted workload, accepted or
+refused, and of one restart: erases, program calls, program bytes, read calls and read bytes
+(`largest_write_*`, `largest_restart_*`). Each field is the largest over the steps of its kind, so two
+fields may come from different steps. For `flashkv` a put or a delete is one write and a restart is
+one open, the calls whose bounds `fkv_worst_case_cost` reports.

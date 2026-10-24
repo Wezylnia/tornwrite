@@ -44,10 +44,12 @@ struct scan_campaign {
     bool preload_before_update;
 };
 
-/* One flash operation of the uninterrupted update, in completion order. */
+/* One flash operation of the uninterrupted update, in completion order, with the bytes it reads,
+ * programs or erases. */
 struct scan_update_operation {
     enum fsim_trace_operation kind;
     uint64_t address_bytes;
+    uint64_t length_bytes;
 };
 
 /* The operations of the uninterrupted update. The campaign arms torn faults only on operations of

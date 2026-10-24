@@ -71,6 +71,7 @@ struct direct_run {
     struct direct_step steps[DIRECT_MAX_STEPS];
     size_t step_count;
     enum fsim_trace_operation kinds[DIRECT_MAX_OPERATIONS];
+    uint64_t lengths[DIRECT_MAX_OPERATIONS];
 };
 
 static struct direct_run direct;
@@ -79,11 +80,15 @@ static struct direct_run direct;
  * mounts of the measured run. The instance of mount `empty_mount` finds no key, the instance of
  * mount `ghost_mount` finds a value under every absent key, or only under `ghost_key_id` when
  * `ghost_one_key` is set, mount `failed_mount` fails, and the instance of mount `failing_put_mount`
- * fails every put; 0 changes nothing. */
+ * fails every put; 0 changes nothing. With `reading_gets` set, every get first reads the first
+ * WRAPPED_GET_READ_BYTES bytes of the flash. */
 struct wrapped_adapter {
     void *inner;
+    struct fsim_device *device;
     unsigned int mount_number;
 };
+
+#define WRAPPED_GET_READ_BYTES 4U
 
 static unsigned int wrapped_mounts;
 static unsigned int empty_mount;
@@ -92,6 +97,7 @@ static unsigned int failed_mount;
 static unsigned int failing_put_mount;
 static bool ghost_one_key;
 static uint32_t ghost_key_id;
+static bool reading_gets;
 
 void setUp(void)
 {
@@ -102,6 +108,7 @@ void setUp(void)
     failing_put_mount = 0U;
     ghost_one_key = false;
     ghost_key_id = 0U;
+    reading_gets = false;
 }
 
 void tearDown(void)
@@ -115,11 +122,11 @@ static void record_kind(void *context, uint64_t operation_index,
     struct direct_run *run = context;
 
     (void)address_bytes;
-    (void)length_bytes;
     if (operation_index > DIRECT_MAX_OPERATIONS) {
         TEST_FAIL_MESSAGE("the direct run has more flash operations than it records");
     }
     run->kinds[operation_index - 1U] = operation;
+    run->lengths[operation_index - 1U] = length_bytes;
 }
 
 static uint64_t operation_count(const struct fsim_device *device)
@@ -177,6 +184,7 @@ static enum scan_status wrapped_create(struct fsim_device *device, void **adapte
         free(adapter);
         return status;
     }
+    adapter->device = device;
     *adapter_out = adapter;
     return SCAN_STATUS_OK;
 }
@@ -243,6 +251,12 @@ static enum kv_status wrapped_get(void *context, const uint8_t *key, size_t key_
 {
     const struct wrapped_adapter *adapter = context;
     const struct kv_store store = inner_store(adapter);
+    uint8_t first_bytes[WRAPPED_GET_READ_BYTES];
+
+    if (reading_gets &&
+        fsim_read(adapter->device, 0U, first_bytes, sizeof(first_bytes)) != FSIM_STATUS_OK) {
+        return KV_STATUS_IO_ERROR;
+    }
     const enum kv_status status = store.get(store.context, key, key_length_bytes, value,
                                             value_capacity_bytes, value_length_out);
 
@@ -408,6 +422,54 @@ static void run_directly(const struct scan_workload_config *config)
     free(operations);
 }
 
+/* Adds the flash work of `step` of the direct run to `work`, field by field as the largest. */
+static void take_largest_work(const struct direct_step *step, struct scan_flash_work *work)
+{
+    struct scan_flash_work step_work = {0U, 0U, 0U, 0U, 0U};
+
+    for (uint64_t operation = step->first_operation; operation <= step->last_operation;
+         ++operation) {
+        const enum fsim_trace_operation kind = direct.kinds[operation - 1U];
+        const uint64_t length = direct.lengths[operation - 1U];
+
+        step_work.erase_count += kind == FSIM_TRACE_OPERATION_ERASE ? 1U : 0U;
+        step_work.program_count += kind == FSIM_TRACE_OPERATION_PROGRAM ? 1U : 0U;
+        step_work.program_bytes += kind == FSIM_TRACE_OPERATION_PROGRAM ? length : 0U;
+        step_work.read_count += kind == FSIM_TRACE_OPERATION_READ ? 1U : 0U;
+        step_work.read_bytes += kind == FSIM_TRACE_OPERATION_READ ? length : 0U;
+    }
+    work->erase_count =
+        step_work.erase_count > work->erase_count ? step_work.erase_count : work->erase_count;
+    work->program_count = step_work.program_count > work->program_count ? step_work.program_count
+                                                                        : work->program_count;
+    work->program_bytes = step_work.program_bytes > work->program_bytes ? step_work.program_bytes
+                                                                        : work->program_bytes;
+    work->read_count =
+        step_work.read_count > work->read_count ? step_work.read_count : work->read_count;
+    work->read_bytes =
+        step_work.read_bytes > work->read_bytes ? step_work.read_bytes : work->read_bytes;
+}
+
+/* Expects the largest work of the summary to be that of the direct run's puts and deletes, and of
+ * its restarts. */
+static void expect_largest_work(const struct scan_workload_summary *summary)
+{
+    struct scan_flash_work write = {0U, 0U, 0U, 0U, 0U};
+    struct scan_flash_work restart_work = {0U, 0U, 0U, 0U, 0U};
+
+    for (size_t index = 0U; index < direct.step_count; ++index) {
+        const struct direct_step *step = &direct.steps[index];
+
+        if (step->kind == SCAN_WORKLOAD_STEP_PUT || step->kind == SCAN_WORKLOAD_STEP_DELETE) {
+            take_largest_work(step, &write);
+        } else if (step->kind == SCAN_WORKLOAD_STEP_RESTART) {
+            take_largest_work(step, &restart_work);
+        }
+    }
+    TEST_ASSERT_EQUAL_MEMORY(&write, &summary->largest_write_work, sizeof(write));
+    TEST_ASSERT_EQUAL_MEMORY(&restart_work, &summary->largest_restart_work, sizeof(restart_work));
+}
+
 /* Returns the step of the direct run that holds cut, counted from the first flash operation after
  * formatting. */
 static const struct direct_step *step_of_cut(uint64_t cut)
@@ -539,6 +601,34 @@ static size_t count_lines(FILE *stream)
     return lines;
 }
 
+/* Returns the erases of the direct run after formatting. */
+static uint64_t direct_erase_count(void)
+{
+    uint64_t erases = 0U;
+
+    for (uint64_t operation = direct.base_operation_count + 1U;
+         operation <= direct.base_operation_count + direct.flash_operation_count; ++operation) {
+        erases += direct.kinds[operation - 1U] == FSIM_TRACE_OPERATION_ERASE ? 1U : 0U;
+    }
+    return erases;
+}
+
+/* Expects each field of `work` to be zero. */
+static void expect_no_work(const struct scan_flash_work *work)
+{
+    TEST_ASSERT_EQUAL_UINT64(0U, work->erase_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, work->program_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, work->program_bytes);
+    TEST_ASSERT_EQUAL_UINT64(0U, work->read_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, work->read_bytes);
+}
+
+/* The workload erases four sectors: the first put's snapshot sector and three chain sectors, so the
+ * chain stays within its limit of four and no write compacts. The largest write is then the first
+ * put: an erase, the sector header (16 bytes), the COMMIT of the empty snapshot (16), the put's PUT
+ * record (12 + 4 + 16) and its COMMIT (16), 4 programs of 80 bytes; a later write programs at most
+ * a header, a record and a COMMIT. A write reads nothing, and without restarts there is no restart
+ * work. */
 static void test_workload_sampling_measures_the_workload_and_writes_one_record_per_sample(void)
 {
     struct scan_workload_summary summary;
@@ -553,6 +643,14 @@ static void test_workload_sampling_measures_the_workload_and_writes_one_record_p
     TEST_ASSERT_EQUAL_UINT64(0U, summary.restart_count);
     TEST_ASSERT_EQUAL_UINT64(6U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
+    expect_largest_work(&summary);
+    TEST_ASSERT_EQUAL_UINT64(4U, direct_erase_count());
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.largest_write_work.erase_count);
+    TEST_ASSERT_EQUAL_UINT64(4U, summary.largest_write_work.program_count);
+    TEST_ASSERT_EQUAL_UINT64(80U, summary.largest_write_work.program_bytes);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.largest_write_work.read_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.largest_write_work.read_bytes);
+    expect_no_work(&summary.largest_restart_work);
     TEST_ASSERT_EQUAL_UINT(6U, count_lines(stream));
     expect_campaign_lines(&plain_config, stream);
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
@@ -597,10 +695,27 @@ static void test_workload_sample_replayed_from_its_choices_gives_the_same_outcom
     choice_driver_destroy(random);
 }
 
+/* Returns the most live keys of the direct run before one of its restarts. */
+static size_t most_live_keys_at_a_restart(void)
+{
+    size_t most = 0U;
+
+    for (size_t index = 0U; index < direct.step_count; ++index) {
+        const struct direct_step *step = &direct.steps[index];
+
+        if (step->kind == SCAN_WORKLOAD_STEP_RESTART && step->live_before > most) {
+            most = step->live_before;
+        }
+    }
+    return most;
+}
+
 /* With a restart after every 50 of 600 operations, the campaign restarts the engine 11 times: after
  * operations 50 to 550, not after the last. A replayed cut on the first flash operation of the
  * first restart, a read of the engine's mount, is clean; its phase choice 0 cuts before the read.
- */
+ * Each restart's open writes a snapshot of the live keys in a new sector: an erase, the header (16
+ * bytes), a PUT record of 12 + 4 + 16 bytes per live key and a COMMIT (16). At most 15 keys are
+ * live at a restart, so the largest restart programs 17 records of 512 bytes. */
 static void test_workload_sampling_restarts_after_every_interval_but_the_last(void)
 {
     struct scan_workload_config config = plain_config;
@@ -616,6 +731,11 @@ static void test_workload_sampling_restarts_after_every_interval_but_the_last(vo
                                                                      stream, &summary));
     TEST_ASSERT_EQUAL_UINT64(11U, summary.restart_count);
     TEST_ASSERT_EQUAL_UINT64(11U, direct.restart_count);
+    expect_largest_work(&summary);
+    TEST_ASSERT_EQUAL_UINT(15U, most_live_keys_at_a_restart());
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.largest_restart_work.erase_count);
+    TEST_ASSERT_EQUAL_UINT64(17U, summary.largest_restart_work.program_count);
+    TEST_ASSERT_EQUAL_UINT64(512U, summary.largest_restart_work.program_bytes);
     TEST_ASSERT_EQUAL_UINT64(direct.flash_operation_count, summary.flash_operation_count);
     TEST_ASSERT_EQUAL_UINT64(2U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
@@ -639,6 +759,45 @@ static void test_workload_sampling_restarts_after_every_interval_but_the_last(vo
     TEST_ASSERT_EQUAL_UINT32_ARRAY(choices, outcome.choices, 2U);
     scan_workload_outcome_destroy(&outcome);
     choice_driver_destroy(replay);
+}
+
+/* Returns the number of steps of `kind` in the direct run. */
+static size_t direct_step_count(enum scan_workload_step kind)
+{
+    size_t count = 0U;
+
+    for (size_t index = 0U; index < direct.step_count; ++index) {
+        count += direct.steps[index].kind == kind ? 1U : 0U;
+    }
+    return count;
+}
+
+/* With a wrapper whose every get reads 4 bytes of the flash, the measured workload has one flash
+ * operation per get beyond those of the plain run; wl_generate draws 199 gets among the 600
+ * operations of the plain configuration. The largest write counts only puts and deletes,
+ * so it stays the first put's erase and 4 programs of 80 bytes, with no read. */
+static void test_workload_sampling_counts_no_get_as_a_write(void)
+{
+    struct scan_workload_config config = plain_config;
+    struct scan_workload_summary summary;
+    FILE *stream = open_stream();
+
+    run_directly(&plain_config);
+    reading_gets = true;
+    config.sample_count = 1U;
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_run_workload_sampling(&wrapped_target, &config, stream, &summary));
+    TEST_ASSERT_EQUAL_UINT(199U, direct_step_count(SCAN_WORKLOAD_STEP_GET));
+    TEST_ASSERT_EQUAL_UINT64(direct.flash_operation_count + 199U, summary.flash_operation_count);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.largest_write_work.erase_count);
+    TEST_ASSERT_EQUAL_UINT64(4U, summary.largest_write_work.program_count);
+    TEST_ASSERT_EQUAL_UINT64(80U, summary.largest_write_work.program_bytes);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.largest_write_work.read_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.largest_write_work.read_bytes);
+    expect_no_work(&summary.largest_restart_work);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
 /* With 100 keys, the puts of a new key while 32 keys are live are refused with NO_SPACE: 77 of
@@ -997,6 +1156,7 @@ int main(void)
     RUN_TEST(test_workload_sample_draws_its_cut_and_fault_from_its_seeded_driver);
     RUN_TEST(test_workload_sample_replayed_from_its_choices_gives_the_same_outcome);
     RUN_TEST(test_workload_sampling_restarts_after_every_interval_but_the_last);
+    RUN_TEST(test_workload_sampling_counts_no_get_as_a_write);
     RUN_TEST(test_workload_sampling_above_the_engine_capacity_counts_the_refused_puts);
     RUN_TEST(test_workload_sampling_refuses_invalid_configurations);
     RUN_TEST(test_workload_sample_refuses_a_replay_past_the_workload);

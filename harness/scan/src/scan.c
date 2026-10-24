@@ -11,7 +11,6 @@ void scan_record_update_operation(void *context, uint64_t operation_index,
                                   uint64_t length_bytes)
 {
     (void)operation_index;
-    (void)length_bytes;
     struct scan_update_trace *trace = context;
     if (trace->count == trace->capacity) {
         if (trace->capacity > SIZE_MAX / 2U / sizeof(*trace->operations)) {
@@ -32,6 +31,7 @@ void scan_record_update_operation(void *context, uint64_t operation_index,
     trace->operations[trace->count] = (struct scan_update_operation){
         .kind = operation,
         .address_bytes = address_bytes,
+        .length_bytes = length_bytes,
     };
     ++trace->count;
 }

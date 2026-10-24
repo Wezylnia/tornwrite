@@ -11,13 +11,25 @@
  * count, restart interval and sample count. */
 #define SAMPLE_WORKLOAD_ARGUMENTS 9
 
+/* Prints the fields of `work`, each name prefixed with `name`. Returns false when they cannot be
+ * written. */
+static bool print_work(const char *name, const struct scan_flash_work *work)
+{
+    return printf(" %s_erases=%" PRIu64 " %s_programs=%" PRIu64 " %s_program_bytes=%" PRIu64
+                  " %s_reads=%" PRIu64 " %s_read_bytes=%" PRIu64,
+                  name, work->erase_count, name, work->program_count, name, work->program_bytes,
+                  name, work->read_count, name, work->read_bytes) >= 0;
+}
+
 /* Prints the summary to standard output. Returns false when the line cannot be written. */
 static bool print_summary(const struct scan_workload_summary *summary)
 {
     return printf("records=%" PRIu64 " violations=%" PRIu64 " flash_operations=%" PRIu64
-                  " refused_puts=%" PRIu64 " restarts=%" PRIu64 "\n",
+                  " refused_puts=%" PRIu64 " restarts=%" PRIu64,
                   summary->record_count, summary->violation_count, summary->flash_operation_count,
-                  summary->refused_put_count, summary->restart_count) >= 0;
+                  summary->refused_put_count, summary->restart_count) >= 0 &&
+           print_work("largest_write", &summary->largest_write_work) &&
+           print_work("largest_restart", &summary->largest_restart_work) && printf("\n") >= 0;
 }
 
 /* Parses the numbers of the configuration from argv[4] to argv[8]. */

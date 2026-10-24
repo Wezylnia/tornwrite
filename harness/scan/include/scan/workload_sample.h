@@ -49,14 +49,29 @@ struct scan_workload_outcome {
     size_t choice_count;
 };
 
+/* The flash work of a step: erase calls, program calls and the bytes they program, and read calls
+ * and the bytes they read. */
+struct scan_flash_work {
+    uint64_t erase_count;
+    uint64_t program_count;
+    uint64_t program_bytes;
+    uint64_t read_count;
+    uint64_t read_bytes;
+};
+
 /* What a campaign measured and wrote. `flash_operation_count` is the number of flash operations of
- * the uninterrupted workload after formatting, the range of the cut draw. */
+ * the uninterrupted workload after formatting, the range of the cut draw. `largest_write_work`
+ * holds, field by field, the most work of one put or delete of the uninterrupted workload, and
+ * `largest_restart_work` the most work of one restart; each field is the largest over the steps of
+ * its kind, which may come from different steps. */
 struct scan_workload_summary {
     uint64_t flash_operation_count;
     uint64_t refused_put_count;
     uint64_t restart_count;
     uint64_t record_count;
     uint64_t violation_count;
+    struct scan_flash_work largest_write_work;
+    struct scan_flash_work largest_restart_work;
 };
 
 /* Runs the sampled campaign of `config` on the library of `target` and writes one

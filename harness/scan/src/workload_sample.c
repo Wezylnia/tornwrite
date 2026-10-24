@@ -241,6 +241,60 @@ static enum scan_status workload_run_one(const struct scan_target *target,
     return status;
 }
 
+static uint64_t workload_larger(uint64_t first, uint64_t second)
+{
+    return first > second ? first : second;
+}
+
+/* Raises each field of `largest` to the work of the flash operations of `trace` from
+ * `first_operation` to `last_operation`, counted from 1. */
+static void workload_take_largest_work(const struct scan_update_trace *trace,
+                                       uint64_t first_operation, uint64_t last_operation,
+                                       struct scan_flash_work *largest)
+{
+    struct scan_flash_work work = {0U, 0U, 0U, 0U, 0U};
+
+    for (uint64_t operation = first_operation;
+         operation <= last_operation && operation <= trace->count; ++operation) {
+        const struct scan_update_operation *entry = &trace->operations[operation - 1U];
+
+        if (entry->kind == FSIM_TRACE_OPERATION_ERASE) {
+            ++work.erase_count;
+        } else if (entry->kind == FSIM_TRACE_OPERATION_PROGRAM) {
+            ++work.program_count;
+            work.program_bytes += entry->length_bytes;
+        } else {
+            ++work.read_count;
+            work.read_bytes += entry->length_bytes;
+        }
+    }
+    largest->erase_count = workload_larger(largest->erase_count, work.erase_count);
+    largest->program_count = workload_larger(largest->program_count, work.program_count);
+    largest->program_bytes = workload_larger(largest->program_bytes, work.program_bytes);
+    largest->read_count = workload_larger(largest->read_count, work.read_count);
+    largest->read_bytes = workload_larger(largest->read_bytes, work.read_bytes);
+}
+
+/* Sets the largest work of a put or a delete and of a restart of the measured workload. */
+static void workload_note_largest_work(const struct workload_measure *measure,
+                                       struct scan_workload_summary *summary)
+{
+    uint64_t first_operation = 1U;
+
+    for (size_t index = 0U; index < measure->step_count; ++index) {
+        const struct workload_step *step = &measure->steps[index];
+
+        if (step->kind == SCAN_WORKLOAD_STEP_PUT || step->kind == SCAN_WORKLOAD_STEP_DELETE) {
+            workload_take_largest_work(&measure->trace, first_operation, step->last_operation,
+                                       &summary->largest_write_work);
+        } else if (step->kind == SCAN_WORKLOAD_STEP_RESTART) {
+            workload_take_largest_work(&measure->trace, first_operation, step->last_operation,
+                                       &summary->largest_restart_work);
+        }
+        first_operation = step->last_operation + 1U;
+    }
+}
+
 enum scan_status scan_run_workload_sampling(const struct scan_target *target,
                                             const struct scan_workload_config *config,
                                             FILE *results_stream,
@@ -258,6 +312,7 @@ enum scan_status scan_run_workload_sampling(const struct scan_target *target,
         summary_out->flash_operation_count = measure.trace.count;
         summary_out->refused_put_count = measure.refused_put_count;
         summary_out->restart_count = measure.restart_count;
+        workload_note_largest_work(&measure, summary_out);
     }
     for (uint64_t sample = 0U; status == SCAN_STATUS_OK && sample < config->sample_count;
          ++sample) {
