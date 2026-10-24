@@ -113,7 +113,8 @@ step_misra() {
     echo "misra: engine sources checked; deviations ${MISRA_DEVIATIONS[*]}"
 }
 
-# Prints the number of inexact assertions in the C file "$1".
+# Prints the number of inexact assertions in the C file "$1", by the counting rule that
+# scripts/count-inexact-assertions.awk states.
 count_inexact() {
     awk -f scripts/count-inexact-assertions.awk "$1"
 }

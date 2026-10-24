@@ -1,6 +1,10 @@
-# Counts the inexact assertions of one C test source.
-# Comments are removed and the contents of string and character literals are masked before the
-# assertions are read. Run with: awk -f scripts/count-inexact-assertions.awk <file>
+# Counts the inexact assertions of one C test source. An inexact assertion is a Unity assertion whose
+# name contains GREATER, LESS, WITHIN or NOT_EQUAL, or a TEST_ASSERT_TRUE or TEST_ASSERT_FALSE, with
+# or without _MESSAGE, whose argument, with every "->" removed, contains "<", ">", "||", "strstr" or
+# a call whose name contains "contains". The argument is read with its parentheses balanced across
+# lines. The macros of tests/inexact_assertions.h are not counted. Comments are removed and the
+# contents of string and character literals are masked before the assertions are read. Run with:
+# awk -f scripts/count-inexact-assertions.awk <file>
 
 # Returns one source line with its comments removed and its literal contents masked. `in_block`
 # carries a block comment across lines.

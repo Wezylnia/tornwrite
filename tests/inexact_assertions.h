@@ -5,8 +5,9 @@
 
 #include <unity.h>
 
-/* The two allowed inexact forms. The assertions step of scripts/check.sh does not
- * count their uses. */
+/* The two inexact forms that a test may use: a class counter of a generated or seeded loop, above
+ * zero, and a documented invariant checked on each case of such a loop. The assertions step of
+ * scripts/check.sh does not count their uses. */
 
 /* A class counter of a generated or seeded loop is above zero. */
 #define ASSERT_CLASS_REACHED(count) TEST_ASSERT_GREATER_THAN_UINT64(0U, (uint64_t)(count))
