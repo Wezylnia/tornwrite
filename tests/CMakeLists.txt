@@ -258,3 +258,8 @@ flash_durability_add_test(spiffs.scan
     SOURCE adapters/spiffs/test_spiffs_scan.c
     LIBRARIES spiffs_scan_target)
 target_include_directories(test_spiffs_scan PRIVATE ${PROJECT_SOURCE_DIR}/tests/harness/scan)
+flash_durability_add_test(zms.kv
+    SOURCE adapters/zms/test_zms_kv.c
+    LIBRARIES zms_kv kvapi workload refmodel oracle flashsim)
+target_include_directories(test_zms_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters)
+target_include_directories(test_zms_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests)
