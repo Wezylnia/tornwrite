@@ -101,6 +101,11 @@ enum fsim_status fsim_device_get_geometry(const struct fsim_device *device,
     return FSIM_STATUS_OK;
 }
 
+size_t fsim_device_get_program_page_bytes(const struct fsim_device *device)
+{
+    return device == NULL ? 0U : device->profile.program_page_bytes;
+}
+
 enum fsim_status fsim_device_is_interrupted(const struct fsim_device *device, bool *interrupted_out)
 {
     if (device == NULL || interrupted_out == NULL) {

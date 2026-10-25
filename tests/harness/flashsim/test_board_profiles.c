@@ -431,6 +431,29 @@ static void test_esp32_profile_asks_for_a_choice_after_100000_erases(void)
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_CHOICE_ERROR, fsim_erase_sector(device, 0U));
 }
 
+/* The program page of a device is the page of its profile: 256 bytes on the ESP32 part, none on the
+ * nRF52 part, and 0 for a NULL device. */
+static void test_device_reports_the_program_page_of_its_profile(void)
+{
+    struct fsim_geometry geometry = fsim_board_esp32_spi_nor.geometry;
+    struct fsim_device *page_device = NULL;
+
+    geometry.sector_count = 4U;
+    TEST_ASSERT_EQUAL_INT(
+        FSIM_STATUS_OK,
+        fsim_device_create(&geometry, &fsim_board_esp32_spi_nor.profile, &page_device));
+    TEST_ASSERT_EQUAL_UINT64(256U, fsim_device_get_program_page_bytes(page_device));
+    fsim_device_destroy(page_device);
+    geometry = fsim_board_nrf52_flash.geometry;
+    geometry.sector_count = 4U;
+    TEST_ASSERT_EQUAL_INT(
+        FSIM_STATUS_OK,
+        fsim_device_create(&geometry, &fsim_board_nrf52_flash.profile, &page_device));
+    TEST_ASSERT_EQUAL_UINT64(0U, fsim_device_get_program_page_bytes(page_device));
+    fsim_device_destroy(page_device);
+    TEST_ASSERT_EQUAL_UINT64(0U, fsim_device_get_program_page_bytes(NULL));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -451,5 +474,6 @@ int main(void)
     RUN_TEST(test_board_profile_accepts_a_torn_erase_and_a_torn_program);
     RUN_TEST(test_nrf52_sector_asks_for_a_choice_after_10000_erases);
     RUN_TEST(test_esp32_profile_asks_for_a_choice_after_100000_erases);
+    RUN_TEST(test_device_reports_the_program_page_of_its_profile);
     return UNITY_END();
 }

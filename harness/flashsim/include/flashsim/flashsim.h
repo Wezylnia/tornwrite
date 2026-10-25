@@ -79,6 +79,10 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_create(const struct fsim_ge
 FSIM_WARN_UNUSED_RESULT enum fsim_status
 fsim_device_get_geometry(const struct fsim_device *device, struct fsim_geometry *geometry_out);
 
+/* Returns the program page of the device's profile in bytes, or 0 for a part without one and for a
+ * NULL device. */
+size_t fsim_device_get_program_page_bytes(const struct fsim_device *device);
+
 /* Reports whether power loss has interrupted `device`. Returns INVALID_ARGUMENT for NULL inputs. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status
 fsim_device_is_interrupted(const struct fsim_device *device, bool *interrupted_out);

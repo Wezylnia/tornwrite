@@ -4,7 +4,9 @@
 #define FLASHKV_PORT_READ_UNIT_BYTES 1U
 
 /* Each callback forwards to the device. The device rejects out-of-range and interrupted operations
- * with a status other than OK, which the port reports as an error. */
+ * with a status other than OK, which the port reports as an error. The program callback splits a
+ * span at the program page boundaries of the device, because the device refuses a span that crosses
+ * one. */
 
 static enum fkv_port_status flashkv_port_read(void *context, size_t address_bytes, uint8_t *buffer,
                                               size_t length_bytes)
@@ -17,9 +19,22 @@ static enum fkv_port_status flashkv_port_read(void *context, size_t address_byte
 static enum fkv_port_status flashkv_port_program(void *context, size_t address_bytes,
                                                  const uint8_t *buffer, size_t length_bytes)
 {
-    return fsim_program(context, address_bytes, buffer, length_bytes) == FSIM_STATUS_OK
-               ? FKV_PORT_OK
-               : FKV_PORT_ERROR;
+    const size_t page_bytes = fsim_device_get_program_page_bytes(context);
+    size_t written_bytes = 0U;
+
+    do {
+        const size_t address = address_bytes + written_bytes;
+        size_t span_bytes = length_bytes - written_bytes;
+
+        if (page_bytes != 0U && span_bytes > page_bytes - address % page_bytes) {
+            span_bytes = page_bytes - address % page_bytes;
+        }
+        if (fsim_program(context, address, buffer + written_bytes, span_bytes) != FSIM_STATUS_OK) {
+            return FKV_PORT_ERROR;
+        }
+        written_bytes += span_bytes;
+    } while (written_bytes < length_bytes);
+    return FKV_PORT_OK;
 }
 
 static enum fkv_port_status flashkv_port_erase(void *context, size_t sector_index)
