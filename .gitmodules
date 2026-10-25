@@ -14,3 +14,6 @@
 	path = third_party/zephyr
 	url = https://github.com/zephyrproject-rtos/zephyr
 	shallow = true
+[submodule "third_party/FreeRTOS-Kernel"]
+	path = third_party/FreeRTOS-Kernel
+	url = https://github.com/FreeRTOS/FreeRTOS-Kernel.git

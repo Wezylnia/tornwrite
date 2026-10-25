@@ -57,9 +57,9 @@ jobs:
         run: >-
           apt-get update && apt-get install -y --no-install-recommends ca-certificates git cmake
           ninja-build gcc clang clang-format clang-tidy cppcheck gcovr gcc-arm-none-eabi
-          binutils-arm-none-eabi python3
+          binutils-arm-none-eabi python3 qemu-system-arm
       - uses: actions/checkout@v4
         with:
           submodules: recursive
       - name: Check
-        run: bash scripts/check.sh format tidy cppcheck misra assertions coverage footprint
+        run: bash scripts/check.sh format tidy cppcheck misra assertions coverage footprint qemu

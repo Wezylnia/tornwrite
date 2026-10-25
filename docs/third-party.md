@@ -55,3 +55,13 @@
   `adapters/zephyr_nvs/src/flash_device.c`. The build reads only these two sources and
   `include/zephyr/kvss/nvs.h` and `include/zephyr/sys/crc.h`, so a sparse checkout of them is
   enough.
+
+## FreeRTOS-Kernel
+
+- Repository: [FreeRTOS/FreeRTOS-Kernel](https://github.com/FreeRTOS/FreeRTOS-Kernel)
+- Release: `V11.3.2`
+- Pinned commit: `8a59a4b19bf72977819feddef87d41163ced7004`
+- License: MIT, as stated in `third_party/FreeRTOS-Kernel/LICENSE.md`
+- Location: `third_party/FreeRTOS-Kernel` Git submodule; the build of `emulation/qemu` compiles its
+  kernel files and the ARM_CM3 port with the heap_4 allocator
+- Local modifications: none
