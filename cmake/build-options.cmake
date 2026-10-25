@@ -2,6 +2,8 @@
 
 option(FLASH_DURABILITY_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(FLASH_DURABILITY_ENABLE_COVERAGE "Instrument the build for gcov line coverage" OFF)
+option(FLASH_DURABILITY_ENABLE_FUZZERS
+       "Build the libFuzzer targets, with coverage feedback and the sanitizers (Clang only)" OFF)
 
 if(FLASH_DURABILITY_ENABLE_SANITIZERS OR FLASH_DURABILITY_ENABLE_COVERAGE)
     if(NOT CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -11,6 +13,18 @@ endif()
 
 if(FLASH_DURABILITY_ENABLE_SANITIZERS)
     add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
+if(FLASH_DURABILITY_ENABLE_FUZZERS)
+    if(NOT CMAKE_C_COMPILER_ID STREQUAL "Clang")
+        message(FATAL_ERROR "The fuzzers require Clang")
+    endif()
+    if(FLASH_DURABILITY_ENABLE_SANITIZERS OR FLASH_DURABILITY_ENABLE_COVERAGE)
+        message(FATAL_ERROR "The fuzzers bring their own sanitizers and exclude the coverage build")
+    endif()
+    add_compile_options(-fsanitize=fuzzer-no-link,address,undefined
+                        -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
     add_link_options(-fsanitize=address,undefined)
 endif()
 

@@ -130,6 +130,29 @@ flash_durability_add_test(regressions.flashdb.recovery_status_reads
     SOURCE regressions/flashdb/test_flashdb_recovery_status_reads.c
     LIBRARIES scan flashdb_scan_target flashdb_kv workload choice flashsim)
 
+# The corrupted-image run is a library that the test and the libFuzzer target share.
+add_library(open_image_run STATIC fuzz/open_image/open_image_run.c)
+target_include_directories(open_image_run PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/open_image)
+target_link_libraries(open_image_run PUBLIC flashkv)
+flash_durability_enable_warnings(open_image_run)
+flash_durability_add_test(fuzz.open_image_run
+    SOURCE fuzz/open_image/test_open_image_run.c LIBRARIES open_image_run)
+target_include_directories(test_open_image_run PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+add_library(open_image_fuzz_entry OBJECT fuzz/open_image/open_image_fuzz.c)
+target_link_libraries(open_image_fuzz_entry PUBLIC open_image_run)
+flash_durability_enable_warnings(open_image_fuzz_entry)
+flash_durability_add_test(fuzz.open_image_entry
+    SOURCE fuzz/open_image/test_open_image_fuzz.c LIBRARIES open_image_fuzz_entry)
+add_executable(write_open_image_seeds fuzz/open_image/write_open_image_seeds.c)
+target_link_libraries(write_open_image_seeds PRIVATE open_image_run)
+flash_durability_enable_warnings(write_open_image_seeds)
+if(FLASH_DURABILITY_ENABLE_FUZZERS)
+    add_executable(open_image_fuzz)
+    target_link_libraries(open_image_fuzz PRIVATE open_image_fuzz_entry)
+    target_link_options(open_image_fuzz PRIVATE -fsanitize=fuzzer)
+    set_target_properties(open_image_fuzz PROPERTIES LINKER_LANGUAGE C)
+endif()
+
 flash_durability_add_test(engine.crc32c
     SOURCE engine/test_engine_crc32c.c LIBRARIES flashkv)
 target_include_directories(test_engine_crc32c PRIVATE ${PROJECT_SOURCE_DIR}/engine/src

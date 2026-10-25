@@ -25,6 +25,11 @@
       "cacheVariables": { "FLASH_DURABILITY_ENABLE_SANITIZERS": "ON" }
     },
     {
+      "name": "fuzz",
+      "inherits": "clang",
+      "cacheVariables": { "FLASH_DURABILITY_ENABLE_FUZZERS": "ON" }
+    },
+    {
       "name": "coverage",
       "inherits": "gcc",
       "cacheVariables": {
@@ -38,6 +43,7 @@
     { "name": "clang", "configurePreset": "clang" },
     { "name": "gcc-sanitizers", "configurePreset": "gcc-sanitizers" },
     { "name": "clang-sanitizers", "configurePreset": "clang-sanitizers" },
+    { "name": "fuzz", "configurePreset": "fuzz", "targets": ["open_image_fuzz", "write_open_image_seeds"] },
     { "name": "coverage", "configurePreset": "coverage" }
   ],
   "testPresets": [
