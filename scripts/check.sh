@@ -17,6 +17,8 @@
 #             recurses (scripts/engine-footprint.sh)
 #   qemu      the store-and-recover program on FreeRTOS passes on the ARM MPS2 AN385 board of QEMU
 #             (emulation/qemu/run-freertos-store.sh)
+#   powercut  three seeded power cuts of the workload on QEMU each recover the state of the last
+#             acknowledged operation or of the one in progress (emulation/qemu/run-power-cut.sh)
 #
 # The quick mode (`check.sh quick`) runs format, tidy, cppcheck and assertions on the files that
 # differ from HEAD, and on the new files. It fixes the format of those files in place first, and
@@ -30,7 +32,7 @@ set -uo pipefail
 readonly SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.."
 
-readonly ALL_STEPS=(format build tidy cppcheck misra assertions coverage footprint qemu)
+readonly ALL_STEPS=(format build tidy cppcheck misra assertions coverage footprint qemu powercut)
 readonly QUICK_STEPS=(format tidy cppcheck assertions)
 readonly BUILD_PRESETS=(gcc clang gcc-sanitizers clang-sanitizers)
 readonly ANALYSIS_PRESET=clang
@@ -54,6 +56,9 @@ readonly PLATFORM_TIDY_FLAGS=(-target arm-none-eabi -mcpu=cortex-m3 -mthumb -std
     -isystem third_party/FreeRTOS-Kernel/portable/GCC/ARM_CM3)
 readonly PLATFORM_CPPCHECK_FLAGS=(--std=c11 -I engine/include -I platforms/freertos/include
     -I third_party/FreeRTOS-Kernel/include -I third_party/FreeRTOS-Kernel/portable/GCC/ARM_CM3)
+# The host plugin of the power-cut campaign. Its source is checked with the QEMU plugin header and the
+# GLib headers, not with the platform flags of the bare-metal programs.
+readonly PLUGIN_SOURCE=emulation/qemu/power-cut/cut-plugin.c
 # The file with the changed files of a quick run; the steps read it through project_files.
 readonly CHANGED_FILES_LIST=build/quick-changed-files.txt
 
@@ -73,14 +78,34 @@ project_files_all() {
         -o -type f \( -name '*.c' -o -name '*.h' \) -print | sort
 }
 
-# Prints the production C sources: everything except tests and the FreeRTOS platform.
+# Prints the production C sources: everything except tests, the platforms and the emulation programs.
 production_sources() {
-    project_files | grep '\.c$' | grep -v '^\./tests/' | grep -v '^\./platforms/' || true
+    project_files | grep '\.c$' | grep -v '^\./tests/' | grep -v '^\./platforms/' |
+        grep -v '^\./emulation/' || true
 }
 
-# Prints the C sources of the FreeRTOS platform.
+# Prints the C sources of the bare-metal programs: the FreeRTOS platform and the power-cut programs,
+# except the host plugin, which plugin_source prints.
 platform_sources() {
-    project_files | grep '\.c$' | grep '^\./platforms/' || true
+    project_files | grep '\.c$' | grep -E '^\./(platforms|emulation/qemu/power-cut)/' |
+        grep -v "^\./${PLUGIN_SOURCE}\$" || true
+}
+
+# Prints the source of the host plugin when it is among the project files.
+plugin_source() {
+    project_files | grep -x "\./${PLUGIN_SOURCE}" || true
+}
+
+# Prints the include options of the host plugin, one per line: the QEMU plugin header and the GLib
+# headers that it includes, each directory with the option "$1" (-isystem for clang-tidy, so that
+# the findings of the vendored headers are not reported; -I for cppcheck).
+plugin_include_flags() {
+    local option=$1
+    printf '%s\n' "${option}" third_party/qemu-headers
+    pkg-config --cflags-only-I glib-2.0 | tr ' ' '\n' | sed -n 's/^-I//p' |
+        while IFS= read -r dir; do
+            printf '%s\n' "${option}" "${dir}"
+        done
 }
 
 # Prints the test C sources.
@@ -137,6 +162,14 @@ step_tidy() {
         clang-tidy --quiet "${platform_files[@]}" -- "${PLATFORM_TIDY_FLAGS[@]}" \
             2> >(grep -v 'warnings generated' >&2) || status=1
     fi
+    local plugin_file
+    plugin_file=$(plugin_source)
+    if [ -n "${plugin_file}" ]; then
+        local plugin_flags=()
+        mapfile -t plugin_flags < <(plugin_include_flags -isystem)
+        clang-tidy --quiet "${plugin_file}" -- -std=c11 "${plugin_flags[@]}" \
+            2> >(grep -v 'warnings generated' >&2) || status=1
+    fi
     return "${status}"
 }
 
@@ -186,6 +219,14 @@ step_cppcheck() {
         cppcheck "${PLATFORM_CPPCHECK_FLAGS[@]}" "${CPPCHECK_OPTIONS[@]}" "${platform_files[@]}" ||
             status=1
         echo "cppcheck: ${#platform_files[@]} platform sources checked"
+    fi
+    local plugin_file
+    plugin_file=$(plugin_source)
+    if [ -n "${plugin_file}" ]; then
+        local plugin_flags=()
+        mapfile -t plugin_flags < <(plugin_include_flags -I)
+        cppcheck --std=c11 "${plugin_flags[@]}" "${CPPCHECK_OPTIONS[@]}" "${plugin_file}" || status=1
+        echo "cppcheck: the cut plugin checked"
     fi
     return "${status}"
 }
@@ -275,6 +316,10 @@ step_qemu() {
     bash emulation/qemu/run-freertos-store.sh
 }
 
+step_powercut() {
+    bash emulation/qemu/run-power-cut.sh 1 2 3
+}
+
 # Runs one step, with its duration, and records a failure without stopping the other steps.
 run_step() {
     local step=$1
@@ -304,7 +349,7 @@ main() {
     local step
     for step in "${steps[@]}"; do
         case "${step}" in
-        format | build | tidy | cppcheck | misra | assertions | coverage | footprint | qemu) ;;
+        format | build | tidy | cppcheck | misra | assertions | coverage | footprint | qemu | powercut) ;;
         *)
             echo "unknown step: ${step} (expected one of: ${ALL_STEPS[*]} or quick)" >&2
             exit 2

@@ -65,3 +65,26 @@
 - Location: `third_party/FreeRTOS-Kernel` Git submodule; the build of `emulation/qemu` compiles its
   kernel files and the ARM_CM3 port with the heap_4 allocator
 - Local modifications: none
+
+## QEMU plugin header
+
+- Repository: [QEMU](https://gitlab.com/qemu-project/qemu)
+- Release: `10.0.13`, tag `v10.0.13`
+- Pinned commit: not recorded. The release tarball carries no commit id, and the tag was not resolved
+  against the upstream repository.
+- Source: the release tarball `qemu-10.0.13.tar.xz`, 141,718,608 bytes, SHA-256
+  `4a59b74dac7ead8b162a7c4595dcbbeebe989b90c89cfe6bb4dec5447342f6fa`. It was downloaded from the QEMU
+  release server and is kept outside the repository.
+- File in the source tree: `include/qemu/qemu-plugin.h`
+- License: GPL-2.0-or-later, as stated in the file's SPDX line and licence notice. The release's
+  `COPYING` file is the GNU General Public License, version 2.
+- Copy: `third_party/qemu-headers/qemu-plugin.h`, unchanged
+- SHA-256 of `qemu-plugin.h`: `ceca12f3ba448340b38223617b1c66d7b92e0e0d78687d1e108c42287542836e`
+- Plugin API: `QEMU_PLUGIN_VERSION` 4. `qemu-system-arm` 10.0.13 loads the plugin built against this
+  header; the power-cut campaign runs with it.
+- Use: the header of the cut plugin `emulation/qemu/power-cut/cut-plugin.c`.
+  `emulation/qemu/run-power-cut.sh` compares the SHA-256 of the copy with the value above before it
+  builds the plugin.
+- Licence of the cut plugin: its source is GPL-2.0-or-later, as the header it is built against. The
+  repository has no licence file, so the licence of the rest of the repository is not stated here.
+- Local modifications: none

@@ -66,6 +66,8 @@ scripts/check.sh format build    # selected steps
 | `cppcheck` | `cppcheck` reports nothing for production sources |
 | `misra` | the MISRA C:2012 addon of `cppcheck` reports nothing for the engine beyond the deviations in [misra-deviations.md](docs/misra-deviations.md) |
 | `coverage` | every test passes in one run with the sanitizers on; `choice`, `explore`, `flashsim`, `jsonl`, `oracle`, `refmodel`, `shrink` and `engine` each keep at least 90% line coverage; `engine` keeps at least 80% branch coverage |
+| `qemu` | the store-and-recover program on FreeRTOS passes on the ARM MPS2 AN385 board of QEMU |
+| `powercut` | three seeded power cuts of the workload on QEMU each recover the state of the last acknowledged operation or of the one in progress ([run-power-cut.sh](emulation/qemu/run-power-cut.sh)) |
 
 Additional tools: clang-format, clang-tidy, cppcheck and gcovr.
 

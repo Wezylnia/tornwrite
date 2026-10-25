@@ -1,0 +1,33 @@
+name: Power-cut campaign
+
+on:
+  schedule:
+    - cron: '20 2 * * *'
+  workflow_dispatch:
+
+# Each run cuts the workload at 16 seeds that its run number selects, so the seed range moves on from
+# one run to the next. The log prints the seeds, and the run directories of a failing campaign are kept
+# as an artifact.
+jobs:
+  power-cut:
+    name: seeded power cuts on QEMU
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    steps:
+      - name: Install tools
+        run: >-
+          apt-get update && apt-get install -y --no-install-recommends ca-certificates git gcc
+          gcc-arm-none-eabi binutils-arm-none-eabi python3 qemu-system-arm libglib2.0-dev pkg-config
+      - uses: actions/checkout@v4
+      - name: Cut at seeded instructions
+        run: |
+          first=$(( GITHUB_RUN_NUMBER * 16 % 900000000 ))
+          seeds=$(seq "${first}" $(( first + 15 )))
+          echo "seeds: ${seeds}"
+          bash emulation/qemu/run-power-cut.sh ${seeds}
+      - name: Keep the run directories of a failing campaign
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: power-cut-failures
+          path: build/power-cut/
