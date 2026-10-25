@@ -90,3 +90,20 @@
 - Licence of the cut plugin: its source is GPL-2.0-or-later, as the header it is built against. The
   repository has no licence file, so the licence of the rest of the repository is not stated here.
 - Local modifications: none
+
+## TLA+ tools
+
+- Repository: [tlaplus/tlaplus](https://github.com/tlaplus/tlaplus)
+- Release: `v1.7.4`, file `tla2tools.jar`, SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`
+- License: MIT, as stated in the `LICENSE` file of the repository (read on 2026-10-25)
+- Location: not in the repository. `formal/run-model-check.sh` reads the jar from `TLA2TOOLS_JAR`.
+- Use: the TLC model checker for `formal/anchor_commit.tla`
+- Local modifications: none
+
+## Java runtime for TLC
+
+- Build: Eclipse Temurin 21.0.13 portable JRE (`OpenJDK`), obtained from the Adoptium release server
+- License: GPL-2.0 with the Classpath Exception, the licence of OpenJDK
+- Location: not in the repository; `formal/run-model-check.sh` runs the executable named by `JAVA`
+- Use: runs TLC only
+- Local modifications: none

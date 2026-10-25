@@ -28,6 +28,7 @@ adapters/           one directory per storage library, binding it to flashsim an
   zephyr_nvs/
 tools/              command-line programs built on the harness: scan and exploration runs, their replays, trace replay and choice shrinking
 tests/              Unity tests; the tree mirrors the source tree
+formal/             TLA+ model of the anchor protocol, and the script that checks it with TLC
 docs/               specifications of the interfaces, formats and rules
 cmake/              build options and helper functions
 scripts/check.sh    the complete check: formatting, builds, analysis, MISRA, coverage and the test run
@@ -82,6 +83,26 @@ scripts/soak.sh <output directory> <first seed> <seed count>
 scan campaigns of every library over the seeds `<first seed>` to `<first seed> + <seed count> - 1`, with
 the option words of [scan-campaign.md](docs/scan-campaign.md) in each combination, and keeps the records
 that violate a rule in `<output directory>/failing-cases.jsonl`; it writes nothing into the repository.
+
+## Formal model
+
+[`formal/anchor_commit.tla`](formal/anchor_commit.tla) models the anchor protocol of the flashkv engine
+(format `v2`): each flash step, each power cut and each open, with the candidate rules as constants.
+TLC checks four invariants: no open needs the full scan, two opens agree, the newest acknowledged write
+is recovered, and no sequence number is held twice. TLC is run from `tla2tools.jar` (TLA+ tools 1.7.4,
+MIT licence, see [third-party.md](docs/third-party.md)) on a Java runtime; the runs of this project used
+Java 21.
+
+```sh
+TLA2TOOLS_JAR=/path/to/tla2tools.jar formal/run-model-check.sh build/formal/recommended \
+    D=5 L=1 A=3 MaxWrites=6 SkipSlot=TRUE ReadBackClear=TRUE TornWalk=TRUE GuardSwitch=TRUE \
+    AckNeedsAnchor=TRUE CapSpan=TRUE
+```
+
+The script writes `<stem>.cfg` with the constants given, `<stem>.log` with the TLC output, and prints one
+summary line. Its exit code is TLC's: 0 when every invariant holds, 12 when one is violated.
+`JAVA` names the java executable (default `java`) and `TLC_WORKERS` the worker threads (default 2).
+[`formal/anchor_commit.cfg`](formal/anchor_commit.cfg) holds the recommended constants.
 
 ## Documents
 
