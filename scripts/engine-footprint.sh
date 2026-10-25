@@ -5,6 +5,9 @@
 # It also reports whether any function recurses (the no-recursion rule).
 #
 # Usage: scripts/engine-footprint.sh [build directory]
+#        scripts/engine-footprint.sh --small-capacities
+# The second form builds the small configuration, with 8 keys of up to 8 bytes,
+# values of up to 16 bytes, transactions of up to 2 operations and a chain limit of 2.
 #
 # The build directory defaults to build/cross-cortex-m3 and is created inside the repository's
 # ignored build tree. The script prints one line per measurement, and exits 0 when every target holds
@@ -27,7 +30,17 @@ for tool in arm-none-eabi-gcc arm-none-eabi-size arm-none-eabi-nm arm-none-eabi-
 done
 
 cd "$(dirname "$0")/.."
-readonly BUILD=${1:-build/cross-cortex-m3}
+# The capacities of the small configuration. The default build keeps the
+# capacities of config.h.
+readonly SMALL_CAPACITY_FLAGS=(-DFKV_MAX_KEYS=8U -DFKV_MAX_KEY_BYTES=8U -DFKV_MAX_VALUE_BYTES=16U
+    -DFKV_MAX_TRANSACTION_OPERATIONS=2U -DFKV_MAX_CHAIN_SECTORS=2U)
+if [ "${1:-}" = "--small-capacities" ]; then
+    CAPACITY_FLAGS=("${SMALL_CAPACITY_FLAGS[@]}")
+    readonly BUILD=build/cross-cortex-m3-small-capacities
+else
+    CAPACITY_FLAGS=()
+    readonly BUILD=${1:-build/cross-cortex-m3}
+fi
 readonly ENGINE_BUILD="${BUILD}/engine"
 readonly SUPPORT_BUILD="${BUILD}/support"
 rm -rf "${BUILD}"
@@ -43,14 +56,15 @@ readonly FIRST_ENTRY=${ENTRIES%%,*}
 for source in engine/src/*.c; do
     name=$(basename "${source}" .c)
     arm-none-eabi-gcc "${CROSS_FLAGS[@]}" -std=c11 "${WARNING_FLAGS[@]}" -ffunction-sections \
-        -fdata-sections -fstack-usage -Iengine/include -Iengine/src \
+        -fdata-sections -fstack-usage -Iengine/include -Iengine/src "${CAPACITY_FLAGS[@]}" \
         -c "${source}" -o "${ENGINE_BUILD}/${name}.o" || die "${source} does not build"
 done
 
 # The size of the store that the caller allocates: a probe array of its size, read from its symbol.
 printf '#include <flashkv/flashkv.h>\nchar fkv_store_probe[sizeof(struct fkv_store)] __attribute__((used));\n' \
     >"${SUPPORT_BUILD}/store_probe.c"
-arm-none-eabi-gcc "${CROSS_FLAGS[@]}" -std=c11 -Iengine/include -c "${SUPPORT_BUILD}/store_probe.c" \
+arm-none-eabi-gcc "${CROSS_FLAGS[@]}" -std=c11 -Iengine/include "${CAPACITY_FLAGS[@]}" \
+    -c "${SUPPORT_BUILD}/store_probe.c" \
     -o "${SUPPORT_BUILD}/store_probe.o"
 readonly STORE_HEX=$(arm-none-eabi-nm -S "${SUPPORT_BUILD}/store_probe.o" |
     awk '$4 == "fkv_store_probe" { print $2 }')
