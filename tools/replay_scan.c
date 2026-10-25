@@ -1,77 +1,58 @@
-#include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
 #include <scan/replay.h>
 #include <scan/scan.h>
 #include <scan/target.h>
 
 #include "scan_cli.h"
+#include "scan_cli_trace.h"
 
-struct replay_request {
-    const struct scan_target *target;
-    struct scan_config config;
-    enum scan_fault_model fault_model;
-    uint64_t cut_index;
-    uint32_t *choices;
-    size_t choice_count;
-};
-
-static bool parse_fault_model(const char *text, enum scan_fault_model *model_out)
+/* Writes the trace of `trace` to the file at `path`. A diagnostic names the failure. */
+static bool write_trace_file(const struct scan_cli_trace *trace, const char *path)
 {
-    if (strcmp(text, "clean_cut") == 0) {
-        *model_out = SCAN_FAULT_CLEAN_CUT;
-        return true;
-    }
-    if (strcmp(text, "torn_program") == 0) {
-        *model_out = SCAN_FAULT_TORN_PROGRAM;
-        return true;
-    }
-    if (strcmp(text, "torn_erase") == 0) {
-        *model_out = SCAN_FAULT_TORN_ERASE;
-        return true;
-    }
-    if (strcmp(text, "weak_sector") == 0) {
-        *model_out = SCAN_FAULT_WEAK_SECTOR;
-        return true;
-    }
-    return false;
-}
-
-/* Reads the seven command-line words into `request_out`. On failure, a diagnostic is written and
- * `request_out` holds no allocation. */
-static bool parse_request(char **arguments, struct replay_request *request_out)
-{
-    request_out->target = scan_cli_find_target(arguments[1]);
-    const struct fsim_geometry *geometry = scan_cli_find_geometry(arguments[2]);
-    if (request_out->target == NULL || geometry == NULL) {
-        scan_cli_diagnose("Unknown library or geometry: %s %s\n", arguments[1], arguments[2]);
+    FILE *output = fopen(path, "wb");
+    if (output == NULL) {
+        perror("Could not open the trace file");
         return false;
     }
-    request_out->config.flash_geometry = *geometry;
-    if (!scan_cli_parse_uint64(arguments[3], &request_out->config.workload_seed)) {
-        scan_cli_diagnose("Invalid seed: %s\n", arguments[3]);
-        return false;
-    }
-    if (!parse_fault_model(arguments[4], &request_out->fault_model)) {
-        scan_cli_diagnose("Unknown fault model, expected clean_cut, torn_program, torn_erase or "
-                          "weak_sector: %s\n",
-                          arguments[4]);
-        return false;
-    }
-    if (!scan_cli_parse_uint64(arguments[5], &request_out->cut_index)) {
-        scan_cli_diagnose("Invalid cut index: %s\n", arguments[5]);
-        return false;
-    }
-    if (!scan_cli_parse_choice_argument(arguments[6], &request_out->choices,
-                                        &request_out->choice_count)) {
-        scan_cli_diagnose("Invalid choice sequence: %s\n", arguments[6]);
+    const enum scan_cli_trace_status status = scan_cli_trace_write(trace, output);
+    const int flush_status = fflush(output);
+    const int close_status = fclose(output);
+    if (status != SCAN_CLI_TRACE_STATUS_OK || flush_status != 0 || close_status != 0) {
+        scan_cli_diagnose("Could not write the trace file (status=%d, flush=%d, close=%d)\n",
+                          status, flush_status, close_status);
         return false;
     }
     return true;
+}
+
+/* Replays the case of `request`. With a trace path, the replay runs on the traced target, and the
+ * flash operations of the case are written to the file after a replay that ran. */
+static enum scan_status replay_case(const struct scan_cli_replay_request *request,
+                                    const char *trace_path, struct scan_replay_result *result_out)
+{
+    struct scan_cli_trace *trace = NULL;
+    const struct scan_target *target = request->target;
+    if (trace_path != NULL) {
+        if (scan_cli_trace_begin(request->target, &trace) != SCAN_CLI_TRACE_STATUS_OK) {
+            scan_cli_diagnose("Could not start the trace\n");
+            return SCAN_STATUS_NO_MEMORY;
+        }
+        target = scan_cli_trace_target(trace);
+    }
+    enum scan_status status =
+        scan_replay_case(target, &request->config, request->fault_model, request->cut_index,
+                         request->choices, request->choice_count, result_out);
+    if (trace != NULL) {
+        if (status == SCAN_STATUS_OK && !write_trace_file(trace, trace_path)) {
+            status = SCAN_STATUS_IO_ERROR;
+        }
+        scan_cli_trace_end(trace);
+    }
+    return status;
 }
 
 int main(int argc, char **argv)
@@ -80,26 +61,26 @@ int main(int argc, char **argv)
         scan_cli_diagnose("Usage: %s <library> <geometry> <seed> "
                           "<clean_cut|torn_program|torn_erase|weak_sector> <cut index> "
                           "<choices, comma-separated, empty for none, or @file holding them> "
-                          "[retry] [preload]\n",
+                          "[retry] [preload] [trace <file>]\n",
                           argv[0]);
         return EXIT_FAILURE;
     }
     bool retry = false;
     bool preload = false;
-    if (!scan_cli_parse_options(7, argc, argv, &retry, &preload, NULL)) {
-        scan_cli_diagnose("Invalid optional word: expected retry or preload, each at most once\n");
+    const char *trace_path = NULL;
+    if (!scan_cli_parse_traced_options(7, argc, argv, &retry, &preload, &trace_path)) {
+        scan_cli_diagnose("Invalid optional word: expected retry, preload or trace <file>, each at "
+                          "most once\n");
         return EXIT_FAILURE;
     }
-    struct replay_request request = {0};
-    if (!parse_request(argv, &request)) {
+    struct scan_cli_replay_request request = {0};
+    if (!scan_cli_parse_replay_request(argv, &request)) {
         return EXIT_FAILURE;
     }
     request.config.retry_interrupted_update = retry;
     request.config.preload_before_update = preload;
     struct scan_replay_result result = {0};
-    const enum scan_status status =
-        scan_replay_case(request.target, &request.config, request.fault_model, request.cut_index,
-                         request.choices, request.choice_count, &result);
+    const enum scan_status status = replay_case(&request, trace_path, &result);
     free(request.choices);
     if (status != SCAN_STATUS_OK) {
         scan_cli_diagnose("Replay failed (status=%d)\n", status);

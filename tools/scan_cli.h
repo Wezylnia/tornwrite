@@ -6,6 +6,8 @@
 #include <stdint.h>
 
 #include <flashsim/flashsim.h>
+#include <scan/record.h>
+#include <scan/scan.h>
 #include <scan/target.h>
 
 /* Command-line helpers shared by the scan tools. */
@@ -45,6 +47,35 @@ bool scan_cli_parse_choice_argument(const char *argument, uint32_t **values_out,
  * other word and for a repeated word. */
 bool scan_cli_parse_options(int first, int argc, char **argv, bool *retry_out, bool *preload_out,
                             bool *units_out);
+
+/* Parses the optional words of a tool that writes a trace: the words of scan_cli_parse_options
+ * except "units", and the pair "trace <path>", which sets `*trace_path_out` to the path word. The
+ * word after "trace" is its path whatever it says, and a path may not be empty. Each word, and the
+ * pair, is given at most once, and they may come in any order. Sets the outputs only on success:
+ * the options to true for each word that is given and to false otherwise, and the trace path to the
+ * given path or to NULL. The path points into `argv`. Returns false, leaving the outputs unchanged,
+ * for any other word, a repeated word, a "trace" without a path, and an empty path. */
+bool scan_cli_parse_traced_options(int first, int argc, char **argv, bool *retry_out,
+                                   bool *preload_out, const char **trace_path_out);
+
+/* The case that a replay tool runs, read from its command line. */
+struct scan_cli_replay_request {
+    const struct scan_target *target;
+    struct scan_config config;
+    enum scan_fault_model fault_model;
+    uint64_t cut_index;
+    uint32_t *choices;
+    size_t choice_count;
+};
+
+/* Reads the first six words of a replay from `arguments`, whose element 0 is the program name and
+ * is skipped: the library (1), the geometry (2), the seed (3), the fault model (4: clean_cut,
+ * torn_program, torn_erase or weak_sector), the cut index (5) and the choice argument (6) of
+ * scan_cli_parse_choice_argument. The retry and preload switches of `request_out->config` are
+ * false. `arguments` holds at least seven elements. On failure a diagnostic that names the word is
+ * written to standard error and `request_out->choices` is NULL. On success `request_out->choices`
+ * is NULL for the empty sequence and otherwise owned by the caller, who frees it. */
+bool scan_cli_parse_replay_request(char **arguments, struct scan_cli_replay_request *request_out);
 
 /* Writes a diagnostic to standard error. When the text cannot be written, the failure is reported
  * with perror. The caller's exit status is unaffected either way. */

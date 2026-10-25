@@ -1,5 +1,5 @@
 # Command-line programs built on the harness.
-add_library(scan_cli STATIC scan_cli.c)
+add_library(scan_cli STATIC scan_cli.c scan_cli_trace.c)
 target_include_directories(scan_cli PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(scan_cli PUBLIC scan littlefs_scan_target flashdb_scan_target spiffs_scan_target
     flashkv_scan_target zephyr_nvs_scan_target)
@@ -25,6 +25,16 @@ add_executable(sample_cuts sample_cuts.c)
 target_link_libraries(sample_cuts PRIVATE scan_cli explore)
 flash_durability_enable_warnings(sample_cuts)
 
+
 add_executable(sample_workload_cuts sample_workload_cuts.c)
 target_link_libraries(sample_workload_cuts PRIVATE scan_cli)
 flash_durability_enable_warnings(sample_workload_cuts)
+
+add_executable(replay_trace replay_trace.c)
+target_link_libraries(replay_trace PRIVATE scan_cli flashsim)
+flash_durability_enable_warnings(replay_trace)
+
+add_executable(shrink_choices shrink_choices.c)
+target_link_libraries(shrink_choices PRIVATE scan_cli shrink)
+flash_durability_enable_warnings(shrink_choices)
+

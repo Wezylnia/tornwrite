@@ -26,7 +26,8 @@ enum fsim_status {
     FSIM_STATUS_IO_ERROR = -9,
     FSIM_STATUS_POWER_CUT = -10,
     FSIM_STATUS_DEVICE_INTERRUPTED = -11,
-    FSIM_STATUS_CHOICE_ERROR = -12
+    FSIM_STATUS_CHOICE_ERROR = -12,
+    FSIM_STATUS_INVALID_TRACE = -13
 };
 
 struct fsim_geometry {

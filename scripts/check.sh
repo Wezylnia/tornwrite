@@ -21,7 +21,7 @@ readonly ALL_STEPS=(format build tidy cppcheck misra assertions coverage)
 readonly BUILD_PRESETS=(gcc clang gcc-sanitizers clang-sanitizers)
 readonly ANALYSIS_PRESET=clang
 readonly COVERAGE_MODULES=(harness/choice harness/explore harness/flashsim harness/jsonl
-    harness/oracle harness/refmodel
+    harness/oracle harness/refmodel harness/shrink
     engine)
 readonly COVERAGE_MIN_LINE_PERCENT=90
 readonly ENGINE_MIN_BRANCH_PERCENT=80

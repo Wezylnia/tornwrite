@@ -21,6 +21,9 @@ flash_durability_add_test(flashsim.nor_generated
 target_include_directories(test_nor_generated PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(flashsim.trace
     SOURCE harness/flashsim/test_flash_trace.c LIBRARIES flashsim)
+flash_durability_add_test(flashsim.trace_replay
+    SOURCE harness/flashsim/test_trace_replay.c LIBRARIES flashsim)
+target_include_directories(test_trace_replay PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(flashsim.first_read_resolution
     SOURCE harness/flashsim/test_first_read_resolution.c LIBRARIES flashsim)
 
@@ -76,6 +79,17 @@ target_include_directories(test_explore_campaign PRIVATE ${PROJECT_SOURCE_DIR}/t
 flash_durability_add_test(scan_cli.arguments
     SOURCE tools/scan_cli/test_arguments.c LIBRARIES scan_cli)
 target_include_directories(test_arguments PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+flash_durability_add_test(scan_cli.replay_request
+    SOURCE tools/scan_cli/test_replay_request.c LIBRARIES scan_cli)
+flash_durability_add_test(scan_cli.trace
+    SOURCE tools/scan_cli/test_trace.c LIBRARIES scan_cli flashsim choice)
+target_include_directories(test_trace PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+
+flash_durability_add_test(shrink.core
+    SOURCE harness/shrink/test_shrink.c LIBRARIES shrink)
+target_include_directories(test_shrink PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+flash_durability_add_test(shrink.scan_case
+    SOURCE harness/shrink/test_shrink_scan_case.c LIBRARIES shrink flashdb_scan_target)
 
 flash_durability_add_test(adapters.adapter_workload
     SOURCE adapters/test_adapter_workload.c

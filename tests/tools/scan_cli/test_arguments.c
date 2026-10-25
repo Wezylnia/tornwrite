@@ -620,6 +620,97 @@ static void test_repeated_units_word_is_refused_and_leaves_outputs(void)
     TEST_ASSERT_FALSE(units);
 }
 
+/* The options and the trace path that a set of words gives. */
+struct traced_words {
+    bool retry;
+    bool preload;
+    const char *trace_path;
+};
+
+/* Parses the words of `argv` from index 5 with the traced parser and checks the options and the
+ * trace path they give. Each output starts at the opposite of its expected value, so the call must
+ * write it. */
+static void expect_traced_words(int argc, char **argv, struct traced_words expected)
+{
+    bool retry = !expected.retry;
+    bool preload = !expected.preload;
+    const char *trace_path = expected.trace_path == NULL ? "unset" : NULL;
+    TEST_ASSERT_TRUE(scan_cli_parse_traced_options(5, argc, argv, &retry, &preload, &trace_path));
+    TEST_ASSERT_EQUAL_INT(expected.retry, retry);
+    TEST_ASSERT_EQUAL_INT(expected.preload, preload);
+    TEST_ASSERT_EQUAL_STRING(expected.trace_path, trace_path);
+}
+
+/* No word leaves the options off and the trace path unset. */
+static void test_traced_options_without_words_leave_everything_off(void)
+{
+    char *no_words[] = {"tool", "a", "b", "c", "d"};
+    expect_traced_words(5, no_words, (struct traced_words){false, false, NULL});
+}
+
+/* The word trace takes the next word as the path of the trace file. */
+static void test_trace_word_takes_the_next_word_as_the_trace_path(void)
+{
+    char *trace_word[] = {"tool", "a", "b", "c", "d", "trace", "case-trace.jsonl"};
+    expect_traced_words(7, trace_word, (struct traced_words){false, false, "case-trace.jsonl"});
+}
+
+/* The trace pair and the two option words come in any order. */
+static void test_trace_pair_and_option_words_come_in_any_order(void)
+{
+    char *trace_first[] = {"tool", "a", "b", "c", "d", "trace", "t.jsonl", "retry", "preload"};
+    char *trace_middle[] = {"tool", "a", "b", "c", "d", "preload", "trace", "t.jsonl", "retry"};
+    char *trace_last[] = {"tool", "a", "b", "c", "d", "retry", "preload", "trace", "t.jsonl"};
+    expect_traced_words(9, trace_first, (struct traced_words){true, true, "t.jsonl"});
+    expect_traced_words(9, trace_middle, (struct traced_words){true, true, "t.jsonl"});
+    expect_traced_words(9, trace_last, (struct traced_words){true, true, "t.jsonl"});
+}
+
+/* The word after trace is its path, whatever it says: here an option word. */
+static void test_word_after_trace_is_its_path_even_when_it_is_an_option_word(void)
+{
+    char *retry_path[] = {"tool", "a", "b", "c", "d", "trace", "retry"};
+    expect_traced_words(7, retry_path, (struct traced_words){false, false, "retry"});
+}
+
+/* A trace word with no path, a repeated trace word, an empty path, the word units and an unknown
+ * word are refused, and the outputs keep the values they had before the call. */
+static void test_traced_options_refuse_bad_words_and_leave_outputs(void)
+{
+    char *no_path[] = {"tool", "a", "b", "c", "d", "retry", "trace"};
+    char *repeated[] = {"tool", "a", "b", "c", "d", "trace", "x", "trace", "y"};
+    char *empty_path[] = {"tool", "a", "b", "c", "d", "trace", ""};
+    char *units_word[] = {"tool", "a", "b", "c", "d", "units"};
+    char *unknown[] = {"tool", "a", "b", "c", "d", "tracing"};
+    char **const refused[] = {no_path, repeated, empty_path, units_word, unknown};
+    const int refused_argc[] = {7, 9, 7, 6, 6};
+
+    for (size_t index = 0U; index < sizeof(refused) / sizeof(refused[0]); ++index) {
+        bool retry = true;
+        bool preload = false;
+        const char *trace_path = "before";
+        TEST_ASSERT_FALSE(scan_cli_parse_traced_options(5, refused_argc[index], refused[index],
+                                                        &retry, &preload, &trace_path));
+        TEST_ASSERT_TRUE(retry);
+        TEST_ASSERT_FALSE(preload);
+        TEST_ASSERT_EQUAL_STRING("before", trace_path);
+    }
+}
+
+/* The parser that has no trace output refuses the word trace, as it refuses units. */
+static void test_options_without_a_trace_output_refuse_the_trace_word(void)
+{
+    char *trace_word[] = {"tool", "a", "b", "c", "d", "trace", "t.jsonl"};
+    bool retry = true;
+    bool preload = true;
+    bool units = true;
+
+    TEST_ASSERT_FALSE(scan_cli_parse_options(5, 7, trace_word, &retry, &preload, &units));
+    TEST_ASSERT_TRUE(retry);
+    TEST_ASSERT_TRUE(preload);
+    TEST_ASSERT_TRUE(units);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -659,5 +750,11 @@ int main(void)
     RUN_TEST(test_choice_argument_refuses_a_file_with_malformed_content);
     RUN_TEST(test_parsers_read_generated_values_in_each_base);
     RUN_TEST(test_choice_argument_reads_generated_sequences);
+    RUN_TEST(test_traced_options_without_words_leave_everything_off);
+    RUN_TEST(test_trace_word_takes_the_next_word_as_the_trace_path);
+    RUN_TEST(test_trace_pair_and_option_words_come_in_any_order);
+    RUN_TEST(test_word_after_trace_is_its_path_even_when_it_is_an_option_word);
+    RUN_TEST(test_traced_options_refuse_bad_words_and_leave_outputs);
+    RUN_TEST(test_options_without_a_trace_output_refuse_the_trace_word);
     return UNITY_END();
 }

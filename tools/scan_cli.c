@@ -190,27 +190,127 @@ bool scan_cli_parse_choice_argument(const char *argument, uint32_t **values_out,
     return parsed;
 }
 
-bool scan_cli_parse_options(int first, int argc, char **argv, bool *retry_out, bool *preload_out,
-                            bool *units_out)
+/* The optional words that a tool was given. */
+struct scan_cli_words {
+    bool retry;
+    bool preload;
+    bool units;
+    const char *trace_path;
+};
+
+/* Takes the word at `*index_inout` when it is the word trace followed by a path, and moves the
+ * index to the path. Returns false for a trace word with no path or an empty path. */
+static bool scan_cli_take_trace_pair(int argc, char **argv, int *index_inout, const char **path_out)
 {
-    bool retry_given = false;
-    bool preload_given = false;
-    bool units_given = false;
+    const int path_index = *index_inout + 1;
+    if (path_index >= argc || argv[path_index][0] == '\0') {
+        return false;
+    }
+    *path_out = argv[path_index];
+    *index_inout = path_index;
+    return true;
+}
+
+/* Reads the words from index `first` to `argc` - 1. The words units and trace are read only when
+ * `units_allowed` and `trace_allowed` say that the tool takes them. Each word, and the trace pair,
+ * is given at most once. Stores the words in `words_out` only on success. */
+static bool scan_cli_read_words(int first, int argc, char **argv, bool units_allowed,
+                                bool trace_allowed, struct scan_cli_words *words_out)
+{
+    struct scan_cli_words words = {false, false, false, NULL};
     for (int index = first; index < argc; ++index) {
-        if (strcmp(argv[index], "retry") == 0 && !retry_given) {
-            retry_given = true;
-        } else if (strcmp(argv[index], "preload") == 0 && !preload_given) {
-            preload_given = true;
-        } else if (units_out != NULL && strcmp(argv[index], "units") == 0 && !units_given) {
-            units_given = true;
+        if (strcmp(argv[index], "retry") == 0 && !words.retry) {
+            words.retry = true;
+        } else if (strcmp(argv[index], "preload") == 0 && !words.preload) {
+            words.preload = true;
+        } else if (units_allowed && strcmp(argv[index], "units") == 0 && !words.units) {
+            words.units = true;
+        } else if (trace_allowed && strcmp(argv[index], "trace") == 0 && words.trace_path == NULL &&
+                   scan_cli_take_trace_pair(argc, argv, &index, &words.trace_path)) {
+            continue;
         } else {
             return false;
         }
     }
-    *retry_out = retry_given;
-    *preload_out = preload_given;
+    *words_out = words;
+    return true;
+}
+
+bool scan_cli_parse_options(int first, int argc, char **argv, bool *retry_out, bool *preload_out,
+                            bool *units_out)
+{
+    struct scan_cli_words words = {false, false, false, NULL};
+    if (!scan_cli_read_words(first, argc, argv, units_out != NULL, false, &words)) {
+        return false;
+    }
+    *retry_out = words.retry;
+    *preload_out = words.preload;
     if (units_out != NULL) {
-        *units_out = units_given;
+        *units_out = words.units;
+    }
+    return true;
+}
+
+bool scan_cli_parse_traced_options(int first, int argc, char **argv, bool *retry_out,
+                                   bool *preload_out, const char **trace_path_out)
+{
+    struct scan_cli_words words = {false, false, false, NULL};
+    if (!scan_cli_read_words(first, argc, argv, false, true, &words)) {
+        return false;
+    }
+    *retry_out = words.retry;
+    *preload_out = words.preload;
+    *trace_path_out = words.trace_path;
+    return true;
+}
+
+static bool scan_cli_parse_fault_model(const char *text, enum scan_fault_model *model_out)
+{
+    static const struct {
+        const char *name;
+        enum scan_fault_model model;
+    } names[] = {{"clean_cut", SCAN_FAULT_CLEAN_CUT},
+                 {"torn_program", SCAN_FAULT_TORN_PROGRAM},
+                 {"torn_erase", SCAN_FAULT_TORN_ERASE},
+                 {"weak_sector", SCAN_FAULT_WEAK_SECTOR}};
+    for (size_t index = 0U; index < sizeof(names) / sizeof(names[0]); ++index) {
+        if (strcmp(text, names[index].name) == 0) {
+            *model_out = names[index].model;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool scan_cli_parse_replay_request(char **arguments, struct scan_cli_replay_request *request_out)
+{
+    request_out->choices = NULL;
+    request_out->choice_count = 0U;
+    request_out->target = scan_cli_find_target(arguments[1]);
+    const struct fsim_geometry *geometry = scan_cli_find_geometry(arguments[2]);
+    if (request_out->target == NULL || geometry == NULL) {
+        scan_cli_diagnose("Unknown library or geometry: %s %s\n", arguments[1], arguments[2]);
+        return false;
+    }
+    request_out->config = (struct scan_config){.flash_geometry = *geometry};
+    if (!scan_cli_parse_uint64(arguments[3], &request_out->config.workload_seed)) {
+        scan_cli_diagnose("Invalid seed: %s\n", arguments[3]);
+        return false;
+    }
+    if (!scan_cli_parse_fault_model(arguments[4], &request_out->fault_model)) {
+        scan_cli_diagnose("Unknown fault model, expected clean_cut, torn_program, torn_erase or "
+                          "weak_sector: %s\n",
+                          arguments[4]);
+        return false;
+    }
+    if (!scan_cli_parse_uint64(arguments[5], &request_out->cut_index)) {
+        scan_cli_diagnose("Invalid cut index: %s\n", arguments[5]);
+        return false;
+    }
+    if (!scan_cli_parse_choice_argument(arguments[6], &request_out->choices,
+                                        &request_out->choice_count)) {
+        scan_cli_diagnose("Invalid choice sequence: %s\n", arguments[6]);
+        return false;
     }
     return true;
 }

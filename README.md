@@ -19,13 +19,14 @@ harness/            simulator and checking infrastructure, one module per direct
   oracle/           durability rules checked after every recovery
   scan/             power-cut scan campaigns and their scan_result records
   explore/          lazy discovery driver: depth-first exploration of deferred cases and their explore_result records
+  shrink/           shortening of a violating choice sequence by zeroing its draws
 adapters/           one directory per storage library, binding it to flashsim and kvapi
   flashdb/
   flashkv/
   littlefs/
   spiffs/
   zephyr_nvs/
-tools/              command-line programs built on the harness: scan and exploration runs, and their replays
+tools/              command-line programs built on the harness: scan and exploration runs, their replays, trace replay and choice shrinking
 tests/              Unity tests; the tree mirrors the source tree
 docs/               specifications of the interfaces, formats and rules
 cmake/              build options and helper functions
@@ -64,7 +65,7 @@ scripts/check.sh format build    # selected steps
 | `tidy` | `clang-tidy` reports nothing for production sources |
 | `cppcheck` | `cppcheck` reports nothing for production sources |
 | `misra` | the MISRA C:2012 addon of `cppcheck` reports nothing for the engine beyond the deviations in [misra-deviations.md](docs/misra-deviations.md) |
-| `coverage` | every test passes in one run with the sanitizers on; `choice`, `flashsim`, `jsonl`, `oracle`, `refmodel` and `engine` each keep at least 90% line coverage; `engine` keeps at least 80% branch coverage |
+| `coverage` | every test passes in one run with the sanitizers on; `choice`, `explore`, `flashsim`, `jsonl`, `oracle`, `refmodel`, `shrink` and `engine` each keep at least 90% line coverage; `engine` keeps at least 80% branch coverage |
 
 Additional tools: clang-format, clang-tidy, cppcheck and gcovr.
 
@@ -76,7 +77,7 @@ Additional tools: clang-format, clang-tidy, cppcheck and gcovr.
 | [disk-format.md](docs/disk-format.md) | flashkv disk format v1: sector header, record, transaction, write and recovery protocol |
 | [commit-and-recovery-protocol.md](docs/commit-and-recovery-protocol.md) | flashkv guarantees, why each holds, the tests that check them, and the worst-case cost of each call |
 | [misra-deviations.md](docs/misra-deviations.md) | The engine's MISRA C:2012 deviations and their reasons |
-| [flash-interface.md](docs/flash-interface.md) | Simulator API, timing, faults and library flash contracts |
+| [flash-interface.md](docs/flash-interface.md) | Simulator API, timing, faults, trace replay and library flash contracts |
 | [fault-model.md](docs/fault-model.md) | Fault models and their sources |
 | [flash-image-format.md](docs/flash-image-format.md) | Flash image file format |
 | [record-schema.md](docs/record-schema.md) | JSON Lines trace and scan record schema |
@@ -86,5 +87,5 @@ Additional tools: clang-format, clang-tidy, cppcheck and gcovr.
 | [spiffs-adapter.md](docs/spiffs-adapter.md) | SPIFFS adapter |
 | [flashkv-adapter.md](docs/flashkv-adapter.md) | flashkv engine adapter and scan target |
 | [zephyr-nvs-adapter.md](docs/zephyr-nvs-adapter.md) | Zephyr NVS adapter, its flash driver and compatibility headers |
-| [scan-campaign.md](docs/scan-campaign.md) | Running a scan campaign for a target, replaying one case, and sampling cuts on a multi-key workload |
+| [scan-campaign.md](docs/scan-campaign.md) | Running a scan campaign for a target, replaying and tracing one case, replaying a trace, shortening a choice sequence, and sampling cuts on a multi-key workload |
 | [third-party.md](docs/third-party.md) | Third-party components, versions and licenses |

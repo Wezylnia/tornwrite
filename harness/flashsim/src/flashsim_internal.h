@@ -139,6 +139,23 @@ void fsim_snapshot_restore(struct fsim_device *device, const struct fsim_snapsho
 /* Releases the copies of a snapshot. Accepts copies that are NULL. */
 void fsim_snapshot_free(struct fsim_snapshot *snapshot);
 
+/* One flash_operation record read from a trace line. */
+struct fsim_trace_record {
+    uint64_t operation_index;
+    enum fsim_trace_operation operation;
+    uint64_t address_bytes;
+    uint64_t length_bytes;
+    int32_t result;
+};
+
+/* Parses the `length` bytes of `line`, without a line end, as one flash_operation record of schema
+ * version 1: the fields of docs/record-schema.md in their order, with optional white space between
+ * tokens, strings without escapes and unsigned numbers without a sign or a leading zero. The result
+ * is zero or negative and fits in 32 bits, and the operation index and the length are not zero.
+ * Returns INVALID_TRACE for any other text and leaves `record_out` unchanged. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_trace_parse_record(const char *line, size_t length, struct fsim_trace_record *record_out);
+
 /* Resolves the deferred bits of each byte in the range, one state draw per deferred byte, in
  * increasing address order. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_resolve_deferred_range(struct fsim_device *device,

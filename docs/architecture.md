@@ -7,13 +7,14 @@
 | `flashkv` | `engine` | Storage engine: sector and record formats, transactions, recovery, values kept in RAM. `src/store.c` holds the public API, `src/store_log.c` the writes to the log and compaction, `src/sector_allocation.c` the chain limit and the cyclic choice of sectors, `src/worst_case_cost.c` the most flash work of a write, a close and an open (`fkv_worst_case_cost`), `src/recovery.c` recovery on open, `src/format.c` the sector header and record formats, `src/sector_table.c` the table of sector headers, `src/entries.c` the entries in RAM, `src/iterator.c` the prefix and range iteration over them, `src/codec.c` little-endian fields and byte copies, `src/crc32c.c` the checksum. Depends on no other module | none |
 | `choice` | `harness/choice` | Source of every nondeterministic decision; records and replays choice sequences | none |
 | `jsonl` | `harness/jsonl` | JSON Lines record builder: UTF-8 checked strings, escaping, placement checks, one-line output | none |
-| `flashsim` | `harness/flashsim` | NOR flash model, chip profile, timing, erase counters, fault injection, resolution at first read and the state digest, flash operation records and image files | `jsonl`, `choice` |
+| `flashsim` | `harness/flashsim` | NOR flash model, chip profile, timing, erase counters, fault injection, resolution at first read and the state digest, flash operation records and image files, and the replay of a trace of flash operations on a device (`src/trace_parse.c` reads one `flash_operation` record, `src/trace_replay.c` applies a trace, and `src/trace.c` writes the `flash_operation` and `trace_replay_result` records) | `jsonl`, `choice` |
 | `kvapi` | `harness/kvapi` | Common key-value interface implemented by every store under test (header only) | none |
 | `refmodel` | `harness/refmodel` | In-memory reference store and its tracked key universe | `kvapi` |
 | `workload` | `harness/workload` | Seeded operation sequences and self-describing values | `choice` |
 | `oracle` | `harness/oracle` | Durability rules, each with one check function | `kvapi`, `refmodel` |
 | `scan` | `harness/scan` | Power-cut scan campaigns, run against a `struct scan_target`, and their `scan_result` JSON Lines records. `src/scan.c` holds the campaign and its public API, `src/case.c` the case lifecycle, `src/case_checks.c` the checks of a case's state (the state rule, the second cold mount and the write probe), `src/fault_cases.c` the cut cases and the nested recovery case, `src/weak_sector.c` the weak-sector case, `src/record.c` the `scan_result` record, `src/replay.c` the replay of one case (`scan_replay_case`), `src/deferred_case.c` the deferred torn-program case with its checkpoint (`scan_run_deferred_case`) and the program targets (`scan_list_program_targets`), `src/preload.c` the preload plan (`scan_plan_preload`), `src/sample.c` the budget-matched sampling of a torn-program cut (`scan_sample_cut`), `src/sample_record.c` its `sample_result` record, `src/workload_run.c` the measured and the cut runs of a multi-key workload, `src/workload_sample.c` the random cut sampling on it (`scan_run_workload_sampling`) and `src/workload_record.c` its `workload_sample_result` record | `jsonl`, `choice`, `flashsim`, `kvapi`, `workload`, `refmodel`, `oracle` |
 | `explore` | `harness/explore` | Lazy discovery driver: the depth-first walk over the choices of a deferred case (`src/sequence.c`, `src/case.c`), the checkpoint state set and its pruning (`src/state_set.c`), the campaign over the program operations (`src/campaign.c`), and the `explore_result` record (`src/record.c`) | `scan`, `choice`, `jsonl` |
+| `shrink` | `harness/shrink` | Shortening of a violating choice sequence: the zeroing algorithm over a replay callback (`src/shrink.c`) and the callback that replays a scan case (`src/scan_case.c`) | `scan` |
 | `littlefs_kv` | `adapters/littlefs` | LittleFS on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, LittleFS |
 | `littlefs_scan_target` | `adapters/littlefs` (`src/scan_target.c`) | Scan target that runs LittleFS for `scan` | `littlefs_kv`, `scan` |
 | `flashdb_kv` | `adapters/flashdb` | FlashDB key-value database in FAL mode on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, `flashdb_vendor` |
@@ -39,9 +40,13 @@ has no cycles.
 - Durability rules live only in `oracle`. Tests and the scanner call them and never restate them.
 - Workloads use only `kvapi`. A storage library joins the harness through one adapter.
 - `third_party/` is compiled as-is; compatibility code lives in the adapter.
-- No module keeps mutable global state, with one exception: the FlashDB adapter keeps a single
-  static binding to its live adapter, because FAL calls the flash operations without a context
-  pointer. A second `flashdb_kv_create` while one adapter is alive returns `BUSY`.
+- No module keeps mutable global state, with two exceptions, each a single static binding because
+  the interface that it serves passes no context pointer. The FlashDB adapter keeps a binding to its
+  live adapter, because FAL calls the flash operations without a context pointer; a second
+  `flashdb_kv_create` while one adapter is alive returns `BUSY`. The traced scan target of
+  `tools/scan_cli_trace.c` keeps a binding to its recorder, because the functions of
+  `struct scan_target` take no context; a second `scan_cli_trace_begin` while one recorder is bound
+  returns `BUSY`.
 - Each CRC32C has one owner and one purpose: the engine's (`engine/src/crc32c.c`) checks its sector
   headers and records, the SPIFFS adapter's (`adapters/spiffs/src/crc32c.c`) checks its slot
   records, and `flashsim`'s checks its saved images. None of them is shared, so the engine depends
@@ -64,7 +69,9 @@ A module directory has the same shape everywhere:
 - `harness/` holds host-side simulation and checking modules.
 - `adapters/<library>/` holds one adapter per storage library; its target is `<library>_kv`.
 - `tools/` holds command-line programs; each keeps only argument parsing and output, and calls
-  modules for everything else. The argument helpers the scan tools share are in `tools/scan_cli.c`.
+  modules for everything else. The argument helpers the scan tools share are in `tools/scan_cli.c`,
+  and the traced scan target with which `replay_scan` records the flash operations of a case is in
+  `tools/scan_cli_trace.c`.
 - `tests/<group>/<module>/test_<topic>.c` tests one module topic and is registered in
   `tests/CMakeLists.txt` with `flash_durability_add_test(<module>.<topic> ...)`. The engine's tests
   are in `tests/engine/` under the name `engine.<topic>`, and the tests that replay recorded
@@ -93,10 +100,10 @@ A module directory has the same shape everywhere:
 | Test file | `test_<topic>.c` | `test_torn_ops.c` |
 | Test function | `test_<unit>_<expected_behavior>` | `test_program_cannot_set_bits_from_zero_to_one` |
 | CTest name | `<module>.<topic>` | `flashsim.torn_ops` |
-| Tool | verb and object | `run_scan`, `replay_scan`, `run_exploration`, `replay_exploration`, `sample_cuts`, `sample_workload_cuts` |
+| Tool | verb and object | `run_scan`, `replay_scan`, `run_exploration`, `replay_exploration`, `sample_cuts`, `sample_workload_cuts`, `replay_trace`, `shrink_choices` |
 
 Module prefixes: `jsonl_`, `choice_`, `fsim_`, `kv_`, `ref_`, `wl_`, `oracle_`, `scan_`, `explore_`,
-`lfs_kv_`,
+`shrink_`, `lfs_kv_`,
 `flashdb_kv_`, `spiffs_kv_`, `flashkv_` (the engine's adapter), `zephyr_nvs_` and `fkv_` (the
 engine). The scan targets are `littlefs_scan_target`, `flashdb_scan_target`, `spiffs_scan_target`,
 `flashkv_scan_target` and `zephyr_nvs_scan_target`, and the shared argument helpers of the scan tools use `scan_cli_`. The

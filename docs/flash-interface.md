@@ -40,6 +40,12 @@ clean cut before an operation leaves it unreported, because it never runs; a cle
 operation, a torn program and a torn erase count the operation, and the callback reports it. The
 scanner uses the observer to record the operations of an uninterrupted update.
 
+## Trace replay
+
+`fsim_trace_replay` reads the `flash_operation` records of a trace ([record schema](record-schema.md#flash-operation-record)), one per line, and applies them in order to a device that the caller created, with the timing that the caller set. A record whose result is 0 is applied: a read reads its range, a program writes zero bytes over its range, and an erase erases its sector, because a record holds no payload bytes. A record whose result is not 0 is counted and not applied, because its partial effect is not in the record. The replay reproduces the operation count, the simulated time and the erase counter of each sector of a run, and not its flash bytes.
+
+The replay stops at the first record that fails and returns its status: `FSIM_STATUS_INVALID_TRACE` for a line that is not a record, an operation index or a length of 0, and an erase that is not one whole sector; `FSIM_STATUS_IO_ERROR` for a stream that cannot be read; and the device's own status for an operation that the device refuses (`OUT_OF_RANGE`, `ALIGNMENT`, `COUNTER_OVERFLOW`, `DEVICE_INTERRUPTED`). Its summary holds the counts of the records handled, the failing record included in `record_count`. `fsim_trace_write_replay_result` writes the [`trace_replay_result` record](record-schema.md#trace-replay-result-record) of a finished replay.
+
 ## Library boundaries
 
 | Caller | Address and operation contract | Adapter mapping |

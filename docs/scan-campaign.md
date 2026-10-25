@@ -161,6 +161,7 @@ The replay runs the same code as the campaign, so a record replays to the same r
 the same checks. The nested recovery case is not replayable from this command; its record is described
 in [`record-schema.md`](record-schema.md).
 
+
 ## Sampling cuts on a multi-key workload
 
 The `sample_workload_cuts` executable cuts a long workload of many keys at randomly drawn flash
@@ -219,3 +220,53 @@ refused, and of one restart: erases, program calls, program bytes, read calls an
 (`largest_write_*`, `largest_restart_*`). Each field is the largest over the steps of its kind, so two
 fields may come from different steps. For `flashkv` a put or a delete is one write and a restart is
 one open, the calls whose bounds `fkv_worst_case_cost` reports.
+
+## Tracing one case
+
+The optional word pair `trace <file>` makes `replay_scan` write the flash operations of the replayed
+case to `<file>`, as `flash_operation` records in the order they ran, besides its usual output:
+
+```sh
+build/gcc/tools/replay_scan flashdb 16x4096-prog1 0x20261018 torn_program 156 0,2,0,1,1,0,0 trace case-trace.jsonl
+```
+
+The words `retry`, `preload` and `trace <file>` may come in any order, each at most once. The trace
+holds the operations of the case's own flash device from its first operation to the end of the case,
+and not those of the devices that measure the update before it. The operation that a power cut
+interrupted has the result `-10`; see [`record-schema.md`](record-schema.md#flash-operation-record).
+The file is written only when the replay ran.
+
+## Replaying a trace
+
+The `replay_trace` executable applies a trace file to a device that has run no operation and writes one
+[`trace_replay_result`](record-schema.md#trace-replay-result-record) record to standard output:
+
+```sh
+build/gcc/tools/replay_trace 16x4096-prog1 case-trace.jsonl 100 1000 2000000
+```
+
+The arguments are the geometry, the trace file, and the time that the device charges for a read byte,
+a program byte and an erased sector, in nanoseconds. The record holds the counts of the applied
+operations, the simulated time and the erase count of each sector, which is the wear that the case
+puts on each sector. Records with a result other than 0 are counted and not applied. The process
+writes no record and exits with an error when a line is not a record, an erase is not one whole
+sector, or the device refuses an operation; its diagnostic names the number of the failing record.
+
+## Shortening a choice sequence
+
+The `shrink_choices` executable takes the arguments of `replay_scan`, without the word `trace`, for a
+case that violates a rule:
+
+```sh
+build/gcc/tools/shrink_choices flashdb 16x4096-prog1 0x20261018 torn_program 156 0,2,0,1,1,0,0
+```
+
+It replays the case once to learn its rule, and then shortens the sequence, replay by replay: each draw
+that is not 0, in order, is set to 0 and stays 0 while the replay still reports the same rule and its
+choices do not run out; then trailing draws are removed while that still holds. The number of replays
+is at most twice the length of the sequence plus one, and the same case always gives the same
+sequence. The process writes the [`scan_result` record](record-schema.md#scan-result-record) of the
+shortened case to standard output, and a line on standard error that gives the two lengths and the
+number of replays. A case that does not violate a rule, or whose sequence is too short for it, is
+refused with an error and no record.
+

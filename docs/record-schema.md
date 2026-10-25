@@ -4,7 +4,7 @@
 
 Records use UTF-8 JSON Lines: one JSON object per line, terminated by LF. Field order is the order listed below. Numbers are non-negative decimal JSON integers unless stated otherwise. Strings use standard JSON escaping. A schema change that adds, removes, renames, or changes a field increments `schema_version`; readers reject unsupported versions.
 
-The record writers use the `jsonl` builder. It validates every text field as UTF-8, escapes JSON quotes, backslashes, and control bytes, and rejects a value placed where JSON does not allow it. A record is written only when it is complete, and invalid input writes no bytes. Each successful write appends one LF-terminated record; the caller owns and flushes the stream. `flashsim` writes `flash_operation` records, `scan` writes `scan_result` records, and `explore` writes `explore_result` records. Booleans are the JSON literals `true` and `false`.
+The record writers use the `jsonl` builder. It validates every text field as UTF-8, escapes JSON quotes, backslashes, and control bytes, and rejects a value placed where JSON does not allow it. A record is written only when it is complete, and invalid input writes no bytes. Each successful write appends one LF-terminated record; the caller owns and flushes the stream. `flashsim` writes `flash_operation` and `trace_replay_result` records, `scan` writes `scan_result` records, and `explore` writes `explore_result` records. Booleans are the JSON literals `true` and `false`.
 
 The random choice driver advances SplitMix64 from its 64-bit seed by `0x9E3779B97F4A7C15`, applies the standard xor/multiply mixing constants `0xBF58476D1CE4E5B9` and `0x94D049BB133111EB`, and uses each generated value's low 32 bits. Rejection sampling removes modulo bias below the requested bound. The same seed and bound sequence produce the same choices. Replay consumes the recorded sequence in order and rejects exhausted sequences or values outside the requested bound; recorded choices remain the authoritative replay input.
 
@@ -22,6 +22,28 @@ The random choice driver advances SplitMix64 from its 64-bit seed by `0x9E3779B9
 
 Every field is required. An erase record uses the first byte address and total erased length. The record does not include user payload bytes; choice records and workload inputs provide replay data.
 
+`replay_scan` with the word `trace` writes the flash operations of the replayed case as `flash_operation` records, in the order they ran, to the file that the word names. An operation that a power cut interrupted, a clean cut after it, a torn program or a torn erase, returned the power-cut status, so its record has the `result` `-10`; every other record has the `result` `0`. A clean cut before an operation stops it from running, so that operation has no record and the next operation takes its index.
+
+A reader of a trace, `fsim_trace_replay`, takes one record per line, ended by LF or, for the last line, by the end of the file. It accepts the fields in the order above with white space between tokens, strings without escapes, and numbers as written by the writer: unsigned decimal integers without a sign or a leading zero, and a `result` that is zero or negative and fits in 32 bits. It refuses a line of more than 511 bytes, a line with a NUL byte, another `schema_version` or `record_type`, an `operation_index` of 0 and a `length_bytes` of 0.
+
+## Trace replay result record
+
+`replay_trace` writes one `trace_replay_result` record for the replay of a trace on a device that has run no operation. A record whose `result` is 0 is applied: a read reads its range, a program writes zero bytes over its range, and an erase erases its sector, because the trace holds no payload bytes. A record whose `result` is not 0 is counted and not applied, because its partial effect is not in the trace.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `trace_replay_result` | Record discriminator. |
+| `operation_count` | unsigned 64-bit integer | Records that were applied. |
+| `read_count` | unsigned 64-bit integer | Applied reads. |
+| `program_count` | unsigned 64-bit integer | Applied programs. |
+| `erase_count` | unsigned 64-bit integer | Applied erases. |
+| `nonzero_result_count` | unsigned 64-bit integer | Records whose `result` is not 0, counted and not applied. |
+| `simulated_time_ns` | unsigned 64-bit integer | Simulated time of the applied operations, at the timing that the replay was given. |
+| `sector_erase_counts` | array of unsigned 64-bit integers | Erase count of each sector, in sector order. |
+
+Every field is required. `operation_count` is the sum of `read_count`, `program_count` and `erase_count`. The record is written only when every record of the trace parses, fits the geometry and is accepted by the device.
+
 ## Scan result record
 
 | Field | Type | Meaning |
@@ -37,6 +59,8 @@ Every field is required. An erase record uses the first byte address and total e
 | `details` | string | Short explanation of the observed outcome. |
 
 Every field is required. A successful run uses an empty `choice_sequence` only when the selected model makes no choices. Timestamps, machine-local paths, and plan-tracking fields are not part of schema v1.
+
+`shrink_choices` writes one record of this type for the shortened case, with the shortened `choice_sequence` and the `violation_rule` and `details` of the replay of that sequence; its `record_type` follows the words `retry` and `preload` as a campaign's does.
 
 A retry campaign writes the same fields, in the same order, with `record_type` `scan_retry_result`. Its
 checks are described in [`scan-campaign.md`](scan-campaign.md#retrying-the-interrupted-update).
