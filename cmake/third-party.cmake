@@ -58,7 +58,7 @@ target_link_libraries(zephyr_nvs_vendor PUBLIC zephyr_nvs_flash)
 
 # Zephyr ZMS and the CRC8 routine that its entries use. The Zephyr headers these sources include from
 # outside the checked-out files come from adapters/zms/compat, which is searched before Zephyr's own
-# include directory.
+# include directory; the flash driver they call is the zms_flash target.
 add_library(zms_vendor STATIC
     ${PROJECT_SOURCE_DIR}/third_party/zephyr/subsys/kvss/zms/zms.c
     ${PROJECT_SOURCE_DIR}/third_party/zephyr/subsys/crc/crc8_sw.c
@@ -67,3 +67,4 @@ target_include_directories(zms_vendor SYSTEM PUBLIC
     ${PROJECT_SOURCE_DIR}/adapters/zms/compat
     ${PROJECT_SOURCE_DIR}/third_party/zephyr/include
 )
+target_link_libraries(zms_vendor PUBLIC zms_flash)
