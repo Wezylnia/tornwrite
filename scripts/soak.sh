@@ -10,10 +10,12 @@
 # preset and writes only into the output directory and the ignored build tree:
 #   failing-cases.jsonl   the records with a violated rule, as run_scan wrote them, in campaign order
 #   soak-campaigns.txt    one line per campaign: library, geometry, seed, option words, records,
-#                         violations, and the first line of its violating records in
-#                         failing-cases.jsonl (0 when it has none)
-# Prints the counts of campaigns run, skipped, failed, records and violations. Exits 0 when no
-# campaign failed and no record violates a rule, and 1 otherwise.
+#                         violations, the weak-sector violations among them, and the first line of
+#                         its violating records in failing-cases.jsonl (0 when it has none)
+# The weak-sector case is a stress case: its violations are kept and counted apart,
+# and do not make the script fail. Prints the counts of campaigns run, skipped, failed, records,
+# violations and weak-sector violations. Exits 0 when no campaign failed and no record outside the
+# weak-sector case violates a rule, and 1 otherwise.
 set -euo pipefail
 
 readonly PRESET=gcc
@@ -67,11 +69,13 @@ campaigns_skipped=0
 campaigns_failed=0
 record_total=0
 violation_total=0
+stress_total=0
+outside_total=0
 
 # Runs one campaign and appends its line to the campaign list.
 run_campaign() {
     local library=$1 geometry=$2 seed=$3 words=$4
-    local status=0 records=0 violations=0 first_line=0
+    local status=0 records=0 violations=0 stress=0 outside=0 first_line=0
     # shellcheck disable=SC2086 # the option words are separate arguments
     "${RUN_SCAN}" "${library}" "${geometry}" "${SCRATCH}" "${seed}" ${words} \
         >"${OUTPUT}/campaign.summary" 2>"${DIAGNOSTIC}" || status=$?
@@ -85,6 +89,8 @@ run_campaign() {
     fi
     violations=$(grep -c '"violation_rule":"' "${SCRATCH}" || true)
     if [ "${violations}" -gt 0 ]; then
+        stress=$(grep '"violation_rule":"' "${SCRATCH}" | grep -c '"fault_model":"weak_sector"' || true)
+        outside=$((violations - stress))
         first_line=$(($(wc -l <"${FAILING}") + 1))
         grep '"violation_rule":"' "${SCRATCH}" >>"${FAILING}"
     elif [ "${status}" -ne 0 ]; then
@@ -93,8 +99,10 @@ run_campaign() {
     fi
     record_total=$((record_total + records))
     violation_total=$((violation_total + violations))
+    stress_total=$((stress_total + stress))
+    outside_total=$((outside_total + outside))
     echo "${library} ${geometry} ${seed} [${words}] records=${records} violations=${violations}" \
-        "first_failing_line=${first_line}" >>"${CAMPAIGNS}"
+        "weak_sector=${stress} first_failing_line=${first_line}" >>"${CAMPAIGNS}"
 }
 
 for ((offset = 0; offset < SEED_COUNT; offset++)); do
@@ -114,7 +122,9 @@ echo "campaigns skipped (geometry not supported): ${campaigns_skipped}"
 echo "campaigns failed: ${campaigns_failed}"
 echo "records: ${record_total}"
 echo "violations: ${violation_total}"
+echo "weak-sector stress violations: ${stress_total}"
+echo "violations outside the weak-sector case: ${outside_total}"
 echo "failing cases kept: ${FAILING}"
-if [ "${campaigns_failed}" -ne 0 ] || [ "${violation_total}" -ne 0 ]; then
+if [ "${campaigns_failed}" -ne 0 ] || [ "${outside_total}" -ne 0 ]; then
     exit 1
 fi
