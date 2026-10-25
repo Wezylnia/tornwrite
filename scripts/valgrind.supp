@@ -1,0 +1,71 @@
+# Valgrind suppressions of scripts/memcheck.sh.
+#
+# Every entry names a use of an uninitialised value that starts in third-party code, or in data that
+# third-party code hands to the simulator. FlashDB and SPIFFS keep running after the simulator has
+# refused a flash call: once a power cut has interrupted the device, each later read returns
+# FSIM_STATUS_DEVICE_INTERRUPTED and leaves its buffer unchanged. Both libraries then use the buffer
+# that the read should have filled.
+# docs/flashdb-adapter.md and docs/spiffs-adapter.md describe the findings. An entry matches the frames
+# of a library function, or, for the bytes that SPIFFS programs, the stack from the simulator down to
+# that library function, so the same error from any other caller is reported.
+
+# FlashDB: read_kv ignores the status of the read of a record header and decodes the header.
+{
+   flashdb-read-kv-header-status
+   Memcheck:Cond
+   fun:_fdb_get_status
+   fun:read_kv
+}
+{
+   flashdb-read-kv-header-field
+   Memcheck:Cond
+   fun:read_kv
+}
+{
+   flashdb-read-kv-header-crc
+   Memcheck:Value8
+   fun:fdb_calc_crc32
+   fun:read_kv
+}
+# FlashDB: find_kv_cb tests the fields of the header that read_kv returned.
+{
+   flashdb-find-kv-callback
+   Memcheck:Cond
+   fun:find_kv_cb
+}
+
+# SPIFFS: spiffs_object_open_by_page ignores the status of the read of an object id and validates
+# the object index header against that id.
+{
+   spiffs-open-by-page-object-id
+   Memcheck:Cond
+   fun:spiffs_object_open_by_page
+   fun:SPIFFS_open
+}
+
+# SPIFFS: spiffs_object_create writes the object index header from a structure on its stack, and
+# never sets the three bytes of the field _align of that structure. The simulator reads the
+# programmed bytes to choose the outcome of each bit in a weak sector, and the adapter test of a get
+# scans the flash image for a record, so both read those bytes.
+{
+   spiffs-header-alignment-bytes-programmed
+   Memcheck:Cond
+   fun:fsim_select_weak_program_bit
+   ...
+   fun:fsim_program
+   fun:spiffs_kv_hal_write
+   fun:spiffs_phys_wr
+   fun:spiffs_object_create
+}
+{
+   spiffs-test-scan-of-the-flash-image
+   Memcheck:Cond
+   fun:bcmp
+   fun:find_on_device
+}
+{
+   spiffs-test-scan-of-the-flash-image-inlined
+   Memcheck:Cond
+   fun:find_on_device
+   fun:test_get_returns_the_bytes_that_its_crc_check_read
+}

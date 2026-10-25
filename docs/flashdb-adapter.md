@@ -97,7 +97,12 @@ of its header read and then decodes the status table from that header. When the 
 status table is uninitialized. MemorySanitizer reports the use in `_fdb_get_status`
 (`third_party/flashdb/src/fdb_utils.c`, line 133) through `read_kv` at line 357. The scanner's
 torn-program cases draw from random choices that never run out, and a clean cut leaves no unstable
-bits to draw from, so the campaign does not reach a failed read; a replay whose draws run out does.
+bits to draw from, so those draws do not fail a read; a replay whose draws run out does. A read also
+fails after the power cut of the same library call: FlashDB goes on, each later read returns
+`FSIM_STATUS_DEVICE_INTERRUPTED` and leaves its buffer unchanged, and valgrind memcheck
+(`scripts/memcheck.sh`) reports the same use in `flashdb.kv`, `flashdb.scan` and
+`shrink.scan_case`, in `_fdb_get_status`, `read_kv`, `find_kv_cb` and `fdb_calc_crc32`.
+`scripts/valgrind.supp` suppresses the errors that start in those functions.
 A clang build with MemorySanitizer, which `scripts/check.sh` does not run, shows the report for the
 recorded torn program at operation 156 given one draw less than it needs:
 

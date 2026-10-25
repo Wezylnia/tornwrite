@@ -86,6 +86,23 @@ The adapter never calls `SPIFFS_check`. The scan measures the mount and read pat
 after a power cut. The library's optional consistency check is not part of that path, so the scan does
 not report on it.
 
+## Valgrind findings
+
+`scripts/memcheck.sh` runs the tests under valgrind memcheck, and it reports two uses of an
+uninitialised value that start in the library. `scripts/valgrind.supp` suppresses both, by the library
+function that they start in.
+
+- `spiffs_object_open_by_page` reads the object id of a page with a call whose status it does not
+  check, and validates the object index header against that id. After a power cut every read
+  returns `FSIM_STATUS_DEVICE_INTERRUPTED` and leaves its buffer unchanged, so the id is not set.
+  `spiffs.kv` and `spiffs.scan` reach it.
+- `spiffs_object_create` writes the object index header from a structure on its stack and never sets
+  the three bytes of the field `_align`. Those bytes reach the flash, and with them whatever the stack
+  held. Where the target sector is weak, the simulator chooses the outcome of each bit that a
+  program clears, so the number of draws that the program makes depends on those bytes. `spiffs.scan`
+  reaches it through a program in a weak sector, and `spiffs.kv` through the scan of the flash image
+  that its test of a get makes for the record.
+
 ## Tests
 
 - `tests/adapters/spiffs/test_crc32c.c`: the check values of CRC32C and piecewise updates.
