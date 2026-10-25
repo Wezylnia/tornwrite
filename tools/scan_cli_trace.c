@@ -58,16 +58,16 @@ static bool scan_cli_trace_grow(struct scan_cli_trace *trace)
     return true;
 }
 
-/* Keeps one completed operation. An operation that left the device interrupted returned the
- * power-cut status, so it is kept with that result. */
+/* Keeps one completed operation with the status that the device returned for it: 0, the power-cut
+ * status for an operation that left the device interrupted, or the operation-failed status. */
 static void scan_cli_trace_observe(void *context, uint64_t operation_index,
                                    enum fsim_trace_operation operation, uint64_t address_bytes,
                                    uint64_t length_bytes)
 {
     struct scan_cli_trace *trace = context;
-    bool interrupted = false;
+    enum fsim_status status = FSIM_STATUS_OK;
     if (trace->failed ||
-        fsim_device_is_interrupted(trace->device, &interrupted) != FSIM_STATUS_OK ||
+        fsim_device_get_last_operation_status(trace->device, &status) != FSIM_STATUS_OK ||
         (trace->count == trace->capacity && !scan_cli_trace_grow(trace))) {
         trace->failed = true;
         return;
@@ -77,7 +77,7 @@ static void scan_cli_trace_observe(void *context, uint64_t operation_index,
         .operation = operation,
         .address_bytes = address_bytes,
         .length_bytes = length_bytes,
-        .result = interrupted ? FSIM_STATUS_POWER_CUT : FSIM_STATUS_OK,
+        .result = status,
     };
     ++trace->count;
 }

@@ -245,8 +245,10 @@ The `replay_trace` executable applies a trace file to a device that has run no o
 build/gcc/tools/replay_trace 16x4096-prog1 case-trace.jsonl 100 1000 2000000
 ```
 
-The arguments are the geometry, the trace file, and the time that the device charges for a read byte,
-a program byte and an erased sector, in nanoseconds. The record holds the counts of the applied
+The arguments are the geometry or the name of a board (`esp32-spi-nor` or `nrf52-flash`, whose geometry
+and profile the device takes), the trace file, and the time that the device charges for a read byte,
+a program byte and an erased sector, in nanoseconds. The scan tools take geometry names only: the
+devices of a scan campaign have the generic profile. The record holds the counts of the applied
 operations, the simulated time and the erase count of each sector, which is the wear that the case
 puts on each sector. Records with a result other than 0 are counted and not applied. The process
 writes no record and exits with an error when a line is not a record, an erase is not one whole

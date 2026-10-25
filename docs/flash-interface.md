@@ -6,11 +6,11 @@ The simulator accepts byte offsets and byte lengths. Geometry uses a uniform sec
 
 The public API uses an opaque device handle. Creation returns a device through an output parameter; destruction releases the device and its owned host allocations. Read buffers are caller-owned. All status-returning functions return zero on success and a negative module error on failure. APIs check `length <= total_size - address` before forming an end address. Operations with invalid arguments leave device state unchanged.
 
-The profile supplies its erased value and deterministic normal program and erase callbacks. The device copies the profile fields but retains its context pointer, so the context must remain valid until the device is destroyed. Geometry defines read and program alignment. The simulator does not branch on a profile name; interruption and unstable-read choices are delegated to `choice`. V1 includes the uniform generic NOR profile.
+The profile supplies its erased value and deterministic normal program and erase callbacks. The device copies the profile fields but retains its context pointer, so the context must remain valid until the device is destroyed. Geometry defines read and program alignment. The simulator does not branch on a profile name; interruption and unstable-read choices are delegated to `choice`. V1 includes the uniform generic NOR profile and two board profiles that build on its bit rules ([board profiles](#board-profiles-program-pages-and-end-of-life)).
 
 ## Timing and counters
 
-The timing model charges nanoseconds per byte for reads and programs and nanoseconds per sector for erase. New devices start with zero rates. Changing the rates affects future operations and leaves accumulated statistics intact. Each completed nonempty operation increments the operation count; a valid torn operation also counts as started. Zero-length operations, rejected calls, and a cut before the operation do not count. A cut after completion still counts the operation, even though the call returns `FSIM_STATUS_POWER_CUT`. A torn operation is charged the full nominal operation time because the model does not estimate its physical interruption phase. The simulator checks time and counter overflow before changing flash bytes, so an overflowing operation returns `FSIM_STATUS_COUNTER_OVERFLOW` without changing device state.
+The timing model charges nanoseconds per byte for reads and programs and nanoseconds per sector for erase. New devices start with zero rates. Changing the rates affects future operations and leaves accumulated statistics intact. Each completed nonempty operation increments the operation count; a valid torn operation also counts as started. Zero-length operations, rejected calls, and a cut before the operation do not count. A cut after completion still counts the operation, even though the call returns `FSIM_STATUS_POWER_CUT`. A torn operation and a failed operation are charged the full nominal operation time because the model does not estimate their physical interruption phase. The simulator checks time and counter overflow before changing flash bytes, so an overflowing operation returns `FSIM_STATUS_COUNTER_OVERFLOW` without changing device state.
 
 ## Clean power cuts
 
@@ -21,6 +21,16 @@ The timing model charges nanoseconds per byte for reads and programs and nanosec
 `fsim_device_arm_torn_program` and `fsim_device_arm_torn_erase` support the generic NOR profile and schedule a matching operation at a future one-based operation index. A different operation at that index is rejected without advancing the count. Torn program completes the selected prefix of program units, then records an old, programmed, or unstable result for each eligible transition in the interrupted unit; later units remain unchanged. Torn erase chooses a state for every bit in its target sector and marks that sector weak. Both valid torn operations count as started, update nominal time, and return `FSIM_STATUS_POWER_CUT`; a later flash operation requires `fsim_device_reopen`.
 
 A choice driver attached with `fsim_device_set_choice_driver` resolves programming and reading. Programming a weak sector with eligible `1` to `0` transitions takes each transition's outcome from the attached driver: unchanged, complete, or unstable. Reading a marked unstable bit takes its value from the driver; each bit chooses zero or one anew for that read, and the selected observation is not written back. Without an attached driver those cases return `FSIM_STATUS_CHOICE_ERROR`. A full sector erase clears the weak marker and unstable-bit masks. `fsim_device_save_image` writes image format v2, which stores these markers, and `fsim_device_load_image` reads the same format. `fsim_device_save_image` refuses a device in resolution at first read, because the format does not hold its deferred bits. Choice drivers supplied to fault arming or attached to the device remain caller-owned. A clean cut draws its phase from its driver when it is armed; a driver supplied to arm a torn fault must remain valid until the scheduled operation runs.
+
+## Board profiles, program pages and end of life
+
+`flashsim/board.h` declares the two boards of the [fault model](fault-model.md#board-profiles), `fsim_board_esp32_spi_nor` (`esp32-spi-nor`) and `fsim_board_nrf52_flash` (`nrf52-flash`). A board holds a name, a geometry, a timing and a profile. `fsim_board_find` returns the board of a name, and `fsim_board_create_device` creates a device with the geometry and the profile of a board and sets its timing. Both boards use the functions of the generic NOR profile, so torn faults, weak sectors and the state digest work on them.
+
+A profile has two fields beyond the generic NOR ones. `program_page_bytes` is the program page, or 0 for none: a program that starts and ends in different pages returns `FSIM_STATUS_INVALID_ARGUMENT` and changes nothing, after the range and alignment checks. Device creation returns `FSIM_STATUS_INVALID_GEOMETRY` for a page that is not a multiple of the program unit or does not divide the sector. `endurance_erases` is the number of erases of a sector after which each erase or program of that sector draws the end-of-life outcome described in the [fault model](fault-model.md#faults), or 0 for none. Such an operation needs an attached choice driver; without one it returns `FSIM_STATUS_CHOICE_ERROR` and changes nothing. `fsim_device_save_image` returns `FSIM_STATUS_UNSUPPORTED_PROFILE` for a device whose profile has a program page or an endurance, because the image does not hold them.
+
+An operation that the end-of-life outcome fails returns `FSIM_STATUS_OPERATION_FAILED`, which stands for the fail flag of the chip ([fault model](fault-model.md#evidence-and-limits)). The device stays powered, and the operation is counted. `fsim_device_get_last_operation_status` returns the status of the last counted operation: OK, the power-cut status, or the operation-failed status. A callback attached with `fsim_device_set_operation_observer` reads it to learn the status of the operation it is told about.
+
+An adapter maps the operation-failed status as it maps any status other than OK, to the error of its library: `LFS_ERR_IO` for littlefs, `SPIFFS_ERR_INTERNAL` for SPIFFS, `-1` for the FAL calls of FlashDB, `-EIO` for Zephyr NVS, and `FKV_PORT_ERROR` for the flash port of the engine.
 
 ## Resolution at first read
 
@@ -37,8 +47,10 @@ completes: its one-based index, its kind (read, program, or erase), and its byte
 An erase reports the first byte and the size of its sector. The counters already include the operation
 when the callback runs. Rejected calls and operations that fail before completion are not reported. A
 clean cut before an operation leaves it unreported, because it never runs; a clean cut after an
-operation, a torn program and a torn erase count the operation, and the callback reports it. The
-scanner uses the observer to record the operations of an uninterrupted update.
+operation, a torn program, a torn erase and a failed operation count the operation, and the callback
+reports it. The status of the reported operation is the one that `fsim_device_get_last_operation_status`
+returns inside the callback. The scanner uses the observer to record the operations of an
+uninterrupted update.
 
 ## Trace replay
 

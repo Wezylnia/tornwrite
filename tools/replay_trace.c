@@ -20,11 +20,11 @@ static bool parse_timing(char **words, struct fsim_timing *timing_out)
 
 /* Replays the trace file at `path` on a device that has run no operation and writes the result
  * record to standard output. Writes a diagnostic and no record on failure. */
-static bool replay_file(const struct fsim_geometry *geometry, const struct fsim_timing *timing,
+static bool replay_file(const struct scan_cli_device_spec *spec, const struct fsim_timing *timing,
                         const char *path)
 {
     struct fsim_device *device = NULL;
-    if (fsim_device_create(geometry, &fsim_profile_generic_nor, &device) != FSIM_STATUS_OK ||
+    if (fsim_device_create(&spec->geometry, &spec->profile, &device) != FSIM_STATUS_OK ||
         fsim_device_set_timing(device, timing) != FSIM_STATUS_OK) {
         scan_cli_diagnose("Could not create the device\n");
         fsim_device_destroy(device);
@@ -54,20 +54,20 @@ static bool replay_file(const struct fsim_geometry *geometry, const struct fsim_
 int main(int argc, char **argv)
 {
     if (argc != 6) {
-        scan_cli_diagnose("Usage: %s <geometry> <trace file> <read ns per byte> "
+        scan_cli_diagnose("Usage: %s <geometry or board> <trace file> <read ns per byte> "
                           "<program ns per byte> <erase ns per sector>\n",
                           argv[0]);
         return EXIT_FAILURE;
     }
-    const struct fsim_geometry *geometry = scan_cli_find_geometry(argv[1]);
+    struct scan_cli_device_spec spec = {0};
     struct fsim_timing timing = {0U, 0U, 0U};
-    if (geometry == NULL) {
-        scan_cli_diagnose("Unknown geometry: %s\n", argv[1]);
+    if (!scan_cli_find_device_spec(argv[1], &spec)) {
+        scan_cli_diagnose("Unknown geometry or board: %s\n", argv[1]);
         return EXIT_FAILURE;
     }
     if (!parse_timing(&argv[3], &timing)) {
         scan_cli_diagnose("Invalid timing: %s %s %s\n", argv[3], argv[4], argv[5]);
         return EXIT_FAILURE;
     }
-    return replay_file(geometry, &timing, argv[2]) ? EXIT_SUCCESS : EXIT_FAILURE;
+    return replay_file(&spec, &timing, argv[2]) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

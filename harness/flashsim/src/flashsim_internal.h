@@ -16,6 +16,17 @@ enum fsim_cut_phase {
 
 enum fsim_torn_kind { FSIM_TORN_NONE = 0, FSIM_TORN_PROGRAM = 1, FSIM_TORN_ERASE = 2 };
 
+/* How a program or an erase takes effect: as requested, as the armed torn fault interrupts it, or
+ * as the end of life of a worn sector makes it fail. */
+enum fsim_access_mode { FSIM_ACCESS_NORMAL = 0, FSIM_ACCESS_TORN = 1, FSIM_ACCESS_FAILED = 2 };
+
+/* The generic NOR profile erases every byte to all ones. */
+#define FSIM_GENERIC_NOR_ERASED_VALUE 0xFFU
+/* The end-of-life choice of a worn sector draws one of two outcomes: 0 completes the access and 1
+ * fails it. */
+#define FSIM_END_OF_LIFE_OUTCOME_COUNT 2U
+#define FSIM_END_OF_LIFE_FAILED        1U
+
 /* Bit loops run over the bits of one byte, from the least significant bit. */
 #define FSIM_BITS_PER_BYTE 8U
 /* A clean cut chooses one of two phases: 0 before the operation, 1 after it. */
@@ -70,7 +81,15 @@ struct fsim_device {
     uint8_t *deferred_masks;
     /* The last value that a read of each byte drew, encoded with the FSIM_LAST_READ values. */
     uint8_t *last_read_values;
+    /* The status that the last counted operation returned: OK, POWER_CUT or OPERATION_FAILED. */
+    enum fsim_status last_operation_status;
 };
+
+/* The program and erase rules of the generic NOR profile: a program keeps a bit only when the
+ * stored and the requested bit are set, and an erase sets every byte of the sector. */
+void fsim_generic_nor_program(uint8_t *stored_bytes, const uint8_t *requested_bytes,
+                              size_t length_bytes, void *context);
+void fsim_generic_nor_erase(uint8_t *sector_bytes, size_t sector_size_bytes, void *context);
 
 /* Advances the simulated clock for one operation and reports when it would overflow. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_prepare_operation(const struct fsim_device *device,
@@ -81,10 +100,10 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_prepare_operation(const struct fsi
 /* Commits one completed operation to the counters and clock. */
 void fsim_complete_operation(struct fsim_device *device, uint64_t next_time_ns);
 
-/* Reports a completed operation to the attached observer; the device counters already include it.
- */
-void fsim_notify_operation(const struct fsim_device *device, enum fsim_trace_operation operation,
-                           uint64_t address_bytes, uint64_t length_bytes);
+/* Records `status` as the status of the last counted operation and reports the operation to the
+ * attached observer. The device counters already include the operation. */
+void fsim_notify_operation(struct fsim_device *device, enum fsim_trace_operation operation,
+                           uint64_t address_bytes, uint64_t length_bytes, enum fsim_status status);
 
 /* Returns true when the armed torn fault applies to the operation about to run. */
 bool fsim_torn_operation_is_due(const struct fsim_device *device);
@@ -105,8 +124,37 @@ fsim_finish_operation(struct fsim_device *device, uint64_t next_time_ns, bool cl
 FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_finish_torn_operation(struct fsim_device *device,
                                                                     uint64_t next_time_ns);
 
-/* Returns true when `profile` is the generic NOR profile supported by torn faults and images. */
+/* Returns true when `profile` has the bit rules of the generic NOR profile, which torn faults
+ * require. A program page and an endurance do not change the bit rules. */
 bool fsim_profile_is_generic_nor(const struct fsim_profile *profile);
+
+/* Returns true when the sector has reached the endurance of the profile. */
+bool fsim_sector_is_worn(const struct fsim_device *device, size_t sector_index);
+
+/* Returns true when a sector of the non-empty byte range has reached its endurance. */
+bool fsim_range_has_worn_sector(const struct fsim_device *device, size_t address_bytes,
+                                size_t length_bytes);
+
+/* Marks as weak each worn sector of the non-empty byte range. */
+void fsim_mark_worn_sectors_weak(struct fsim_device *device, size_t address_bytes,
+                                 size_t length_bytes);
+
+/* Chooses how an access takes effect. An access that an armed torn fault is due on is torn. Any
+ * other access whose target is worn draws one end-of-life outcome from `choices`: it completes as
+ * requested or it fails. Any other access is normal. Returns NO_MEMORY, COUNTER_OVERFLOW, or
+ * CHOICE_ERROR when the draw fails, with no change to the device. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_select_access_mode(struct choice_driver *choices,
+                                                                 bool torn_is_due,
+                                                                 bool target_is_worn,
+                                                                 enum fsim_access_mode *mode_out);
+
+/* Completes an access of the given mode: a torn access interrupts the device, a failed access
+ * returns OPERATION_FAILED and leaves the device powered, and a clean cut after the access
+ * interrupts the device with POWER_CUT. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_finish_access(struct fsim_device *device,
+                                                            enum fsim_access_mode mode,
+                                                            uint64_t next_time_ns,
+                                                            bool clean_cut_is_due);
 
 /* Forgets an armed torn fault and its choice driver. */
 void fsim_clear_torn_fault(struct fsim_device *device);

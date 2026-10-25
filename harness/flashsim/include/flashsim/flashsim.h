@@ -27,7 +27,8 @@ enum fsim_status {
     FSIM_STATUS_POWER_CUT = -10,
     FSIM_STATUS_DEVICE_INTERRUPTED = -11,
     FSIM_STATUS_CHOICE_ERROR = -12,
-    FSIM_STATUS_INVALID_TRACE = -13
+    FSIM_STATUS_INVALID_TRACE = -13,
+    FSIM_STATUS_OPERATION_FAILED = -14
 };
 
 struct fsim_geometry {
@@ -43,6 +44,12 @@ struct fsim_profile {
                           size_t length_bytes, void *context);
     void (*erase_bytes)(uint8_t *sector_bytes, size_t sector_size_bytes, void *context);
     void *context;
+    /* The size of a program page in bytes, or 0 for a part without one. A program must not cross
+     * a page boundary. A page is a multiple of the program unit and divides the sector. */
+    size_t program_page_bytes;
+    /* The number of erases of a sector after which each erase and each program of that sector
+     * makes one end-of-life choice, or 0 for a part without an endurance. */
+    uint64_t endurance_erases;
 };
 
 struct fsim_timing {
@@ -62,7 +69,8 @@ extern const struct fsim_profile fsim_profile_generic_nor;
 
 /* Creates a device for valid geometry and callbacks. Clears `device_out` on failure. The caller
  * owns the returned handle and must keep `profile->context` valid until destroying the device.
- * Returns INVALID_ARGUMENT, INVALID_GEOMETRY, or NO_MEMORY on failure. */
+ * Returns INVALID_ARGUMENT, INVALID_GEOMETRY, or NO_MEMORY on failure. A program page that is not a
+ * multiple of the program unit, or that does not divide the sector, is an invalid geometry. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_create(const struct fsim_geometry *geometry,
                                                             const struct fsim_profile *profile,
                                                             struct fsim_device **device_out);
@@ -74,6 +82,15 @@ fsim_device_get_geometry(const struct fsim_device *device, struct fsim_geometry 
 /* Reports whether power loss has interrupted `device`. Returns INVALID_ARGUMENT for NULL inputs. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status
 fsim_device_is_interrupted(const struct fsim_device *device, bool *interrupted_out);
+
+/* Reports the status that the last operation counted by `device` returned: OK, POWER_CUT, or
+ * OPERATION_FAILED. It is OK before the first operation. An operation that validation refuses is
+ * not counted, so it leaves the value unchanged, and so does an operation that a clean cut stops
+ * before it starts. An attached observer reads the value of the operation it is told about. Returns
+ * INVALID_ARGUMENT for NULL inputs. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_device_get_last_operation_status(const struct fsim_device *device,
+                                      enum fsim_status *status_out);
 
 /* Releases a device and its allocations. Accepts NULL and does not affect profile context
  * ownership. */
@@ -95,15 +112,24 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_read(struct fsim_device *device, s
 
 /* Programs an aligned in-range byte span using the device profile. A zero-length request is a
  * no-op. Each eligible transition in a weak sector takes its outcome from the attached driver;
- * without a driver that case returns CHOICE_ERROR. Returns INVALID_ARGUMENT, OUT_OF_RANGE,
- * ALIGNMENT, COUNTER_OVERFLOW, NO_MEMORY, CHOICE_ERROR, POWER_CUT, or DEVICE_INTERRUPTED. */
+ * without a driver that case returns CHOICE_ERROR. A profile with a program page refuses a span
+ * that crosses a page boundary with INVALID_ARGUMENT. A span that touches a sector whose erase
+ * count has reached the endurance of the profile first draws one end-of-life outcome from the
+ * attached driver, with CHOICE_ERROR and no change when the draw fails: 0 completes the program,
+ * and 1 fails it with a partial state, marks each worn sector of the span weak, and returns
+ * OPERATION_FAILED. Returns INVALID_ARGUMENT, OUT_OF_RANGE, ALIGNMENT, COUNTER_OVERFLOW, NO_MEMORY,
+ * CHOICE_ERROR, POWER_CUT, DEVICE_INTERRUPTED, or OPERATION_FAILED. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_program(struct fsim_device *device,
                                                       size_t address_bytes, const uint8_t *buffer,
                                                       size_t length_bytes);
 
 /* Erases one in-range sector, increments its erase counter, and clears its weak and unstable
- * markers after full completion. Returns INVALID_ARGUMENT, OUT_OF_RANGE, COUNTER_OVERFLOW,
- * NO_MEMORY, CHOICE_ERROR, POWER_CUT, or DEVICE_INTERRUPTED. */
+ * markers after full completion. A sector whose erase count has reached the endurance of the
+ * profile first draws one end-of-life outcome from the attached driver, with CHOICE_ERROR and no
+ * change when the draw fails: 0 completes the erase, and 1 fails it with the partial state of a
+ * torn erase, marks the sector weak, increments the counter, and returns OPERATION_FAILED. Returns
+ * INVALID_ARGUMENT, OUT_OF_RANGE, COUNTER_OVERFLOW, NO_MEMORY, CHOICE_ERROR, POWER_CUT,
+ * DEVICE_INTERRUPTED, or OPERATION_FAILED. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_erase_sector(struct fsim_device *device,
                                                            size_t sector_index);
 

@@ -47,9 +47,10 @@ void fsim_complete_operation(struct fsim_device *device, uint64_t next_time_ns)
     device->stats.simulated_time_ns = next_time_ns;
 }
 
-void fsim_notify_operation(const struct fsim_device *device, enum fsim_trace_operation operation,
-                           uint64_t address_bytes, uint64_t length_bytes)
+void fsim_notify_operation(struct fsim_device *device, enum fsim_trace_operation operation,
+                           uint64_t address_bytes, uint64_t length_bytes, enum fsim_status status)
 {
+    device->last_operation_status = status;
     if (device->operation_observer != NULL) {
         device->operation_observer(device->operation_observer_context,
                                    device->stats.operation_count, operation, address_bytes,

@@ -13,7 +13,9 @@ enum fsim_trace_operation {
 };
 
 /* Receives each flash operation when it completes. `operation_index` is the one-based index of the
- * completed operation. An erase reports the first byte and the size of its sector. */
+ * completed operation. An erase reports the first byte and the size of its sector. The status that
+ * the operation returned is the one that fsim_device_get_last_operation_status reports during the
+ * call. */
 typedef void (*fsim_operation_observer)(void *context, uint64_t operation_index,
                                         enum fsim_trace_operation operation, uint64_t address_bytes,
                                         uint64_t length_bytes);

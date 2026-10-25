@@ -140,7 +140,8 @@ fsim_read_with_driver(struct fsim_device *device, size_t address_bytes, uint8_t 
     }
     const enum fsim_status finish_status =
         fsim_finish_operation(device, next_time_ns, clean_cut_is_due);
-    fsim_notify_operation(device, FSIM_TRACE_OPERATION_READ, address_bytes, length_bytes);
+    fsim_notify_operation(device, FSIM_TRACE_OPERATION_READ, address_bytes, length_bytes,
+                          finish_status);
     return finish_status;
 }
 

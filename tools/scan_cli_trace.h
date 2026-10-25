@@ -44,8 +44,10 @@ scan_cli_trace_begin(const struct scan_target *target, struct scan_cli_trace **t
 const struct scan_target *scan_cli_trace_target(const struct scan_cli_trace *trace);
 
 /* Writes the recorded operations to `stream` as flash_operation records, in order, each followed by
- * LF. An operation that a power cut interrupted is written with the result -10, the power-cut
- * status, and every other operation with the result 0. The caller owns and flushes `stream`.
+ * LF. Each operation is written with the status that the device returned for it: the result -10,
+ * the power-cut status, for an operation that a power cut interrupted, the result -14, the
+ * operation-failed status, for an operation that a worn sector failed, and 0 for every other
+ * operation. The caller owns and flushes `stream`.
  * Returns INVALID_ARGUMENT for a NULL argument, NO_MEMORY when the recorder could not keep an
  * operation (the trace is then incomplete and nothing is written), and IO_ERROR when the stream
  * rejects a record. */

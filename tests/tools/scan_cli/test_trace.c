@@ -100,13 +100,21 @@ static const struct scan_target fake_target = {.name = "stand-in",
                                                .mount = fake_mount,
                                                .as_store = fake_as_store};
 
+/* The recorder that the running test began last and has not ended. */
+static struct scan_cli_trace *open_trace;
+
 void setUp(void)
 {
     memset(&fake_calls, 0, sizeof(fake_calls));
+    open_trace = NULL;
 }
 
+/* Releases the recorder of a test that failed before it ended it, so that the failure does not
+ * keep the static binding from the tests after it. */
 void tearDown(void)
 {
+    scan_cli_trace_end(open_trace);
+    open_trace = NULL;
 }
 
 static struct fsim_device *create_device(void)
@@ -125,7 +133,17 @@ static struct scan_cli_trace *begin_trace(const struct scan_target *target)
     if (scan_cli_trace_begin(target, &trace) != SCAN_CLI_TRACE_STATUS_OK) {
         TEST_FAIL_MESSAGE("the recorder cannot be started");
     }
+    open_trace = trace;
     return trace;
+}
+
+/* Ends a recorder of the test. */
+static void end_trace(struct scan_cli_trace *trace)
+{
+    scan_cli_trace_end(trace);
+    if (trace == open_trace) {
+        open_trace = NULL;
+    }
 }
 
 /* Creates the stand-in adapter of `device` through the traced target of `trace`. */
@@ -185,7 +203,7 @@ static void test_traced_target_forwards_each_call_to_the_target_it_wraps(void)
     TEST_ASSERT_EQUAL_INT(1, fake_calls.store_calls);
     traced->destroy(adapter);
     TEST_ASSERT_EQUAL_INT(1, fake_calls.destroy_calls);
-    scan_cli_trace_end(trace);
+    end_trace(trace);
     fsim_device_destroy(device);
 }
 
@@ -201,7 +219,7 @@ static void test_traced_target_passes_the_inner_adapter_to_the_wrapped_target(vo
 
     TEST_ASSERT_EQUAL_INT(42, ((const struct fake_adapter *)store.context)->marker);
     traced->destroy(adapter);
-    scan_cli_trace_end(trace);
+    end_trace(trace);
     fsim_device_destroy(device);
 }
 
@@ -224,7 +242,7 @@ static void test_trace_holds_the_operations_of_the_device_in_order(void)
     trace_text(trace, text, sizeof(text));
     TEST_ASSERT_EQUAL_STRING(expected, text);
     destroy_adapter(trace, adapter);
-    scan_cli_trace_end(trace);
+    end_trace(trace);
     fsim_device_destroy(device);
 }
 
@@ -246,7 +264,7 @@ static void test_trace_leaves_out_the_operations_that_the_device_refuses(void)
     trace_text(trace, text, sizeof(text));
     TEST_ASSERT_EQUAL_STRING(expected, text);
     destroy_adapter(trace, adapter);
-    scan_cli_trace_end(trace);
+    end_trace(trace);
     fsim_device_destroy(device);
 }
 
@@ -261,7 +279,7 @@ static void test_trace_of_a_device_without_operations_is_empty(void)
     trace_text(trace, text, sizeof(text));
     TEST_ASSERT_EQUAL_STRING("", text);
     destroy_adapter(trace, adapter);
-    scan_cli_trace_end(trace);
+    end_trace(trace);
     fsim_device_destroy(device);
 }
 
@@ -307,7 +325,47 @@ test_operations_that_a_power_cut_interrupted_are_recorded_with_the_power_cut_res
     trace_text(trace, text, sizeof(text));
     TEST_ASSERT_EQUAL_STRING(expected, text);
     destroy_adapter(trace, adapter);
-    scan_cli_trace_end(trace);
+    end_trace(trace);
+    fsim_device_destroy(device);
+}
+
+/* A device whose sectors reach their endurance after one erase. The second erase of sector 0 and a
+ * later program of that sector fail: each ran and counted, and each returned the operation-failed
+ * status, so each is recorded with the result -14. The driver of each failure holds the failing
+ * outcome 1 and then, as a prefix driver does, 0 for every later draw: the 128 bits of the erased
+ * sector take the state 0, and the program completes 0 units and leaves its byte unchanged. The
+ * erase of sector 0 before and the program of sector 1 between them complete, with the result 0. */
+static void test_operations_that_a_worn_sector_failed_are_recorded_with_the_failed_result(void)
+{
+    static const char expected[] = RECORD(1, "erase", 0, 16, 0) RECORD(2, "erase", 0, 16, -14)
+        RECORD(3, "program", 16, 1, 0) RECORD(4, "program", 0, 1, -14);
+    static const uint32_t failing_outcome[1] = {1U};
+    const uint8_t zero = 0U;
+    struct fsim_profile profile = fsim_profile_generic_nor;
+    struct fsim_device *device = NULL;
+    struct choice_driver *driver = NULL;
+    char text[1024];
+
+    profile.endurance_erases = 1U;
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_create(&byte_geometry, &profile, &device));
+    struct scan_cli_trace *trace = begin_trace(&fake_target);
+    void *adapter = create_adapter(trace, device);
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_erase_sector(device, 0U));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(failing_outcome, 1U, &driver));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(device, driver));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OPERATION_FAILED, fsim_erase_sector(device, 0U));
+    choice_driver_destroy(driver);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(device, NULL));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(device, 16U, &zero, 1U));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(failing_outcome, 1U, &driver));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(device, driver));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OPERATION_FAILED, fsim_program(device, 0U, &zero, 1U));
+    choice_driver_destroy(driver);
+    trace_text(trace, text, sizeof(text));
+    TEST_ASSERT_EQUAL_STRING(expected, text);
+    destroy_adapter(trace, adapter);
+    end_trace(trace);
     fsim_device_destroy(device);
 }
 
@@ -335,7 +393,7 @@ static void test_a_clean_cut_before_an_operation_leaves_no_record(void)
     trace_text(trace, text, sizeof(text));
     TEST_ASSERT_EQUAL_STRING(expected, text);
     destroy_adapter(trace, adapter);
-    scan_cli_trace_end(trace);
+    end_trace(trace);
     fsim_device_destroy(device);
 }
 
@@ -371,7 +429,7 @@ test_a_device_without_operations_starts_a_trace_and_a_device_with_operations_kee
     destroy_adapter(trace, recreated_adapter);
     destroy_adapter(trace, second_adapter);
     destroy_adapter(trace, first_adapter);
-    scan_cli_trace_end(trace);
+    end_trace(trace);
     fsim_device_destroy(second);
     fsim_device_destroy(first);
 }
@@ -386,10 +444,10 @@ static void test_a_second_recorder_is_refused_while_one_is_bound(void)
 
     TEST_ASSERT_EQUAL_INT(SCAN_CLI_TRACE_STATUS_BUSY, scan_cli_trace_begin(&fake_target, &second));
     TEST_ASSERT_NULL(second);
-    scan_cli_trace_end(first);
+    end_trace(first);
     TEST_ASSERT_EQUAL_INT(SCAN_CLI_TRACE_STATUS_OK, scan_cli_trace_begin(&fake_target, &third));
     TEST_ASSERT_NOT_NULL(third);
-    scan_cli_trace_end(third);
+    end_trace(third);
 }
 
 static void test_recorder_calls_refuse_null_arguments(void)
@@ -412,7 +470,7 @@ static void test_recorder_calls_refuse_null_arguments(void)
     TEST_ASSERT_EQUAL_INT(SCAN_CLI_TRACE_STATUS_INVALID_ARGUMENT,
                           scan_cli_trace_write(trace, NULL));
     scan_cli_trace_end(NULL);
-    scan_cli_trace_end(trace);
+    end_trace(trace);
     if (fclose(stream) != 0) {
         TEST_FAIL_MESSAGE("the test stream cannot be closed");
     }
@@ -436,7 +494,7 @@ static void test_write_to_a_read_only_stream_reports_an_io_error(void)
         TEST_FAIL_MESSAGE("the read-only stream cannot be closed");
     }
     destroy_adapter(trace, adapter);
-    scan_cli_trace_end(trace);
+    end_trace(trace);
     fsim_device_destroy(device);
 }
 
@@ -475,7 +533,7 @@ static char *replay_littlefs_case(bool traced, enum scan_fault_model model, cons
                                            choices, choice_count, result_out));
     if (traced) {
         trace_text(trace, text, 1U << 20U);
-        scan_cli_trace_end(trace);
+        end_trace(trace);
     }
     return text;
 }
@@ -667,6 +725,7 @@ int main(void)
     RUN_TEST(test_trace_leaves_out_the_operations_that_the_device_refuses);
     RUN_TEST(test_trace_of_a_device_without_operations_is_empty);
     RUN_TEST(test_operations_that_a_power_cut_interrupted_are_recorded_with_the_power_cut_result);
+    RUN_TEST(test_operations_that_a_worn_sector_failed_are_recorded_with_the_failed_result);
     RUN_TEST(test_a_clean_cut_before_an_operation_leaves_no_record);
     RUN_TEST(test_a_device_without_operations_starts_a_trace_and_a_device_with_operations_keeps_it);
     RUN_TEST(test_a_second_recorder_is_refused_while_one_is_bound);

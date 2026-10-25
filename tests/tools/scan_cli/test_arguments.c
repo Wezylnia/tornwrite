@@ -95,6 +95,64 @@ static void test_find_geometry_returns_each_named_geometry(void)
     TEST_ASSERT_NULL(scan_cli_find_geometry("8x256"));
 }
 
+/* The profile of a geometry name is the generic profile: no program page and no endurance. */
+static void test_device_spec_of_a_geometry_name_has_the_generic_profile(void)
+{
+    struct scan_cli_device_spec spec = {0};
+
+    TEST_ASSERT_TRUE(scan_cli_find_device_spec("8x256-prog16", &spec));
+    TEST_ASSERT_EQUAL_UINT(256U, spec.geometry.sector_size_bytes);
+    TEST_ASSERT_EQUAL_UINT(8U, spec.geometry.sector_count);
+    TEST_ASSERT_EQUAL_UINT(16U, spec.geometry.read_unit_bytes);
+    TEST_ASSERT_EQUAL_UINT(16U, spec.geometry.program_unit_bytes);
+    TEST_ASSERT_EQUAL_UINT8(0xFFU, spec.profile.erased_value);
+    TEST_ASSERT_EQUAL_UINT(0U, spec.profile.program_page_bytes);
+    TEST_ASSERT_EQUAL_UINT64(0U, spec.profile.endurance_erases);
+    TEST_ASSERT_TRUE(spec.profile.program_bytes == fsim_profile_generic_nor.program_bytes);
+    TEST_ASSERT_TRUE(spec.profile.erase_bytes == fsim_profile_generic_nor.erase_bytes);
+    TEST_ASSERT_TRUE(scan_cli_find_device_spec("16x4096-prog1", &spec));
+    TEST_ASSERT_EQUAL_UINT(4096U, spec.geometry.sector_size_bytes);
+    TEST_ASSERT_EQUAL_UINT(16U, spec.geometry.sector_count);
+}
+
+/* The two board names give the geometry and the profile of the board, and the scan tools, which
+ * build their devices with the generic profile, do not take them as geometry names. */
+static void test_device_spec_of_a_board_name_has_the_board_geometry_and_profile(void)
+{
+    struct scan_cli_device_spec spec = {0};
+
+    TEST_ASSERT_TRUE(scan_cli_find_device_spec("esp32-spi-nor", &spec));
+    TEST_ASSERT_EQUAL_UINT(4096U, spec.geometry.sector_size_bytes);
+    TEST_ASSERT_EQUAL_UINT(1024U, spec.geometry.sector_count);
+    TEST_ASSERT_EQUAL_UINT(1U, spec.geometry.read_unit_bytes);
+    TEST_ASSERT_EQUAL_UINT(1U, spec.geometry.program_unit_bytes);
+    TEST_ASSERT_EQUAL_UINT(256U, spec.profile.program_page_bytes);
+    TEST_ASSERT_EQUAL_UINT64(100000U, spec.profile.endurance_erases);
+    TEST_ASSERT_TRUE(scan_cli_find_device_spec("nrf52-flash", &spec));
+    TEST_ASSERT_EQUAL_UINT(4096U, spec.geometry.sector_size_bytes);
+    TEST_ASSERT_EQUAL_UINT(256U, spec.geometry.sector_count);
+    TEST_ASSERT_EQUAL_UINT(1U, spec.geometry.read_unit_bytes);
+    TEST_ASSERT_EQUAL_UINT(4U, spec.geometry.program_unit_bytes);
+    TEST_ASSERT_EQUAL_UINT(0U, spec.profile.program_page_bytes);
+    TEST_ASSERT_EQUAL_UINT64(10000U, spec.profile.endurance_erases);
+    TEST_ASSERT_NULL(scan_cli_find_geometry("esp32-spi-nor"));
+    TEST_ASSERT_NULL(scan_cli_find_geometry("nrf52-flash"));
+}
+
+static void test_device_spec_refuses_an_unknown_name_and_leaves_the_output(void)
+{
+    static const char *const names[] = {"", "esp32", "nrf52-flash ", "8x256", "ESP32-SPI-NOR"};
+    struct scan_cli_device_spec spec = {0};
+
+    spec.geometry.sector_count = 77U;
+    spec.profile.endurance_erases = 55U;
+    for (size_t index = 0U; index < sizeof(names) / sizeof(names[0]); ++index) {
+        TEST_ASSERT_FALSE_MESSAGE(scan_cli_find_device_spec(names[index], &spec), names[index]);
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(77U, spec.geometry.sector_count, names[index]);
+        TEST_ASSERT_EQUAL_UINT64_MESSAGE(55U, spec.profile.endurance_erases, names[index]);
+    }
+}
+
 static void test_parse_uint32_accepts_values_up_to_the_largest_uint32(void)
 {
     uint32_t value = 0U;
@@ -730,6 +788,9 @@ int main(void)
     RUN_TEST(test_parse_uint64_refuses_empty_trailing_and_overflowing_text);
     RUN_TEST(test_find_target_returns_each_scan_target_by_its_name);
     RUN_TEST(test_find_geometry_returns_each_named_geometry);
+    RUN_TEST(test_device_spec_of_a_geometry_name_has_the_generic_profile);
+    RUN_TEST(test_device_spec_of_a_board_name_has_the_board_geometry_and_profile);
+    RUN_TEST(test_device_spec_refuses_an_unknown_name_and_leaves_the_output);
     RUN_TEST(test_parse_uint32_accepts_values_up_to_the_largest_uint32);
     RUN_TEST(test_parse_uint32_refuses_values_above_the_range_and_leaves_the_output);
     RUN_TEST(test_parse_switch_reads_on_as_enabled);

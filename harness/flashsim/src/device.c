@@ -6,11 +6,8 @@
 
 #include "flashsim_internal.h"
 
-/* The generic NOR profile erases every byte to all ones. */
-#define FSIM_GENERIC_NOR_ERASED_VALUE 0xFFU
-
-static void fsim_generic_nor_program(uint8_t *stored_bytes, const uint8_t *requested_bytes,
-                                     size_t length_bytes, void *context)
+void fsim_generic_nor_program(uint8_t *stored_bytes, const uint8_t *requested_bytes,
+                              size_t length_bytes, void *context)
 {
     (void)context;
 
@@ -19,7 +16,7 @@ static void fsim_generic_nor_program(uint8_t *stored_bytes, const uint8_t *reque
     }
 }
 
-static void fsim_generic_nor_erase(uint8_t *sector_bytes, size_t sector_size_bytes, void *context)
+void fsim_generic_nor_erase(uint8_t *sector_bytes, size_t sector_size_bytes, void *context)
 {
     (void)context;
     memset(sector_bytes, (int)FSIM_GENERIC_NOR_ERASED_VALUE, sector_size_bytes);
@@ -31,6 +28,18 @@ const struct fsim_profile fsim_profile_generic_nor = {
     .erase_bytes = fsim_generic_nor_erase,
     .context = NULL,
 };
+
+/* Returns true when the program page of `profile` fits `geometry`: no page, or a page that is a
+ * multiple of the program unit and divides the sector, so that no page crosses a sector. The
+ * program unit and the sector size are not zero. */
+static bool fsim_program_page_fits(const struct fsim_geometry *geometry,
+                                   const struct fsim_profile *profile)
+{
+    const size_t page_bytes = profile->program_page_bytes;
+
+    return page_bytes == 0U || (page_bytes % geometry->program_unit_bytes == 0U &&
+                                geometry->sector_size_bytes % page_bytes == 0U);
+}
 
 enum fsim_status fsim_device_create(const struct fsim_geometry *geometry,
                                     const struct fsim_profile *profile,
@@ -51,7 +60,8 @@ enum fsim_status fsim_device_create(const struct fsim_geometry *geometry,
         geometry->sector_size_bytes % geometry->read_unit_bytes != 0U ||
         geometry->sector_size_bytes % geometry->program_unit_bytes != 0U ||
         geometry->sector_count > SIZE_MAX / geometry->sector_size_bytes ||
-        geometry->sector_count > SIZE_MAX / sizeof(uint64_t)) {
+        geometry->sector_count > SIZE_MAX / sizeof(uint64_t) ||
+        !fsim_program_page_fits(geometry, profile)) {
         return FSIM_STATUS_INVALID_GEOMETRY;
     }
 
@@ -97,6 +107,16 @@ enum fsim_status fsim_device_is_interrupted(const struct fsim_device *device, bo
         return FSIM_STATUS_INVALID_ARGUMENT;
     }
     *interrupted_out = device->interrupted;
+    return FSIM_STATUS_OK;
+}
+
+enum fsim_status fsim_device_get_last_operation_status(const struct fsim_device *device,
+                                                       enum fsim_status *status_out)
+{
+    if (device == NULL || status_out == NULL) {
+        return FSIM_STATUS_INVALID_ARGUMENT;
+    }
+    *status_out = device->last_operation_status;
     return FSIM_STATUS_OK;
 }
 

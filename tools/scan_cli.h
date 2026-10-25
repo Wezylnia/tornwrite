@@ -18,6 +18,17 @@ const struct scan_target *scan_cli_find_target(const char *library_name);
 /* Returns the geometry named by `geometry_name`, or NULL when no geometry has that name. */
 const struct fsim_geometry *scan_cli_find_geometry(const char *geometry_name);
 
+/* The flash that a name describes: its geometry and its profile. */
+struct scan_cli_device_spec {
+    struct fsim_geometry geometry;
+    struct fsim_profile profile;
+};
+
+/* Finds the device that `name` describes: a geometry of scan_cli_find_geometry, with the generic
+ * profile, or a board of flashsim, with the geometry and the profile of that board. Returns false,
+ * leaving `*spec_out` unchanged, when no geometry and no board has that name. */
+bool scan_cli_find_device_spec(const char *name, struct scan_cli_device_spec *spec_out);
+
 /* Parses a decimal, octal or hexadecimal unsigned integer that fits in 64 bits and starts with a
  * digit. Returns false, leaving `*value_out` unchanged, for a sign, leading white space, trailing
  * text, an empty string, or overflow. */

@@ -40,7 +40,10 @@ static enum fsim_status fsim_select_torn_erase_byte(uint8_t *stored_byte, uint8_
     return FSIM_STATUS_OK;
 }
 
-static enum fsim_status fsim_apply_torn_erase(struct fsim_device *device, size_t sector_index)
+/* Applies the states of a torn erase to a sector, one draw per bit from `partial_choices`, and
+ * marks the sector weak. The device changes only when every draw succeeds. */
+static enum fsim_status fsim_apply_torn_erase(struct fsim_device *device, size_t sector_index,
+                                              struct choice_driver *partial_choices)
 {
     const size_t sector_size = device->geometry.sector_size_bytes;
     const size_t sector_offset = sector_index * sector_size;
@@ -56,7 +59,7 @@ static enum fsim_status fsim_apply_torn_erase(struct fsim_device *device, size_t
     memcpy(planned_masks, &device->unstable_masks[sector_offset], sector_size);
     for (size_t index = 0U; index < sector_size; ++index) {
         const enum fsim_status status = fsim_select_torn_erase_byte(
-            &planned_bytes[index], &planned_masks[index], device->torn_choices);
+            &planned_bytes[index], &planned_masks[index], partial_choices);
         if (status != FSIM_STATUS_OK) {
             free(planned_masks);
             free(planned_bytes);
@@ -75,10 +78,11 @@ static enum fsim_status fsim_apply_torn_erase(struct fsim_device *device, size_t
 /* Applies a torn erase of one sector. In resolution mode, the deferred bytes of the sector resolve
  * first. A failed erase restores them, and a completed erase forgets the last read values. */
 static enum fsim_status fsim_apply_torn_erase_resolving(struct fsim_device *device,
-                                                        size_t sector_index)
+                                                        size_t sector_index,
+                                                        struct choice_driver *partial_choices)
 {
     if (!device->resolve_at_first_read) {
-        return fsim_apply_torn_erase(device, sector_index);
+        return fsim_apply_torn_erase(device, sector_index, partial_choices);
     }
 
     const size_t sector_size = device->geometry.sector_size_bytes;
@@ -90,7 +94,7 @@ static enum fsim_status fsim_apply_torn_erase_resolving(struct fsim_device *devi
     }
     status = fsim_resolve_deferred_range(device, sector_offset, sector_size, device->choices);
     if (status == FSIM_STATUS_OK) {
-        status = fsim_apply_torn_erase(device, sector_index);
+        status = fsim_apply_torn_erase(device, sector_index, partial_choices);
     }
     if (status == FSIM_STATUS_OK) {
         fsim_clear_resolution_range(device, sector_offset, sector_size);
@@ -101,19 +105,25 @@ static enum fsim_status fsim_apply_torn_erase_resolving(struct fsim_device *devi
     return status;
 }
 
+/* Applies an erase in the given mode. A torn erase takes its states from the armed driver, and a
+ * failed erase takes them from the device's driver. */
 static enum fsim_status fsim_apply_erase_state(struct fsim_device *device, size_t sector_index,
-                                               bool torn_is_due)
+                                               enum fsim_access_mode mode)
 {
     const size_t sector_offset = sector_index * device->geometry.sector_size_bytes;
-    if (torn_is_due) {
+    if (mode == FSIM_ACCESS_TORN) {
         if (device->torn_kind != FSIM_TORN_ERASE || device->torn_sector_index != sector_index) {
             return FSIM_STATUS_INVALID_ARGUMENT;
         }
-        const enum fsim_status status = fsim_apply_torn_erase_resolving(device, sector_index);
+        const enum fsim_status status =
+            fsim_apply_torn_erase_resolving(device, sector_index, device->torn_choices);
         if (status == FSIM_STATUS_CHOICE_ERROR) {
             fsim_clear_torn_fault(device);
         }
         return status;
+    }
+    if (mode == FSIM_ACCESS_FAILED) {
+        return fsim_apply_torn_erase_resolving(device, sector_index, device->choices);
     }
 
     device->profile.erase_bytes(&device->storage[sector_offset], device->geometry.sector_size_bytes,
@@ -124,7 +134,10 @@ static enum fsim_status fsim_apply_erase_state(struct fsim_device *device, size_
     return FSIM_STATUS_OK;
 }
 
-enum fsim_status fsim_erase_sector(struct fsim_device *device, size_t sector_index)
+/* Checks an erase and starts it: validates the sector, advances the clock, and stops before the
+ * operation when a clean cut is due before it. Returns OK when the erase can run. */
+static enum fsim_status fsim_begin_erase(struct fsim_device *device, size_t sector_index,
+                                         uint64_t *next_time_ns_out, bool *clean_cut_is_due_out)
 {
     if (device == NULL) {
         return FSIM_STATUS_INVALID_ARGUMENT;
@@ -132,38 +145,51 @@ enum fsim_status fsim_erase_sector(struct fsim_device *device, size_t sector_ind
     if (device->interrupted) {
         return FSIM_STATUS_DEVICE_INTERRUPTED;
     }
-
     if (sector_index >= device->geometry.sector_count) {
         return FSIM_STATUS_OUT_OF_RANGE;
     }
-
     if (device->erase_counts[sector_index] == UINT64_MAX) {
         return FSIM_STATUS_COUNTER_OVERFLOW;
     }
 
-    uint64_t next_time_ns = 0U;
     const enum fsim_status operation_status =
-        fsim_prepare_operation(device, device->timing.erase_ns_per_sector, 1U, &next_time_ns);
+        fsim_prepare_operation(device, device->timing.erase_ns_per_sector, 1U, next_time_ns_out);
     if (operation_status != FSIM_STATUS_OK) {
         return operation_status;
     }
-    const bool clean_cut_is_due = fsim_clean_cut_is_due(device);
-    if (clean_cut_is_due && device->clean_cut_phase == FSIM_CUT_PHASE_BEFORE) {
+    *clean_cut_is_due_out = fsim_clean_cut_is_due(device);
+    if (*clean_cut_is_due_out && device->clean_cut_phase == FSIM_CUT_PHASE_BEFORE) {
         device->interrupted = true;
         return FSIM_STATUS_POWER_CUT;
     }
+    return FSIM_STATUS_OK;
+}
 
-    const bool torn_is_due = fsim_torn_operation_is_due(device);
-    const enum fsim_status erase_status = fsim_apply_erase_state(device, sector_index, torn_is_due);
+enum fsim_status fsim_erase_sector(struct fsim_device *device, size_t sector_index)
+{
+    uint64_t next_time_ns = 0U;
+    bool clean_cut_is_due = false;
+    const enum fsim_status begin_status =
+        fsim_begin_erase(device, sector_index, &next_time_ns, &clean_cut_is_due);
+    if (begin_status != FSIM_STATUS_OK) {
+        return begin_status;
+    }
+
+    enum fsim_access_mode mode = FSIM_ACCESS_NORMAL;
+    enum fsim_status erase_status =
+        fsim_select_access_mode(device->choices, fsim_torn_operation_is_due(device),
+                                fsim_sector_is_worn(device, sector_index), &mode);
+    if (erase_status == FSIM_STATUS_OK) {
+        erase_status = fsim_apply_erase_state(device, sector_index, mode);
+    }
     if (erase_status != FSIM_STATUS_OK) {
         return erase_status;
     }
     ++device->erase_counts[sector_index];
     const enum fsim_status finish_status =
-        torn_is_due ? fsim_finish_torn_operation(device, next_time_ns)
-                    : fsim_finish_operation(device, next_time_ns, clean_cut_is_due);
+        fsim_finish_access(device, mode, next_time_ns, clean_cut_is_due);
     fsim_notify_operation(device, FSIM_TRACE_OPERATION_ERASE,
                           (uint64_t)sector_index * device->geometry.sector_size_bytes,
-                          device->geometry.sector_size_bytes);
+                          device->geometry.sector_size_bytes, finish_status);
     return finish_status;
 }

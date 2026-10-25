@@ -11,6 +11,7 @@
 #include <ctype.h>
 #include <flashdb_kv/scan_target.h>
 #include <flashkv_kv/scan_target.h>
+#include <flashsim/board.h>
 #include <littlefs_kv/scan_target.h>
 #include <spiffs_kv/scan_target.h>
 #include <zephyr_nvs_kv/scan_target.h>
@@ -62,6 +63,23 @@ const struct fsim_geometry *scan_cli_find_geometry(const char *geometry_name)
         }
     }
     return NULL;
+}
+
+bool scan_cli_find_device_spec(const char *name, struct scan_cli_device_spec *spec_out)
+{
+    const struct fsim_geometry *geometry = scan_cli_find_geometry(name);
+    if (geometry != NULL) {
+        spec_out->geometry = *geometry;
+        spec_out->profile = fsim_profile_generic_nor;
+        return true;
+    }
+    const struct fsim_board *board = fsim_board_find(name);
+    if (board == NULL) {
+        return false;
+    }
+    spec_out->geometry = board->geometry;
+    spec_out->profile = board->profile;
+    return true;
 }
 
 bool scan_cli_parse_uint64(const char *text, uint64_t *value_out)

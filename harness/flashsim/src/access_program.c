@@ -8,6 +8,16 @@
 
 #include "flashsim_internal.h"
 
+/* Returns true when a non-empty, in-range request starts and ends in different program pages. */
+static bool fsim_program_crosses_page(const struct fsim_device *device, size_t address_bytes,
+                                      size_t length_bytes)
+{
+    const size_t page_bytes = device->profile.program_page_bytes;
+
+    return page_bytes != 0U && length_bytes != 0U &&
+           address_bytes / page_bytes != (address_bytes + length_bytes - 1U) / page_bytes;
+}
+
 static enum fsim_status fsim_validate_program(const struct fsim_device *device,
                                               size_t address_bytes, const uint8_t *buffer,
                                               size_t length_bytes)
@@ -23,6 +33,9 @@ static enum fsim_status fsim_validate_program(const struct fsim_device *device,
     if (address_bytes % device->geometry.program_unit_bytes != 0U ||
         length_bytes % device->geometry.program_unit_bytes != 0U) {
         return FSIM_STATUS_ALIGNMENT;
+    }
+    if (fsim_program_crosses_page(device, address_bytes, length_bytes)) {
+        return FSIM_STATUS_INVALID_ARGUMENT;
     }
     return FSIM_STATUS_OK;
 }
@@ -134,7 +147,8 @@ static enum fsim_status fsim_apply_weak_program(struct fsim_device *device, size
 
 static enum fsim_status fsim_stage_torn_prefix(struct fsim_device *device, size_t address_bytes,
                                                size_t prefix_bytes, const uint8_t *desired_bytes,
-                                               uint8_t *planned_bytes, uint8_t *planned_masks)
+                                               uint8_t *planned_bytes, uint8_t *planned_masks,
+                                               struct choice_driver *partial_choices)
 {
     for (size_t index = 0U; index < prefix_bytes; ++index) {
         const size_t sector = (address_bytes + index) / device->geometry.sector_size_bytes;
@@ -144,7 +158,7 @@ static enum fsim_status fsim_stage_torn_prefix(struct fsim_device *device, size_
         }
         const enum fsim_status status = fsim_select_weak_program_byte(
             device->storage[address_bytes + index], desired_bytes[index], &planned_masks[index],
-            device->torn_choices, &planned_bytes[index]);
+            partial_choices, &planned_bytes[index]);
         if (status != FSIM_STATUS_OK) {
             return status;
         }
@@ -152,9 +166,11 @@ static enum fsim_status fsim_stage_torn_prefix(struct fsim_device *device, size_
     return FSIM_STATUS_OK;
 }
 
-static enum fsim_status fsim_stage_interrupted_program_unit(
-    struct fsim_device *device, size_t address_bytes, size_t unit_offset, size_t unit_size,
-    const uint8_t *desired_bytes, uint8_t *planned_bytes, uint8_t *planned_masks)
+static enum fsim_status
+fsim_stage_interrupted_program_unit(const struct fsim_device *device, size_t address_bytes,
+                                    size_t unit_offset, size_t unit_size,
+                                    const uint8_t *desired_bytes, uint8_t *planned_bytes,
+                                    uint8_t *planned_masks, struct choice_driver *partial_choices)
 {
     for (size_t index = 0U; index < unit_size; ++index) {
         const size_t byte_index = unit_offset + index;
@@ -166,7 +182,7 @@ static enum fsim_status fsim_stage_interrupted_program_unit(
         }
         const enum fsim_status status = fsim_select_weak_program_byte(
             device->storage[address_bytes + byte_index], desired_bytes[byte_index],
-            &planned_masks[byte_index], device->torn_choices, &planned_bytes[byte_index]);
+            &planned_masks[byte_index], partial_choices, &planned_bytes[byte_index]);
         if (status != FSIM_STATUS_OK) {
             return status;
         }
@@ -178,13 +194,14 @@ static enum fsim_status fsim_prepare_torn_program(struct fsim_device *device, si
                                                   const uint8_t *buffer, size_t length_bytes,
                                                   uint8_t *planned_bytes, uint8_t *desired_bytes,
                                                   uint8_t *planned_masks,
-                                                  size_t *interrupted_offset_out)
+                                                  size_t *interrupted_offset_out,
+                                                  struct choice_driver *partial_choices)
 {
     const size_t unit_size = device->geometry.program_unit_bytes;
     const size_t unit_count = length_bytes / unit_size;
     uint32_t completed_units = 0U;
     enum fsim_status status =
-        fsim_pick_value(device->torn_choices, (uint32_t)unit_count, &completed_units);
+        fsim_pick_value(partial_choices, (uint32_t)unit_count, &completed_units);
     if (status != FSIM_STATUS_OK) {
         return status;
     }
@@ -196,16 +213,20 @@ static enum fsim_status fsim_prepare_torn_program(struct fsim_device *device, si
     const size_t completed_bytes = (size_t)completed_units * unit_size;
     *interrupted_offset_out = completed_bytes;
     status = fsim_stage_torn_prefix(device, address_bytes, completed_bytes, desired_bytes,
-                                    planned_bytes, planned_masks);
+                                    planned_bytes, planned_masks, partial_choices);
     if (status != FSIM_STATUS_OK) {
         return status;
     }
     return fsim_stage_interrupted_program_unit(device, address_bytes, completed_bytes, unit_size,
-                                               desired_bytes, planned_bytes, planned_masks);
+                                               desired_bytes, planned_bytes, planned_masks,
+                                               partial_choices);
 }
 
+/* Applies a partial program whose draws come from `partial_choices`: the units before the
+ * interrupted one complete, and the interrupted unit takes a state for each eligible bit. */
 static enum fsim_status fsim_apply_torn_program(struct fsim_device *device, size_t address_bytes,
-                                                const uint8_t *buffer, size_t length_bytes)
+                                                const uint8_t *buffer, size_t length_bytes,
+                                                struct choice_driver *partial_choices)
 {
     const size_t unit_size = device->geometry.program_unit_bytes;
     const size_t unit_count = length_bytes / unit_size;
@@ -224,9 +245,9 @@ static enum fsim_status fsim_apply_torn_program(struct fsim_device *device, size
     }
 
     size_t interrupted_offset_bytes = 0U;
-    const enum fsim_status status =
-        fsim_prepare_torn_program(device, address_bytes, buffer, length_bytes, planned_bytes,
-                                  desired_bytes, planned_masks, &interrupted_offset_bytes);
+    const enum fsim_status status = fsim_prepare_torn_program(
+        device, address_bytes, buffer, length_bytes, planned_bytes, desired_bytes, planned_masks,
+        &interrupted_offset_bytes, partial_choices);
     if (status != FSIM_STATUS_OK) {
         free(planned_masks);
         free(desired_bytes);
@@ -248,13 +269,18 @@ static enum fsim_status fsim_apply_torn_program(struct fsim_device *device, size
 
 static enum fsim_status fsim_apply_program_request(struct fsim_device *device, size_t address_bytes,
                                                    const uint8_t *buffer, size_t length_bytes,
-                                                   struct choice_driver *choices, bool torn_is_due)
+                                                   struct choice_driver *choices,
+                                                   enum fsim_access_mode mode)
 {
-    if (torn_is_due) {
+    if (mode == FSIM_ACCESS_TORN) {
         if (device->torn_kind != FSIM_TORN_PROGRAM) {
             return FSIM_STATUS_INVALID_ARGUMENT;
         }
-        return fsim_apply_torn_program(device, address_bytes, buffer, length_bytes);
+        return fsim_apply_torn_program(device, address_bytes, buffer, length_bytes,
+                                       device->torn_choices);
+    }
+    if (mode == FSIM_ACCESS_FAILED) {
+        return fsim_apply_torn_program(device, address_bytes, buffer, length_bytes, choices);
     }
     if (fsim_range_touches_weak_sector(device, address_bytes, length_bytes)) {
         return fsim_apply_weak_program(device, address_bytes, buffer, length_bytes, choices);
@@ -269,11 +295,11 @@ static enum fsim_status fsim_apply_program_request(struct fsim_device *device, s
 static enum fsim_status
 fsim_apply_program_request_resolving(struct fsim_device *device, size_t address_bytes,
                                      const uint8_t *buffer, size_t length_bytes,
-                                     struct choice_driver *choices, bool torn_is_due)
+                                     struct choice_driver *choices, enum fsim_access_mode mode)
 {
     if (!device->resolve_at_first_read) {
         return fsim_apply_program_request(device, address_bytes, buffer, length_bytes, choices,
-                                          torn_is_due);
+                                          mode);
     }
 
     struct fsim_snapshot snapshot = {0};
@@ -283,14 +309,45 @@ fsim_apply_program_request_resolving(struct fsim_device *device, size_t address_
     }
     status = fsim_resolve_deferred_range(device, address_bytes, length_bytes, choices);
     if (status == FSIM_STATUS_OK) {
-        status = fsim_apply_program_request(device, address_bytes, buffer, length_bytes, choices,
-                                            torn_is_due);
+        status =
+            fsim_apply_program_request(device, address_bytes, buffer, length_bytes, choices, mode);
     }
     if (status != FSIM_STATUS_OK) {
         fsim_snapshot_restore(device, &snapshot);
     }
     fsim_snapshot_free(&snapshot);
     return status;
+}
+
+/* Runs a started program: chooses its mode, applies it, and completes it. A failed program marks
+ * each worn sector of its range weak. */
+static enum fsim_status fsim_execute_program(struct fsim_device *device, size_t address_bytes,
+                                             const uint8_t *buffer, size_t length_bytes,
+                                             struct choice_driver *choices, uint64_t next_time_ns,
+                                             bool clean_cut_is_due)
+{
+    enum fsim_access_mode mode = FSIM_ACCESS_NORMAL;
+    enum fsim_status status = fsim_select_access_mode(
+        choices, fsim_torn_operation_is_due(device),
+        fsim_range_has_worn_sector(device, address_bytes, length_bytes), &mode);
+    if (status == FSIM_STATUS_OK) {
+        status = fsim_apply_program_request_resolving(device, address_bytes, buffer, length_bytes,
+                                                      choices, mode);
+    }
+    if (status != FSIM_STATUS_OK) {
+        if (mode == FSIM_ACCESS_TORN && status == FSIM_STATUS_CHOICE_ERROR) {
+            fsim_clear_torn_fault(device);
+        }
+        return status;
+    }
+    if (mode == FSIM_ACCESS_FAILED) {
+        fsim_mark_worn_sectors_weak(device, address_bytes, length_bytes);
+    }
+    const enum fsim_status finish_status =
+        fsim_finish_access(device, mode, next_time_ns, clean_cut_is_due);
+    fsim_notify_operation(device, FSIM_TRACE_OPERATION_PROGRAM, address_bytes, length_bytes,
+                          finish_status);
+    return finish_status;
 }
 
 static FSIM_WARN_UNUSED_RESULT enum fsim_status
@@ -320,21 +377,8 @@ fsim_program_with_driver(struct fsim_device *device, size_t address_bytes, const
         device->interrupted = true;
         return FSIM_STATUS_POWER_CUT;
     }
-
-    const bool torn_is_due = fsim_torn_operation_is_due(device);
-    const enum fsim_status apply_status = fsim_apply_program_request_resolving(
-        device, address_bytes, buffer, length_bytes, choices, torn_is_due);
-    if (apply_status != FSIM_STATUS_OK) {
-        if (torn_is_due && apply_status == FSIM_STATUS_CHOICE_ERROR) {
-            fsim_clear_torn_fault(device);
-        }
-        return apply_status;
-    }
-    const enum fsim_status finish_status =
-        torn_is_due ? fsim_finish_torn_operation(device, next_time_ns)
-                    : fsim_finish_operation(device, next_time_ns, clean_cut_is_due);
-    fsim_notify_operation(device, FSIM_TRACE_OPERATION_PROGRAM, address_bytes, length_bytes);
-    return finish_status;
+    return fsim_execute_program(device, address_bytes, buffer, length_bytes, choices, next_time_ns,
+                                clean_cut_is_due);
 }
 
 enum fsim_status fsim_program(struct fsim_device *device, size_t address_bytes,

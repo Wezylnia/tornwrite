@@ -150,6 +150,14 @@ static void fsim_write_image_body(uint8_t *image, const struct fsim_device *devi
                       fsim_crc32c(&image[FSIM_IMAGE_HEADER_SIZE], body_size));
 }
 
+/* Returns true when an image can hold the profile: the generic NOR bit rules, with no program page
+ * and no endurance, which the image does not store. */
+static bool fsim_profile_is_storable(const struct fsim_profile *profile)
+{
+    return fsim_profile_is_generic_nor(profile) && profile->program_page_bytes == 0U &&
+           profile->endurance_erases == 0U;
+}
+
 static FSIM_WARN_UNUSED_RESULT enum fsim_status
 fsim_encode_image(const struct fsim_device *device, uint8_t **image_out, size_t *image_size_out)
 {
@@ -159,7 +167,7 @@ fsim_encode_image(const struct fsim_device *device, uint8_t **image_out, size_t 
 
     *image_out = NULL;
     *image_size_out = 0U;
-    if (!fsim_profile_is_generic_nor(&device->profile)) {
+    if (!fsim_profile_is_storable(&device->profile)) {
         return FSIM_STATUS_UNSUPPORTED_PROFILE;
     }
 

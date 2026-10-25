@@ -26,6 +26,15 @@ flash_durability_add_test(flashsim.trace_replay
 target_include_directories(test_trace_replay PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(flashsim.first_read_resolution
     SOURCE harness/flashsim/test_first_read_resolution.c LIBRARIES flashsim)
+flash_durability_add_test(flashsim.end_of_life
+    SOURCE harness/flashsim/test_end_of_life.c LIBRARIES flashsim)
+flash_durability_add_test(flashsim.end_of_life_interactions
+    SOURCE harness/flashsim/test_end_of_life_interactions.c LIBRARIES flashsim)
+flash_durability_add_test(flashsim.end_of_life_generated
+    SOURCE harness/flashsim/test_end_of_life_generated.c LIBRARIES flashsim)
+target_include_directories(test_end_of_life_generated PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+flash_durability_add_test(flashsim.board_profiles
+    SOURCE harness/flashsim/test_board_profiles.c LIBRARIES flashsim)
 
 flash_durability_add_test(refmodel.core
     SOURCE harness/refmodel/test_refmodel.c LIBRARIES refmodel)

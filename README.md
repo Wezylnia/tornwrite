@@ -12,7 +12,7 @@ engine/             the flashkv storage engine: formats, transactions and recove
 harness/            simulator and checking infrastructure, one module per directory
   choice/           choice drivers: seeded random, replay of a recorded sequence
   jsonl/            JSON Lines record builder used by every record writer
-  flashsim/         NOR flash model, fault injection, flash operation records, flash image files
+  flashsim/         NOR flash model, board profiles with program pages and end-of-life failures, fault injection, flash operation records, flash image files
   kvapi/            common key-value interface (header only)
   refmodel/         in-memory reference key-value model
   workload/         seeded workload generator with self-describing values
