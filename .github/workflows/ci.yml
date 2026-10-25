@@ -56,9 +56,10 @@ jobs:
       - name: Install tools
         run: >-
           apt-get update && apt-get install -y --no-install-recommends ca-certificates git cmake
-          ninja-build gcc clang clang-format clang-tidy cppcheck gcovr
+          ninja-build gcc clang clang-format clang-tidy cppcheck gcovr gcc-arm-none-eabi
+          binutils-arm-none-eabi python3
       - uses: actions/checkout@v4
         with:
           submodules: recursive
       - name: Check
-        run: bash scripts/check.sh format tidy cppcheck misra assertions coverage
+        run: bash scripts/check.sh format tidy cppcheck misra assertions coverage footprint

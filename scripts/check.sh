@@ -12,12 +12,14 @@
 #             the counter passes its fixtures
 #   coverage  the coverage preset, with the sanitizers on, runs every test once; each listed module
 #             keeps its minimum line coverage, and the engine its minimum branch coverage
+#   footprint the engine's ROM and RAM on a Cortex-M3 stay within their targets, and no function
+#             recurses (scripts/engine-footprint.sh)
 # Exits non-zero at the first failing step.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-readonly ALL_STEPS=(format build tidy cppcheck misra assertions coverage)
+readonly ALL_STEPS=(format build tidy cppcheck misra assertions coverage footprint)
 readonly BUILD_PRESETS=(gcc clang gcc-sanitizers clang-sanitizers)
 readonly ANALYSIS_PRESET=clang
 readonly COVERAGE_MODULES=(harness/choice harness/explore harness/flashsim harness/jsonl
@@ -177,6 +179,10 @@ step_coverage() {
         build/coverage
 }
 
+step_footprint() {
+    bash scripts/engine-footprint.sh
+}
+
 main() {
     local steps=("$@")
     if [ "${#steps[@]}" -eq 0 ]; then
@@ -185,7 +191,7 @@ main() {
     local step
     for step in "${steps[@]}"; do
         case "${step}" in
-        format | build | tidy | cppcheck | misra | assertions | coverage) ;;
+        format | build | tidy | cppcheck | misra | assertions | coverage | footprint) ;;
         *)
             echo "unknown step: ${step} (expected one of: ${ALL_STEPS[*]})" >&2
             exit 2
