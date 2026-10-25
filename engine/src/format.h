@@ -7,14 +7,14 @@
 
 #include "flashkv/status.h"
 
-/* Disk format v1 (docs/disk-format.md): the sector header, the record header, and the
+/* Disk format v2 (docs/disk-format.md): the sector header, the record header, and the
  * classification of the bytes read from flash. Every multi-byte field is little-endian. */
 
 /* The value of every byte of an erased sector. */
 #define FKV_ERASED_BYTE          0xFFU
 #define FKV_SECTOR_HEADER_BYTES  16U
 #define FKV_RECORD_HEADER_BYTES  12U
-#define FKV_FORMAT_VERSION       1U
+#define FKV_FORMAT_VERSION       2U
 #define FKV_SECTOR_FLAG_SNAPSHOT 0x01U
 #define FKV_COMMIT_VALUE_BYTES   4U
 

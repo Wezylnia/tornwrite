@@ -19,7 +19,7 @@
 
 #define FLASH_FILE_NAME    "flash.img"
 #define FLASH_SECTOR_BYTES 4096U
-#define FLASH_SECTOR_COUNT 4U
+#define FLASH_SECTOR_COUNT 5U
 #define FLASH_BYTES        (FLASH_SECTOR_BYTES * FLASH_SECTOR_COUNT)
 /* An erase writes this many bytes at a time, so that a power cut can leave a sector partly erased.
  */

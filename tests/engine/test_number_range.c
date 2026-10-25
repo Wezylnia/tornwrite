@@ -160,7 +160,7 @@ static void test_close_that_must_compact_without_a_transaction_number_is_refused
     uint64_t before = 0U;
 
     memset(value_long, 0x58, sizeof(value_long));
-    open_snapshot_on_sectors(&store, 3U, 1U, UINT32_MAX - 45U);
+    open_snapshot_on_sectors(&store, 5U, 1U, UINT32_MAX - 45U);
     for (size_t index = 0U; index < 43U; ++index) {
         TEST_ASSERT_EQUAL(FKV_OK,
                           fkv_put(&store, key_j, sizeof(key_j), value_long, sizeof(value_long)));

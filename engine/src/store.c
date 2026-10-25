@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "anchor_log.h"
 #include "codec.h"
 #include "entries.h"
 #include "flashkv/flashkv.h"
@@ -34,7 +35,8 @@ static enum fkv_status validate_port(const struct fkv_flash_port *port)
         port->sector_count > FKV_MAX_SECTORS ||
         port->sector_size_bytes > SIZE_MAX / port->sector_count ||
         !sector_allocation_holds_the_largest_writes(port) ||
-        sector_allocation_chain_limit(port) < sector_allocation_reserve(port)) {
+        sector_allocation_chain_limit(port) < sector_allocation_reserve(port) ||
+        sector_allocation_data_sector_count(port) <= 2U * sector_allocation_chain_limit(port)) {
         return FKV_INVALID_ARGUMENT;
     }
     return FKV_OK;
@@ -51,13 +53,21 @@ static void reset_state(struct fkv_store *store)
     store->active_sector = 0U;
     store->active_offset_bytes = store->port.sector_size_bytes;
     /* The first allocation after a reset takes sector 0, the next in cyclic order. */
-    store->last_allocated_sector = store->port.sector_count - 1U;
+    store->last_allocated_sector = sector_allocation_data_sector_count(&store->port) - 1U;
     store->session_started = false;
     store->next_sequence = FKV_FIRST_NUMBER;
     store->next_transaction = FKV_FIRST_NUMBER;
     store->last_record_is_seal = false;
     store->transaction_open = false;
     store->operation_count = 0U;
+    store->anchor_sector = 0U;
+    store->anchor_slots_used = 0U;
+    store->anchored_sequence = 0U;
+    store->snapshot_known = false;
+    store->snapshot_sector = 0U;
+    store->snapshot_sequence = 0U;
+    store->active_sequence = 0U;
+    store->unanchored = false;
 }
 
 /* Checks the port, copies it into the store, and resets the state. A refused port leaves the store
@@ -113,17 +123,23 @@ static enum fkv_status check_key_access(const struct fkv_store *store, const uin
     return FKV_OK;
 }
 
-/* Erases the valid sectors in ascending (sequence, index) order, then the other sectors in index
- * order. A cut during the erases leaves either the older state, whose snapshot is still
- * acknowledged, or no acknowledged snapshot, which opens as the empty store. */
+/* Erases the anchor sectors first, so that a cut leaves no valid anchor and the open scans the data
+ * sectors. Then erases the valid data sectors in ascending (sequence, index) order, then the other
+ * data sectors in index order. A cut during the data erases leaves either the older state, whose
+ * snapshot is still acknowledged, or no acknowledged snapshot, which opens as the empty store. */
 static enum fkv_status erase_for_format(struct fkv_store *store, const struct sector_table *table)
 {
+    const size_t data_sectors = sector_allocation_data_sector_count(&store->port);
     enum fkv_status status = FKV_OK;
 
+    for (size_t sector = data_sectors; status == FKV_OK && sector < store->port.sector_count;
+         ++sector) {
+        status = store_log_erase_sector(store, sector);
+    }
     for (size_t position = 0U; status == FKV_OK && position < table->valid_count; ++position) {
         status = store_log_erase_sector(store, table->order[position]);
     }
-    for (size_t sector = 0U; status == FKV_OK && sector < store->port.sector_count; ++sector) {
+    for (size_t sector = 0U; status == FKV_OK && sector < data_sectors; ++sector) {
         if (!table->valid[sector]) {
             status = store_log_erase_sector(store, sector);
         }
@@ -141,6 +157,9 @@ enum fkv_status fkv_format(struct fkv_store *store, const struct fkv_flash_port 
     }
     if (status == FKV_OK) {
         status = erase_for_format(store, &table);
+    }
+    if (status == FKV_OK) {
+        status = anchor_log_append(store, 0U, 0U);
     }
     if (status == FKV_OK) {
         store->open = true;

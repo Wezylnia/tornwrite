@@ -148,27 +148,29 @@ static void expect_format_cut_to_recover(uint64_t cut_index, uint32_t choice,
     test_device = NULL;
 }
 
-/* Format erases the valid sectors in sequence order: the snapshot at index 8, then index 0, then
- * index 9, then the erased sectors in index order. A cut before the first erase leaves the old
- * state. Once the snapshot is erased no snapshot is acknowledged, so a cut after the first erase,
- * or at any later erase, leaves the empty store. */
+/* Format erases the two anchor sectors first, then the valid sectors in sequence order: the
+ * snapshot at index 8, then index 0, then index 9, then the erased sectors in index order. Until
+ * the snapshot is erased, the old state is recovered, from the data sectors when the anchors are
+ * gone; once it is erased, no snapshot is acknowledged, so the store is empty. */
 static void test_format_cut_at_each_erase_leaves_the_old_state_or_the_empty_store(void)
 {
     struct erase_log log = {{0U}, {0U}, 0U};
 
     log_format_erases(&log);
     TEST_ASSERT_EQUAL(FIXTURE_SECTOR_COUNT, log.count);
-    TEST_ASSERT_EQUAL_UINT(8U, log.sectors[0]);
-    TEST_ASSERT_EQUAL_UINT(0U, log.sectors[1]);
-    TEST_ASSERT_EQUAL_UINT(9U, log.sectors[2]);
-    TEST_ASSERT_EQUAL_UINT(1U, log.sectors[3]);
-    TEST_ASSERT_EQUAL_UINT(15U, log.sectors[FIXTURE_SECTOR_COUNT - 1U]);
+    TEST_ASSERT_EQUAL_UINT(14U, log.sectors[0]);
+    TEST_ASSERT_EQUAL_UINT(15U, log.sectors[1]);
+    TEST_ASSERT_EQUAL_UINT(8U, log.sectors[2]);
+    TEST_ASSERT_EQUAL_UINT(0U, log.sectors[3]);
+    TEST_ASSERT_EQUAL_UINT(9U, log.sectors[4]);
+    TEST_ASSERT_EQUAL_UINT(1U, log.sectors[5]);
 
     for (size_t erase = 0U; erase < log.count; ++erase) {
-        const unsigned unstarted_keys = erase == 0U ? OLD_CHAIN_KEYS : KEY_SET_EMPTY;
+        const unsigned unstarted_keys = erase <= 2U ? OLD_CHAIN_KEYS : KEY_SET_EMPTY;
+        const unsigned completed_keys = erase <= 1U ? OLD_CHAIN_KEYS : KEY_SET_EMPTY;
 
         expect_format_cut_to_recover(log.operation_indices[erase], 0U, unstarted_keys);
-        expect_format_cut_to_recover(log.operation_indices[erase], 1U, KEY_SET_EMPTY);
+        expect_format_cut_to_recover(log.operation_indices[erase], 1U, completed_keys);
     }
 }
 
@@ -195,7 +197,7 @@ static void test_torn_erase_of_the_snapshot_during_format_opens_empty(void)
     TEST_ASSERT_EQUAL(CHOICE_STATUS_OK,
                       choice_create_replay(erase_values, FIXTURE_SECTOR_BIT_COUNT, &choices));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_arm_torn_erase(
-                                              test_device, log.operation_indices[0], 8U, choices));
+                                              test_device, log.operation_indices[2], 8U, choices));
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
     TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fkv_format(&store, &port));
     choice_driver_destroy(choices);
@@ -330,11 +332,13 @@ static void test_clean_cut_at_each_operation_of_a_put_leaves_before_or_after(voi
  * only the completed last commit adds key j. */
 static void test_clean_cut_at_each_operation_of_a_first_session_write_leaves_before_or_after(void)
 {
-    static const unsigned expected_keys[12] = {
-        KEY_SET_K, KEY_SET_K, KEY_SET_K, KEY_SET_K, KEY_SET_K, KEY_SET_K,
-        KEY_SET_K, KEY_SET_K, KEY_SET_K, KEY_SET_K, KEY_SET_K, KEY_SET_K | KEY_SET_J};
+    static const unsigned expected_keys[16] = {
+        KEY_SET_K, KEY_SET_K, KEY_SET_K, KEY_SET_K,
+        KEY_SET_K, KEY_SET_K, KEY_SET_K, KEY_SET_K,
+        KEY_SET_K, KEY_SET_K, KEY_SET_K, KEY_SET_K,
+        KEY_SET_K, KEY_SET_K, KEY_SET_K, KEY_SET_K | KEY_SET_J};
 
-    expect_clean_cut_at_each_operation(populate_new_session, put_key_j, 6U, expected_keys);
+    expect_clean_cut_at_each_operation(populate_new_session, put_key_j, 8U, expected_keys);
 }
 
 /* A three-operation transaction is written only at its commit: its three records, then the commit.
@@ -523,7 +527,7 @@ static void test_sector_left_half_erased_by_a_cut_is_erased_again_before_its_nex
                       choice_create_replay(erase_values, FIXTURE_SECTOR_BIT_COUNT, &choices));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_device_arm_torn_erase(
-                              test_device, fixture_operation_count(test_device) + 1U, 1U, choices));
+                              test_device, fixture_operation_count(test_device) + 2U, 1U, choices));
     TEST_ASSERT_EQUAL(FKV_FLASH_ERROR,
                       fkv_put(&store, key_l, sizeof(key_l), value_xyz, sizeof(value_xyz)));
     choice_driver_destroy(choices);
@@ -535,7 +539,7 @@ static void test_sector_left_half_erased_by_a_cut_is_erased_again_before_its_nex
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_get_erase_count(test_device, 1U, &sector_one_erases));
     TEST_ASSERT_EQUAL_UINT64(3U, sector_one_erases);
-    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 1U, 2U, true);
+    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 1U, 22U, true);
     fixture_expect_flash(test_device, FIXTURE_SECTOR_SIZE_BYTES + 100U, erased_byte, 1U);
     expect_key_set(&reopened, KEY_SET_K | KEY_SET_L);
 }

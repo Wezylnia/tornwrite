@@ -6,21 +6,22 @@
 #include "flashkv/flashkv.h"
 #include "format.h"
 
-/* Writes to the flash log of a store: sector allocation, records, transactions and the closing
- * seal. A sector whose erase or program fails is marked failed for the session and the write is
- * redone in another sector; when no sector is left, the function returns FLASH_ERROR and closes the
- * store. */
+/* Writes to the flash log of a store: sector allocation, records, transactions, snapshots and the
+ * closing seal. A data sector whose erase or program fails is marked failed for the session and the
+ * write is redone in another sector; when no sector is left, the function returns FLASH_ERROR and
+ * closes the store. */
 
 /* Erases the sector at sector_index through the port, and closes the store when the erase fails. */
 FKV_WARN_UNUSED_RESULT enum fkv_status store_log_erase_sector(struct fkv_store *store,
                                                               size_t sector_index);
 
-/* Writes a snapshot of the live entries into a new sector, as the first write of a session does,
- * and starts the session: the snapshot's sector becomes the whole live chain. Returns NO_SPACE,
- * writing nothing, when no sector is free or the snapshot cannot be numbered. */
+/* Writes a snapshot of the live entries into a new sector, anchors it, and starts the session: the
+ * snapshot's sector becomes the whole live chain. This is the snapshot of an open, so a failed
+ * anchor closes the store. Returns NO_SPACE, writing nothing, when no sector is free or the
+ * snapshot cannot be numbered. */
 FKV_WARN_UNUSED_RESULT enum fkv_status store_log_write_snapshot(struct fkv_store *store);
 
-/* Marks every sector as outside the live chain and not protected. */
+/* Marks every sector as outside the live chain. */
 void store_log_clear_sector_marks(struct fkv_store *store);
 
 /* Writes operation_count records and the commit that ends their transaction. The first write of a

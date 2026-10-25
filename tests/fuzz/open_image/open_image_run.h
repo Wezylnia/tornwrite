@@ -11,10 +11,10 @@
  * opens it, reads, writes and closes it, and opens it again. The libFuzzer target and the tests
  * call the same run. */
 
-/* The device has four sectors of 4096 bytes and a program unit of four bytes. A sector of 4096
+/* The device has five sectors of 4096 bytes and a program unit of four bytes. A sector of 4096
  * bytes holds the full snapshot and the largest transaction of the default capacities. */
 #define OPEN_IMAGE_SECTOR_BYTES       4096U
-#define OPEN_IMAGE_SECTOR_COUNT       4U
+#define OPEN_IMAGE_SECTOR_COUNT       5U
 #define OPEN_IMAGE_PROGRAM_UNIT_BYTES 4U
 #define OPEN_IMAGE_BYTES              ((size_t)OPEN_IMAGE_SECTOR_BYTES * OPEN_IMAGE_SECTOR_COUNT)
 

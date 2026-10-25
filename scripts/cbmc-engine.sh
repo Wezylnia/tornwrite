@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verifies the properties of the flashkv engine's codec, CRC, sector header, record slot and rounding
+# Verifies the properties of the flashkv engine's codec, CRC, sector header, record slot, rounding and anchor record parse
 # with CBMC, one property at a time. Each property is a function of tests/cbmc/engine/*.c whose name
 # begins with a unit and "_properties_"; CBMC checks it for every value of its nondeterministic
 # inputs within the unwinding bound, and reports the bounds, pointer and arithmetic checks that fail.
@@ -22,7 +22,7 @@ command -v cbmc >/dev/null || {
 }
 
 cd "$(dirname "$0")/.."
-readonly SOURCES=(engine/src/codec.c engine/src/crc32c.c engine/src/format.c)
+readonly SOURCES=(engine/src/anchor.c engine/src/codec.c engine/src/crc32c.c engine/src/format.c)
 readonly INCLUDES=(-I engine/src -I engine/include)
 # Every loop of a property runs at most this many times: the largest key, value and record copies.
 readonly UNWIND=100

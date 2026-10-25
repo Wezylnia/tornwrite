@@ -320,13 +320,17 @@ static enum flashkv_kv_status format_with_sector_count(size_t sector_count)
     return status;
 }
 
-/* The engine formats a flash of 3 to 64 sectors of 4096 bytes. Two sectors leave a chain limit of
- * 0, below the reserve of 1, and 65 sectors are above FKV_MAX_SECTORS; format reports ENGINE_ERROR
- * for them. */
-static void test_format_accepts_three_to_sixty_four_sectors_only(void)
+/* The engine formats a flash of 4096-byte sectors of 5 sectors, and of 11 to 64 sectors: the data
+ * pool, the sectors less the two anchor sectors, must be above twice the chain limit. Two and four
+ * sectors leave too few data sectors for a chain limit of 1, 10 sectors fail the walk rule, and 65
+ * sectors are above FKV_MAX_SECTORS; format reports ENGINE_ERROR for them. */
+static void test_format_accepts_only_the_sector_counts_the_limits_allow(void)
 {
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_ENGINE_ERROR, format_with_sector_count(2U));
-    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, format_with_sector_count(3U));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_ENGINE_ERROR, format_with_sector_count(4U));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, format_with_sector_count(5U));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_ENGINE_ERROR, format_with_sector_count(10U));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, format_with_sector_count(11U));
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, format_with_sector_count(64U));
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_ENGINE_ERROR, format_with_sector_count(65U));
 }
@@ -497,36 +501,30 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t ex
     test_device = NULL;
 }
 
-/* Three seeds from a fixed list. The first runs 10,000 operations and the others 3,000 each. The
- * engine erases one sector at each allocation: for the snapshot that starts a session, for a write
- * whose sector is full, and for a compaction. Allocation takes the next sector in cyclic order
- * after the last allocated one, and the live chain always ends at that sector, so allocation k
- * after the format erases sector k mod 16. The runs count 61 allocations for the first seed, 3 * 16
- * + 13, so sectors 0 to 12 are erased 4 times and sectors 13 to 15 3 times, and 19 for each of the
- * others, 16 + 3, so sectors 0 to 2 twice and the rest once. The absent counts come from the
- * generator that docs/record-schema.md describes and a model in which a put makes its key present
- * and a delete absent, computed outside the code under test. */
+/* Each allocation erases the next data sector in cyclic order over the 14 data sectors
+ * (sector_allocation_next_free), so after the format allocation k erases data sector k mod 14.
+ * Sectors 14 and 15 are the anchor sectors: they are erased only when an anchor sector switches,
+ * which these runs do not reach. The first run pins 61 allocations, 4 * 14 + 5, so sectors 0 to 4
+ * are erased 5 times and sectors 5 to 13 4 times. The two other runs pin 19 allocations each,
+ * 14 + 5, so sectors 0 to 4 are erased twice and sectors 5 to 13 once. */
 static void test_seeded_workloads_with_reopens_match_reference_and_erase_sectors(void)
 {
-    static const uint64_t erases_of_61[FIXTURE_SECTOR_COUNT] = {4U, 4U, 4U, 4U, 4U, 4U, 4U, 4U,
-                                                                4U, 4U, 4U, 4U, 4U, 3U, 3U, 3U};
-    static const uint64_t erases_of_19[FIXTURE_SECTOR_COUNT] = {2U, 2U, 2U, 1U, 1U, 1U, 1U, 1U,
-                                                                1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U};
+    static const uint64_t erases_of_61[FIXTURE_SECTOR_COUNT] = {5U, 5U, 5U, 5U, 5U, 4U, 4U, 4U,
+                                                                4U, 4U, 4U, 4U, 4U, 4U, 0U, 0U};
+    static const uint64_t erases_of_19[FIXTURE_SECTOR_COUNT] = {2U, 2U, 2U, 2U, 2U, 1U, 1U, 1U,
+                                                                1U, 1U, 1U, 1U, 1U, 1U, 0U, 0U};
 
     run_seeded_workload(UINT64_C(0x7A11CE), 10000U, 1667U, 1673U, erases_of_61);
     run_seeded_workload(UINT64_C(0x20261018), 3000U, 467U, 523U, erases_of_19);
     run_seeded_workload(UINT64_C(0x20261019), 3000U, 481U, 477U, erases_of_19);
 }
 
-/* Without a reopen, the first seeded workload runs all 10,000 operations in one session and matches
- * the reference after every step: compaction frees the chain whenever it reaches its limit of 4,
- * so the session never runs out of sectors. Allocation k after the format erases sector k mod 16,
- * as in the test above. The run counts 55 allocations, 3 * 16 + 7, so sectors 0 to 6 are erased 4
- * times and sectors 7 to 15 3 times. */
+/* The run keeps one session open over all 10,000 operations and pins 55 allocations, 3 * 14 + 13.
+ * By the cycle described above, sectors 0 to 12 are erased 4 times and sector 13 3 times. */
 static void test_one_long_session_compacts_and_matches_the_reference(void)
 {
-    static const uint64_t expected_erases[FIXTURE_SECTOR_COUNT] = {4U, 4U, 4U, 4U, 4U, 4U, 4U, 3U,
-                                                                   3U, 3U, 3U, 3U, 3U, 3U, 3U, 3U};
+    static const uint64_t expected_erases[FIXTURE_SECTOR_COUNT] = {4U, 4U, 4U, 4U, 4U, 4U, 4U, 4U,
+                                                                   4U, 4U, 4U, 4U, 4U, 3U, 0U, 0U};
     const size_t operation_total = 10000U;
     uint64_t erases_before[FIXTURE_SECTOR_COUNT] = {0U};
 
@@ -611,7 +609,7 @@ int main(void)
     RUN_TEST(test_value_length_bounds_are_the_engine_limits);
     RUN_TEST(test_a_key_beyond_the_engine_limit_is_no_space);
     RUN_TEST(test_a_store_that_is_not_open_reports_io_error);
-    RUN_TEST(test_format_accepts_three_to_sixty_four_sectors_only);
+    RUN_TEST(test_format_accepts_only_the_sector_counts_the_limits_allow);
     RUN_TEST(test_values_survive_reopen_and_removed_keys_stay_absent);
     RUN_TEST(test_reopen_after_a_power_cut_recovers_the_acknowledged_value);
     RUN_TEST(test_destroy_writes_nothing_to_flash);

@@ -164,6 +164,12 @@ target_include_directories(test_codec PRIVATE ${PROJECT_SOURCE_DIR}/engine/src
 flash_durability_add_test(engine.format
     SOURCE engine/test_format.c LIBRARIES flashkv)
 target_include_directories(test_format PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+flash_durability_add_test(engine.anchor_record
+    SOURCE engine/test_anchor_record.c LIBRARIES flashkv)
+target_include_directories(test_anchor_record PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+flash_durability_add_test(engine.anchor_sectors
+    SOURCE engine/test_anchor_sectors.c LIBRARIES flashkv_kv flashsim)
+target_include_directories(test_anchor_sectors PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 flash_durability_add_test(engine.format_generated
     SOURCE engine/test_format_generated.c LIBRARIES flashkv)
 target_include_directories(test_format_generated PRIVATE ${PROJECT_SOURCE_DIR}/engine/src

@@ -7,7 +7,7 @@
 #include "board.h"
 
 #define RAM_NOR_SECTOR_BYTES 4096U
-#define RAM_NOR_SECTOR_COUNT 4U
+#define RAM_NOR_SECTOR_COUNT 5U
 #define RAM_NOR_ERASED_BYTE  0xFFU
 
 static uint8_t ram_nor_bytes[RAM_NOR_SECTOR_BYTES * RAM_NOR_SECTOR_COUNT];

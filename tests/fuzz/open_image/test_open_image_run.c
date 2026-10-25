@@ -55,7 +55,7 @@ static void test_port_describes_the_device_and_keeps_the_image_as_its_context(vo
     memset(&port, 0, sizeof(port));
     open_image_port(&flash, &port);
     TEST_ASSERT_EQUAL_UINT64(4096U, port.sector_size_bytes);
-    TEST_ASSERT_EQUAL_UINT64(4U, port.sector_count);
+    TEST_ASSERT_EQUAL_UINT64(5U, port.sector_count);
     TEST_ASSERT_EQUAL_UINT64(4U, port.program_unit_bytes);
     TEST_ASSERT_TRUE(port.context == &flash);
     TEST_ASSERT_NOT_NULL(port.read);
@@ -146,8 +146,11 @@ static void test_port_erase_sets_one_sector_and_refuses_a_missing_sector(void)
     TEST_ASSERT_EQUAL_UINT8(0xFFU, flash.bytes[8191]);
     TEST_ASSERT_EQUAL_UINT8(0x00U, flash.bytes[8192]);
     TEST_ASSERT_EQUAL_INT(FKV_PORT_OK, port.erase(port.context, 3U));
+    TEST_ASSERT_EQUAL_UINT8(0xFFU, flash.bytes[(4U * OPEN_IMAGE_SECTOR_BYTES) - 1U]);
+    TEST_ASSERT_EQUAL_UINT8(0x00U, flash.bytes[OPEN_IMAGE_BYTES - 1U]);
+    TEST_ASSERT_EQUAL_INT(FKV_PORT_OK, port.erase(port.context, 4U));
     TEST_ASSERT_EQUAL_UINT8(0xFFU, flash.bytes[OPEN_IMAGE_BYTES - 1U]);
-    TEST_ASSERT_EQUAL_INT(FKV_PORT_ERROR, port.erase(port.context, 4U));
+    TEST_ASSERT_EQUAL_INT(FKV_PORT_ERROR, port.erase(port.context, 5U));
 }
 
 /* Loading copies the bytes it is given and sets every byte after them to 0xFF, also when the image
@@ -197,19 +200,12 @@ static void test_run_of_an_empty_input_opens_an_empty_store_and_finds_the_probe_
     assert_probe_run(&outcome, 0U);
 }
 
-/* Each seed is a store that holds the keys that the seed's description names, and its bytes are
- * those that the engine writes: the lengths are derived from docs/disk-format.md with the program
- * unit of four bytes, and the bytes after them are erased.
- * - Seed 0, "a" and "b" put and the store closed: a header of 16, the snapshot COMMIT of 16, the
- * PUT "a"="alpha" of 18 rounded to 20 and its COMMIT of 16, the PUT "b"="beta" of 17 rounded to 20
- * and its COMMIT of 16, and the SEAL of 12: 116.
- * - Seed 1, the same without the close: 104.
- * - Seed 2, "a"="1" put and deleted, "c"="3" put, closed: 16 + 16, then PUT 14 rounded to 16 and
- *   COMMIT 16, DELETE 13 rounded to 16 and COMMIT 16, PUT 16 and COMMIT 16, and the SEAL 12: 140.
- * - Seed 3, one transaction that puts "x" and "y" and deletes "x", closed: 16 + 16, then PUT 16,
- * PUT 16, DELETE 16 and COMMIT 16, and the SEAL 12: 108. */
+/* Each seed is written through the engine: a format, one session of puts and deletes, and a seal.
+ * The image ends in the two anchor slots of sector 3, the first anchor sector: the initial anchor
+ * of the format and the anchor of the session's snapshot, 2 * 12 bytes after the three data
+ * sectors. Its trimmed length is 3 * 4096 + 24 = 12312 bytes for every seed. */
 /* The length in bytes of each seed image. */
-static const size_t seed_lengths_bytes[OPEN_IMAGE_SEED_COUNT] = {116U, 104U, 140U, 108U};
+static const size_t seed_lengths_bytes[OPEN_IMAGE_SEED_COUNT] = {12312U, 12312U, 12312U, 12312U};
 
 static void test_seeds_have_the_lengths_that_the_format_gives_and_erased_remainders(void)
 {

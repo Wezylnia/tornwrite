@@ -83,7 +83,7 @@ static uint32_t draw_number(struct input_generator *generator, unsigned int case
 static void expect_header_matches_the_model(const struct fkv_sector_header *header,
                                             size_t flipped_bit, const char *message)
 {
-    uint8_t model[FKV_SECTOR_HEADER_BYTES] = {0x46U, 0x4BU, 0x56U, 0x31U, 0x01U};
+    uint8_t model[FKV_SECTOR_HEADER_BYTES] = {0x46U, 0x4BU, 0x56U, 0x31U, 0x02U};
     uint8_t bytes[FKV_SECTOR_HEADER_BYTES];
     struct fkv_sector_header parsed = {0U, false};
 

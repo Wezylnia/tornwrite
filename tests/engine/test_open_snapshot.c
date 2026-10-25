@@ -104,9 +104,10 @@ static const uint32_t unstable_commit[UNSTABLE_COMMIT_VALUE_COUNT] = {15U, 2U, 2
 /* Reads of the unstable byte. Each read draws one value per bit: 0 reads the bit as programmed,
  * which makes the commit valid, and 1 reads it as erased, which makes the commit torn. The first
  * read sees a valid commit and the second a torn one. */
-#define UNSTABLE_READ_VALUE_COUNT 16U
+#define UNSTABLE_READ_VALUE_COUNT 32U
 static const uint32_t valid_then_torn_reads[UNSTABLE_READ_VALUE_COUNT] = {
-    0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U};
+    0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U,
+    1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U};
 
 static void attach_reads(const uint32_t *values, size_t value_count)
 {
@@ -158,23 +159,24 @@ static void test_open_of_an_unsealed_store_writes_a_snapshot_that_its_session_co
     format_and_put_k(FIXTURE_SECTOR_COUNT, &session);
     start_write_log();
     TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
-    TEST_ASSERT_EQUAL_UINT64(4U, test_writes.count);
-    expect_sector_header(1U, 2U, true);
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz)));
     TEST_ASSERT_EQUAL_UINT64(6U, test_writes.count);
+    expect_sector_header(1U, 12U, true);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz)));
+    TEST_ASSERT_EQUAL_UINT64(8U, test_writes.count);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
-    TEST_ASSERT_EQUAL_UINT64(7U, test_writes.count);
+    TEST_ASSERT_EQUAL_UINT64(9U, test_writes.count);
     expect_sector_erased(2U);
 
     TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &reopened));
-    TEST_ASSERT_EQUAL_UINT64(7U, test_writes.count);
+    TEST_ASSERT_EQUAL_UINT64(9U, test_writes.count);
     fixture_expect_value(&reopened, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
     fixture_expect_value(&reopened, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
 }
 
 /* A seal followed by a torn record does not end the session cleanly. No choice sequence produces
  * this pattern, because nothing is written after a seal in its sector, so the record is damaged by
- * hand. The open writes its snapshot of key k: an erase, a header, a put and a commit. */
+ * hand. The open writes its snapshot of key k: an erase, a header, a put, a commit and an anchor.
+ */
 static void test_open_writes_a_snapshot_when_a_torn_record_follows_the_seal(void)
 {
     struct sector_image image;
@@ -192,7 +194,7 @@ static void test_open_writes_a_snapshot_when_a_torn_record_follows_the_seal(void
     fixture_program_sector(test_device, 0U, &image);
     start_write_log();
     TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
-    TEST_ASSERT_EQUAL_UINT64(4U, test_writes.count);
+    TEST_ASSERT_EQUAL_UINT64(5U, test_writes.count);
     expect_sector_header(1U, 2U, true);
     fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
     fixture_expect_absent(&store, key_j, sizeof(key_j));
@@ -231,7 +233,7 @@ static void leave_an_unstable_snapshot_commit(size_t sector_count)
     format_and_put_k(sector_count, &session);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&session));
     TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &session));
-    cut_with_an_unstable_commit(&session, 4U);
+    cut_with_an_unstable_commit(&session, 5U);
     attach_reads(valid_then_torn_reads, UNSTABLE_READ_VALUE_COUNT);
 }
 
@@ -250,88 +252,21 @@ static void test_open_snapshot_keeps_the_chain_that_a_later_open_may_fall_back_t
     leave_an_unstable_snapshot_commit(FIXTURE_SECTOR_COUNT);
     start_write_log();
     TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
-    TEST_ASSERT_EQUAL_UINT64(2U * FIXTURE_SECTOR_SIZE_BYTES, test_writes.first_address);
+    TEST_ASSERT_EQUAL_UINT64((14U * FIXTURE_SECTOR_SIZE_BYTES) + (3U * 12U),
+                             test_writes.first_address);
     first_write = test_writes.first_index;
     destroy_test_device();
 
     leave_an_unstable_snapshot_commit(FIXTURE_SECTOR_COUNT);
     TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_replay(&after_the_erase, 1U, &choices));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                          fsim_device_arm_clean_cut(test_device, first_write, choices));
+                          fsim_device_arm_clean_cut(test_device, first_write + 1U, choices));
     choice_driver_destroy(choices);
     TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fixture_open(test_device, &store));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(test_device));
     TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
     fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
     fixture_expect_absent(&store, key_j, sizeof(key_j));
-}
-
-/* Three sectors hold an unsealed chain that an open must keep whole: sector 0 a snapshot of key k
- * with sequence 1, sector 1 a put of key j with sequence 2, and sector 2 a snapshot of keys j and k
- * with sequence 3 whose commit is its last record. The open starts from sector 2 and, because that
- * commit is the last record, protects the older chain, sectors 0 and 1. No sector is left for the
- * open's snapshot, so the open returns NO_SPACE and writes nothing, the second time as well. The
- * chain limit of three sectors is 1, so no write of the engine leaves an older chain of two
- * sectors; the image is programmed by hand. */
-static void test_open_returns_no_space_when_every_free_sector_is_protected(void)
-{
-    struct sector_image image;
-    struct fkv_store store;
-
-    test_device = fixture_create_sized_device(FIXTURE_SECTOR_SIZE_BYTES, 3U);
-    image_begin(&image, 1U, true);
-    image_put(&image, 1U, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
-    image_commit(&image, 1U, 1U);
-    fixture_program_sector(test_device, 0U, &image);
-    image_begin(&image, 2U, false);
-    image_put(&image, 2U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
-    image_commit(&image, 2U, 1U);
-    fixture_program_sector(test_device, 1U, &image);
-    image_begin(&image, 3U, true);
-    image_put(&image, 3U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
-    image_put(&image, 3U, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
-    image_commit(&image, 3U, 2U);
-    fixture_program_sector(test_device, 2U, &image);
-    start_write_log();
-    TEST_ASSERT_EQUAL(FKV_NO_SPACE, fixture_open(test_device, &store));
-    TEST_ASSERT_EQUAL(FKV_NO_SPACE, fixture_open(test_device, &store));
-    TEST_ASSERT_EQUAL_UINT64(0U, test_writes.count);
-}
-
-/* The protected chain includes the sectors that join the older snapshot. With three sectors, index
- * 0 holds a snapshot of key k with sequence 1, and index 1 a put of key j with sequence 2 and a
- * seal. The first write of the next session puts its snapshot of j and k into index 2. Its commit,
- * the fifth operation after the erase, the header and two puts, is torn with unstable bits. The
- * first open reads that commit as valid: index 2 is the chain and indexes 0 and 1 are protected,
- * so the open returns NO_SPACE and writes nothing. The second open reads the commit as torn and
- * recovers both keys from indexes 0 and 1. */
-static void test_open_protects_every_sector_of_the_older_chain(void)
-{
-    struct sector_image image;
-    struct fkv_store session;
-    struct fkv_store store;
-
-    test_device = fixture_create_sized_device(FIXTURE_SECTOR_SIZE_BYTES, 3U);
-    image_begin(&image, 1U, true);
-    image_put(&image, 1U, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
-    image_commit(&image, 1U, 1U);
-    fixture_program_sector(test_device, 0U, &image);
-    image_begin(&image, 2U, false);
-    image_put(&image, 2U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
-    image_commit(&image, 2U, 1U);
-    image_seal(&image, 2U);
-    fixture_program_sector(test_device, 1U, &image);
-    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &session));
-    cut_with_an_unstable_commit(&session, 5U);
-    attach_reads(valid_then_torn_reads, UNSTABLE_READ_VALUE_COUNT);
-
-    start_write_log();
-    TEST_ASSERT_EQUAL(FKV_NO_SPACE, fixture_open(test_device, &store));
-    TEST_ASSERT_EQUAL_UINT64(0U, test_writes.count);
-    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
-    TEST_ASSERT_EQUAL_UINT64(0U, test_writes.count);
-    fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
-    fixture_expect_value(&store, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
 }
 
 /* The open of an unsealed session writes four operations. A clean cut at any of them, with the
@@ -346,7 +281,7 @@ static void test_cut_at_each_write_of_the_open_snapshot_leaves_the_recovered_sta
     format_and_put_k(FIXTURE_SECTOR_COUNT, &session);
     start_write_log();
     TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
-    TEST_ASSERT_EQUAL_UINT64(4U, test_writes.count);
+    TEST_ASSERT_EQUAL_UINT64(6U, test_writes.count);
     first_write = test_writes.first_index;
     destroy_test_device();
 
@@ -421,54 +356,6 @@ static void test_torn_erase_at_open_leaves_an_old_header_that_is_not_read(void)
     fixture_expect_absent(&store, key_j, sizeof(key_j));
 }
 
-/* The open snapshot frees the sectors of the old chain, and allocation reaches them again in cyclic
- * order. On four sectors, whose chain limit is 2, index 0 holds a snapshot of key k with sequence 1
- * and index 1 a put of key j with sequence 2, without a seal. The open writes its snapshot to index
- * 2, the next after the chain, with sequence 3: a header and three 16-byte records, 64 bytes. Each
- * put of key k with a 64-byte value then takes a 77-byte record and a 16-byte commit, 93 bytes, so
- * puts 0 to 42 fill index 2 up to byte 4063. Put 43 takes index 3 with sequence 4, and puts 43 to
- * 85 fill it up to byte 16 + 43 * 93 = 4015. The chain, indices 2 and 3, is then at its limit, so
- * put 86 compacts into index 0, the next in cyclic order and a sector of the old chain, with
- * sequence 5. Index 1 keeps its header. */
-static void test_sectors_of_the_old_chain_are_reused_after_the_open_snapshot(void)
-{
-    struct sector_image image;
-    struct fkv_store store;
-    struct fkv_store reopened;
-    uint8_t value[FKV_MAX_VALUE_BYTES];
-    uint8_t expected[FKV_MAX_VALUE_BYTES];
-
-    test_device = fixture_create_sized_device(FIXTURE_SECTOR_SIZE_BYTES, 4U);
-    image_begin(&image, 1U, true);
-    image_put(&image, 1U, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
-    image_commit(&image, 1U, 1U);
-    fixture_program_sector(test_device, 0U, &image);
-    image_begin(&image, 2U, false);
-    image_put(&image, 2U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
-    image_commit(&image, 2U, 1U);
-    fixture_program_sector(test_device, 1U, &image);
-    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
-    expect_sector_header(2U, 3U, true);
-
-    memset(value, 0x58, sizeof(value));
-    for (uint8_t put = 0U; put < 86U; ++put) {
-        value[0] = put;
-        TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, sizeof(key_k), value, sizeof(value)));
-    }
-    expect_sector_header(3U, 4U, false);
-    expect_sector_header(0U, 1U, true);
-    value[0] = 86U;
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, sizeof(key_k), value, sizeof(value)));
-    expect_sector_header(0U, 5U, true);
-    expect_sector_header(1U, 2U, false);
-
-    memset(expected, 0x58, sizeof(expected));
-    expected[0] = 0x56U;
-    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &reopened));
-    fixture_expect_value(&reopened, key_k, sizeof(key_k), expected, sizeof(expected));
-    fixture_expect_value(&reopened, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
-}
-
 /* Programs an unsealed snapshot of key k with the given numbers at index 0. Its open must write a
  * snapshot, which needs a sequence number and a transaction number. When the counter is used up,
  * the open returns NO_SPACE before any write and the store stays closed. */
@@ -498,44 +385,62 @@ static void test_open_that_cannot_number_its_snapshot_returns_no_space_without_w
     expect_open_refused_for_numbers(1U, UINT32_MAX);
 }
 
-/* An open whose snapshot is cut keeps its progress. Key k is in an unsealed session in sector 0, so
- * each open writes a snapshot into sector 1, the next after the chain. The first open reads the 16
- * headers and 7 times in sector 0, then erases sector 1 and programs its header, its 25th flash
- * operation; a cut that completes the header leaves sector 1 a snapshot without records. The next
- * opens also read that sector's first slot, so their header is the 26th operation. After three such
- * cuts the fourth open completes. Each open erased sector 1 once, five erases with the format's,
- * sector 0 has the two of the format and the first session, and no other sector is erased again. */
-static void test_opens_cut_at_their_snapshot_erase_the_same_sector_once_each(void)
+/* The open of an unsealed session writes its reservation anchor first, then erases sector 1 for its
+ * snapshot. A dry run of that open gives the index of its first write; a clean cut that completes
+ * the next write, the erase, fails the open. The next open erases sector 1 again and recovers key
+ * k. Sector 1 is erased by the format, by the cut open and by the final open: three erases. */
+static void test_open_cut_at_its_snapshot_erase_recovers_the_state(void)
 {
-    static const uint64_t header_operations[3] = {25U, 26U, 26U};
-    static const uint64_t expected_erases[FIXTURE_SECTOR_COUNT] = {2U, 5U, 1U, 1U, 1U, 1U, 1U, 1U,
-                                                                   1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U};
-    const uint32_t completed = 1U;
-    uint64_t erases[FIXTURE_SECTOR_COUNT] = {0U};
+    static const uint32_t completed = 1U;
+    struct fkv_store session;
+    struct fkv_store store;
+    struct choice_driver *choices = NULL;
+    uint64_t first_write = 0U;
+    uint64_t sector_one_erases = 0U;
+
+    format_and_put_k(FIXTURE_SECTOR_COUNT, &session);
+    start_write_log();
+    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
+    first_write = test_writes.first_index;
+    destroy_test_device();
+
+    format_and_put_k(FIXTURE_SECTOR_COUNT, &session);
+    TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_replay(&completed, 1U, &choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_arm_clean_cut(test_device, first_write + 1U, choices));
+    choice_driver_destroy(choices);
+    TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fixture_open(test_device, &store));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(test_device));
+    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
+    fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_get_erase_count(test_device, 1U, &sector_one_erases));
+    TEST_ASSERT_EQUAL_UINT64(3U, sector_one_erases);
+}
+
+/* A slot of an anchor sector that is neither erased nor valid makes the open scan every data
+ * sector. Slot 2 of the first anchor sector, sector 14 of 16, is erased after the format and the
+ * snapshot's anchor in slot 1; programming it with zero bytes gives a record whose checksum fails.
+ * The open then reads the state from the data sectors alone, and finds key k. */
+static void test_open_scans_every_sector_when_an_anchor_slot_is_torn(void)
+{
+    static const uint8_t torn_anchor[12] = {0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U,
+                                            0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U};
+    const size_t first_anchor_sector = FIXTURE_SECTOR_COUNT - 2U;
+    const size_t slot_two_offset = 2U * sizeof(torn_anchor);
     struct fkv_store session;
     struct fkv_store store;
 
     format_and_put_k(FIXTURE_SECTOR_COUNT, &session);
-    for (size_t open = 0U; open < 3U; ++open) {
-        struct choice_driver *choices = NULL;
-
-        TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_replay(&completed, 1U, &choices));
-        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                              fsim_device_arm_clean_cut(test_device,
-                                                        fixture_operation_count(test_device) +
-                                                            header_operations[open],
-                                                        choices));
-        choice_driver_destroy(choices);
-        TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fixture_open(test_device, &store));
-        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(test_device));
-    }
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&session));
+    TEST_ASSERT_EQUAL_INT(
+        FSIM_STATUS_OK,
+        fsim_program(test_device,
+                     (first_anchor_sector * FIXTURE_SECTOR_SIZE_BYTES) + slot_two_offset,
+                     torn_anchor, sizeof(torn_anchor)));
     TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
     fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
-    for (size_t sector = 0U; sector < FIXTURE_SECTOR_COUNT; ++sector) {
-        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                              fsim_get_erase_count(test_device, sector, &erases[sector]));
-    }
-    TEST_ASSERT_EQUAL_UINT64_ARRAY(expected_erases, erases, FIXTURE_SECTOR_COUNT);
+    fixture_expect_absent(&store, key_j, sizeof(key_j));
 }
 
 int main(void)
@@ -546,12 +451,10 @@ int main(void)
     RUN_TEST(test_open_writes_a_snapshot_when_a_torn_record_follows_the_seal);
     RUN_TEST(test_a_commit_read_valid_then_torn_gives_the_same_content_at_both_opens);
     RUN_TEST(test_open_snapshot_keeps_the_chain_that_a_later_open_may_fall_back_to);
-    RUN_TEST(test_open_returns_no_space_when_every_free_sector_is_protected);
-    RUN_TEST(test_open_protects_every_sector_of_the_older_chain);
     RUN_TEST(test_cut_at_each_write_of_the_open_snapshot_leaves_the_recovered_state);
     RUN_TEST(test_torn_erase_at_open_leaves_an_old_header_that_is_not_read);
-    RUN_TEST(test_sectors_of_the_old_chain_are_reused_after_the_open_snapshot);
     RUN_TEST(test_open_that_cannot_number_its_snapshot_returns_no_space_without_writing);
-    RUN_TEST(test_opens_cut_at_their_snapshot_erase_the_same_sector_once_each);
+    RUN_TEST(test_open_cut_at_its_snapshot_erase_recovers_the_state);
+    RUN_TEST(test_open_scans_every_sector_when_an_anchor_slot_is_torn);
     return UNITY_END();
 }

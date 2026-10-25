@@ -7,37 +7,35 @@
 #include <unity.h>
 
 /* The worst-case time of the engine's calls on the internal flash of a board (flashsim/board.c).
- * The engine's store holds at most FKV_MAX_SECTORS sectors, 64 by default, so the store is the
- * first 64 sectors of the chip: a device with the chip's sector size, program unit, timing and
- * profile, and 64 sectors. The time of a call is its erases times the erase time of a sector, plus
- * its program bytes times the program time of a byte, plus its read bytes times the read time of a
- * byte, which is how flashsim charges an operation.
+ * The store holds the first 64 sectors of the chip, the most that FKV_MAX_SECTORS allows by
+ * default: 62 data sectors and the 2 anchor sectors that are the last two of the 64. A call's time
+ * is its erases times the erase time of a sector, plus its program bytes times the program time of
+ * a byte, plus its read bytes times the read time of a byte, which is how flashsim charges an
+ * operation.
  *
- * With 32 keys of up to 16 bytes and values of up to 64 bytes, and transactions of up to 8
- * operations, the costs are those of the default capacities. A slot is rounded up to the program unit, and
- * one sector holds the whole snapshot and the largest transaction, so the reserve is 1. The nRF52
- * chip has a program unit of 4 and the ESP32 part a program unit of 1, so the program bytes below
- * differ only where the rounding does; the bytes given are those of the nRF52 chip.
+ * The costs come from fkv_worst_case_cost for each board's geometry, with a sector of 4096 bytes. A
+ * write makes 2 erases, its sector and the anchor switch, and 45 programs of 3752 bytes in all. A
+ * close makes 2 erases and 37 programs of 3012 bytes. An open makes 2 erases and 36 programs of
+ * 3000 bytes, and 42904 read calls of 262136 bytes: 62 data sectors of 681 calls and 4096 bytes
+ * each, and the 2 * 341 anchor slots of 12 bytes, 682 calls and 8184 bytes.
  *
  * nRF52 (erase 85,000,000 ns per sector, program 10,250 ns per byte, read 0 ns per byte):
- * write:  1 erase, 43 programs, 3728 bytes, no read. 85,000,000 + 3728 * 10,250 = 123,212,000 ns.
- * close:  1 erase, 35 programs, 2988 bytes, no read. 85,000,000 + 2988 * 10,250 = 115,627,000 ns.
- * open:   1 erase, 34 programs, 2976 bytes, and 64 + 2 * 64 * 340 = 43,584 read calls of
- *         16 * 64 + 64 * 4080 = 262,144 bytes. 85,000,000 + 2976 * 10,250 = 115,504,000 ns.
+ * write: 2 * 85,000,000 + 3752 * 10,250 = 208,458,000 ns.
+ * close: 2 * 85,000,000 + 3012 * 10,250 = 200,873,000 ns.
+ * open:  2 * 85,000,000 + 3000 * 10,250 = 200,750,000 ns.
  *
  * ESP32 (erase 400,000,000 ns per sector, program 11,719 ns per byte, read 160 ns per byte):
- * write:  1 erase, 3728 bytes, no read. 400,000,000 + 3728 * 11,719 = 443,688,432 ns.
- * close:  1 erase, 2988 bytes, no read. 400,000,000 + 2988 * 11,719 = 435,016,372 ns.
- * open:   1 erase, 2976 bytes, and 262,144 read bytes. 400,000,000 + 2976 * 11,719
- *         + 262,144 * 160 = 476,818,784 ns.
+ * write: 2 * 400,000,000 + 3752 * 11,719 = 843,969,688 ns.
+ * close: 2 * 400,000,000 + 3012 * 11,719 = 835,297,628 ns.
+ * open:  2 * 400,000,000 + 3000 * 11,719 + 262,136 * 160 = 877,098,760 ns.
  */
 #define STORE_SECTOR_COUNT 64U
-#define NRF52_WRITE_NS     123212000U
-#define NRF52_CLOSE_NS     115627000U
-#define NRF52_OPEN_NS      115504000U
-#define ESP32_WRITE_NS     443688432U
-#define ESP32_CLOSE_NS     435016372U
-#define ESP32_OPEN_NS      476818784U
+#define NRF52_WRITE_NS     208458000U
+#define NRF52_CLOSE_NS     200873000U
+#define NRF52_OPEN_NS      200750000U
+#define ESP32_WRITE_NS     843969688U
+#define ESP32_CLOSE_NS     835297628U
+#define ESP32_OPEN_NS      877098760U
 
 static struct fsim_device *test_device;
 

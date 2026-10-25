@@ -7,7 +7,7 @@
 #include <flashkv/flash_port.h>
 
 /* Opens the file flash.img of the working directory of QEMU as the flash of the program. The file
- * is created by the host run, and holds four sectors of 4096 bytes. Returns 0 on success. */
+ * is created by the host run, and holds five sectors of 4096 bytes. Returns 0 on success. */
 int file_flash_open(void);
 
 /* The flash port over the file opened by file_flash_open. */

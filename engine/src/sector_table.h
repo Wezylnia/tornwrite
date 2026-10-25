@@ -4,10 +4,11 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "anchor.h"
 #include "flashkv/flashkv.h"
 #include "format.h"
 
-/* The sectors of a flash as their headers show them. Recovery and format both read the table, so a
+/* The data sectors of a flash as their headers show them. Recovery and format read the table, so a
  * sector has one classification. */
 struct sector_table {
     bool valid[FKV_MAX_SECTORS];
@@ -17,10 +18,21 @@ struct sector_table {
     size_t valid_count;
 };
 
-/* Reads the header of every sector of the store's port once and fills table. A sector whose header
- * is not valid is marked invalid. Returns FLASH_ERROR when a read fails, and leaves table with the
- * sectors read so far. */
+/* Reads the header of every data sector of the store's port once and fills table. A sector whose
+ * header is not valid is marked invalid. Returns FLASH_ERROR when a read fails, and leaves table
+ * with the sectors read so far. */
 FKV_WARN_UNUSED_RESULT enum fkv_status sector_table_read(const struct fkv_store *store,
                                                          struct sector_table *table);
+
+/* Reads the walk that anchor starts. The walk visits the data sectors from anchor->sector_index on,
+ * in cyclic order, and takes each sector whose header is valid and joins the walk: the first sector
+ * must be a snapshot numbered anchor->sequence or anchor->sequence + 1, and each later sector must
+ * be numbered one more than the sector before it. The walk stops at the first sector that does not
+ * join. Fills table with the sectors of the walk in that order, and sets stopped_on_written_out
+ * when the sector where the walk stopped is not erased. Returns FLASH_ERROR when a read fails. */
+FKV_WARN_UNUSED_RESULT enum fkv_status sector_table_read_walk(const struct fkv_store *store,
+                                                              const struct fkv_anchor *anchor,
+                                                              struct sector_table *table,
+                                                              bool *stopped_on_written_out);
 
 #endif

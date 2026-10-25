@@ -646,8 +646,11 @@ static void test_workload_sampling_measures_the_workload_and_writes_one_record_p
     expect_largest_work(&summary);
     TEST_ASSERT_EQUAL_UINT64(4U, direct_erase_count());
     TEST_ASSERT_EQUAL_UINT64(1U, summary.largest_write_work.erase_count);
-    TEST_ASSERT_EQUAL_UINT64(4U, summary.largest_write_work.program_count);
-    TEST_ASSERT_EQUAL_UINT64(80U, summary.largest_write_work.program_bytes);
+    /* The snapshot of the write also programs its anchor: one program more than the write without
+     * it. */
+    TEST_ASSERT_EQUAL_UINT64(5U, summary.largest_write_work.program_count);
+    /* The snapshot anchor adds its 12-byte slot to the program bytes of the write. */
+    TEST_ASSERT_EQUAL_UINT64(92U, summary.largest_write_work.program_bytes);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.largest_write_work.read_count);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.largest_write_work.read_bytes);
     expect_no_work(&summary.largest_restart_work);
@@ -734,8 +737,10 @@ static void test_workload_sampling_restarts_after_every_interval_but_the_last(vo
     expect_largest_work(&summary);
     TEST_ASSERT_EQUAL_UINT(15U, most_live_keys_at_a_restart());
     TEST_ASSERT_EQUAL_UINT64(1U, summary.largest_restart_work.erase_count);
-    TEST_ASSERT_EQUAL_UINT64(17U, summary.largest_restart_work.program_count);
-    TEST_ASSERT_EQUAL_UINT64(512U, summary.largest_restart_work.program_bytes);
+    /* The open programs its snapshot and two anchors: the reservation anchor and its own. */
+    TEST_ASSERT_EQUAL_UINT64(19U, summary.largest_restart_work.program_count);
+    /* The two anchors of the open add 2 * 12 bytes to its program bytes. */
+    TEST_ASSERT_EQUAL_UINT64(536U, summary.largest_restart_work.program_bytes);
     TEST_ASSERT_EQUAL_UINT64(direct.flash_operation_count, summary.flash_operation_count);
     TEST_ASSERT_EQUAL_UINT64(2U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
@@ -790,8 +795,11 @@ static void test_workload_sampling_counts_no_get_as_a_write(void)
     TEST_ASSERT_EQUAL_UINT(199U, direct_step_count(SCAN_WORKLOAD_STEP_GET));
     TEST_ASSERT_EQUAL_UINT64(direct.flash_operation_count + 199U, summary.flash_operation_count);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.largest_write_work.erase_count);
-    TEST_ASSERT_EQUAL_UINT64(4U, summary.largest_write_work.program_count);
-    TEST_ASSERT_EQUAL_UINT64(80U, summary.largest_write_work.program_bytes);
+    /* The snapshot of the write also programs its anchor: one program more than the write without
+     * it. */
+    TEST_ASSERT_EQUAL_UINT64(5U, summary.largest_write_work.program_count);
+    /* The snapshot anchor adds its 12-byte slot to the program bytes of the write. */
+    TEST_ASSERT_EQUAL_UINT64(92U, summary.largest_write_work.program_bytes);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.largest_write_work.read_count);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.largest_write_work.read_bytes);
     expect_no_work(&summary.largest_restart_work);

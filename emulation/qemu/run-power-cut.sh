@@ -38,8 +38,8 @@ readonly CPU_FLAGS=(-mcpu=cortex-m3 -mthumb -Os -std=c11 -ffunction-sections -fd
 readonly WARNING_FLAGS=(-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion
     -Wstrict-prototypes -Werror)
 readonly INCLUDES=(-Iplatforms/freertos/include -Iengine/include -Iengine/src)
-# Four sectors of 4096 bytes, the size of the file flash of the workload.
-readonly FLASH_IMAGE_BYTES=16384
+# Five sectors of 4096 bytes, the size of the file flash of the workload.
+readonly FLASH_IMAGE_BYTES=20480
 # The exit status of QEMU when the cut plugin stops the run.
 readonly CUT_STATUS=42
 readonly QEMU=(qemu-system-arm -M mps2-an385 -cpu cortex-m3 -nographic

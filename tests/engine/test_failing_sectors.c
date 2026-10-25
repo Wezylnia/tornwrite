@@ -78,19 +78,19 @@ static void test_failed_sector_is_skipped_for_the_rest_of_the_session(void)
     uint8_t expected[FKV_MAX_VALUE_BYTES];
     uint64_t sector_one_erases = 0U;
 
-    open_sealed_store(3U, value_old, sizeof(value_old), &state, &store);
+    open_sealed_store(5U, value_old, sizeof(value_old), &state, &store);
     state.failing_sector = 1U;
     put_fill(&store, 1U, 0x41U);
-    TEST_ASSERT_EQUAL_UINT(7U, state.calls);
-    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 2U, 2U, true);
+    TEST_ASSERT_EQUAL_UINT(9U, state.calls);
+    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 2U, 6U, true);
     put_fill(&store, 42U, 0x41U);
     put_fill(&store, 1U, 0x42U);
-    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 0U, 3U, true);
+    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 0U, 7U, true);
     put_fill(&store, 41U, 0x42U);
     state.calls = 0U;
     put_fill(&store, 1U, 0x43U);
-    TEST_ASSERT_EQUAL_UINT(6U, state.calls);
-    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 2U, 4U, true);
+    TEST_ASSERT_EQUAL_UINT(7U, state.calls);
+    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 2U, 8U, true);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_get_erase_count(test_device, 1U, &sector_one_erases));
     TEST_ASSERT_EQUAL_UINT64(1U, sector_one_erases);
@@ -114,12 +114,12 @@ static void test_record_failing_in_the_active_sector_compacts_and_redoes_the_wri
 
     open_sealed_store(FIXTURE_SECTOR_COUNT, value_old, sizeof(value_old), &state, &store);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, sizeof(key_k), value_new, sizeof(value_new)));
-    TEST_ASSERT_EQUAL_UINT(6U, state.calls);
+    TEST_ASSERT_EQUAL_UINT(8U, state.calls);
     state.failing_sector = 1U;
     state.calls = 0U;
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, sizeof(key_k), value_xyz, sizeof(value_xyz)));
-    TEST_ASSERT_EQUAL_UINT(7U, state.calls);
-    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 2U, 3U, true);
+    TEST_ASSERT_EQUAL_UINT(8U, state.calls);
+    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 2U, 13U, true);
     fixture_expect_flash(test_device, (2U * FIXTURE_SECTOR_SIZE_BYTES) + 16U, snapshot_put,
                          sizeof(snapshot_put));
     fixture_expect_flash(test_device, (2U * FIXTURE_SECTOR_SIZE_BYTES) + 48U, put_record,
@@ -141,10 +141,10 @@ static void test_flash_failing_at_every_call_closes_the_store_after_each_sector_
     size_t length = 0U;
 
     open_sealed_store(FIXTURE_SECTOR_COUNT, value_old, sizeof(value_old), &state, &store);
-    state.fail_from_call_number = 1U;
+    state.fail_from_call_number = 2U;
     TEST_ASSERT_EQUAL(FKV_FLASH_ERROR,
                       fkv_put(&store, key_k, sizeof(key_k), value_new, sizeof(value_new)));
-    TEST_ASSERT_EQUAL_UINT(15U, state.calls);
+    TEST_ASSERT_EQUAL_UINT(14U, state.calls);
     TEST_ASSERT_EQUAL(FKV_NOT_OPEN,
                       fkv_get(&store, key_k, sizeof(key_k), out, sizeof(out), &length));
     TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &reopened));
@@ -166,12 +166,12 @@ static void test_chain_sector_whose_header_fails_moves_the_write_into_a_snapshot
 
     open_sealed_store(FIXTURE_SECTOR_COUNT, value_old, sizeof(value_old), &state, &store);
     put_fill(&store, 43U, 0x41U);
-    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 1U, 2U, true);
+    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 1U, 12U, true);
     failing_port_clear_counts(&state);
     state.fail_call_number = 2U;
     put_fill(&store, 1U, 0x42U);
-    TEST_ASSERT_EQUAL_UINT(8U, state.calls);
-    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 3U, 4U, true);
+    TEST_ASSERT_EQUAL_UINT(9U, state.calls);
+    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 3U, 14U, true);
     memset(expected, 0x42, sizeof(expected));
     TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &reopened));
     fixture_expect_value(&reopened, key_k, sizeof(key_k), expected, sizeof(expected));
@@ -199,13 +199,40 @@ static void test_chain_sector_whose_header_fails_moves_the_seal_after_a_snapshot
     failing_port_clear_counts(&state);
     state.fail_call_number = 2U;
     TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
-    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 3U, 4U, true);
+    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 3U, 14U, true);
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &normal));
     const struct fkv_flash_port port = failing_port_wrap(&reopen_state, &normal);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&reopened, &port));
     TEST_ASSERT_EQUAL_UINT(0U, reopen_state.cost.erase_count);
     TEST_ASSERT_EQUAL_UINT(0U, reopen_state.cost.program_count);
     fixture_expect_value(&reopened, key_k, sizeof(key_k), value_twenty, sizeof(value_twenty));
+}
+
+/* A snapshot redo whose anchor fails is not acknowledged. Sector 2 fails at its erase, call 1, so
+ * no call reaches its header. The redo takes sector 3 as a snapshot: its erase and header are calls
+ * 2 and 3, its PUT and COMMIT calls 4 and 5, and its anchor call 6. The anchor fails, and the
+ * failed sector has already set the flag unanchored, so the write returns FLASH_ERROR and closes
+ * the store. A reopen finds the value of the last acknowledged put, 0x41 in all 64 bytes. */
+static void test_redo_snapshot_whose_anchor_fails_after_a_failed_sector_is_not_acknowledged(void)
+{
+    struct failing_port_state state = {0};
+    struct fkv_store store;
+    struct fkv_store reopened;
+    uint8_t acknowledged[FKV_MAX_VALUE_BYTES];
+    uint8_t value[FKV_MAX_VALUE_BYTES];
+
+    memset(acknowledged, 0x41, sizeof(acknowledged));
+    memset(value, 0x42, sizeof(value));
+    open_sealed_store(FIXTURE_SECTOR_COUNT, value_old, sizeof(value_old), &state, &store);
+    put_fill(&store, 43U, 0x41U);
+    failing_port_clear_counts(&state);
+    state.failing_sector = 2U;
+    state.fail_call_number = 6U;
+    TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fkv_put(&store, key_k, sizeof(key_k), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_UINT(6U, state.calls);
+    TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_close(&store));
+    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &reopened));
+    fixture_expect_value(&reopened, key_k, sizeof(key_k), acknowledged, sizeof(acknowledged));
 }
 
 int main(void)
@@ -216,5 +243,6 @@ int main(void)
     RUN_TEST(test_flash_failing_at_every_call_closes_the_store_after_each_sector_once);
     RUN_TEST(test_chain_sector_whose_header_fails_moves_the_write_into_a_snapshot);
     RUN_TEST(test_chain_sector_whose_header_fails_moves_the_seal_after_a_snapshot);
+    RUN_TEST(test_redo_snapshot_whose_anchor_fails_after_a_failed_sector_is_not_acknowledged);
     return UNITY_END();
 }

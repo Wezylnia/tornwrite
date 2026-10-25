@@ -14,8 +14,8 @@
 set -euo pipefail
 
 readonly PRESET=fuzz
-# The size of the flash image, in bytes: four sectors of 4096 bytes.
-readonly MAX_INPUT_BYTES=16384
+# The size of the flash image, in bytes: five sectors of 4096 bytes.
+readonly MAX_INPUT_BYTES=20480
 # libFuzzer's exit status for a crash.
 readonly CRASH_STATUS=77
 # A run that takes longer than this many seconds is a crash.

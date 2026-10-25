@@ -568,8 +568,10 @@ static void count_reads(void *context, uint64_t operation_index,
 /* Opening reads each sector header once and each record once, at its exact size. The one other read
  * is the 12-byte probe at the end of each scanned sector, which finds the erased slot that ends it.
  * Sector 0 holds a snapshot with one put and its commit; sector 1 holds the next transaction. The
- * total is 16 headers of 16 bytes, 2 records of 16 bytes in each of the 2 sectors, and 2 probes of
- * 12 bytes: 256 + 2 * 32 + 2 * 12 = 344 bytes. */
+ * open first reads the 682 slots of the two anchor sectors, all erased on this image: 682 * 12 =
+ * 8184 bytes. The data headers are 14 of 16 bytes, the records 2 of 16 bytes in each of the 2
+ * sectors, and the probes 2 of 12 bytes: 224 + 2 * 32 + 2 * 12 = 312 bytes, so 8184 + 312 = 8496
+ * bytes. */
 static void test_open_reads_each_record_once_and_each_header_once(void)
 {
     struct sector_image image;
@@ -589,7 +591,7 @@ static void test_open_reads_each_record_once_and_each_header_once(void)
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_operation_observer(
                                               test_device, count_reads, &test_read_counter));
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
-    TEST_ASSERT_EQUAL_UINT64(344U, test_read_counter.bytes);
+    TEST_ASSERT_EQUAL_UINT64(8496U, test_read_counter.bytes);
     TEST_ASSERT_EQUAL_UINT64(0U, test_read_counter.overlapping_bytes);
 }
 

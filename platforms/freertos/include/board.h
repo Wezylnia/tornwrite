@@ -13,7 +13,7 @@ void console_put_unsigned(uint32_t value);
 /* Ends the run with the status: 0 when the program passed, another value when it failed. */
 void semihosting_exit(uint32_t status);
 
-/* The RAM flash of the board: four sectors of 4096 bytes, programmed one byte at a time, which the
+/* The RAM flash of the board: five sectors of 4096 bytes, programmed one byte at a time, which the
  * store uses as its flash. */
 struct fkv_flash_port ram_nor_port(void);
 void ram_nor_erase_all(void);
