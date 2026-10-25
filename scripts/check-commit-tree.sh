@@ -1,0 +1,56 @@
+#!/bin/bash
+# Checks the tree of the next commit on the WSL file system. The tree is the tree of HEAD of the
+# repository, with the listed working-tree files laid over it, and the repository's third-party
+# sources. The full project check runs there, and its log is copied to build/check-<label>.log in the
+# repository. Each label keeps one tree, which is updated in place, so that the build of a later
+# check rebuilds only what changed. Files that the previous check of the label had and the new tree
+# does not are removed.
+#
+# The last line of the log is "BASE=<commit> FILES=<files> SECONDS=<n> CHECK_EXIT=<code>".
+#
+# Usage: check-commit-tree.sh <repository path in WSL> <label> [<path relative to the repository>...]
+set -u
+src="$1"
+label="$2"
+shift 2
+dst="$HOME/check-trees/$label"
+manifest="$dst/.manifest"
+mkdir -p "$dst"
+commit=$(git -C "$src" rev-parse --short HEAD)
+
+# The files of the new tree, one path per line: the tree of the commit, the third-party sources and
+# the listed files.
+{
+    git -C "$src" ls-tree -r --name-only "$commit"
+    (cd "$src" && find third_party -type f -not -path '*/.git/*')
+    for file in "$@"; do
+        printf '%s\n' "$file"
+    done
+} | sort -u > "$dst/.manifest.new"
+
+# Removes the files of the previous tree that the new tree does not have, then empty directories.
+if [ -f "$manifest" ]; then
+    comm -23 "$manifest" "$dst/.manifest.new" | while IFS= read -r stale; do
+        rm -f "$dst/$stale"
+    done
+    find "$dst" -mindepth 1 -type d -empty -not -path "$dst/build*" -delete 2>/dev/null
+fi
+mv "$dst/.manifest.new" "$manifest"
+
+git -C "$src" archive "$commit" | tar -C "$dst" -xf -
+tar -C "$src" --exclude='*/.git' -cf - third_party | tar -C "$dst" -xf -
+if [ $# -gt 0 ]; then
+    tar -C "$src" -cf - "$@" | tar -C "$dst" -xf -
+fi
+
+cd "$dst" || exit 2
+start=$(date +%s)
+bash scripts/check.sh > "check-$label.log" 2>&1
+code=$?
+end=$(date +%s)
+echo "BASE=$commit FILES=$* SECONDS=$((end - start)) CHECK_EXIT=$code" >> "check-$label.log"
+mkdir -p "$src/build"
+cp "check-$label.log" "$src/build/check-$label.log"
+grep -E "^=== passed|^=== failed|tests passed|Total Test time" "check-$label.log"
+grep -E "error:|FAILED|Failed|warning:" "check-$label.log" | head -n 10
+tail -n 1 "check-$label.log"

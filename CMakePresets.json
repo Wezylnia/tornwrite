@@ -47,10 +47,10 @@
     { "name": "coverage", "configurePreset": "coverage" }
   ],
   "testPresets": [
-    { "name": "gcc", "configurePreset": "gcc", "output": { "outputOnFailure": true } },
-    { "name": "clang", "configurePreset": "clang", "output": { "outputOnFailure": true } },
-    { "name": "gcc-sanitizers", "configurePreset": "gcc-sanitizers", "output": { "outputOnFailure": true } },
-    { "name": "clang-sanitizers", "configurePreset": "clang-sanitizers", "output": { "outputOnFailure": true } },
-    { "name": "coverage", "configurePreset": "coverage", "output": { "outputOnFailure": true } }
+    { "name": "gcc", "configurePreset": "gcc", "execution": { "jobs": 8 }, "output": { "outputOnFailure": true } },
+    { "name": "clang", "configurePreset": "clang", "execution": { "jobs": 8 }, "output": { "outputOnFailure": true } },
+    { "name": "gcc-sanitizers", "configurePreset": "gcc-sanitizers", "execution": { "jobs": 8 }, "output": { "outputOnFailure": true } },
+    { "name": "clang-sanitizers", "configurePreset": "clang-sanitizers", "execution": { "jobs": 8 }, "output": { "outputOnFailure": true } },
+    { "name": "coverage", "configurePreset": "coverage", "execution": { "jobs": 8 }, "output": { "outputOnFailure": true } }
   ]
 }

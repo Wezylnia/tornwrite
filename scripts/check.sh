@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the repository checks. With no arguments every step runs in order; otherwise only the named
 # steps run. Steps:
-#   format    clang-format reports no change for any project C file
+#   format    clang-format reports no change for any project C or header file
 #   build     every build preset configures and builds without warnings
 #   tidy      clang-tidy reports nothing for production, platform and test sources
 #   cppcheck  cppcheck reports nothing for production, platform and test sources; the test run reads
@@ -17,12 +17,21 @@
 #             recurses (scripts/engine-footprint.sh)
 #   qemu      the store-and-recover program on FreeRTOS passes on the ARM MPS2 AN385 board of QEMU
 #             (emulation/qemu/run-freertos-store.sh)
-# Exits non-zero at the first failing step.
-set -euo pipefail
+#
+# The quick mode (`check.sh quick`) runs format, tidy, cppcheck and assertions on the files that
+# differ from HEAD, and on the new files. It fixes the format of those files in place first, and
+# builds nothing. Header files take part in the format step only; tidy and cppcheck read the .c
+# files that include them.
+#
+# Every named step runs, even after one fails. Each step prints its duration, and the run ends with
+# "=== failed: <steps>" and exit status 1 when any step failed, or "=== passed: <steps>" otherwise.
+set -uo pipefail
 
+readonly SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.."
 
 readonly ALL_STEPS=(format build tidy cppcheck misra assertions coverage footprint qemu)
+readonly QUICK_STEPS=(format tidy cppcheck assertions)
 readonly BUILD_PRESETS=(gcc clang gcc-sanitizers clang-sanitizers)
 readonly ANALYSIS_PRESET=clang
 readonly COVERAGE_MODULES=(harness/choice harness/explore harness/flashsim harness/jsonl
@@ -45,26 +54,51 @@ readonly PLATFORM_TIDY_FLAGS=(-target arm-none-eabi -mcpu=cortex-m3 -mthumb -std
     -isystem third_party/FreeRTOS-Kernel/portable/GCC/ARM_CM3)
 readonly PLATFORM_CPPCHECK_FLAGS=(--std=c11 -I engine/include -I platforms/freertos/include
     -I third_party/FreeRTOS-Kernel/include -I third_party/FreeRTOS-Kernel/portable/GCC/ARM_CM3)
+# The file with the changed files of a quick run; the steps read it through project_files.
+readonly CHANGED_FILES_LIST=build/quick-changed-files.txt
 
-# Prints every project C source and header, excluding vendored code and build output.
+# Prints every project C source and header, excluding vendored code and build output. In a quick run
+# it prints the changed files only.
 project_files() {
+    if [ -n "${CHECK_QUICK:-}" ]; then
+        cat "${CHANGED_FILES_LIST}"
+        return
+    fi
+    project_files_all
+}
+
+# Prints every project C source and header, whatever the run.
+project_files_all() {
     find . \( -path ./third_party -o -path ./build -o -path ./.git \) -prune \
         -o -type f \( -name '*.c' -o -name '*.h' \) -print | sort
 }
 
 # Prints the production C sources: everything except tests and the FreeRTOS platform.
 production_sources() {
-    project_files | grep '\.c$' | grep -v '^\./tests/' | grep -v '^\./platforms/'
+    project_files | grep '\.c$' | grep -v '^\./tests/' | grep -v '^\./platforms/' || true
 }
 
 # Prints the C sources of the FreeRTOS platform.
 platform_sources() {
-    project_files | grep '\.c$' | grep '^\./platforms/'
+    project_files | grep '\.c$' | grep '^\./platforms/' || true
 }
 
 # Prints the test C sources.
 test_sources() {
-    project_files | grep '\.c$' | grep '^\./tests/'
+    project_files | grep '\.c$' | grep '^\./tests/' || true
+}
+
+# Writes the changed and new project files of a quick run to CHANGED_FILES_LIST: the files that
+# differ from HEAD, and the untracked ones, that exist and are not vendored.
+write_changed_files() {
+    mkdir -p build
+    { git diff --name-only HEAD; git ls-files --others --exclude-standard; } |
+        grep -E '\.(c|h)$' | grep -v -E '^(third_party|build)/' | sort -u |
+        while IFS= read -r file; do
+            if [ -f "${file}" ]; then
+                printf './%s\n' "${file}"
+            fi
+        done > "${CHANGED_FILES_LIST}"
 }
 
 configure_and_build() {
@@ -73,7 +107,10 @@ configure_and_build() {
 }
 
 step_format() {
-    project_files | xargs clang-format --dry-run --Werror
+    if [ -n "${CHECK_QUICK:-}" ]; then
+        project_files | xargs -r clang-format -i
+    fi
+    project_files | xargs -r clang-format --dry-run --Werror
 }
 
 step_build() {
@@ -84,14 +121,23 @@ step_build() {
     done
 }
 
+# Runs clang-tidy over the files on standard input, in as many processes as there are cores.
+run_clang_tidy_parallel() {
+    xargs -r -P "$(nproc)" -n 4 clang-tidy --quiet -p "build/${ANALYSIS_PRESET}" \
+        2> >(grep -v 'warnings generated' >&2)
+}
+
 step_tidy() {
     cmake --preset "${ANALYSIS_PRESET}" >/dev/null
-    { production_sources; test_sources; } | xargs clang-tidy --quiet -p "build/${ANALYSIS_PRESET}" \
-        2> >(grep -v 'warnings generated' >&2)
+    local status=0
+    { production_sources; test_sources; } | run_clang_tidy_parallel || status=1
     local platform_files=()
     mapfile -t platform_files < <(platform_sources)
-    clang-tidy --quiet "${platform_files[@]}" -- "${PLATFORM_TIDY_FLAGS[@]}" \
-        2> >(grep -v 'warnings generated' >&2)
+    if [ "${#platform_files[@]}" -gt 0 ]; then
+        clang-tidy --quiet "${platform_files[@]}" -- "${PLATFORM_TIDY_FLAGS[@]}" \
+            2> >(grep -v 'warnings generated' >&2) || status=1
+    fi
+    return "${status}"
 }
 
 # The options of every cppcheck run of the analysis. constParameterCallback is suppressed because
@@ -101,14 +147,17 @@ readonly CPPCHECK_OPTIONS=(--enable=warning,style,performance,portability
     --check-level=exhaustive --inline-suppr --suppress=missingIncludeSystem
     --suppress=constParameterCallback --error-exitcode=1 --quiet)
 
-# Runs cppcheck over the sources that the file filters in "$@" select, from the compilation database.
+# Runs cppcheck over the sources that the file filters in "$@" select, from the compilation database,
+# in as many processes as there are cores, with its analysis data under the analysis build tree.
 run_cppcheck() {
     cppcheck --project="build/${ANALYSIS_PRESET}/compile_commands.json" \
+        -j "$(nproc)" --cppcheck-build-dir="build/${ANALYSIS_PRESET}/cppcheck" \
         "${CPPCHECK_OPTIONS[@]}" "$@"
 }
 
 step_cppcheck() {
     cmake --preset "${ANALYSIS_PRESET}" >/dev/null
+    mkdir -p "build/${ANALYSIS_PRESET}/cppcheck"
     local source
     local production_filters=()
     local test_filters=()
@@ -118,18 +167,27 @@ step_cppcheck() {
     while IFS= read -r source; do
         test_filters+=("--file-filter=${source#./}")
     done < <(test_sources)
-    run_cppcheck "${production_filters[@]}"
-    echo "cppcheck: ${#production_filters[@]} production sources checked"
+    local status=0
+    if [ "${#production_filters[@]}" -gt 0 ]; then
+        run_cppcheck "${production_filters[@]}" || status=1
+        echo "cppcheck: ${#production_filters[@]} production sources checked"
+    fi
     # The test run reads the Unity library, which states that a failed assertion does not return.
     # The line after a failed TEST_ASSERT_NOT_NULL is still reported, because the assertion expands to
     # do/while(0), which cppcheck does not treat as not returning. Those lines carry an inline
     # suppression with that reason.
-    run_cppcheck --library=tests/unity.cfg "${test_filters[@]}"
-    echo "cppcheck: ${#test_filters[@]} test sources checked"
+    if [ "${#test_filters[@]}" -gt 0 ]; then
+        run_cppcheck --library=tests/unity.cfg "${test_filters[@]}" || status=1
+        echo "cppcheck: ${#test_filters[@]} test sources checked"
+    fi
     local platform_files=()
     mapfile -t platform_files < <(platform_sources)
-    cppcheck "${PLATFORM_CPPCHECK_FLAGS[@]}" "${CPPCHECK_OPTIONS[@]}" "${platform_files[@]}"
-    echo "cppcheck: ${#platform_files[@]} platform sources checked"
+    if [ "${#platform_files[@]}" -gt 0 ]; then
+        cppcheck "${PLATFORM_CPPCHECK_FLAGS[@]}" "${CPPCHECK_OPTIONS[@]}" "${platform_files[@]}" ||
+            status=1
+        echo "cppcheck: ${#platform_files[@]} platform sources checked"
+    fi
+    return "${status}"
 }
 
 step_misra() {
@@ -167,6 +225,7 @@ check_inexact_fixtures() {
 
 # Checks the count of each test source against the counts file, in both directions: a file with a
 # count that its line does not give fails, and so does a line for a file whose count has changed.
+# Every test source is counted, also in a quick run.
 check_inexact_counts() {
     local source count listing expected
     listing=$(while IFS= read -r source; do
@@ -174,7 +233,7 @@ check_inexact_counts() {
         if [ "${count}" -gt 0 ]; then
             echo "${count} ${source#./}"
         fi
-    done < <(test_sources) | sort)
+    done < <(project_files_all | grep '\.c$' | grep '^\./tests/') | sort)
     expected=""
     if [ -f "${INEXACT_COUNTS_FILE}" ]; then
         expected=$(sort "${INEXACT_COUNTS_FILE}")
@@ -216,8 +275,29 @@ step_qemu() {
     bash emulation/qemu/run-freertos-store.sh
 }
 
+# Runs one step, with its duration, and records a failure without stopping the other steps.
+run_step() {
+    local step=$1
+    local start end
+    echo "=== ${step}"
+    start=$(date +%s)
+    if bash "${SELF}" "${step}"; then
+        end=$(date +%s)
+        echo "=== ${step}: passed SECONDS=$((end - start))"
+        return 0
+    fi
+    end=$(date +%s)
+    echo "=== ${step}: FAILED SECONDS=$((end - start))" >&2
+    return 1
+}
+
 main() {
     local steps=("$@")
+    if [ "${#steps[@]}" -eq 1 ] && [ "${steps[0]}" = quick ]; then
+        steps=("${QUICK_STEPS[@]}")
+        export CHECK_QUICK=1
+        write_changed_files
+    fi
     if [ "${#steps[@]}" -eq 0 ]; then
         steps=("${ALL_STEPS[@]}")
     fi
@@ -226,15 +306,27 @@ main() {
         case "${step}" in
         format | build | tidy | cppcheck | misra | assertions | coverage | footprint | qemu) ;;
         *)
-            echo "unknown step: ${step} (expected one of: ${ALL_STEPS[*]})" >&2
+            echo "unknown step: ${step} (expected one of: ${ALL_STEPS[*]} or quick)" >&2
             exit 2
             ;;
         esac
     done
+    if [ "${#steps[@]}" -eq 1 ]; then
+        # One step runs in this process, with its own output and exit status.
+        echo "=== ${steps[0]}"
+        set -e
+        "step_${steps[0]}"
+        echo "=== passed: ${steps[0]}"
+        return 0
+    fi
+    local failed=()
     for step in "${steps[@]}"; do
-        echo "=== ${step}"
-        "step_${step}"
+        run_step "${step}" || failed+=("${step}")
     done
+    if [ "${#failed[@]}" -gt 0 ]; then
+        echo "=== failed: ${failed[*]}"
+        return 1
+    fi
     echo "=== passed: ${steps[*]}"
 }
 

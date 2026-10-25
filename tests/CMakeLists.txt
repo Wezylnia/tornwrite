@@ -109,7 +109,7 @@ flash_durability_add_test(littlefs.kv
     SOURCE adapters/littlefs/test_littlefs_kv.c
     LIBRARIES littlefs_kv workload refmodel oracle flashsim)
 target_include_directories(test_littlefs_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters)
-flash_durability_add_test(flashdb.kv
+flash_durability_add_test_parts(flashdb.kv PARTS 4
     SOURCE adapters/flashdb/test_flashdb_kv.c
     LIBRARIES flashdb_kv workload refmodel oracle flashsim)
 target_include_directories(test_flashdb_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters)
@@ -117,7 +117,7 @@ flash_durability_add_test(flashdb.scan
     SOURCE adapters/flashdb/test_flashdb_scan.c
     LIBRARIES flashdb_scan_target)
 target_include_directories(test_flashdb_scan PRIVATE ${PROJECT_SOURCE_DIR}/tests/harness/scan)
-flash_durability_add_test(flashdb.exploration
+flash_durability_add_test_parts(flashdb.exploration PARTS 2
     SOURCE adapters/flashdb/test_flashdb_exploration.c
     LIBRARIES explore choice flashdb_scan_target)
 flash_durability_add_test(regressions.flashdb.recorded_cuts
@@ -243,7 +243,7 @@ target_include_directories(test_zephyr_nvs_scan PRIVATE ${PROJECT_SOURCE_DIR}/te
 flash_durability_add_test(spiffs.crc32c
     SOURCE adapters/spiffs/test_crc32c.c LIBRARIES spiffs_kv)
 target_include_directories(test_crc32c PRIVATE ${PROJECT_SOURCE_DIR}/tests)
-flash_durability_add_test(spiffs.kv
+flash_durability_add_test_parts(spiffs.kv PARTS 4
     SOURCE adapters/spiffs/test_spiffs_kv.c
     LIBRARIES spiffs_kv workload refmodel oracle flashsim)
 target_include_directories(test_spiffs_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters)

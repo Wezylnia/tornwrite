@@ -18,6 +18,7 @@
 #include <workload/workload.h>
 
 #include "adapter_workload.h"
+#include "test_partition.h"
 
 static struct fsim_device *test_device;
 static struct flashdb_kv *test_adapter;
@@ -532,25 +533,29 @@ static void test_seeded_workloads_match_reference_and_erase_sectors(void)
     TEST_ASSERT_EQUAL_UINT64(0U, run_seeded_workload(UINT64_C(0x20261019), 1000U, 143U, 151U));
 }
 
-int main(void)
+static const struct test_entry tests[] = {
+    TEST_ENTRY(test_format_put_get_and_remove_round_trip),
+    TEST_ENTRY(test_get_too_small_preserves_output),
+    TEST_ENTRY(test_get_accepts_a_null_buffer_only_with_a_zero_capacity),
+    TEST_ENTRY(test_get_makes_one_library_lookup),
+    TEST_ENTRY(test_store_calls_refuse_a_null_adapter),
+    TEST_ENTRY(test_values_survive_reopen_and_deleted_keys_stay_absent),
+    TEST_ENTRY(test_mount_without_format_reads_the_formatted_image),
+    TEST_ENTRY(test_only_one_adapter_may_drive_the_flash_at_a_time),
+    TEST_ENTRY(test_geometry_must_match_the_flash_layout),
+    TEST_ENTRY(test_key_longer_than_the_name_limit_is_rejected),
+    TEST_ENTRY(test_empty_value_is_rejected_and_stores_no_key),
+    TEST_ENTRY(test_key_length_bounds_are_the_name_limit),
+    TEST_ENTRY(test_format_and_mount_refuse_an_open_database),
+    TEST_ENTRY(test_format_reports_device_error_when_an_erase_is_cut),
+    TEST_ENTRY(test_get_after_a_power_cut_never_reports_a_stored_key_absent),
+    TEST_ENTRY(test_put_into_a_full_partition_reports_no_space),
+    TEST_ENTRY(test_seeded_workloads_match_reference_and_erase_sectors),
+};
+
+int main(int argc, char **argv)
 {
     UNITY_BEGIN();
-    RUN_TEST(test_format_put_get_and_remove_round_trip);
-    RUN_TEST(test_get_too_small_preserves_output);
-    RUN_TEST(test_get_accepts_a_null_buffer_only_with_a_zero_capacity);
-    RUN_TEST(test_get_makes_one_library_lookup);
-    RUN_TEST(test_store_calls_refuse_a_null_adapter);
-    RUN_TEST(test_values_survive_reopen_and_deleted_keys_stay_absent);
-    RUN_TEST(test_mount_without_format_reads_the_formatted_image);
-    RUN_TEST(test_only_one_adapter_may_drive_the_flash_at_a_time);
-    RUN_TEST(test_geometry_must_match_the_flash_layout);
-    RUN_TEST(test_key_longer_than_the_name_limit_is_rejected);
-    RUN_TEST(test_empty_value_is_rejected_and_stores_no_key);
-    RUN_TEST(test_key_length_bounds_are_the_name_limit);
-    RUN_TEST(test_format_and_mount_refuse_an_open_database);
-    RUN_TEST(test_format_reports_device_error_when_an_erase_is_cut);
-    RUN_TEST(test_get_after_a_power_cut_never_reports_a_stored_key_absent);
-    RUN_TEST(test_put_into_a_full_partition_reports_no_space);
-    RUN_TEST(test_seeded_workloads_match_reference_and_erase_sectors);
+    run_selected_tests(argc, argv, tests, sizeof(tests) / sizeof(tests[0]));
     return UNITY_END();
 }

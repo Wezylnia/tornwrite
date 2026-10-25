@@ -10,6 +10,8 @@
 #include <scan/target.h>
 #include <unity.h>
 
+#include "test_partition.h"
+
 /* Acceptance of the lazy exploration on FlashDB, at the two cuts of the FlashDB recovery double
  * read: cut 156 with seed 0x20261018, and cut 163 with seed 0x20261020. The geometry is
  * 16x4096-prog1, so each interrupted unit is one byte. With no value changes, the exploration finds
@@ -184,13 +186,17 @@ static void test_flashdb_cut_160_seed_0x20261020_finds_partial_value_only_with_c
     explore_case_result_destroy(&result);
 }
 
-int main(void)
+static const struct test_entry tests[] = {
+    TEST_ENTRY(test_flashdb_cut_156_seed_0x20261018_finds_no_partial_value_without_value_changes),
+    TEST_ENTRY(test_flashdb_cut_163_seed_0x20261020_finds_no_partial_value_without_value_changes),
+    TEST_ENTRY(test_flashdb_cut_156_seed_0x20261018_finds_partial_value_with_two_value_changes),
+    TEST_ENTRY(test_flashdb_cut_163_seed_0x20261020_finds_mount_divergence_with_two_value_changes),
+    TEST_ENTRY(test_flashdb_cut_160_seed_0x20261020_finds_partial_value_only_with_chosen_units),
+};
+
+int main(int argc, char **argv)
 {
     UNITY_BEGIN();
-    RUN_TEST(test_flashdb_cut_156_seed_0x20261018_finds_no_partial_value_without_value_changes);
-    RUN_TEST(test_flashdb_cut_163_seed_0x20261020_finds_no_partial_value_without_value_changes);
-    RUN_TEST(test_flashdb_cut_156_seed_0x20261018_finds_partial_value_with_two_value_changes);
-    RUN_TEST(test_flashdb_cut_163_seed_0x20261020_finds_mount_divergence_with_two_value_changes);
-    RUN_TEST(test_flashdb_cut_160_seed_0x20261020_finds_partial_value_only_with_chosen_units);
+    run_selected_tests(argc, argv, tests, sizeof(tests) / sizeof(tests[0]));
     return UNITY_END();
 }
