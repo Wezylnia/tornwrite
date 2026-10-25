@@ -34,4 +34,7 @@ void entries_remove(struct fkv_store *store, const uint8_t *key, size_t key_leng
 /* Removes the entry at position. */
 void entries_remove_at(struct fkv_store *store, size_t position);
 
+/* Removes every entry of the table. */
+void entries_clear(struct fkv_store *store);
+
 #endif

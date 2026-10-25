@@ -90,3 +90,9 @@ void entries_remove(struct fkv_store *store, const uint8_t *key, size_t key_leng
         entries_remove_at(store, position);
     }
 }
+
+/* Removes every entry of the table. */
+void entries_clear(struct fkv_store *store)
+{
+    store->entry_count = 0U;
+}

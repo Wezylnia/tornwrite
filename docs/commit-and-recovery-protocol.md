@@ -32,14 +32,18 @@ A `fkv_put`, `fkv_delete` or `fkv_transaction_commit` that returns `OK` survives
 A transaction is applied whole or not at all; a cut never leaves part of it.
 
 - **Why.** A transaction's records lie in one sector and end with a COMMIT that holds their count.
-  Recovery queues the records until the COMMIT and applies them only when the count matches, and it
-  discards them at a record of another transaction, at a SEAL and at the end of the sector
-  (recovery 6).
+  Recovery queues a chain transaction's records until its COMMIT and applies them only when the count
+  matches. The puts of a snapshot candidate are applied as they are read, and they are removed again when
+  the candidate's first COMMIT does not match or the candidate ends without one, so no rejected put stays
+  in the store (recovery 6). Recovery discards the records of a transaction at a record of another
+  transaction, at a SEAL and at the end of the sector.
 - **Tests.** `test_power_cut.c`: `test_torn_put_record_leaves_the_transaction_unacknowledged`,
   `test_torn_commit_that_reads_torn_is_not_acknowledged`. `test_recovery.c`:
   `test_open_discards_puts_without_a_commit`, `test_open_discards_puts_when_a_later_transaction_starts`,
   `test_open_discards_puts_without_a_commit_at_the_end_of_their_sector`,
-  `test_open_refuses_a_commit_whose_count_does_not_match`.
+  `test_open_refuses_a_commit_whose_count_does_not_match`,
+  `test_open_takes_the_older_snapshot_when_the_newest_is_rejected_and_keeps_none_of_its_puts`,
+  `test_open_takes_the_older_snapshot_when_the_newest_has_no_commit_and_keeps_none_of_its_puts`.
 
 ### 3. No ghost value and no resurrected key
 

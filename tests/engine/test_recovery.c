@@ -593,6 +593,54 @@ static void test_open_reads_each_record_once_and_each_header_once(void)
     TEST_ASSERT_EQUAL_UINT64(0U, test_read_counter.overlapping_bytes);
 }
 
+/* A newest snapshot whose commit does not match its puts is rejected: recovery takes the older
+ * acknowledged snapshot, and no put of the rejected one stays in the store. */
+static void
+test_open_takes_the_older_snapshot_when_the_newest_is_rejected_and_keeps_none_of_its_puts(void)
+{
+    struct sector_image older;
+    struct sector_image newer;
+    struct fkv_store store;
+
+    create_test_device();
+    image_begin(&older, 1U, true);
+    image_put(&older, 1U, key_a, sizeof(key_a), value_abc, sizeof(value_abc));
+    image_commit(&older, 1U, 1U);
+    program_sector(0U, &older);
+    image_begin(&newer, 2U, true);
+    image_put(&newer, 2U, key_a, sizeof(key_a), value_xyz, sizeof(value_xyz));
+    image_put(&newer, 2U, key_b, sizeof(key_b), value_xyz, sizeof(value_xyz));
+    image_commit(&newer, 2U, 1U);
+    program_sector(1U, &newer);
+
+    TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
+    fixture_expect_value(&store, key_a, sizeof(key_a), value_abc, sizeof(value_abc));
+    fixture_expect_absent(&store, key_b, sizeof(key_b));
+}
+
+/* A newest snapshot that has no commit at all is rejected in the same way. */
+static void
+test_open_takes_the_older_snapshot_when_the_newest_has_no_commit_and_keeps_none_of_its_puts(void)
+{
+    struct sector_image older;
+    struct sector_image newer;
+    struct fkv_store store;
+
+    create_test_device();
+    image_begin(&older, 1U, true);
+    image_put(&older, 1U, key_a, sizeof(key_a), value_abc, sizeof(value_abc));
+    image_commit(&older, 1U, 1U);
+    program_sector(0U, &older);
+    image_begin(&newer, 2U, true);
+    image_put(&newer, 2U, key_a, sizeof(key_a), value_xyz, sizeof(value_xyz));
+    image_put(&newer, 2U, key_b, sizeof(key_b), value_xyz, sizeof(value_xyz));
+    program_sector(1U, &newer);
+
+    TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
+    fixture_expect_value(&store, key_a, sizeof(key_a), value_abc, sizeof(value_abc));
+    fixture_expect_absent(&store, key_b, sizeof(key_b));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -606,6 +654,10 @@ int main(void)
     RUN_TEST(test_open_discards_puts_without_a_commit_at_the_end_of_their_sector);
     RUN_TEST(test_open_refuses_a_commit_whose_count_does_not_match);
     RUN_TEST(test_open_takes_the_newest_acknowledged_snapshot);
+    RUN_TEST(
+        test_open_takes_the_older_snapshot_when_the_newest_is_rejected_and_keeps_none_of_its_puts);
+    RUN_TEST(
+        test_open_takes_the_older_snapshot_when_the_newest_has_no_commit_and_keeps_none_of_its_puts);
     RUN_TEST(test_open_ignores_sectors_older_than_the_newest_acknowledged_snapshot);
     RUN_TEST(test_open_treats_a_damaged_sector_header_as_free_space);
     RUN_TEST(test_round_trip_through_close_and_open);

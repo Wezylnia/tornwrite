@@ -150,12 +150,15 @@ records.
    an empty slot, at the end of the sector, or at the first torn record.
 6. A transaction is acknowledged when its COMMIT is read and the count in the COMMIT equals the number of
    PUT and DELETE records of that transaction read so far. A record of another transaction, a SEAL,
-   or the end of the sector discards the records read without a COMMIT.
+   or the end of the sector discards the records read without a COMMIT. While the search of point 2
+   tests a snapshot sector, its PUT records are applied to the entry table as they are read. When the
+   first COMMIT of that sector does not match, or the sector ends before one, the entry table is cleared
+   and the search goes on with the next older snapshot sector.
 7. The next sequence number is one more than the largest sequence number of a valid sector. The next
    transaction number is one more than the largest transaction number of the records read.
 8. With no valid sector, the store opens empty. Garbage sectors count as free and are erased before use.
-9. `open` returns `CAPACITY` and leaves the store closed when a transaction holds more PUT and DELETE
-   records than an open transaction can queue, or when the recovered state holds more than
+9. `open` returns `CAPACITY` and leaves the store closed when a chain transaction holds more PUT and
+   DELETE records than `FKV_MAX_TRANSACTION_OPERATIONS`, or when the recovered state holds more than
    `FKV_MAX_KEYS` keys. The engine's own writes never produce either.
 10. Recovery itself only reads. What `open` writes after it is described in the next section.
 11. Each sector is read at most once. The search of point 2 reads snapshot sectors at or above the
