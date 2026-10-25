@@ -190,6 +190,9 @@ target_include_directories(test_iterator PRIVATE ${PROJECT_SOURCE_DIR}/engine/sr
 flash_durability_add_test(engine.worst_case_cost
     SOURCE engine/test_worst_case_cost.c LIBRARIES flashkv_kv flashsim)
 target_include_directories(test_worst_case_cost PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+flash_durability_add_test(engine.board_worst_case_time
+    SOURCE engine/test_board_worst_case_time.c LIBRARIES flashkv_kv flashsim)
+target_include_directories(test_board_worst_case_time PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 # The engine built a second time with capacities other than its defaults. The adapters keep the
 # default capacities, so only a test that reaches the engine through a port of its own links it.
 get_target_property(flashkv_sources flashkv SOURCES)

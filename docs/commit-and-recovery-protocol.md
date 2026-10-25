@@ -196,6 +196,17 @@ unit of 1:
 The time of a call on a chip is its erases times the chip's erase time per sector, plus its program
 bytes times the program time per byte, plus its read bytes times the read time per byte.
 
+### Times on the boards
+
+The store of a board has 64 sectors, the most that `FKV_MAX_SECTORS` allows by default. `tests/engine/test_board_worst_case_time.c` derives these times from the boards' timing and asserts them; a change to a formula moves them.
+
+| Board | Write | Close | Open |
+|---|---|---|---|
+| nRF52: erase 85,000,000 ns per sector, program 10,250 ns per byte, read 0 ns per byte | 123,212,000 ns | 115,627,000 ns | 115,504,000 ns |
+| ESP32: erase 400,000,000 ns per sector, program 11,719 ns per byte, read 160 ns per byte | 443,688,432 ns | 435,016,372 ns | 476,818,784 ns |
+
+The ESP32 part has pages of 256 bytes, and the port splits a program at each page boundary. The timing model charges per byte, so the split adds no time here. A chip whose page program has its own setup time adds that time per page to these figures.
+
 ### Configuration
 
 The capacities of `flashkv/config.h` set the latency budget. Each may be redefined before the header
