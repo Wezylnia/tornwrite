@@ -235,6 +235,47 @@ static void test_redo_snapshot_whose_anchor_fails_after_a_failed_sector_is_not_a
     fixture_expect_value(&reopened, key_k, sizeof(key_k), acknowledged, sizeof(acknowledged));
 }
 
+/* The newest snapshot of a session may have no anchor: its anchor append fails after its COMMIT,
+ * and the snapshot is acknowledged, since no failure came before that COMMIT. The open then walks
+ * from the older anchor through both chains, 2L = 8 sectors, and recovers the last put. The layout
+ * follows the tests above: sector 1 holds the session's first snapshot and 43 puts, and sectors 2
+ * to 4 hold 43 puts each, so the chain has its limit of 4 sectors. The 173rd put compacts into
+ * sector 5: a snapshot of the one 64-byte value and that put, 109 + 93 = 202 bytes, then 41 more
+ * puts to byte 4015. Sectors 6 to 8 hold 43 puts each. The anchor records of slots 0 to 3 are the
+ * initial anchor, the reservation and the anchor of sector 1's snapshot. Slot 4 is the anchor of
+ * sector 5: every erase and program of the first anchor sector fails during the 173rd put, so that
+ * anchor is not written. */
+static void test_open_walks_both_chains_when_the_newest_snapshot_is_unanchored(void)
+{
+    struct failing_port_state state = {0};
+    struct fkv_store store;
+    struct fkv_store reopened;
+    uint8_t erased[12];
+    uint8_t last[FKV_MAX_VALUE_BYTES];
+
+    memset(erased, 0xFF, sizeof(erased));
+    memset(last, 0x49, sizeof(last));
+    open_sealed_store(FIXTURE_SECTOR_COUNT, value_old, sizeof(value_old), &state, &store);
+    put_fill(&store, 43U, 0x41U);
+    put_fill(&store, 43U, 0x42U);
+    put_fill(&store, 43U, 0x43U);
+    put_fill(&store, 43U, 0x44U);
+    state.failing_sector = FIXTURE_SECTOR_COUNT - 2U;
+    put_fill(&store, 1U, 0x45U);
+    put_fill(&store, 41U, 0x46U);
+    put_fill(&store, 43U, 0x47U);
+    put_fill(&store, 43U, 0x48U);
+    put_fill(&store, 43U, 0x49U);
+    fixture_expect_flash(test_device,
+                         ((size_t)(FIXTURE_SECTOR_COUNT - 2U) * FIXTURE_SECTOR_SIZE_BYTES) +
+                             (size_t)(4U * 12U),
+                         erased, sizeof(erased));
+    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 5U, 16U, true);
+    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 8U, 19U, false);
+    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &reopened));
+    fixture_expect_value(&reopened, key_k, sizeof(key_k), last, sizeof(last));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -244,5 +285,6 @@ int main(void)
     RUN_TEST(test_chain_sector_whose_header_fails_moves_the_write_into_a_snapshot);
     RUN_TEST(test_chain_sector_whose_header_fails_moves_the_seal_after_a_snapshot);
     RUN_TEST(test_redo_snapshot_whose_anchor_fails_after_a_failed_sector_is_not_acknowledged);
+    RUN_TEST(test_open_walks_both_chains_when_the_newest_snapshot_is_unanchored);
     return UNITY_END();
 }
