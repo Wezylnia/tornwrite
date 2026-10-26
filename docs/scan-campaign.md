@@ -286,3 +286,24 @@ shortened case to standard output, and a line on standard error that gives the t
 number of replays. A case that does not violate a rule, or whose sequence is too short for it, is
 refused with an error and no record.
 
+
+## The durability comparison
+
+`scripts/comparison-durability.sh <output directory>` runs the durability measure of the comparison on the seven
+libraries at `16x4096-prog1`. For each of the sixteen literal seeds, each library and each of the four
+option sets (`plain`, `retry`, `preload` and `retry preload`), it runs:
+
+- `run_scan`, the fault campaign of the one-key update;
+- `run_exploration` with a value-change bound of 2, at most 4096 runs per case and pruning on;
+- `sample_cuts` in the `per-bit` and the `per-byte` model, matched to the run counts of that
+  exploration.
+
+For each library and seed it also runs `sample_workload_cuts` with 24 keys, 2000 operations, a restart
+every 50 operations and 1000 samples.
+
+The output directory must be outside the repository. It receives the records of each tool run, the
+output of each run, and `manifest.tsv` with one line per run: the exit status, the time in seconds, the
+size of the records and the last line of the output. A violation makes its tool exit with status 1; the
+script counts such runs and goes on. A preload run whose plan is not reached writes no records, and its
+output says `preload_not_reached=1`. The script exits with status 0 when no tool run failed for another
+reason.
