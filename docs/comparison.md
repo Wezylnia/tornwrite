@@ -145,6 +145,36 @@ run_comparison flashkv 4D2A7C91 ~/comparison-runs/flashkv-4D2A7C91.jsonl > ~/com
 run_comparison flashkv capacity ~/comparison-runs/flashkv-capacity.jsonl > ~/comparison-runs/flashkv-capacity.out
 ```
 
+## Analysis
+
+`analysis/run_analysis.py` writes the tables and the charts from the raw records. Each input is optional, and
+each one that is given writes its table: `comparison.md` from the comparison records, `footprint.md` from the
+footprint records and `durability.md` from the durability records. The charts are pgfplots figures in the
+`charts/` directory of the output: the 99th percentile latency, the recovery time, the lifetime, the write
+amplification, the erases per payload and the capacity of each library from the comparison records, the ROM
+and the RAM of each library from the footprint records, and the scan violations of each library by rule from
+the durability records.
+
+```bash
+python3 analysis/run_analysis.py --comparison ~/comparison-runs/records --out ~/comparison-runs/tables
+```
+
+Each measure of a library has a pooled value, computed over all the records of the library, and the minimum,
+median and maximum of its values in the seeds. The tables hold integers only: means and medians round down,
+and the median of an even count is the rounded down mean of its two middle values. A library's pooled
+values are:
+
+- the mean, the 99th percentile and the worst simulated time of each operation kind, over all its steps;
+- the recovery mean and worst, over all its cut positions;
+- the lifetime in user bytes, the endurance times the payload, divided by the largest erase count of a sector;
+  the seeds without any erase are left out of the pooled value;
+- the write amplification and the erases per mebibyte of payload, from the sums of the seeds;
+- the capacity and the flashkv bound, which have one value per library and no spread.
+
+The durability tables count the violating records of each campaign family by oracle rule, pooled over the
+seeds and the option sets. The weak-sector cases of the scan campaign are counted in a column of their own.
+The script does not classify the violations; that is done by hand, and the classes are not in the tables.
+
 ## Limits
 
 - Times are simulated from the timing of the board. They are not measured on a chip, and they do not

@@ -29,6 +29,9 @@ adapters/           one directory per storage library, binding it to flashsim an
   zephyr_nvs/
   zms/
 tools/              command-line programs built on the harness: scan and exploration runs, their replays, trace replay and choice shrinking
+platforms/          RTOS ports of the engine: the FreeRTOS store-and-recover program and its boards
+emulation/          QEMU and Renode scripts that run the FreeRTOS program and its power-cut campaign
+analysis/           Python readers of the result records: the comparison tables and pgfplots charts
 tests/              Unity tests; the tree mirrors the source tree
 formal/             TLA+ model of the anchor protocol, and the script that checks it with TLC
 docs/               specifications of the interfaces, formats and rules

@@ -194,9 +194,10 @@ def of_library(seeded_records, library):
     return [record for record in seeded_records if record["library"] == library]
 
 
-def render(all_records):
-    """Returns the Markdown of the comparison tables, computed from the comparison records of every
-    library. The libraries are listed in the table order."""
+def comparison_rows(all_records):
+    """Returns the rows of each comparison table, keyed by table: latency, recovery, lifetime (which holds the
+    lifetime, the write amplification and the erases per payload), capacity and bound. The libraries are listed
+    in the table order."""
     names = sorted({record["library"] for record in records.select(all_records, "comparison_run")},
                    key=libraries.order)
     steps = records.select(all_records, "comparison_step")
@@ -209,13 +210,23 @@ def render(all_records):
         recovery.extend(recovery_rows(name, of_library(recoveries, name)))
         lifetime.extend(lifetime_rows(name, of_library(runs, name), of_library(wears, name)))
         lifetime.extend(write_rows(name, of_library(runs, name)))
+    return {
+        "latency": latency,
+        "recovery": recovery,
+        "lifetime": lifetime,
+        "capacity": capacity_rows(records.select(all_records, "comparison_capacity")),
+        "bound": bound_rows(records.select(all_records, "comparison_flashkv_bound")),
+    }
+
+
+def render(all_records):
+    """Returns the Markdown of the comparison tables, computed from the comparison records of every library."""
+    rows = comparison_rows(all_records)
     sections = [
-        ("## Latency per operation kind", markdown.table(SPREAD_HEADERS, latency)),
-        ("## Recovery at the cut positions", markdown.table(SPREAD_HEADERS, recovery)),
-        ("## Lifetime and write amplification", markdown.table(SPREAD_HEADERS, lifetime)),
-        ("## Capacity", markdown.table(
-            CAPACITY_HEADERS, capacity_rows(records.select(all_records, "comparison_capacity")))),
-        ("## flashkv worst-case bound", markdown.table(
-            BOUND_HEADERS, bound_rows(records.select(all_records, "comparison_flashkv_bound")))),
+        ("## Latency per operation kind", markdown.table(SPREAD_HEADERS, rows["latency"])),
+        ("## Recovery at the cut positions", markdown.table(SPREAD_HEADERS, rows["recovery"])),
+        ("## Lifetime and write amplification", markdown.table(SPREAD_HEADERS, rows["lifetime"])),
+        ("## Capacity", markdown.table(CAPACITY_HEADERS, rows["capacity"])),
+        ("## flashkv worst-case bound", markdown.table(BOUND_HEADERS, rows["bound"])),
     ]
     return "\n".join(f"{title}\n\n{body}" for title, body in sections)

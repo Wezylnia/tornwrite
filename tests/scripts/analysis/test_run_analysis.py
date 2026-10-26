@@ -1,0 +1,122 @@
+"""Tests of analysis/run_analysis.py: each given input writes its table file and its charts, and only those, the
+names are printed in the order of the inputs, a call without an input is refused, and two runs over the same
+records write the same bytes."""
+
+import contextlib
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "analysis"))
+
+import comparison_tables  # noqa: E402
+import durability_tables  # noqa: E402
+import footprint_tables  # noqa: E402
+import run_analysis  # noqa: E402
+
+COMPARISON_CHARTS = ["charts/latency-p99-by-operation.tex", "charts/recovery-time-by-library.tex",
+                     "charts/lifetime-by-library.tex", "charts/write-amplification-by-library.tex",
+                     "charts/erases-per-payload-by-library.tex", "charts/capacity-by-library.tex"]
+
+COMPARISON_RECORDS = [
+    {"record_type": "comparison_run", "library": "flashkv", "workload_seed": 1, "payload_bytes": 1000,
+     "program_bytes": 4000, "erase_count": 6, "write_amplification_milli": 4000,
+     "erases_per_mib_payload_milli": 6291456},
+    {"record_type": "comparison_step", "library": "flashkv", "workload_seed": 1, "kind": "put",
+     "simulated_time_ns": 10},
+    {"record_type": "comparison_wear", "library": "flashkv", "workload_seed": 1,
+     "endurance_erases": 100000, "max_sector_erase_count": 4},
+    {"record_type": "comparison_recovery", "library": "flashkv", "workload_seed": 1,
+     "recovery_simulated_time_ns": 100, "recovery_operation_count": 4, "recovery_read_bytes": 40,
+     "mount_status": 0},
+    {"record_type": "comparison_capacity", "library": "flashkv", "key_cap": 4096, "keys_stored": 32,
+     "status_at_stop": -4, "key_limit": 32, "usable_bytes": 640},
+]
+FOOTPRINT_RECORDS = [
+    {"record_type": "footprint_result", "library": "flashkv", "status": "measured", "reason": None,
+     "caller_buffer_bytes": 36, "rom_text_bytes": 1000, "rom_rodata_bytes": 200,
+     "rom_data_bytes": 16, "rom_bytes": 1216, "ram_data_bytes": 16, "ram_bss_bytes": 100,
+     "heap_peak_bytes": None, "heap_peak_allocations": None, "stack_bytes": None, "ram_bytes": None},
+]
+DURABILITY_RECORDS = [
+    {"record_type": "scan_result", "library": "flashkv", "workload_seed": 1,
+     "fault_model": "clean_cut", "violation_rule": None},
+]
+
+
+class RunAnalysisTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        self.comparison = self.root / "comparison.jsonl"
+        self.footprint = self.root / "footprint.jsonl"
+        self.durability = self.root / "durability"
+        self.write_lines(self.comparison, COMPARISON_RECORDS)
+        self.write_lines(self.footprint, FOOTPRINT_RECORDS)
+        self.write_lines(self.durability / "scan" / "flashkv" / "1-plain.jsonl", DURABILITY_RECORDS)
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def write_lines(self, path, records):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(json.dumps(record) for record in records) + "\n", encoding="utf-8")
+
+    def run_main(self, argv):
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            status = run_analysis.main(argv)
+        return status, printed.getvalue().splitlines()
+
+    def test_each_given_input_writes_its_tables_and_charts(self):
+        out = self.root / "tables"
+        status, printed = self.run_main(["--comparison", str(self.comparison),
+                                         "--footprint", str(self.footprint),
+                                         "--durability", str(self.durability), "--out", str(out)])
+        self.assertEqual(status, 0)
+        self.assertEqual(printed, ["comparison.md", "footprint.md", "durability.md", *COMPARISON_CHARTS,
+                                   "charts/footprint-sizes-by-library.tex",
+                                   "charts/durability-scan-violations-by-library.tex"])
+        # Each table file holds the render of its own records; the renders are tested in their own modules.
+        self.assertEqual((out / "comparison.md").read_text(encoding="utf-8"),
+                         comparison_tables.render(COMPARISON_RECORDS))
+        self.assertEqual((out / "footprint.md").read_text(encoding="utf-8"),
+                         footprint_tables.render(FOOTPRINT_RECORDS))
+        self.assertEqual((out / "durability.md").read_text(encoding="utf-8"),
+                         durability_tables.render(DURABILITY_RECORDS))
+        self.assertEqual(sorted(path.name for path in (out / "charts").iterdir()),
+                         sorted(name.split("/")[1] for name in printed[3:]))
+
+    def test_only_the_given_inputs_write_tables(self):
+        out = self.root / "tables"
+        status, printed = self.run_main(["--comparison", str(self.comparison), "--out", str(out)])
+        self.assertEqual(status, 0)
+        self.assertEqual(printed, ["comparison.md", *COMPARISON_CHARTS])
+        self.assertFalse((out / "footprint.md").exists())
+        self.assertFalse((out / "durability.md").exists())
+        self.assertFalse((out / "charts" / "footprint-sizes-by-library.tex").exists())
+
+    def test_repeated_runs_write_the_same_bytes(self):
+        first = self.root / "first"
+        second = self.root / "second"
+        for out in (first, second):
+            self.run_main(["--comparison", str(self.comparison), "--footprint", str(self.footprint),
+                           "--durability", str(self.durability), "--out", str(out)])
+        names = ["comparison.md", "footprint.md", "durability.md", "charts/capacity-by-library.tex",
+                 "charts/footprint-sizes-by-library.tex"]
+        for name in names:
+            self.assertEqual((first / name).read_bytes(), (second / name).read_bytes())
+
+    def test_call_without_an_input_is_refused(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as refusal:
+                run_analysis.main(["--out", str(self.root / "tables")])
+        self.assertEqual(refusal.exception.code, 2)
+        self.assertFalse((self.root / "tables").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

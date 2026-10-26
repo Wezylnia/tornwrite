@@ -338,7 +338,8 @@ add_test(NAME footprint.stack_depth
 add_test(NAME footprint.record
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/footprint/test_footprint_record.py)
 
-# The analysis of the comparison: the record reader, the integer summaries and the Markdown tables.
+# The analysis of the comparison: the record reader, the integer summaries, the Markdown tables and the
+# pgfplots charts.
 add_test(NAME analysis.records
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_records.py)
 add_test(NAME analysis.summary
@@ -351,3 +352,7 @@ add_test(NAME analysis.footprint_tables
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_footprint_tables.py)
 add_test(NAME analysis.durability_tables
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_durability_tables.py)
+add_test(NAME analysis.charts
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_charts.py)
+add_test(NAME analysis.run_analysis
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_run_analysis.py)

@@ -1,0 +1,77 @@
+"""The command line of the analysis. It reads the raw records of the comparison and writes the tables and the
+charts. Each input is optional, and each input that is given writes its table: comparison.md for the comparison
+records, footprint.md for the footprint records and durability.md for the durability records. Each input also
+writes its charts, as pgfplots figures in the charts directory. The output holds no timestamps, so two runs
+over the same records write the same bytes."""
+
+import argparse
+import sys
+from pathlib import Path
+
+import charts
+import comparison_tables
+import durability_tables
+import footprint_tables
+import records
+
+
+def write_table(out, name, text):
+    """Writes the text as the file name in the output directory, and returns the name."""
+    (out / name).write_text(text, encoding="utf-8", newline="\n")
+    return name
+
+
+def build(comparison, footprint, durability, out):
+    """Writes the tables and the charts of the given inputs into the output directory. Returns the names of the
+    files written: the tables in the order comparison, footprint and durability, then the charts."""
+    out.mkdir(parents=True, exist_ok=True)
+    written = []
+    figures = []
+    if comparison:
+        comparison_records = records.read_records(comparison)
+        written.append(write_table(out, "comparison.md",
+                                   comparison_tables.render(comparison_records)))
+        figures.extend(charts.comparison_figures(
+            comparison_tables.comparison_rows(comparison_records)))
+    if footprint:
+        footprint_records = records.read_records(footprint)
+        written.append(write_table(out, "footprint.md", footprint_tables.render(footprint_records)))
+        figures.append(charts.footprint_figure(
+            footprint_tables.table_rows(records.select(footprint_records, "footprint_result"))))
+    if durability:
+        durability_records = records.read_records(durability)
+        written.append(write_table(out, "durability.md",
+                                   durability_tables.render(durability_records)))
+        figures.append(charts.scan_figure(durability_tables.scan_rows(
+            durability_tables.records_of_family(durability_records, "scan"))))
+    names = charts.write_figures(out / "charts", figures)
+    return written + [f"charts/{name}" for name in names]
+
+
+def parse_arguments(argv):
+    """Returns the arguments of the command line. A call without any input is refused."""
+    parser = argparse.ArgumentParser(description="Writes the analysis tables and charts from the raw records.")
+    parser.add_argument("--comparison", nargs="+", metavar="PATH",
+                        help="comparison records: files or directories of JSON Lines")
+    parser.add_argument("--footprint", nargs="+", metavar="PATH",
+                        help="footprint records: files or directories of JSON Lines")
+    parser.add_argument("--durability", nargs="+", metavar="PATH",
+                        help="durability records: files or directories of JSON Lines")
+    parser.add_argument("--out", required=True, metavar="DIR", help="directory that receives the output")
+    arguments = parser.parse_args(argv)
+    if not (arguments.comparison or arguments.footprint or arguments.durability):
+        parser.error("give at least one of --comparison, --footprint and --durability")
+    return arguments
+
+
+def main(argv=None):
+    """Writes the tables and the charts of the given inputs, prints the names of the files, and returns 0."""
+    arguments = parse_arguments(argv)
+    for name in build(arguments.comparison, arguments.footprint, arguments.durability,
+                      Path(arguments.out)):
+        print(name)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
