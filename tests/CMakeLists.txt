@@ -324,3 +324,10 @@ flash_durability_add_test(esp_idf_nvs.scan
     LIBRARIES esp_idf_nvs_scan_target)
 target_include_directories(test_esp_idf_nvs_scan PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
 target_include_directories(test_esp_idf_nvs_scan PRIVATE ${PROJECT_SOURCE_DIR}/tests/harness/scan)
+
+# Footprint measurement: the host allocation counters and the Python scripts that read and write its records.
+add_library(footprint_heap_wrap STATIC ${PROJECT_SOURCE_DIR}/scripts/footprint/heap_wrap.c)
+target_include_directories(footprint_heap_wrap PUBLIC ${PROJECT_SOURCE_DIR}/scripts/footprint)
+flash_durability_enable_warnings(footprint_heap_wrap)
+flash_durability_add_test(footprint.heap_wrap
+    SOURCE scripts/footprint/test_heap_wrap.c LIBRARIES footprint_heap_wrap)

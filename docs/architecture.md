@@ -57,8 +57,8 @@ has no cycles.
   project flags and call only the C interface of `nvs.h` and `nvs_flash.h`. The executables stay C
   programs, linked by the C compiler with the runtime libraries that the C++ compiler names
   (`CMAKE_CXX_IMPLICIT_LINK_LIBRARIES`).
-- No module keeps mutable global state, with three exceptions, each a single static binding because
-  the interface that it serves passes no context pointer. The FlashDB adapter keeps a binding to its
+- No module keeps mutable global state, with four exceptions. Three are a single static binding each, because
+  the interface that each serves passes no context pointer. The FlashDB adapter keeps a binding to its
   live adapter, because FAL calls the flash operations without a context pointer; a second
   `flashdb_kv_create` while one adapter is alive returns `BUSY`. The traced scan target of
   `tools/scan_cli_trace.c` keeps a binding to its recorder, because the functions of
@@ -66,6 +66,9 @@ has no cycles.
   returns `BUSY`. The partition shim of the ESP-IDF NVS adapter keeps a binding to its bound device,
   because NVS finds its partition with `esp_partition_find_first`, which takes no context; a second
   `esp_idf_nvs_partition_bind` while a device is bound returns `BUSY`.
+  The fourth exception is host-only: `scripts/footprint/heap_wrap.c` keeps its allocation counters at file scope,
+  because `malloc`, `calloc`, `realloc`, `free` and the C++ `operator new` and `operator delete` take no context
+  pointer. The counters are the only state of that file, and no engine, adapter or harness code calls it.
 - Each CRC32C has one owner and one purpose: the engine's (`engine/src/crc32c.c`) checks its sector
   headers and records, the SPIFFS adapter's (`adapters/spiffs/src/crc32c.c`) checks its slot
   records, and `flashsim`'s checks its saved images. None of them is shared, so the engine depends
