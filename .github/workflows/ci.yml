@@ -19,11 +19,12 @@ jobs:
     steps:
       # libclang-rt-dev holds clang's AddressSanitizer and UndefinedBehaviorSanitizer runtimes,
       # which --no-install-recommends leaves out. g++ brings the C++ compiler and the libstdc++
-      # headers that clang++ uses too, for the C++ sources of the ESP-IDF NVS component.
+      # headers that clang++ uses too, for the C++ sources of the ESP-IDF NVS component. The configure
+      # step needs python3, which runs the tests of the Python scripts.
       - name: Install tools
         run: >-
           apt-get update && apt-get install -y --no-install-recommends ca-certificates git cmake
-          ninja-build gcc g++ clang libclang-rt-dev
+          ninja-build gcc g++ clang libclang-rt-dev python3
       - uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -44,11 +45,11 @@ jobs:
     container: debian:trixie
     steps:
       # libc6-dbg holds the symbols that valgrind needs to intercept the allocator of the C library,
-      # which --no-install-recommends leaves out.
+      # which --no-install-recommends leaves out. python3 runs the tests of the Python scripts.
       - name: Install tools
         run: >-
           apt-get update && apt-get install -y --no-install-recommends ca-certificates git cmake
-          ninja-build gcc g++ libc6-dbg valgrind
+          ninja-build gcc g++ libc6-dbg valgrind python3
       - uses: actions/checkout@v4
         with:
           submodules: recursive
