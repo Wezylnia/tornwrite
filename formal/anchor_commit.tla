@@ -17,7 +17,8 @@ CONSTANTS
     GuardSwitch,    \* TRUE: a switch erases the active anchor sector in place when it holds no newest
                     \*   valid anchor; FALSE: a switch always erases the other anchor sector
     AckNeedsAnchor, \* TRUE: a snapshot returns OK only when its own anchor is valid
-    CapSpan         \* TRUE: the sequence span is capped at D - 1
+    CapSpan,        \* TRUE: the sequence span is capped at D - 1
+    CapWalk         \* TRUE: a walk joins only the sectors numbered within W of its anchor
 
 W == IF CapSpan /\ D - 1 < 2 * L + 2 THEN D - 1 ELSE 2 * L + 2
 
@@ -106,14 +107,20 @@ StopsOnWritten(cur, e, steps) ==
 
 StartExp(p) == IF SeqOf(p) = 0 THEN 1 ELSE SeqOf(p)
 
+\* The most sectors that the walk of anchor p may join: those numbered from StartExp(p) to
+\* SeqOf(p) + W when CapWalk is set, and never more than the data sectors.
+WalkSteps(p) == IF CapWalk /\ SeqOf(p) + W + 1 - StartExp(p) < D
+                THEN SeqOf(p) + W + 1 - StartExp(p)
+                ELSE D
+
 \* The empty store (sequence 0) is found without a sector: nothing is acknowledged yet.
 FoundAt(p) == SeqOf(p) = 0 \/ Matches(IdxOf(p), SeqOf(p))
 
 FullApplied == { ds[i].seq : i \in { j \in DataSecs : ds[j].st = "D" } }
 
-WalkResult(p) == [ap |-> Walk(IdxOf(p), StartExp(p), D),
+WalkResult(p) == [ap |-> Walk(IdxOf(p), StartExp(p), WalkSteps(p)),
                   fb |-> FALSE,
-                  st |-> StopsOnWritten(IdxOf(p), StartExp(p), D),
+                  st |-> StopsOnWritten(IdxOf(p), StartExp(p), WalkSteps(p)),
                   p |-> p]
 
 FullResult == [ap |-> FullApplied, fb |-> TRUE, st |-> FALSE, p |-> <<0, 0>>]

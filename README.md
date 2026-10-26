@@ -96,7 +96,7 @@ Java 21.
 ```sh
 TLA2TOOLS_JAR=/path/to/tla2tools.jar formal/run-model-check.sh build/formal/recommended \
     D=5 L=1 A=3 MaxWrites=6 SkipSlot=TRUE ReadBackClear=TRUE TornWalk=TRUE GuardSwitch=TRUE \
-    AckNeedsAnchor=TRUE CapSpan=TRUE
+    AckNeedsAnchor=TRUE CapSpan=TRUE CapWalk=TRUE
 ```
 
 The script writes `<stem>.cfg` with the constants given, `<stem>.log` with the TLC output, and prints one
