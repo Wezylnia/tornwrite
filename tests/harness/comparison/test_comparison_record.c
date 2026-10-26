@@ -238,6 +238,57 @@ void test_records_with_null_arguments_are_rejected_and_write_nothing(void)
     TEST_ASSERT_EQUAL_INT64(0, ftell(stream));
 }
 
+void test_capacity_record_gives_the_stop_status_and_the_usable_bytes(void)
+{
+    struct comparison_capacity capacity = {0};
+
+    capacity.key_cap = 1024U;
+    capacity.keys_stored = 32U;
+    capacity.status_at_stop = KV_STATUS_NO_SPACE;
+    capacity.key_limit = 32U;
+    capacity.usable_bytes = 640U;
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
+                      comparison_write_capacity_record(stream, "flashkv", &capacity));
+    expect_line("{\"schema_version\":1,\"record_type\":\"comparison_capacity\","
+                "\"library\":\"flashkv\",\"key_cap\":1024,\"keys_stored\":32,"
+                "\"status_at_stop\":-4,\"key_limit\":32,\"key_bytes\":4,\"value_bytes\":16,"
+                "\"usable_bytes\":640}\n");
+}
+
+void test_flashkv_bound_record_gives_the_bound_and_the_observed_worst_work(void)
+{
+    struct comparison_bound_row row = {0};
+
+    row.bound = (struct comparison_flash_work){1U, 2U, 3U, 4U, 5U};
+    row.observed_run = true;
+    row.observed_worst = (struct comparison_flash_work){0U, 1U, 2U, 3U, 4U};
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_write_flashkv_bound_record(
+                                                stream, "flashkv", &config, "write", &row));
+    expect_line("{\"schema_version\":1,\"record_type\":\"comparison_flashkv_bound\","
+                "\"library\":\"flashkv\",\"workload_seed\":1234,\"operation\":\"write\","
+                "\"observed_run\":true,\"bound_erase_count\":1,\"bound_program_count\":2,"
+                "\"bound_program_bytes\":3,\"bound_read_count\":4,\"bound_read_bytes\":5,"
+                "\"observed_erase_count\":0,\"observed_program_count\":1,"
+                "\"observed_program_bytes\":2,\"observed_read_count\":3,"
+                "\"observed_read_bytes\":4}\n");
+}
+
+void test_flashkv_bound_record_of_an_operation_not_run_has_null_observed_work(void)
+{
+    struct comparison_bound_row row = {0};
+
+    row.observed_run = false;
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_write_flashkv_bound_record(
+                                                stream, "flashkv", &config, "close", &row));
+    expect_line("{\"schema_version\":1,\"record_type\":\"comparison_flashkv_bound\","
+                "\"library\":\"flashkv\",\"workload_seed\":1234,\"operation\":\"close\","
+                "\"observed_run\":false,\"bound_erase_count\":0,\"bound_program_count\":0,"
+                "\"bound_program_bytes\":0,\"bound_read_count\":0,\"bound_read_bytes\":0,"
+                "\"observed_erase_count\":null,\"observed_program_count\":null,"
+                "\"observed_program_bytes\":null,\"observed_read_count\":null,"
+                "\"observed_read_bytes\":null}\n");
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -249,5 +300,8 @@ int main(void)
     RUN_TEST(test_run_record_gives_ratios_and_one_object_per_kind);
     RUN_TEST(test_run_record_without_payload_has_null_ratios);
     RUN_TEST(test_records_with_null_arguments_are_rejected_and_write_nothing);
+    RUN_TEST(test_capacity_record_gives_the_stop_status_and_the_usable_bytes);
+    RUN_TEST(test_flashkv_bound_record_gives_the_bound_and_the_observed_worst_work);
+    RUN_TEST(test_flashkv_bound_record_of_an_operation_not_run_has_null_observed_work);
     return UNITY_END();
 }

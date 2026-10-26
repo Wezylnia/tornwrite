@@ -264,4 +264,68 @@ comparison_write_run_record(FILE *stream, const char *library,
                             const struct comparison_config *config,
                             const struct comparison_run *run);
 
+struct fkv_flash_port;
+
+/* The usable capacity of a library at the workload sizes. `keys_stored` counts the keys that the
+ * library stored before it refused one, and `status_at_stop` is the status of that refusal, or OK
+ * when the measure reached `key_cap` first. `key_limit` is the key limit that the library declares,
+ * or zero when it declares none. `usable_bytes` is the key and value bytes of the stored keys. */
+struct comparison_capacity {
+    uint64_t key_cap;
+    uint64_t keys_stored;
+    enum kv_status status_at_stop;
+    uint32_t key_limit;
+    uint64_t usable_bytes;
+};
+
+/* One row of the flashkv bound: the engine's worst-case flash work of one kind of operation, and
+ * the largest flash work observed in the run for that kind. `observed_run` is false when the
+ * adapter does not run the operation kind; the observed work is then zero. */
+struct comparison_bound_row {
+    struct comparison_flash_work bound;
+    bool observed_run;
+    struct comparison_flash_work observed_worst;
+};
+
+/* The flashkv bound of a run: the write, the close, the open, and the open of any content. */
+struct comparison_flashkv_bound {
+    struct comparison_bound_row write;
+    struct comparison_bound_row close;
+    struct comparison_bound_row open;
+    struct comparison_bound_row open_any_content;
+};
+
+/* Measures the usable capacity of the library of `library` at the workload sizes: it stores keys
+ * from key id zero, with one value each, until the library refuses one or the measure reaches the
+ * key cap. Writes the result to `capacity_out`. Returns INVALID_ARGUMENT for NULL pointers, and
+ * the statuses of comparison_measure_run for a failed library call or harness failure. */
+COMPARISON_WARN_UNUSED_RESULT enum comparison_status
+comparison_measure_capacity(const struct comparison_config *config,
+                            const struct comparison_library *library,
+                            struct comparison_capacity *capacity_out);
+
+/* Computes the flashkv bound of the run `run` from the engine's worst-case cost on `port`, and the
+ * observed worst work of each operation kind: the largest put and restart of the run, and the
+ * largest mount of the `recovery_count` recoveries. The close row is not run by the adapter.
+ * Returns INVALID_ARGUMENT for NULL pointers, and DEVICE_ERROR when the engine rejects the
+ * geometry. */
+COMPARISON_WARN_UNUSED_RESULT enum comparison_status
+comparison_flashkv_bound_compute(const struct fkv_flash_port *port,
+                                 const struct comparison_run *run,
+                                 const struct comparison_recovery *recoveries,
+                                 size_t recovery_count, struct comparison_flashkv_bound *bound_out);
+
+/* Writes one comparison_capacity record, followed by LF, to `stream`. The status rules are those of
+ * comparison_write_step_record. */
+COMPARISON_WARN_UNUSED_RESULT enum comparison_status
+comparison_write_capacity_record(FILE *stream, const char *library,
+                                 const struct comparison_capacity *capacity);
+
+/* Writes one comparison_flashkv_bound record for the row named `operation`, followed by LF, to
+ * `stream`. The status rules are those of comparison_write_step_record. */
+COMPARISON_WARN_UNUSED_RESULT enum comparison_status
+comparison_write_flashkv_bound_record(FILE *stream, const char *library,
+                                      const struct comparison_config *config, const char *operation,
+                                      const struct comparison_bound_row *row);
+
 #endif

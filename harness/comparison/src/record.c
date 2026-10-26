@@ -5,6 +5,7 @@
 
 #include <comparison/comparison.h>
 #include <jsonl/jsonl.h>
+#include <workload/workload.h>
 
 /* The record schema version of docs/record-schema.md. */
 #define COMPARISON_RECORD_SCHEMA_VERSION 1U
@@ -136,8 +137,9 @@ static enum jsonl_status comparison_put_latency_object(struct jsonl_record *json
 }
 
 /* Puts `key` with the value `value`, or null when `computed` is not OK. */
-static enum jsonl_status comparison_put_ratio(struct jsonl_record *json, const char *key,
-                                              enum comparison_status computed, uint64_t value)
+static enum jsonl_status comparison_put_optional_uint(struct jsonl_record *json, const char *key,
+                                                      enum comparison_status computed,
+                                                      uint64_t value)
 {
     return computed == COMPARISON_STATUS_OK ? jsonl_put_uint(json, key, value)
                                             : jsonl_put_null(json, key);
@@ -274,11 +276,11 @@ static enum jsonl_status comparison_put_wear(struct jsonl_record *json, const ch
         status = jsonl_put_uint(json, "max_sector_erase_count", wear->max_sector_erase_count);
     }
     if (status == JSONL_STATUS_OK) {
-        status = comparison_put_ratio(json, "lifetime_operations",
-                                      computed == COMPARISON_STATUS_OK && bounded
-                                          ? COMPARISON_STATUS_OK
-                                          : COMPARISON_STATUS_INVALID_ARGUMENT,
-                                      lifetime);
+        status = comparison_put_optional_uint(json, "lifetime_operations",
+                                              computed == COMPARISON_STATUS_OK && bounded
+                                                  ? COMPARISON_STATUS_OK
+                                                  : COMPARISON_STATUS_INVALID_ARGUMENT,
+                                              lifetime);
     }
     return status;
 }
@@ -312,12 +314,13 @@ static enum jsonl_status comparison_put_run_ratios(struct jsonl_record *json,
     enum comparison_status computed = comparison_write_amplification_milli(
         run->total.flash.program_bytes, run->payload_bytes, &milli);
     enum jsonl_status status =
-        comparison_put_ratio(json, "write_amplification_milli", computed, milli);
+        comparison_put_optional_uint(json, "write_amplification_milli", computed, milli);
 
     if (status == JSONL_STATUS_OK) {
         computed = comparison_erases_per_mib_milli(run->total.flash.erase_count, run->payload_bytes,
                                                    &milli);
-        status = comparison_put_ratio(json, "erases_per_mib_payload_milli", computed, milli);
+        status =
+            comparison_put_optional_uint(json, "erases_per_mib_payload_milli", computed, milli);
     }
     return status;
 }
@@ -463,6 +466,153 @@ enum comparison_status comparison_write_run_record(FILE *stream, const char *lib
             put = comparison_put_run_latency(json, run);
         }
         status = comparison_emit(stream, json, put);
+    }
+    jsonl_record_destroy(json);
+    return status;
+}
+
+/* Puts the fields of one capacity measure. The record holds no seed: the capacity does not depend
+ * on one. */
+static enum jsonl_status comparison_put_capacity(struct jsonl_record *json, const char *library,
+                                                 const struct comparison_capacity *capacity)
+{
+    enum jsonl_status status = jsonl_begin_object(json);
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "schema_version", COMPARISON_RECORD_SCHEMA_VERSION);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_string(json, "record_type", "comparison_capacity");
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_string(json, "library", library);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "key_cap", capacity->key_cap);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "keys_stored", capacity->keys_stored);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_int(json, "status_at_stop", capacity->status_at_stop);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "key_limit", capacity->key_limit);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "key_bytes", WL_KEY_BYTES);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "value_bytes", WL_VALUE_BYTES);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "usable_bytes", capacity->usable_bytes);
+    }
+    return status;
+}
+
+/* Puts the bound counters of one row under the bound_ names. */
+static enum jsonl_status comparison_put_bound_fields(struct jsonl_record *json,
+                                                     const struct comparison_flash_work *work)
+{
+    enum jsonl_status status = jsonl_put_uint(json, "bound_erase_count", work->erase_count);
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "bound_program_count", work->program_count);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "bound_program_bytes", work->program_bytes);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "bound_read_count", work->read_count);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "bound_read_bytes", work->read_bytes);
+    }
+    return status;
+}
+
+/* Puts the observed counters of one row under the observed_ names: the values when the adapter ran
+ * the operation kind, and null otherwise. */
+static enum jsonl_status comparison_put_observed_fields(struct jsonl_record *json, bool observed,
+                                                        const struct comparison_flash_work *work)
+{
+    const enum comparison_status known =
+        observed ? COMPARISON_STATUS_OK : COMPARISON_STATUS_INVALID_ARGUMENT;
+    enum jsonl_status status =
+        comparison_put_optional_uint(json, "observed_erase_count", known, work->erase_count);
+    if (status == JSONL_STATUS_OK) {
+        status = comparison_put_optional_uint(json, "observed_program_count", known,
+                                              work->program_count);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = comparison_put_optional_uint(json, "observed_program_bytes", known,
+                                              work->program_bytes);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = comparison_put_optional_uint(json, "observed_read_count", known, work->read_count);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = comparison_put_optional_uint(json, "observed_read_bytes", known, work->read_bytes);
+    }
+    return status;
+}
+
+/* Puts the fields of one row of the flashkv bound. */
+static enum jsonl_status comparison_put_flashkv_bound(struct jsonl_record *json,
+                                                      const char *library,
+                                                      const struct comparison_config *config,
+                                                      const char *operation,
+                                                      const struct comparison_bound_row *row)
+{
+    enum jsonl_status status =
+        comparison_put_header(json, "comparison_flashkv_bound", library, config);
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_string(json, "operation", operation);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_bool(json, "observed_run", row->observed_run);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = comparison_put_bound_fields(json, &row->bound);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = comparison_put_observed_fields(json, row->observed_run, &row->observed_worst);
+    }
+    return status;
+}
+
+enum comparison_status comparison_write_capacity_record(FILE *stream, const char *library,
+                                                        const struct comparison_capacity *capacity)
+{
+    struct jsonl_record *json = NULL;
+    enum comparison_status status = COMPARISON_STATUS_INVALID_ARGUMENT;
+
+    if (stream == NULL || library == NULL || capacity == NULL) {
+        return status;
+    }
+    status = comparison_status_from_jsonl(jsonl_record_create(&json));
+    if (status == COMPARISON_STATUS_OK) {
+        status = comparison_emit(stream, json, comparison_put_capacity(json, library, capacity));
+    }
+    jsonl_record_destroy(json);
+    return status;
+}
+
+enum comparison_status comparison_write_flashkv_bound_record(FILE *stream, const char *library,
+                                                             const struct comparison_config *config,
+                                                             const char *operation,
+                                                             const struct comparison_bound_row *row)
+{
+    struct jsonl_record *json = NULL;
+    enum comparison_status status = COMPARISON_STATUS_INVALID_ARGUMENT;
+
+    if (!comparison_writer_arguments_valid(stream, library, config) || operation == NULL ||
+        row == NULL) {
+        return status;
+    }
+    status = comparison_status_from_jsonl(jsonl_record_create(&json));
+    if (status == COMPARISON_STATUS_OK) {
+        status = comparison_emit(
+            stream, json, comparison_put_flashkv_bound(json, library, config, operation, row));
     }
     jsonl_record_destroy(json);
     return status;
