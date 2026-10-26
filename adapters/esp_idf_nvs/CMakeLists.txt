@@ -1,7 +1,8 @@
-# ESP-IDF NVS over flashsim. The NVS component of ESP-IDF is written in C++, so this file is the one
-# place of the build that enables the C++ compiler, and only the third-party sources of the
-# esp_idf_nvs_vendor target below are compiled with it. The compatibility headers in compat/ replace
-# the ESP-IDF headers that the component includes and the sparse checkout leaves out.
+# ESP-IDF NVS over flashsim: the library target of the NVS component and the partition shim over the
+# flash. The NVS component of ESP-IDF is written in C++, so this file is the one place of the build
+# that enables the C++ compiler, and only the third-party sources of the esp_idf_nvs_vendor target
+# below are compiled with it; the shim is C11. The compatibility headers in compat/ replace the
+# ESP-IDF headers that the component includes and the sparse checkout leaves out.
 enable_language(CXX)
 include(CheckCXXCompilerFlag)
 
@@ -35,6 +36,7 @@ endif()
 # - C++: the standard chosen above, no exceptions and no RTTI (the defaults of
 #   COMPILER_CXX_EXCEPTIONS and COMPILER_CXX_RTTI in the top-level CMakeLists.txt of ESP-IDF);
 # - C: gnu17, the first C standard of the host build;
+# - both: each function and each object in a section of its own, as below;
 # - ESP_PLATFORM, which the ESP-IDF build defines for every component (tools/cmake/build.cmake),
 #   and LINUX_TARGET, which the component defines for its host build.
 add_library(esp_idf_nvs_vendor STATIC
@@ -56,14 +58,16 @@ add_library(esp_idf_nvs_vendor STATIC
 set_target_properties(esp_idf_nvs_vendor PROPERTIES C_STANDARD 17 C_EXTENSIONS ON)
 target_compile_options(esp_idf_nvs_vendor PRIVATE
     $<$<COMPILE_LANGUAGE:CXX>:-std=${esp_idf_nvs_cxx_standard} -fno-exceptions -fno-rtti>
+    -ffunction-sections -fdata-sections
 )
+# The ESP-IDF build compiles every component with -ffunction-sections and -fdata-sections and links
+# with --gc-sections (tools/cmake/build.cmake and the top-level CMakeLists.txt of ESP-IDF), and the
+# host build of NVS needs it: the secure init path of nvs_partition_manager.cpp, which the adapter
+# never calls, names the encrypted partition lookup that nvs_partition_lookup.cpp leaves out for
+# LINUX_TARGET. Every executable that links NVS drops the unused sections in the same way.
+target_link_options(esp_idf_nvs_vendor INTERFACE -Wl,--gc-sections)
 target_compile_definitions(esp_idf_nvs_vendor PRIVATE ESP_PLATFORM LINUX_TARGET)
-target_include_directories(esp_idf_nvs_vendor SYSTEM PUBLIC
-    compat
-    ${ESP_IDF_DIR}/components/esp_common/include
-    ${ESP_IDF_DIR}/components/esp_partition/include
-    ${NVS_FLASH_DIR}/include
-)
+target_include_directories(esp_idf_nvs_vendor SYSTEM PUBLIC ${NVS_FLASH_DIR}/include)
 target_include_directories(esp_idf_nvs_vendor SYSTEM PRIVATE
     ${NVS_FLASH_DIR}/private_include
     ${ESP_IDF_DIR}/components/esp_rom/include
@@ -71,3 +75,17 @@ target_include_directories(esp_idf_nvs_vendor SYSTEM PRIVATE
 # The executables that link NVS are C programs, linked by the C compiler, so the library names the
 # runtime libraries that the C++ compiler links on its own (libstdc++ among them).
 target_link_libraries(esp_idf_nvs_vendor INTERFACE ${CMAKE_CXX_IMPLICIT_LINK_LIBRARIES})
+target_link_libraries(esp_idf_nvs_vendor PUBLIC esp_idf_nvs_partition)
+
+# The partition calls of ESP-IDF that NVS makes, on a flashsim device. Its include directories bring
+# the compatibility headers and the ESP-IDF headers of the partition interface to every target that
+# uses NVS.
+flash_durability_add_module(esp_idf_nvs_partition
+    SOURCES src/partition.c
+    DEPENDS flashsim
+)
+target_include_directories(esp_idf_nvs_partition SYSTEM PUBLIC
+    compat
+    ${ESP_IDF_DIR}/components/esp_common/include
+    ${ESP_IDF_DIR}/components/esp_partition/include
+)

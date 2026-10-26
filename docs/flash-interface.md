@@ -30,7 +30,7 @@ A profile has two fields beyond the generic NOR ones. `program_page_bytes` is th
 
 An operation that the end-of-life outcome fails returns `FSIM_STATUS_OPERATION_FAILED`, which stands for the fail flag of the chip ([fault model](fault-model.md#evidence-and-limits)). The device stays powered, and the operation is counted. `fsim_device_get_last_operation_status` returns the status of the last counted operation: OK, the power-cut status, or the operation-failed status. A callback attached with `fsim_device_set_operation_observer` reads it to learn the status of the operation it is told about.
 
-An adapter maps the operation-failed status as it maps any status other than OK, to the error of its library: `LFS_ERR_IO` for littlefs, `SPIFFS_ERR_INTERNAL` for SPIFFS, `-1` for the FAL calls of FlashDB, `-EIO` for Zephyr NVS, and `FKV_PORT_ERROR` for the flash port of the engine.
+An adapter maps the operation-failed status as it maps any status other than OK, to the error of its library: `LFS_ERR_IO` for littlefs, `SPIFFS_ERR_INTERNAL` for SPIFFS, `-1` for the FAL calls of FlashDB, `-EIO` for Zephyr NVS, `ESP_ERR_FLASH_OP_FAIL` for the partition calls of ESP-IDF NVS, and `FKV_PORT_ERROR` for the flash port of the engine.
 
 ## Resolution at first read
 

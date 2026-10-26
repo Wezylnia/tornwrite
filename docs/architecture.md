@@ -31,6 +31,7 @@
 | `zms_flash` | `adapters/zms` (`src/flash_device.c`) | The Zephyr flash driver calls that ZMS makes, on a flashsim device, and the compatibility headers (`compat/`) for the Zephyr headers ZMS includes | `flashsim`, `kvapi` |
 | `zms_kv` | `adapters/zms` | Zephyr ZMS on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, `zms_flash`, `zms_vendor` |
 | `zms_scan_target` | `adapters/zms` (`src/scan_target.c`) | Scan target that runs Zephyr ZMS for `scan`; its store passes each key to ZMS as its 32-bit id | `zms_kv`, `scan` |
+| `esp_idf_nvs_partition` | `adapters/esp_idf_nvs` (`src/partition.c`) | The partition calls of ESP-IDF that NVS makes, on a flashsim device, and the compatibility headers (`compat/`) for the ESP-IDF headers that NVS includes | `flashsim` |
 
 Each module is one CMake library target. A dependency exists only when it is listed in the
 module's `DEPENDS` argument; the table above and the CMake files state the same graph, and the graph
@@ -52,13 +53,15 @@ has no cycles.
   project flags and call only the C interface of `nvs.h` and `nvs_flash.h`. The executables stay C
   programs, linked by the C compiler with the runtime libraries that the C++ compiler names
   (`CMAKE_CXX_IMPLICIT_LINK_LIBRARIES`).
-- No module keeps mutable global state, with two exceptions, each a single static binding because
+- No module keeps mutable global state, with three exceptions, each a single static binding because
   the interface that it serves passes no context pointer. The FlashDB adapter keeps a binding to its
   live adapter, because FAL calls the flash operations without a context pointer; a second
   `flashdb_kv_create` while one adapter is alive returns `BUSY`. The traced scan target of
   `tools/scan_cli_trace.c` keeps a binding to its recorder, because the functions of
   `struct scan_target` take no context; a second `scan_cli_trace_begin` while one recorder is bound
-  returns `BUSY`.
+  returns `BUSY`. The partition shim of the ESP-IDF NVS adapter keeps a binding to its bound device,
+  because NVS finds its partition with `esp_partition_find_first`, which takes no context; a second
+  `esp_idf_nvs_partition_bind` while a device is bound returns `BUSY`.
 - Each CRC32C has one owner and one purpose: the engine's (`engine/src/crc32c.c`) checks its sector
   headers and records, the SPIFFS adapter's (`adapters/spiffs/src/crc32c.c`) checks its slot
   records, and `flashsim`'s checks its saved images. None of them is shared, so the engine depends
@@ -119,12 +122,14 @@ A module directory has the same shape everywhere:
 
 Module prefixes: `jsonl_`, `choice_`, `fsim_`, `kv_`, `ref_`, `wl_`, `oracle_`, `scan_`, `explore_`,
 `shrink_`, `lfs_kv_`,
-`flashdb_kv_`, `spiffs_kv_`, `flashkv_` (the engine's adapter), `zephyr_nvs_`, `zms_` and `fkv_` (the
-engine). The scan targets are `littlefs_scan_target`, `flashdb_scan_target`, `spiffs_scan_target`,
+`flashdb_kv_`, `spiffs_kv_`, `flashkv_` (the engine's adapter), `zephyr_nvs_`, `zms_`,
+`esp_idf_nvs_partition_` and `fkv_` (the engine). The scan targets are `littlefs_scan_target`, `flashdb_scan_target`, `spiffs_scan_target`,
 `flashkv_scan_target`, `zephyr_nvs_scan_target` and `zms_scan_target`, and the shared argument helpers of the scan tools use `scan_cli_`. The
 compatibility headers in `adapters/zephyr_nvs/compat` and `adapters/zms/compat` keep the names of the Zephyr headers and
 interfaces they replace. The ZMS flash driver defines those calls under the prefix `zms_flash_device_`, and its
-`zephyr/drivers/flash.h` maps Zephyr's names to them, so that ZMS and Zephyr NVS link into one program.
+`zephyr/drivers/flash.h` maps Zephyr's names to them, so that ZMS and Zephyr NVS link into one program. The
+compatibility headers in `adapters/esp_idf_nvs/compat` keep the names of the ESP-IDF headers, and the
+partition shim defines the ESP-IDF partition calls under their ESP-IDF names (`esp_partition_`).
 
 Names describe what a thing is or does. They never carry a sequence number, a work stage, a
 version word such as `new`, `old`, `final` or `fixed`, or the name of a person or tool. Format

@@ -274,3 +274,6 @@ flash_durability_add_test(zms.scan
     LIBRARIES zms_scan_target)
 target_include_directories(test_zms_scan PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
 target_include_directories(test_zms_scan PRIVATE ${PROJECT_SOURCE_DIR}/tests/harness/scan)
+flash_durability_add_test(esp_idf_nvs.esp_partition
+    SOURCE adapters/esp_idf_nvs/test_esp_partition.c
+    LIBRARIES esp_idf_nvs_partition flashsim choice)
