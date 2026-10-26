@@ -57,7 +57,7 @@ has no cycles.
   project flags and call only the C interface of `nvs.h` and `nvs_flash.h`. The executables stay C
   programs, linked by the C compiler with the runtime libraries that the C++ compiler names
   (`CMAKE_CXX_IMPLICIT_LINK_LIBRARIES`).
-- No module keeps mutable global state, with four exceptions. Three are a single static binding each, because
+- No module keeps mutable global state, with five exceptions. Three are a single static binding each, because
   the interface that each serves passes no context pointer. The FlashDB adapter keeps a binding to its
   live adapter, because FAL calls the flash operations without a context pointer; a second
   `flashdb_kv_create` while one adapter is alive returns `BUSY`. The traced scan target of
@@ -69,6 +69,9 @@ has no cycles.
   The fourth exception is host-only: `scripts/footprint/heap_wrap.c` keeps its allocation counters at file scope,
   because `malloc`, `calloc`, `realloc`, `free` and the C++ `operator new` and `operator delete` take no context
   pointer. The counters are the only state of that file, and no engine, adapter or harness code calls it.
+  The fifth is host-only too: `tools/measure_heap.c` keeps the target and the store of the library under
+  measurement in one static binding, because the functions of `struct scan_target` take no context pointer. The
+  program measures one library per process.
 - Each CRC32C has one owner and one purpose: the engine's (`engine/src/crc32c.c`) checks its sector
   headers and records, the SPIFFS adapter's (`adapters/spiffs/src/crc32c.c`) checks its slot
   records, and `flashsim`'s checks its saved images. None of them is shared, so the engine depends
@@ -125,7 +128,7 @@ A module directory has the same shape everywhere:
 | Test file | `test_<topic>.c` | `test_torn_ops.c` |
 | Test function | `test_<unit>_<expected_behavior>` | `test_program_cannot_set_bits_from_zero_to_one` |
 | CTest name | `<module>.<topic>` | `flashsim.torn_ops` |
-| Tool | verb and object | `run_scan`, `replay_scan`, `run_exploration`, `replay_exploration`, `sample_cuts`, `sample_workload_cuts`, `replay_trace`, `shrink_choices`, `run_comparison` |
+| Tool | verb and object | `run_scan`, `replay_scan`, `run_exploration`, `replay_exploration`, `sample_cuts`, `sample_workload_cuts`, `replay_trace`, `shrink_choices`, `run_comparison`, `measure_heap` |
 
 Module prefixes: `jsonl_`, `choice_`, `fsim_`, `kv_`, `ref_`, `wl_`, `oracle_`, `scan_`, `explore_`,
 `shrink_`, `lfs_kv_`,

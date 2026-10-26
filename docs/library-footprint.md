@@ -91,11 +91,24 @@ code and mbedtls on top of this row, so its image is larger than the row.
 
 ## Heap
 
-The heap peak and the allocation peak come from a host build of the comparison workload that links the allocation wrappers
-of `scripts/footprint/heap_wrap.c` with `--wrap` for `malloc`, `calloc`, `realloc`, `free` and the C++ `operator new` and
-`operator delete`. The wrappers count requested bytes and live blocks, without the allocator's own overhead. Their counters
-are file-scope state; see [architecture.md](architecture.md). The heap run needs the comparison workload and is a separate
-step from the static step.
+The heap peak and the allocation peak come from `measure_heap`, a host build of the comparison workload that links the
+allocation wrappers of `scripts/footprint/heap_wrap.c` with `--wrap` for `malloc`, `calloc`, `realloc`, `free`, the
+plain and the nothrow C++ `operator new` and the plain and the sized `operator delete`, of objects and of arrays. The
+wrappers count requested bytes and live blocks, without the allocator's own overhead. Their counters are file-scope
+state; see [architecture.md](architecture.md).
+
+`measure_heap <library> <seed-hex>` runs the standard workload of [comparison.md](comparison.md) with one seed and
+prints one line with the library, the seed, the steps, `heap_peak_bytes` and `heap_peak_allocations`. Each call into the
+adapter, through its scan target (create, destroy, format and mount, mount, and the store it returns) and through its
+key-value store (put, get, remove, sync and reopen), runs inside a heap scope. A block that the allocator serves inside
+a scope is the adapter's or the library's, and the peaks count only those blocks; the blocks of the flash simulator, the
+reference model and the workload are allocated outside every scope. The tool exits 0 after a measured run, 1 when the
+run fails, and 2 for an unknown library or a seed that is not a hexadecimal number of 64 bits.
+
+The heap fields of a library are the largest peaks over the sixteen seeds of [comparison.md](comparison.md#seeds). The
+heap run is a separate step from the static step: its peaks enter the record through the `heap_peak_bytes` and
+`heap_peak_allocations` fields of the input of `scripts/footprint/footprint_record.py`, which then also gives
+`ram_bytes`.
 
 ## Checks
 

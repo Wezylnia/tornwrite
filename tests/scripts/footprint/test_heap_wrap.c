@@ -1,5 +1,7 @@
 /* Tests of scripts/footprint/heap_wrap.c: the counters that the link-time allocation wrappers keep,
- * read through footprint_heap_peak_bytes and footprint_heap_peak_allocations. The test program
+ * read through footprint_heap_peak_bytes and footprint_heap_peak_allocations, and the attributed
+ * counters of the heap scopes, read through footprint_heap_attributed_peak_bytes and
+ * footprint_heap_attributed_peak_allocations. The test program
  * supplies the functions that the wrappers forward to, so the wrappers run on the host without the
  * linker's --wrap option.
  *
@@ -198,6 +200,36 @@ static void test_array_operator_new_and_delete_count_like_malloc_and_free(void)
     TEST_ASSERT_EQUAL_UINT64(0U, footprint_heap_peak_allocations());
 }
 
+static void test_nothrow_operator_new_and_sized_delete_count_like_malloc_and_free(void)
+{
+    const int nothrow_tag = 0; /* stands for std::nothrow, which the wrapper does not read */
+    void *object = __wrap__ZnwmRKSt9nothrow_t(6U, &nothrow_tag);
+
+    TEST_ASSERT_NOT_NULL(object);
+    TEST_ASSERT_EQUAL_UINT64(6U, footprint_heap_peak_bytes());
+    TEST_ASSERT_EQUAL_UINT64(1U, footprint_heap_peak_allocations());
+
+    __wrap__ZdlPvm(object, 6U);
+    footprint_heap_reset();
+    TEST_ASSERT_EQUAL_UINT64(0U, footprint_heap_peak_bytes());
+    TEST_ASSERT_EQUAL_UINT64(0U, footprint_heap_peak_allocations());
+}
+
+static void test_nothrow_array_operator_new_and_sized_array_delete_count_like_malloc_and_free(void)
+{
+    const int nothrow_tag = 0; /* stands for std::nothrow, which the wrapper does not read */
+    void *array = __wrap__ZnamRKSt9nothrow_t(11U, &nothrow_tag);
+
+    TEST_ASSERT_NOT_NULL(array);
+    TEST_ASSERT_EQUAL_UINT64(11U, footprint_heap_peak_bytes());
+    TEST_ASSERT_EQUAL_UINT64(1U, footprint_heap_peak_allocations());
+
+    __wrap__ZdaPvm(array, 11U);
+    footprint_heap_reset();
+    TEST_ASSERT_EQUAL_UINT64(0U, footprint_heap_peak_bytes());
+    TEST_ASSERT_EQUAL_UINT64(0U, footprint_heap_peak_allocations());
+}
+
 static void test_reset_starts_the_peak_at_the_live_bytes(void)
 {
     void *block = __wrap_malloc(9U);
@@ -212,6 +244,115 @@ static void test_reset_starts_the_peak_at_the_live_bytes(void)
 
     TEST_ASSERT_EQUAL_UINT64(0U, footprint_heap_peak_bytes());
     TEST_ASSERT_EQUAL_UINT64(0U, footprint_heap_peak_allocations());
+}
+
+static void test_allocations_outside_a_scope_are_not_attributed(void)
+{
+    void *outside = __wrap_malloc(10U);
+    void *inside;
+
+    footprint_heap_enter();
+    inside = __wrap_malloc(4U);
+    footprint_heap_leave();
+
+    TEST_ASSERT_EQUAL_UINT64(4U, footprint_heap_attributed_peak_bytes());
+    TEST_ASSERT_EQUAL_UINT64(1U, footprint_heap_attributed_peak_allocations());
+    TEST_ASSERT_EQUAL_UINT64(14U, footprint_heap_peak_bytes());
+
+    __wrap_free(inside);
+    __wrap_free(outside);
+}
+
+static void test_attributed_peak_follows_the_live_attributed_blocks(void)
+{
+    void *first;
+    void *second;
+
+    footprint_heap_enter();
+    first = __wrap_malloc(8U);
+    footprint_heap_leave();
+    second = __wrap_malloc(3U);
+    __wrap_free(first);
+    footprint_heap_enter();
+    first = __wrap_malloc(5U);
+    footprint_heap_leave();
+
+    TEST_ASSERT_EQUAL_UINT64(8U, footprint_heap_attributed_peak_bytes());
+    TEST_ASSERT_EQUAL_UINT64(1U, footprint_heap_attributed_peak_allocations());
+
+    __wrap_free(first);
+    __wrap_free(second);
+}
+
+static void test_releasing_an_unattributed_block_inside_a_scope_keeps_the_attributed_count(void)
+{
+    void *outside = __wrap_malloc(6U);
+    void *inside;
+
+    footprint_heap_enter();
+    __wrap_free(outside);
+    inside = __wrap_malloc(2U);
+    footprint_heap_leave();
+
+    TEST_ASSERT_EQUAL_UINT64(2U, footprint_heap_attributed_peak_bytes());
+    TEST_ASSERT_EQUAL_UINT64(1U, footprint_heap_attributed_peak_allocations());
+
+    __wrap_free(inside);
+}
+
+static void test_nested_scopes_attribute_their_blocks_to_the_outer_scope(void)
+{
+    void *inner;
+    void *outer;
+
+    footprint_heap_enter();
+    footprint_heap_enter();
+    inner = __wrap_malloc(2U);
+    footprint_heap_leave();
+    outer = __wrap_malloc(3U);
+    footprint_heap_leave();
+
+    TEST_ASSERT_EQUAL_UINT64(5U, footprint_heap_attributed_peak_bytes());
+    TEST_ASSERT_EQUAL_UINT64(2U, footprint_heap_attributed_peak_allocations());
+
+    __wrap_free(outer);
+    __wrap_free(inner);
+}
+
+static void test_attributed_realloc_counts_both_blocks_while_moving(void)
+{
+    void *block;
+    void *grown;
+
+    footprint_heap_enter();
+    block = __wrap_malloc(4U);
+    grown = __wrap_realloc(block, 12U);
+    footprint_heap_leave();
+
+    TEST_ASSERT_NOT_NULL(grown);
+    TEST_ASSERT_EQUAL_UINT64(16U, footprint_heap_attributed_peak_bytes());
+    TEST_ASSERT_EQUAL_UINT64(2U, footprint_heap_attributed_peak_allocations());
+
+    __wrap_free(grown);
+}
+
+static void test_reset_starts_the_attributed_peak_at_the_attributed_live_bytes(void)
+{
+    void *block;
+
+    footprint_heap_enter();
+    block = __wrap_malloc(7U);
+    footprint_heap_leave();
+    footprint_heap_reset();
+
+    TEST_ASSERT_EQUAL_UINT64(7U, footprint_heap_attributed_peak_bytes());
+    TEST_ASSERT_EQUAL_UINT64(1U, footprint_heap_attributed_peak_allocations());
+
+    __wrap_free(block);
+    footprint_heap_reset();
+
+    TEST_ASSERT_EQUAL_UINT64(0U, footprint_heap_attributed_peak_bytes());
+    TEST_ASSERT_EQUAL_UINT64(0U, footprint_heap_attributed_peak_allocations());
 }
 
 int main(void)
@@ -229,6 +370,14 @@ int main(void)
     RUN_TEST(test_free_of_null_changes_no_counter);
     RUN_TEST(test_operator_new_and_delete_count_like_malloc_and_free);
     RUN_TEST(test_array_operator_new_and_delete_count_like_malloc_and_free);
+    RUN_TEST(test_nothrow_operator_new_and_sized_delete_count_like_malloc_and_free);
+    RUN_TEST(test_nothrow_array_operator_new_and_sized_array_delete_count_like_malloc_and_free);
     RUN_TEST(test_reset_starts_the_peak_at_the_live_bytes);
+    RUN_TEST(test_allocations_outside_a_scope_are_not_attributed);
+    RUN_TEST(test_attributed_peak_follows_the_live_attributed_blocks);
+    RUN_TEST(test_releasing_an_unattributed_block_inside_a_scope_keeps_the_attributed_count);
+    RUN_TEST(test_nested_scopes_attribute_their_blocks_to_the_outer_scope);
+    RUN_TEST(test_attributed_realloc_counts_both_blocks_while_moving);
+    RUN_TEST(test_reset_starts_the_attributed_peak_at_the_attributed_live_bytes);
     return UNITY_END();
 }

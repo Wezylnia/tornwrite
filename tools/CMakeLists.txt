@@ -42,3 +42,16 @@ flash_durability_enable_warnings(shrink_choices)
 add_executable(run_comparison run_comparison.c)
 target_link_libraries(run_comparison PRIVATE comparison scan_cli)
 flash_durability_enable_warnings(run_comparison)
+
+# The heap of one library run of the comparison: the allocation counters of scripts/footprint/heap_wrap.c, which
+# the program links through the --wrap option of the linker.
+add_library(footprint_heap_wrap STATIC ${PROJECT_SOURCE_DIR}/scripts/footprint/heap_wrap.c)
+target_include_directories(footprint_heap_wrap PUBLIC ${PROJECT_SOURCE_DIR}/scripts/footprint)
+flash_durability_enable_warnings(footprint_heap_wrap)
+
+add_executable(measure_heap measure_heap.c)
+target_link_libraries(measure_heap PRIVATE comparison scan_cli footprint_heap_wrap)
+target_link_options(measure_heap PRIVATE -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc
+    -Wl,--wrap=free -Wl,--wrap=_Znwm -Wl,--wrap=_Znam -Wl,--wrap=_ZdlPv -Wl,--wrap=_ZdaPv
+    -Wl,--wrap=_ZnwmRKSt9nothrow_t -Wl,--wrap=_ZnamRKSt9nothrow_t -Wl,--wrap=_ZdlPvm -Wl,--wrap=_ZdaPvm)
+flash_durability_enable_warnings(measure_heap)
