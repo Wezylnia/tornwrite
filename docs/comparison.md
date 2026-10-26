@@ -125,12 +125,14 @@ Field names and types are in [record-schema.md](record-schema.md).
 
 ## Running
 
-The command `run_comparison` writes the records of one seed to standard output, or the capacity
-record with `capacity`. The raw records of a campaign stay outside the repository, in `~/comparison-runs/`.
+The command `run_comparison` takes a library, a seed or `capacity`, and the path of the file that
+receives the records. The library's own diagnostic lines go to standard output, so each run redirects
+its output to a file of its own. The raw records of a campaign stay outside the repository, in
+`~/comparison-runs/`.
 
 ```bash
-run_comparison flashkv 4D2A7C91 > ~/comparison-runs/flashkv-4D2A7C91.jsonl
-run_comparison flashkv capacity > ~/comparison-runs/flashkv-capacity.jsonl
+run_comparison flashkv 4D2A7C91 ~/comparison-runs/flashkv-4D2A7C91.jsonl > ~/comparison-runs/flashkv-4D2A7C91.out
+run_comparison flashkv capacity ~/comparison-runs/flashkv-capacity.jsonl > ~/comparison-runs/flashkv-capacity.out
 ```
 
 ## Limits

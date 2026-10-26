@@ -1,7 +1,8 @@
-/* Runs the cross-library comparison for one storage library and writes its JSON Lines records to
- * standard output. With a seed, the program writes the records of one measured run of the standard
- * workload. With "capacity", it writes the capacity record of the library, which does not depend on
- * a seed. */
+/* Runs the cross-library comparison for one storage library and writes its JSON Lines records
+ * to the file named by the third argument. With a seed, the program writes the records of one
+ * measured run of the standard workload. With "capacity", it writes the capacity record of the
+ * library, which does not depend on a seed. The diagnostic lines that the library prints go to
+ * standard output. */
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -111,11 +112,13 @@ static enum comparison_status tool_write_capacity(FILE *out, const struct tool_l
 int main(int argc, char **argv)
 {
     const struct tool_library *entry = NULL;
+    FILE *records = NULL;
     enum comparison_status status = COMPARISON_STATUS_INVALID_ARGUMENT;
 
-    if (argc != 3) {
+    if (argc != 4) {
         /* A failed diagnostic write does not change the exit status. */
-        (void)fprintf(stderr, "usage: run_comparison <library> <seed-hex | capacity>\n");
+        (void)fprintf(stderr,
+                      "usage: run_comparison <library> <seed-hex | capacity> <records-path>\n");
         return 2;
     }
     entry = tool_find_library(argv[1]);
@@ -124,12 +127,18 @@ int main(int argc, char **argv)
         (void)fprintf(stderr, "unknown library: %s\n", argv[1]);
         return 2;
     }
-    if (strcmp(argv[2], "capacity") == 0) {
-        status = tool_write_capacity(stdout, entry);
-    } else {
-        status = tool_write_seed(stdout, entry, strtoull(argv[2], NULL, 16));
+    records = fopen(argv[3], "w");
+    if (records == NULL) {
+        /* A failed diagnostic write does not change the exit status. */
+        (void)fprintf(stderr, "cannot open records file: %s\n", argv[3]);
+        return 1;
     }
-    if (fflush(stdout) != 0 || status != COMPARISON_STATUS_OK) {
+    if (strcmp(argv[2], "capacity") == 0) {
+        status = tool_write_capacity(records, entry);
+    } else {
+        status = tool_write_seed(records, entry, strtoull(argv[2], NULL, 16));
+    }
+    if (fclose(records) != 0 || status != COMPARISON_STATUS_OK) {
         /* A failed diagnostic write does not change the exit status. */
         (void)fprintf(stderr, "run_comparison failed: status %d\n", (int)status);
         return 1;
