@@ -5,7 +5,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <flashsim/flashsim.h>
 #include <kvapi/kvapi.h>
+#include <scan/scan.h>
 
 #if defined(__GNUC__) || defined(__clang__)
 #define COMPARISON_WARN_UNUSED_RESULT __attribute__((warn_unused_result))
@@ -133,5 +135,103 @@ COMPARISON_WARN_UNUSED_RESULT enum comparison_status
 comparison_lifetime_operations(uint64_t endurance_erases, uint64_t operation_count,
                                uint64_t max_sector_erase_count, uint64_t *lifetime_out,
                                bool *bounded_out);
+
+/* One simulated flash and the workload that runs on it: the geometry, the chip profile and its
+ * timing, the workload seed, the number of keys, the number of operations and the restart interval
+ * of the cold restarts, or zero for none. The profile is copied; its context must stay valid while
+ * a run lasts. */
+struct comparison_config {
+    struct fsim_geometry geometry;
+    struct fsim_profile profile;
+    struct fsim_timing timing;
+    uint64_t workload_seed;
+    uint32_t key_count;
+    uint32_t operation_count;
+    uint32_t restart_interval;
+};
+
+struct scan_target;
+
+/* A storage library under comparison: its scan target, and the number of keys that its design
+ * holds, or zero when the design sets no limit. */
+struct comparison_library {
+    const struct scan_target *target;
+    uint32_t key_limit;
+};
+
+/* The erase counts of the sectors over a workload: the number of sectors, the endurance of the
+ * profile, the sum of the erases, and the smallest and largest erase count of one sector. */
+struct comparison_wear {
+    uint64_t sector_count;
+    uint64_t endurance_erases;
+    uint64_t total_erase_count;
+    uint64_t min_sector_erase_count;
+    uint64_t max_sector_erase_count;
+};
+
+/* A measured run. `steps` holds `step_count` steps in order. `total` is the work from the end of
+ * formatting to the end of the workload. `restart_count` counts the restart steps,
+ * `refused_put_count` the puts that the library refused for lack of space, and `payload_bytes` the
+ * key and value bytes of the puts that succeeded. The largest works hold each field's largest value
+ * over the puts and over the restarts. */
+struct comparison_run {
+    struct comparison_step *steps;
+    size_t step_count;
+    struct comparison_work total;
+    uint64_t restart_count;
+    uint64_t refused_put_count;
+    uint64_t payload_bytes;
+    struct comparison_latency latency[COMPARISON_STEP_KIND_COUNT];
+    struct comparison_flash_work largest_put_work;
+    struct comparison_flash_work largest_restart_work;
+    struct comparison_wear wear;
+};
+
+/* Runs the workload of `config` on the library of `library` from freshly formatted flash: every
+ * operation, with the cold restart that follows it when one is due, each as one step with its
+ * work. Writes the run to `run_out`, which the caller releases with comparison_run_destroy.
+ * Returns INVALID_ARGUMENT for NULL pointers, a missing target or an empty workload; NO_MEMORY,
+ * DEVICE_ERROR, or COUNTER_OVERFLOW when the harness or a sum fails; and IO_ERROR when the library
+ * answers an operation with a status that the workload does not accept, or a restart does not
+ * mount. A get or a delete of an absent key and a put that finds no space are accepted. */
+COMPARISON_WARN_UNUSED_RESULT enum comparison_status
+comparison_measure_run(const struct comparison_config *config,
+                       const struct comparison_library *library, struct comparison_run *run_out);
+
+/* Releases the steps of a run and clears the run. Accepts NULL. */
+void comparison_run_destroy(struct comparison_run *run);
+
+/* One power cut of a measured run and the recovery after it. `step_index` is the step that the cut
+ * interrupts, and `cut_operation_index` the one-based flash operation of the cut, counted from the
+ * end of formatting. `interrupted_operation_count` is the number of flash operations that the
+ * interrupted step completed before the cut. `interrupted_status` is the status of the operation
+ * that the cut interrupts.
+ * `mount_status` is the status of the mount after the power loss. `probed` is set when that mount
+ * succeeded; then `probe_status` is the status of the probe write. `recovery_work` is the work of
+ * the mount. */
+struct comparison_recovery {
+    uint32_t cut_position;
+    size_t step_index;
+    uint64_t cut_operation_index;
+    uint64_t interrupted_operation_count;
+    enum kv_status interrupted_status;
+    enum scan_status mount_status;
+    struct comparison_work recovery_work;
+    bool probed;
+    enum kv_status probe_status;
+};
+
+/* Cuts the power at the middle flash operation of the put that holds cut position `cut_position`
+ * of the measured run `run`, which `config` and `library` produced, and recovers the flash. Writes
+ * the outcome to `recovery_out`. Returns INVALID_ARGUMENT for NULL pointers, a run without steps,
+ * or a position outside 1 to COMPARISON_CUT_POSITION_COUNT; NO_CUT_STEP when the run has no put
+ * that holds the position; and NO_MEMORY, DEVICE_ERROR, or IO_ERROR when the harness fails, when
+ * the replay before the cut answers differently from the run, or when the cut does not interrupt
+ * the device. */
+COMPARISON_WARN_UNUSED_RESULT enum comparison_status
+comparison_measure_recovery(const struct comparison_config *config,
+                            const struct comparison_library *library,
+                            const struct comparison_run *run, uint32_t cut_position,
+                            struct comparison_recovery *recovery_out);
 
 #endif

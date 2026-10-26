@@ -48,6 +48,13 @@ target_include_directories(test_cut_position PRIVATE ${PROJECT_SOURCE_DIR}/tests
 flash_durability_add_test(comparison.statistics
     SOURCE harness/comparison/test_statistics.c LIBRARIES comparison)
 target_include_directories(test_statistics PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+flash_durability_add_test(comparison.measured_run
+    SOURCE harness/comparison/test_measured_run.c LIBRARIES comparison flashkv_scan_target)
+target_include_directories(test_measured_run PRIVATE ${PROJECT_SOURCE_DIR}/tests
+    ${PROJECT_SOURCE_DIR}/harness/comparison/src)
+flash_durability_add_test(comparison.cut_recovery
+    SOURCE harness/comparison/test_cut_recovery.c LIBRARIES comparison flashkv_scan_target)
+target_include_directories(test_cut_recovery PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(oracle.rules
     SOURCE harness/oracle/test_oracle.c LIBRARIES oracle refmodel)
 target_include_directories(test_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests)

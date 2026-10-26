@@ -1,0 +1,268 @@
+#include "session.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include <choice/choice.h>
+#include <comparison/comparison.h>
+#include <flashsim/flashsim.h>
+#include <flashsim/trace.h>
+#include <scan/scan.h>
+#include <scan/target.h>
+#include <workload/workload.h>
+
+/* The value of a clean-cut choice that leaves the cut operation unstarted. */
+#define COMPARISON_CUT_NOT_STARTED 0U
+
+/* Counts one completed flash operation. The observer reports the one-based index of each operation,
+ * so the operation count equals the index of the last one. */
+static void comparison_count_operation(void *context, uint64_t operation_index,
+                                       enum fsim_trace_operation operation, uint64_t address_bytes,
+                                       uint64_t length_bytes)
+{
+    struct comparison_counter *counter = context;
+
+    (void)address_bytes;
+    counter->operation_count = operation_index;
+    switch (operation) {
+    case FSIM_TRACE_OPERATION_READ:
+        ++counter->flash.read_count;
+        counter->flash.read_bytes += length_bytes;
+        break;
+    case FSIM_TRACE_OPERATION_PROGRAM:
+        ++counter->flash.program_count;
+        counter->flash.program_bytes += length_bytes;
+        break;
+    case FSIM_TRACE_OPERATION_ERASE:
+        ++counter->flash.erase_count;
+        break;
+    case FSIM_TRACE_OPERATION_INVALID:
+    default:
+        break;
+    }
+}
+
+enum comparison_status comparison_status_from_scan(enum scan_status status)
+{
+    switch (status) {
+    case SCAN_STATUS_OK:
+        return COMPARISON_STATUS_OK;
+    case SCAN_STATUS_INVALID_ARGUMENT:
+        return COMPARISON_STATUS_INVALID_ARGUMENT;
+    case SCAN_STATUS_NO_MEMORY:
+        return COMPARISON_STATUS_NO_MEMORY;
+    case SCAN_STATUS_DEVICE_ERROR:
+        return COMPARISON_STATUS_DEVICE_ERROR;
+    case SCAN_STATUS_COUNTER_OVERFLOW:
+        return COMPARISON_STATUS_COUNTER_OVERFLOW;
+    case SCAN_STATUS_IO_ERROR:
+    default:
+        return COMPARISON_STATUS_IO_ERROR;
+    }
+}
+
+/* Maps a flashsim status of a device call to the comparison status. */
+static enum comparison_status comparison_status_from_fsim(enum fsim_status status)
+{
+    switch (status) {
+    case FSIM_STATUS_OK:
+        return COMPARISON_STATUS_OK;
+    case FSIM_STATUS_INVALID_ARGUMENT:
+        return COMPARISON_STATUS_INVALID_ARGUMENT;
+    case FSIM_STATUS_NO_MEMORY:
+        return COMPARISON_STATUS_NO_MEMORY;
+    default:
+        return COMPARISON_STATUS_DEVICE_ERROR;
+    }
+}
+
+/* Binds a new instance of the library to the device. */
+static enum comparison_status comparison_session_bind(struct comparison_session *session)
+{
+    return comparison_status_from_scan(session->target->create(session->device, &session->adapter));
+}
+
+enum comparison_status comparison_session_create(const struct comparison_config *config,
+                                                 const struct scan_target *target,
+                                                 struct comparison_session *session_out)
+{
+    enum comparison_status status = COMPARISON_STATUS_OK;
+
+    if (config == NULL || target == NULL || session_out == NULL) {
+        return COMPARISON_STATUS_INVALID_ARGUMENT;
+    }
+    memset(session_out, 0, sizeof(*session_out));
+    session_out->config = config;
+    session_out->target = target;
+    status = comparison_status_from_fsim(
+        fsim_device_create(&config->geometry, &config->profile, &session_out->device));
+    if (status == COMPARISON_STATUS_OK) {
+        status = comparison_status_from_fsim(
+            fsim_device_set_timing(session_out->device, &config->timing));
+    }
+    if (status == COMPARISON_STATUS_OK &&
+        choice_create_random(config->workload_seed, &session_out->choices) != CHOICE_STATUS_OK) {
+        status = COMPARISON_STATUS_NO_MEMORY;
+    }
+    if (status == COMPARISON_STATUS_OK) {
+        status = comparison_status_from_fsim(
+            fsim_device_set_choice_driver(session_out->device, session_out->choices));
+    }
+    if (status == COMPARISON_STATUS_OK) {
+        status = comparison_status_from_fsim(fsim_device_set_operation_observer(
+            session_out->device, comparison_count_operation, &session_out->counter));
+    }
+    if (status != COMPARISON_STATUS_OK) {
+        comparison_session_destroy(session_out);
+    }
+    return status;
+}
+
+void comparison_session_destroy(struct comparison_session *session)
+{
+    if (session->adapter != NULL) {
+        session->target->destroy(session->adapter);
+    }
+    if (session->device != NULL) {
+        fsim_device_destroy(session->device);
+    }
+    if (session->choices != NULL) {
+        choice_driver_destroy(session->choices);
+    }
+    if (session->cut_choices != NULL) {
+        choice_driver_destroy(session->cut_choices);
+    }
+    memset(session, 0, sizeof(*session));
+}
+
+enum comparison_status comparison_session_format(struct comparison_session *session)
+{
+    enum comparison_status status = comparison_session_bind(session);
+
+    if (status != COMPARISON_STATUS_OK) {
+        return status;
+    }
+    return comparison_status_from_scan(session->target->format_and_mount(session->adapter)) ==
+                   COMPARISON_STATUS_OK
+               ? COMPARISON_STATUS_OK
+               : COMPARISON_STATUS_IO_ERROR;
+}
+
+enum comparison_status comparison_session_remount(struct comparison_session *session, bool reopen,
+                                                  enum scan_status *mount_status_out)
+{
+    enum comparison_status status = COMPARISON_STATUS_OK;
+
+    if (reopen) {
+        status = comparison_status_from_fsim(fsim_device_reopen(session->device));
+    }
+    if (status == COMPARISON_STATUS_OK) {
+        session->target->destroy(session->adapter);
+        session->adapter = NULL;
+        status = comparison_session_bind(session);
+    }
+    if (status == COMPARISON_STATUS_OK) {
+        *mount_status_out = session->target->mount(session->adapter);
+    }
+    return status;
+}
+
+enum comparison_status comparison_session_snapshot(const struct comparison_session *session,
+                                                   struct comparison_work *work_out)
+{
+    struct fsim_stats stats = {0};
+    enum comparison_status status =
+        comparison_status_from_fsim(fsim_device_get_stats(session->device, &stats));
+
+    if (status != COMPARISON_STATUS_OK) {
+        return status;
+    }
+    work_out->flash = session->counter.flash;
+    work_out->operation_count = session->counter.operation_count;
+    work_out->simulated_time_ns = stats.simulated_time_ns;
+    return COMPARISON_STATUS_OK;
+}
+
+enum comparison_status comparison_session_apply(struct comparison_session *session,
+                                                const struct wl_operation *operation,
+                                                enum kv_status *status_out)
+{
+    const struct kv_store store = session->target->as_store(session->adapter);
+    uint8_t key[WL_KEY_BYTES];
+    uint8_t value[WL_VALUE_BYTES];
+    size_t value_length = 0U;
+
+    if (wl_encode_key(operation->key_id, key) != WL_STATUS_OK) {
+        return COMPARISON_STATUS_DEVICE_ERROR;
+    }
+    switch (operation->kind) {
+    case WL_OPERATION_GET:
+        *status_out =
+            store.get(store.context, key, sizeof(key), value, sizeof(value), &value_length);
+        return COMPARISON_STATUS_OK;
+    case WL_OPERATION_DELETE:
+        *status_out = store.remove(store.context, key, sizeof(key));
+        return COMPARISON_STATUS_OK;
+    case WL_OPERATION_PUT:
+    default:
+        break;
+    }
+    if (wl_encode_value(operation->key_id, operation->generation, value) != WL_STATUS_OK) {
+        return COMPARISON_STATUS_DEVICE_ERROR;
+    }
+    *status_out = store.put(store.context, key, sizeof(key), value, sizeof(value));
+    return COMPARISON_STATUS_OK;
+}
+
+enum comparison_status comparison_session_erase_counts(const struct comparison_session *session,
+                                                       uint64_t *counts)
+{
+    for (size_t sector = 0U; sector < session->config->geometry.sector_count; ++sector) {
+        if (fsim_get_erase_count(session->device, sector, &counts[sector]) != FSIM_STATUS_OK) {
+            return COMPARISON_STATUS_DEVICE_ERROR;
+        }
+    }
+    return COMPARISON_STATUS_OK;
+}
+
+enum comparison_status comparison_session_arm_clean_cut(struct comparison_session *session,
+                                                        uint64_t operation_index)
+{
+    const uint32_t not_started[1] = {COMPARISON_CUT_NOT_STARTED};
+
+    if (choice_create_replay(not_started, 1U, &session->cut_choices) != CHOICE_STATUS_OK) {
+        return COMPARISON_STATUS_NO_MEMORY;
+    }
+    return comparison_status_from_fsim(
+        fsim_device_arm_clean_cut(session->device, operation_index, session->cut_choices));
+}
+
+enum comparison_status comparison_session_interrupted(const struct comparison_session *session,
+                                                      bool *interrupted_out)
+{
+    return comparison_status_from_fsim(
+        fsim_device_is_interrupted(session->device, interrupted_out));
+}
+
+struct comparison_work comparison_work_between(const struct comparison_work *after,
+                                               const struct comparison_work *before)
+{
+    struct comparison_work delta = {0};
+
+    delta.flash.erase_count = after->flash.erase_count - before->flash.erase_count;
+    delta.flash.program_count = after->flash.program_count - before->flash.program_count;
+    delta.flash.program_bytes = after->flash.program_bytes - before->flash.program_bytes;
+    delta.flash.read_count = after->flash.read_count - before->flash.read_count;
+    delta.flash.read_bytes = after->flash.read_bytes - before->flash.read_bytes;
+    delta.operation_count = after->operation_count - before->operation_count;
+    delta.simulated_time_ns = after->simulated_time_ns - before->simulated_time_ns;
+    return delta;
+}
+
+bool comparison_restart_due(const struct comparison_config *config, uint32_t index)
+{
+    return config->restart_interval > 0U && (index + 1U) % config->restart_interval == 0U &&
+           index + 1U < config->operation_count;
+}
