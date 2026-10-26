@@ -154,6 +154,9 @@ flash_durability_add_test(regressions.flashdb.recovery_draws
 flash_durability_add_test(regressions.flashdb.recovery_status_reads
     SOURCE regressions/flashdb/test_flashdb_recovery_status_reads.c
     LIBRARIES scan flashdb_scan_target flashdb_kv workload choice flashsim)
+flash_durability_add_test(regressions.flashkv.recorded_cuts
+    SOURCE regressions/flashkv/test_flashkv_recorded_cuts.c
+    LIBRARIES scan flashkv_scan_target choice)
 flash_durability_add_test(regressions.zms.recorded_cuts
     SOURCE regressions/zms/test_zms_recorded_cuts.c
     LIBRARIES scan zms_scan_target)

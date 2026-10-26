@@ -127,31 +127,40 @@ static enum fkv_status switch_anchor_sector(struct fkv_store *store)
     return FKV_OK;
 }
 
-/* Reports whether the slot of the active anchor sector reads back as the bytes that were programmed
- * into it. */
-static bool slot_reads_back(const struct fkv_store *store, size_t slot, const uint8_t *expected)
+/* Reads the slot of the active anchor sector back and sets matches_out when it holds the bytes that
+ * were programmed into it. Returns FLASH_ERROR, leaving matches_out unchanged, when the read fails.
+ */
+static enum fkv_status read_back_slot(const struct fkv_store *store, size_t slot,
+                                      const uint8_t *expected, bool *matches_out)
 {
     uint8_t read_bytes[FKV_ANCHOR_SLOT_MAX_BYTES];
     const size_t length_bytes = anchor_slot_bytes(&store->port);
+    bool matches = true;
 
     if (read_anchor_slot(store, store->anchor_sector, slot, read_bytes) != FKV_OK) {
-        return false;
+        return FKV_FLASH_ERROR;
     }
     for (size_t index = 0U; index < length_bytes; ++index) {
         if (read_bytes[index] != expected[index]) {
-            return false;
+            matches = false;
         }
     }
-    return true;
+    *matches_out = matches;
+    return FKV_OK;
 }
 
-enum fkv_status anchor_log_append(struct fkv_store *store, uint32_t sequence, size_t data_sector)
+/* Appends anchor to the next slot of the active anchor sector, switching a full sector first, and
+ * reads the slot back. Sets read_back_failed_out when the program and the read return OK and the
+ * slot holds other bytes, and clears it otherwise. */
+static enum fkv_status append_slot(struct fkv_store *store, const struct fkv_anchor *anchor,
+                                   bool *read_back_failed_out)
 {
-    const struct fkv_anchor anchor = {.sequence = sequence, .sector_index = (uint32_t)data_sector};
     uint8_t bytes[FKV_ANCHOR_SLOT_MAX_BYTES];
     size_t slot = 0U;
     size_t address = 0U;
+    bool matches = false;
 
+    *read_back_failed_out = false;
     if (store->anchor_slots_used >= slots_per_sector(&store->port)) {
         const enum fkv_status status = switch_anchor_sector(store);
         if (status != FKV_OK) {
@@ -159,16 +168,46 @@ enum fkv_status anchor_log_append(struct fkv_store *store, uint32_t sequence, si
         }
     }
     fkv_fill_bytes(bytes, FKV_ERASED_BYTE, sizeof(bytes));
-    fkv_anchor_encode(&anchor, bytes);
+    fkv_anchor_encode(anchor, bytes);
     slot = store->anchor_slots_used;
     address = slot_address(store, store->anchor_sector, slot);
     store->anchor_slots_used += 1U;
     if (store->port.program(store->port.context, address, bytes, anchor_slot_bytes(&store->port)) !=
-            FKV_PORT_OK ||
-        !slot_reads_back(store, slot, bytes)) {
+        FKV_PORT_OK) {
         return FKV_FLASH_ERROR;
     }
-    store->anchored_sequence = sequence;
+    if (read_back_slot(store, slot, bytes, &matches) != FKV_OK) {
+        return FKV_FLASH_ERROR;
+    }
+    if (!matches) {
+        *read_back_failed_out = true;
+        return FKV_FLASH_ERROR;
+    }
+    store->anchored_sequence = anchor->sequence;
     store->newest_anchor_in_active = true;
     return FKV_OK;
+}
+
+enum fkv_status anchor_log_append(struct fkv_store *store, uint32_t sequence, size_t data_sector)
+{
+    const struct fkv_anchor anchor = {.sequence = sequence, .sector_index = (uint32_t)data_sector};
+    bool read_back_failed = false;
+
+    return append_slot(store, &anchor, &read_back_failed);
+}
+
+enum fkv_status anchor_log_append_after_scan(struct fkv_store *store, uint32_t sequence,
+                                             size_t data_sector)
+{
+    const struct fkv_anchor anchor = {.sequence = sequence, .sector_index = (uint32_t)data_sector};
+    bool read_back_failed = false;
+    enum fkv_status status = append_slot(store, &anchor, &read_back_failed);
+
+    if (status != FKV_OK && read_back_failed) {
+        status = switch_anchor_sector(store);
+        if (status == FKV_OK) {
+            status = append_slot(store, &anchor, &read_back_failed);
+        }
+    }
+    return status;
 }

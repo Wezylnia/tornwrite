@@ -227,15 +227,20 @@ static enum fkv_status write_snapshot_records(struct fkv_store *store, uint32_t 
     return status;
 }
 
-/* Writes a snapshot sector, which starts a session or compacts the chain: every live key as a put,
- * then a commit. The snapshot is a transaction of its own; the old chain stays in use until its
- * commit is written, and then the sector of the snapshot is the whole chain. A record that fails
- * marks its sector failed, and the snapshot is written again in another one. The commit is then
- * anchored, and the snapshot is acknowledged only when its anchor reads back. When the anchor
- * fails, the store is closed and FLASH_ERROR is returned. When reserves is set, each sector of the
- * snapshot first checks the sequence reservation. */
-static enum fkv_status write_snapshot(struct fkv_store *store, bool reserves)
+/* The snapshot that an open writes of the recovered state, and the snapshot of a write or a close,
+ * which starts a session or compacts the chain. */
+enum snapshot_purpose { SNAPSHOT_OF_OPEN, SNAPSHOT_OF_WRITE };
+
+/* Writes a snapshot sector: every live key as a put, then a commit. The snapshot is a transaction
+ * of its own; the old chain stays in use until its commit is written, and then the sector of the
+ * snapshot is the whole chain. A record that fails marks its sector failed, and the snapshot is
+ * written again in another one. The commit is then anchored, and the snapshot is acknowledged only
+ * when its anchor reads back; the anchor of an open's snapshot is the first after the scan
+ * (anchor_log_append_after_scan). When the anchor fails, the store is closed and FLASH_ERROR is
+ * returned. Each sector of a write's snapshot first checks the sequence reservation. */
+static enum fkv_status write_snapshot(struct fkv_store *store, enum snapshot_purpose purpose)
 {
+    const bool reserves = purpose == SNAPSHOT_OF_WRITE;
     const size_t data_sectors = sector_allocation_data_sector_count(&store->port);
     uint32_t transaction = store->next_transaction;
     enum fkv_status status = FKV_FLASH_ERROR;
@@ -260,7 +265,9 @@ static enum fkv_status write_snapshot(struct fkv_store *store, bool reserves)
     if (status != FKV_OK) {
         return status;
     }
-    status = anchor_log_append(store, store->active_sequence, store->active_sector);
+    status = purpose == SNAPSHOT_OF_OPEN
+                 ? anchor_log_append_after_scan(store, store->active_sequence, store->active_sector)
+                 : anchor_log_append(store, store->active_sequence, store->active_sector);
     if (status != FKV_OK) {
         store->open = false;
         return status;
@@ -299,7 +306,7 @@ enum fkv_status store_log_write_snapshot(struct fkv_store *store)
         !transaction_numbers_remain(store, FKV_TRANSACTION_NUMBERS)) {
         return FKV_OK;
     }
-    return write_snapshot(store, false);
+    return write_snapshot(store, SNAPSHOT_OF_OPEN);
 }
 
 static size_t transaction_bytes(const struct fkv_store *store, const struct fkv_record *operations,
@@ -378,7 +385,7 @@ static enum fkv_status write_transaction_once(struct fkv_store *store,
         return FKV_NO_SPACE;
     }
     if (snapshot_first) {
-        status = write_snapshot(store, true);
+        status = write_snapshot(store, SNAPSHOT_OF_WRITE);
     }
     if (status == FKV_OK && !fits_in_active_sector(store, length_bytes)) {
         status = allocate_chain_sector(store, redo_out);
@@ -438,7 +445,7 @@ static enum fkv_status write_seal_once(struct fkv_store *store, bool compact, bo
         return FKV_NO_SPACE;
     }
     if (compacts) {
-        status = write_snapshot(store, true);
+        status = write_snapshot(store, SNAPSHOT_OF_WRITE);
     }
     if (status == FKV_OK && !fits_in_active_sector(store, length_bytes)) {
         status = allocate_chain_sector(store, redo_out);

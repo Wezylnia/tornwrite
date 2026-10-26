@@ -133,14 +133,15 @@ static void put_key(struct fkv_store *store, size_t index, uint8_t fill)
  * snapshot and of the reservation of that snapshot, of 12 bytes each, and the switch erase of an
  * anchor sector add 2 erases, 15 programs and 432 bytes. A close programs 1 + 9 + 1 = 11 slots of
  * 16 + 304 + 12 = 332 bytes, and its two anchors make 2 erases, 13 programs and 356 bytes. An open
- * programs 10 slots of 320 bytes and the anchor of its snapshot: 2 erases, 11 programs and 332
- * bytes. With a chain limit of 2 the span is min(2 * 2 + 2, D - 1): 6 on 14 data sectors of 4096
- * bytes and 5 on 6 data sectors of 512 bytes. On 4096-byte sectors the open reads the 2 * 341
- * anchor slots of 12 bytes, 682 calls and 8184 bytes, and two walks of 7 sectors of 681 calls and
- * 4096 bytes, 9534 calls and 57344 bytes; on any content it also reads the 14 data sectors, 9534
- * calls and 57344 bytes. On 512-byte sectors it reads the 2 * 42 anchor slots, 84 calls and 1008
- * bytes, and two walks of 6 sectors of 85 calls and 512 bytes, 1020 calls and 6144 bytes; on any
- * content also the 6 data sectors, 510 calls and 3072 bytes. */
+ * programs 10 slots of 320 bytes and the anchor of its snapshot twice, the second time after the
+ * switch that follows an anchor that does not read back: 3 erases, 12 programs and 344 bytes. With
+ * a chain limit of 2 the span is min(2 * 2 + 2, D - 1): 6 on 14 data sectors of 4096 bytes and 5 on
+ * 6 data sectors of 512 bytes. On 4096-byte sectors the open reads the 2 * 341 anchor slots of 12
+ * bytes, 682 calls and 8184 bytes, and two walks of 7 sectors of 681 calls and 4096 bytes, 9534
+ * calls and 57344 bytes; on any content it also reads the 14 data sectors, 9534 calls and 57344
+ * bytes. On 512-byte sectors it reads the 2 * 42 anchor slots, 84 calls and 1008 bytes, and two
+ * walks of 6 sectors of 85 calls and 512 bytes, 1020 calls and 6144 bytes; on any content also the
+ * 6 data sectors, 510 calls and 3072 bytes. */
 static void test_worst_case_cost_follows_the_configured_capacities(void)
 {
     struct failing_port_state state = {0};
@@ -148,16 +149,17 @@ static void test_worst_case_cost_follows_the_configured_capacities(void)
     struct fkv_flash_port small_sectors = port;
     struct fkv_worst_case cost;
     /* The write and the close append two anchors each, and read each back by a call of 12 bytes, so
-     * they read 2 calls and 24 bytes. The read-back of the open's one anchor adds 1 call and 12
-     * bytes to the reads above: 682 + 9534 + 1 = 10217 calls and 8184 + 57344 + 12 = 65540 bytes,
-     * or 19751 calls and 122884 bytes on any content; on 512-byte sectors 84 + 1020 + 1 = 1105
-     * calls and 1008 + 6144 + 12 = 7164 bytes, or 1615 calls and 10236 bytes on any content. */
+     * they read 2 calls and 24 bytes. The read-backs of the open's two anchor programs add 2 calls
+     * and 24 bytes to the reads above: 682 + 9534 + 2 = 10218 calls and 8184 + 57344 + 24 = 65552
+     * bytes, or 19752 calls and 122896 bytes on any content; on 512-byte sectors 84 + 1020 + 2 =
+     * 1106 calls and 1008 + 6144 + 24 = 7176 bytes, or 1616 calls and 10248 bytes on any content.
+     */
     const struct fkv_operation_cost write = {2U, 15U, 432U, 2U, 24U};
     const struct fkv_operation_cost close = {2U, 13U, 356U, 2U, 24U};
-    const struct fkv_operation_cost open = {2U, 11U, 332U, 10217U, 65540U};
-    const struct fkv_operation_cost open_any_content = {2U, 11U, 332U, 19751U, 122884U};
-    const struct fkv_operation_cost small_open = {2U, 11U, 332U, 1105U, 7164U};
-    const struct fkv_operation_cost small_open_any_content = {2U, 11U, 332U, 1615U, 10236U};
+    const struct fkv_operation_cost open = {3U, 12U, 344U, 10218U, 65552U};
+    const struct fkv_operation_cost open_any_content = {3U, 12U, 344U, 19752U, 122896U};
+    const struct fkv_operation_cost small_open = {3U, 12U, 344U, 1106U, 7176U};
+    const struct fkv_operation_cost small_open_any_content = {3U, 12U, 344U, 1616U, 10248U};
 
     TEST_ASSERT_EQUAL(FKV_OK, fkv_worst_case_cost(&port, &cost));
     expect_cost(&write, &cost.write, "write");

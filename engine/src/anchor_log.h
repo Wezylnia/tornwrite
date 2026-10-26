@@ -37,4 +37,14 @@ FKV_WARN_UNUSED_RESULT enum fkv_status anchor_log_scan(const struct fkv_store *s
 FKV_WARN_UNUSED_RESULT enum fkv_status anchor_log_append(struct fkv_store *store, uint32_t sequence,
                                                          size_t data_sector);
 
+/* Appends the first anchor after the scan of an open, as anchor_log_append does. The slot it takes
+ * may hold the anchor of an earlier open that a cut left unstable, which reads as erased, since
+ * that open also wrote its anchor after a skipped slot. When the slot reads back other bytes than
+ * the anchor, the active anchor sector is switched as for a full sector, and the anchor is appended
+ * once more to the first slot of the erased sector. A failed read-back call does not switch.
+ * Returns the statuses of anchor_log_append; FLASH_ERROR when the second slot does not read back
+ * either. */
+FKV_WARN_UNUSED_RESULT enum fkv_status
+anchor_log_append_after_scan(struct fkv_store *store, uint32_t sequence, size_t data_sector);
+
 #endif

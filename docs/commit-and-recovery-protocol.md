@@ -64,7 +64,8 @@ acknowledged transaction deleted stays deleted.
 Two opens of the same flash recover the same content, even when the last COMMIT holds unstable bits.
 
 - **Why.** Every open records its reading in a snapshot before it returns, and the anchor of that
-  snapshot is appended and read back before the open returns. A later open then starts from the same
+  snapshot is appended and read back before the open returns; when it does not read back, the open
+  appends it again in the other anchor sector (anchors 2). A later open then starts from the same
   snapshot (durable decision on open). A torn anchor slot is ignored, and an erased sector that the
   newest anchor names makes the open walk from the previous anchor. A switch of anchor sectors never
   erases a valid anchor (anchor sectors). The anchor rules are checked by the TLA+ model
@@ -185,8 +186,8 @@ for calls in which no flash call fails.
 |---|---|---|---|---|---|
 | write | `r + 1` | `r + K + T + 4` | `r·H + (K + T)·P + 2·C + 2·A` | 2 | `2·A` |
 | close | `r + 1` | `r + K + 4` | `r·H + K·P + C + S + 2·A` | 2 | `2·A` |
-| open | 2 | `K + 3` | `H + K·P + C + A` | `2·⌊B / A⌋ + 2·(W + 1)·(1 + 2·⌈(B − H) / S⌉) + 1` | `2·A·⌊B / A⌋ + 2·(W + 1)·B + A` |
-| open on any content | 2 | `K + 3` | `H + K·P + C + A` | open reads `+ D·(1 + 2·⌈(B − H) / S⌉)` | open read bytes `+ D·B` |
+| open | 3 | `K + 4` | `H + K·P + C + 2·A` | `2·⌊B / A⌋ + 2·(W + 1)·(1 + 2·⌈(B − H) / S⌉) + 2` | `2·A·⌊B / A⌋ + 2·(W + 1)·B + 2·A` |
+| open on any content | 3 | `K + 4` | `H + K·P + C + 2·A` | open reads `+ D·(1 + 2·⌈(B − H) / S⌉)` | open read bytes `+ D·B` |
 
 ### Derivation
 
@@ -200,15 +201,16 @@ for calls in which no flash call fails.
 2. **The close.** The same snapshot and its anchors, then the SEAL of `S` bytes, in the snapshot's sector
    or, with a reserve of 2, in one more.
 3. **The open's writes.** One snapshot in one sector, its header, at most `K` PUT records and its COMMIT,
-   with the snapshot's anchor and one anchor sector switch: two erases and `K + 3` programs. Its
-   sequence numbers start above the span, so it appends no other anchor.
+   with the snapshot's anchor and one anchor sector switch. When that anchor does not read back, the
+   open switches the anchor sector once more and programs the anchor again (anchors 2): three erases
+   and `K + 4` programs. Its sequence numbers start above the span, so it appends no other anchor.
 4. **The open's reads.** Recovery reads every slot of both anchor sectors, `2·⌊B / A⌋` calls of `A`
    bytes. Each data sector that a walk or the full scan reads costs at most its header, 16 bytes, then
    its record slots, at most `⌈(B − H) / S⌉` of them, each in two read calls, from its first record slot
    to its end: `1 + 2·⌈(B − H) / S⌉` calls and `B` bytes. A walk reads at most `W + 1` sectors
    (recovery 2 of the disk format), and an open walks from two anchors at most. An open on any content
-   may also scan the `D` data sectors once each. The read-back of the open's anchor adds one call of
-   `A` bytes. Both bounds depend only on the geometry.
+   may also scan the `D` data sectors once each. The read-backs of the open's two anchor programs add
+   two calls of `A` bytes. Both bounds depend only on the geometry.
 5. **Failing sectors.** Each sector that fails during a call adds at most the write cost to that call. A
    failing erase or header program wastes at most an erase and a header; a failing record wastes at most
    the attempt in which it fails, itself at most one write, and the redo is the call's own cost.
@@ -220,11 +222,11 @@ unit of 1:
 
 | Geometry | Reserve | Write | Close | Open writes | Open reads | Open reads on any content |
 |---|---|---|---|---|---|---|
-| 16 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 2 erases, 35 programs, 2988 bytes | 15665 calls, 98308 bytes | 25199 calls, 155652 bytes |
-| 64 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 2 erases, 35 programs, 2988 bytes | 15665 calls, 98308 bytes | 57887 calls, 352260 bytes |
-| 8 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 2 erases, 35 programs, 2988 bytes | 8855 calls, 57348 bytes | 12941 calls, 81924 bytes |
-| 5 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 2 erases, 35 programs, 2988 bytes | 4769 calls, 32772 bytes | 6812 calls, 45060 bytes |
-| 7 × 2976 | 2 | 3 erases, 46 programs, 3768 bytes | 3 erases, 38 programs, 3028 bytes | 2 erases, 35 programs, 2988 bytes | 5447 calls, 35724 bytes | 7922 calls, 50604 bytes |
+| 16 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 3 erases, 36 programs, 3000 bytes | 15666 calls, 98320 bytes | 25200 calls, 155664 bytes |
+| 64 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 3 erases, 36 programs, 3000 bytes | 15666 calls, 98320 bytes | 57888 calls, 352272 bytes |
+| 8 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 3 erases, 36 programs, 3000 bytes | 8856 calls, 57360 bytes | 12942 calls, 81936 bytes |
+| 5 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 3 erases, 36 programs, 3000 bytes | 4770 calls, 32784 bytes | 6813 calls, 45072 bytes |
+| 7 × 2976 | 2 | 3 erases, 46 programs, 3768 bytes | 3 erases, 38 programs, 3028 bytes | 3 erases, 36 programs, 3000 bytes | 5448 calls, 35736 bytes | 7923 calls, 50616 bytes |
 
 The open's reads on 64 sectors equal those on 16: both have a chain limit of 4 and a span of 10.
 
@@ -245,8 +247,8 @@ derives these times from the boards' timing and asserts them; a change to a form
 
 | Board | Write | Close | Open | Open on any content |
 |---|---|---|---|---|
-| nRF52: erase 85,000,000 ns per sector, program 10,250 ns per byte, read 0 ns per byte | 208,458,000 ns | 200,873,000 ns | 200,627,000 ns | 200,627,000 ns |
-| ESP32: erase 400,000,000 ns per sector, program 11,719 ns per byte, read 160 ns per byte | 843,973,528 ns | 835,301,468 ns | 850,745,652 ns | 891,377,972 ns |
+| nRF52: erase 85,000,000 ns per sector, program 10,250 ns per byte, read 0 ns per byte | 208,458,000 ns | 200,873,000 ns | 285,750,000 ns | 285,750,000 ns |
+| ESP32: erase 400,000,000 ns per sector, program 11,719 ns per byte, read 160 ns per byte | 843,973,528 ns | 835,301,468 ns | 1,250,888,200 ns | 1,291,520,520 ns |
 
 The ESP32 part has pages of 256 bytes, and the port splits a program at each page boundary. The timing
 model charges per byte, so the split adds no time here. A chip whose page program has its own setup time
@@ -265,6 +267,6 @@ An application calls `fkv_worst_case_cost` on its port and multiplies the costs 
 to check them against its budget. `tests/engine/test_configured_capacities.c` builds the engine with
 8 keys of up to 8 bytes, values of up to 16 bytes, transactions of 2 operations and a chain limit
 of 2: a write then costs 2 erases, 15 programs and 432 bytes, and a close 2 erases, 13 programs and
-356 bytes. On 512-byte sectors an open costs 2 erases, 11 programs, 332 bytes, 1105 read calls and
-7164 read bytes, or 1615 read calls and 10236 read bytes on any content. A write that compacts at the chain limit costs 1 erase, 14 programs and 420 bytes, which is
+356 bytes. On 512-byte sectors an open costs 3 erases, 12 programs, 344 bytes, 1106 read calls and
+7176 read bytes, or 1616 read calls and 10248 read bytes on any content. A write that compacts at the chain limit costs 1 erase, 14 programs and 420 bytes, which is
 within the write cost.

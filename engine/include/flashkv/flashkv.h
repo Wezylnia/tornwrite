@@ -87,9 +87,10 @@ struct fkv_worst_case {
 /* Computes the most flash work that one write, one close and one open do on the geometry of port
  * when no flash call fails. Each sector that fails during a call adds at most the write cost to
  * that call. The open's reads depend only on the geometry: a walk reads at most the sequence span
- * plus one sectors, and a full scan each data sector once. The functions of port are not called.
- * Returns INVALID_ARGUMENT, leaving cost_out unchanged, for a NULL argument or a geometry that
- * fkv_format refuses. */
+ * plus one sectors, and a full scan each data sector once. The open's cost includes the anchor
+ * sector switch and the second anchor program that follow an anchor that does not read back. The
+ * functions of port are not called. Returns INVALID_ARGUMENT, leaving cost_out unchanged, for a
+ * NULL argument or a geometry that fkv_format refuses. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_worst_case_cost(const struct fkv_flash_port *port,
                                                            struct fkv_worst_case *cost_out);
 

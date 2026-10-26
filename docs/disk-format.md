@@ -176,7 +176,13 @@ Anchors are appended to the active anchor sector. These rules govern them.
    fails.
 2. **Read-back.** After it programs an anchor slot, the engine reads the slot back and compares it
    with the bytes it programmed. A slot that does not read back fails the append with `FLASH_ERROR`.
-   The slot of a failed append counts as used, so the next anchor goes to the slot after it.
+   The slot of a failed append counts as used, so the next anchor goes to the slot after it. The
+   anchor of an open's snapshot, the first after the scan, is the one exception: when its slot reads
+   back other bytes, the engine switches the anchor sector as for a full sector ("Anchor sectors and anchor records") and appends
+   the anchor once more to the first slot of the erased sector; only when that slot does not read back
+   either does the open fail. The open that a cut interrupted wrote its own anchor after a skipped slot
+   (rule 3), so the next open skips the same slot and may meet that torn anchor, whose unstable bits
+   can read as erased.
 3. **Skipped slot.** After an open, the next anchor skips one slot: it goes to the slot after the one
    after the last slot that is not erased, since that slot may hold a program that a cut left
    unstable. An open with no valid anchor applies the same rule to the first anchor sector.

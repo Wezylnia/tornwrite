@@ -116,13 +116,15 @@ static void test_open_falls_back_to_the_previous_anchor_when_the_newest_names_an
 #define ANCHOR_SLOTS_PER_SECTOR 341U
 
 /* A port that forwards every call to the simulated device. The program call number fail_call_number
- * returns FKV_PORT_ERROR without programming, and the program call number drop_call_number returns
- * OK without programming, so the slot it names stays erased and does not read back as written. */
+ * returns FKV_PORT_ERROR without programming, and the program call numbers drop_call_number and
+ * second_drop_call_number return OK without programming, so the slot they name stays erased and
+ * does not read back as written. */
 struct dropping_port {
     struct fkv_flash_port inner;
     size_t program_calls;
     size_t fail_call_number;
     size_t drop_call_number;
+    size_t second_drop_call_number;
 };
 
 static enum fkv_port_status dropping_port_read(void *context, size_t address_bytes, uint8_t *buffer,
@@ -142,7 +144,8 @@ static enum fkv_port_status dropping_port_program(void *context, size_t address_
     if (state->program_calls == state->fail_call_number) {
         return FKV_PORT_ERROR;
     }
-    if (state->program_calls == state->drop_call_number) {
+    if (state->program_calls == state->drop_call_number ||
+        state->program_calls == state->second_drop_call_number) {
         return FKV_PORT_OK;
     }
     return state->inner.program(state->inner.context, address_bytes, buffer, length_bytes);
@@ -161,6 +164,7 @@ static void dropping_port_build(struct dropping_port *state, struct fkv_flash_po
     state->program_calls = 0U;
     state->fail_call_number = 0U;
     state->drop_call_number = 0U;
+    state->second_drop_call_number = 0U;
     *port = state->inner;
     port->context = state;
     port->read = dropping_port_read;
@@ -238,6 +242,86 @@ static void test_switch_erases_the_active_sector_in_place_when_it_holds_no_newes
     expect_anchor_slot(1U, 0U, &third);
 }
 
+/* The anchor slot that an open takes may hold the anchor of an earlier open that a cut left
+ * unstable, which can read as erased: that open wrote its anchor after its own skipped slot. Here
+ * the put leaves the initial anchor in slot 0 and the put's snapshot anchor (sequence 1, data
+ * sector 0) in slot 1 of the first anchor sector, so the open skips slot 2 and programs its anchor
+ * in slot 3. The open programs the header of data sector 1, the put of its one key, its commit and
+ * then its anchor, the fourth program call; that call is dropped, so slot 3 does not read back. The
+ * open's snapshot is sequence 1 + 10 + 1 = 12, above the span of 10 of the newest anchor, in data
+ * sector 1. The first anchor sector holds the newest valid anchor, so the switch erases the second
+ * one, and the anchor goes to its slot 0. */
+static void test_open_whose_anchor_does_not_read_back_anchors_in_the_other_sector(void)
+{
+    struct dropping_port state = {0};
+    struct fkv_flash_port port = {0};
+    struct fkv_store store;
+    struct fkv_store reopened;
+    const uint8_t key[1] = {0x6BU};
+    const uint8_t value[3] = {0x61U, 0x62U, 0x63U};
+    const struct fkv_anchor initial = {.sequence = 0U, .sector_index = 0U};
+    const struct fkv_anchor put_snapshot = {.sequence = 1U, .sector_index = 0U};
+    const struct fkv_anchor open_snapshot = {.sequence = 12U, .sector_index = 1U};
+    const uint8_t erased[ANCHOR_RECORD_BYTES] = {0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU,
+                                                 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU};
+
+    TEST_ASSERT_EQUAL(FKV_OK, format_device(FIXTURE_SECTOR_COUNT, &store));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK,
+                          flashkv_port_from_device(test_device, &state.inner));
+    dropping_port_build(&state, &port);
+    state.drop_call_number = 4U;
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&reopened, &port));
+    TEST_ASSERT_EQUAL_UINT(5U, state.program_calls);
+    TEST_ASSERT_EQUAL_UINT(1U, reopened.anchor_sector);
+    TEST_ASSERT_EQUAL_UINT(1U, reopened.anchor_slots_used);
+    TEST_ASSERT_EQUAL_UINT(12U, reopened.anchored_sequence);
+    expect_anchor_slot(0U, 0U, &initial);
+    expect_anchor_slot(0U, 1U, &put_snapshot);
+    fixture_expect_flash(test_device,
+                         ((size_t)ANCHOR_SECTOR_FIRST * FIXTURE_SECTOR_SIZE_BYTES) +
+                             (3U * (size_t)ANCHOR_RECORD_BYTES),
+                         erased, sizeof(erased));
+    expect_anchor_slot(1U, 0U, &open_snapshot);
+    fixture_expect_value(&reopened, key, sizeof(key), value, sizeof(value));
+}
+
+/* When the anchor does not read back after the switch either, the open fails and leaves the anchors
+ * of the first anchor sector as they were, so a later open recovers the put. The fourth and the
+ * fifth program calls of the open are dropped: the anchor in slot 3 of the first anchor sector and
+ * the anchor in slot 0 of the erased second one. */
+static void test_open_whose_anchor_does_not_read_back_after_the_switch_returns_flash_error(void)
+{
+    struct dropping_port state = {0};
+    struct fkv_flash_port port = {0};
+    struct fkv_store store;
+    struct fkv_store failed;
+    struct fkv_store reopened;
+    const uint8_t key[1] = {0x6BU};
+    const uint8_t value[3] = {0x61U, 0x62U, 0x63U};
+    const struct fkv_anchor initial = {.sequence = 0U, .sector_index = 0U};
+    const struct fkv_anchor put_snapshot = {.sequence = 1U, .sector_index = 0U};
+    const uint8_t erased[ANCHOR_RECORD_BYTES] = {0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU,
+                                                 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU};
+
+    TEST_ASSERT_EQUAL(FKV_OK, format_device(FIXTURE_SECTOR_COUNT, &store));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK,
+                          flashkv_port_from_device(test_device, &state.inner));
+    dropping_port_build(&state, &port);
+    state.drop_call_number = 4U;
+    state.second_drop_call_number = 5U;
+    TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fkv_open(&failed, &port));
+    TEST_ASSERT_EQUAL_UINT(5U, state.program_calls);
+    TEST_ASSERT_FALSE(failed.open);
+    expect_anchor_slot(0U, 0U, &initial);
+    expect_anchor_slot(0U, 1U, &put_snapshot);
+    fixture_expect_flash(test_device, (size_t)ANCHOR_SECTOR_SECOND * FIXTURE_SECTOR_SIZE_BYTES,
+                         erased, sizeof(erased));
+    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &reopened));
+    fixture_expect_value(&reopened, key, sizeof(key), value, sizeof(value));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -247,5 +331,7 @@ int main(void)
     RUN_TEST(test_open_falls_back_to_the_previous_anchor_when_the_newest_names_an_erased_sector);
     RUN_TEST(test_anchor_append_whose_slot_does_not_read_back_keeps_the_anchored_sequence);
     RUN_TEST(test_switch_erases_the_active_sector_in_place_when_it_holds_no_newest_anchor);
+    RUN_TEST(test_open_whose_anchor_does_not_read_back_anchors_in_the_other_sector);
+    RUN_TEST(test_open_whose_anchor_does_not_read_back_after_the_switch_returns_flash_error);
     return UNITY_END();
 }

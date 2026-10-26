@@ -56,10 +56,12 @@ static void test_scan_target_supports_only_the_comparison_geometry(void)
  * sectors 0 and 1 on the walk from the anchor of sequence 1, and 7 reads of the records of sector
  * 0. Its snapshot then erases sector 1 and programs the header, the PUT, the COMMIT and the anchor,
  * operations 747 to 751. The anchor is a weak program in a weak sector, and its read-back,
- * operation 752, does not read the programmed bytes, so the open fails. The record's index is 753,
- * where the update would start, and its 99 choices are the draws of the weak programs and unstable
- * reads of the mount. A store that does not mount when every sector is weak is the weak-sector
- * stress row (recovery_mount_failed), which no single power cut produces.
+ * operation 752, does not read the programmed bytes. The open then switches the anchor sector: it
+ * erases the second anchor sector, which clears its weak mark, programs the anchor into its first
+ * slot and reads it back, operations 753 to 755, and the store opens. The record's index is 756,
+ * where the update starts. Its first 99 choices are the draws of the weak programs and unstable
+ * reads of the mount up to the first read-back, and the 21 that follow are drawn after it, by the
+ * update and the checks of the case. The update commits, so the campaign reports no violation.
  *
  * The nested recovery case cuts the update at operation 40, unstarted, and then the first mount at
  * its first operation, again 40, unstarted. The next mount recovers a complete update state. */
@@ -89,18 +91,19 @@ static const char *const expected_rows[8] = {
     "choice_sequence\":[13,0,0,0,0,2,1,0,1,0],\"violation_rule\":null,\"details\":\"recov"
     "ered state matches a complete update state\"}\n",
     "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashkv\",\"work"
-    "load_seed\":539365400,\"cut_operation_index\":753,\"fault_model\":\"weak_sector\",\""
+    "load_seed\":539365400,\"cut_operation_index\":756,\"fault_model\":\"weak_sector\",\""
     "choice_sequence\":[1,2,1,1,1,1,0,1,0,1,1,0,2,1,2,1,1,0,0,0,1,2,0,0,0,2,0,2,0,2,2,1,0"
     ",2,2,2,0,1,0,1,2,2,1,1,0,1,0,0,0,1,0,2,2,1,0,0,2,2,0,0,0,2,0,2,1,1,0,1,1,1,0,1,1,1,2"
-    ",1,2,1,0,0,0,0,1,0,0,0,0,1,0,1,0,0,1,0,0,0,1,1,0],\"violation_rule\":\"recovery_moun"
-    "t_failed\",\"details\":\"library did not mount with weak sectors present\"}\n",
+    ",1,2,1,0,0,0,0,1,0,0,0,0,1,0,1,0,0,1,0,0,0,1,1,0,1,1,1,1,1,0,1,0,0,1,0,0,1,0,0,1,0,1"
+    ",0,1,0],\"violation_rule\":null,\"details\":\"update committed with weak-sector choi"
+    "ces\"}\n",
     "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashkv\",\"work"
     "load_seed\":539365400,\"cut_operation_index\":40,\"fault_model\":\"clean_cut\",\"cho"
     "ice_sequence\":[0,0],\"violation_rule\":null,\"details\":\"nested recovery cut inter"
     "rupted first mount; retry restored atomic state\"}\n",
 };
 
-static void test_campaign_reports_only_the_weak_sector_stress_violation(void)
+static void test_campaign_reports_no_violation(void)
 {
     const struct scan_config config = {
         .flash_geometry = {.sector_size_bytes = 4096U,
@@ -123,7 +126,7 @@ static void test_campaign_reports_only_the_weak_sector_stress_violation(void)
     TEST_ASSERT_EQUAL_UINT64(1U, summary.weak_sector_cases);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.nested_recovery_cases);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.skipped_target_count);
-    TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
     TEST_ASSERT_EQUAL_UINT64(2U, summary.flash_operations_per_update);
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fseek(output, 0L, SEEK_SET));
@@ -143,6 +146,6 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_scan_target_is_named_flashkv);
     RUN_TEST(test_scan_target_supports_only_the_comparison_geometry);
-    RUN_TEST(test_campaign_reports_only_the_weak_sector_stress_violation);
+    RUN_TEST(test_campaign_reports_no_violation);
     return UNITY_END();
 }

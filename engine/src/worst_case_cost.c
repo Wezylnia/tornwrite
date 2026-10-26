@@ -9,7 +9,8 @@
 /* A write or a close appends at most two anchors: the reservation anchor before its snapshot and
  * the anchor of that snapshot. An open appends one, the anchor of its own snapshot, since its
  * numbers start above the span of the newest anchor. A call switches the active anchor sector at
- * most once, which erases one anchor sector. */
+ * most once for a full sector, which erases one anchor sector. An open whose anchor does not read
+ * back also switches the anchor sector and appends that anchor once more. */
 #define FKV_ANCHORS_PER_WRITE 2U
 #define FKV_ANCHORS_PER_OPEN  1U
 #define FKV_SWITCHES_PER_CALL 1U
@@ -73,6 +74,17 @@ static void add_anchors(const struct slot_sizes *sizes, size_t anchor_count,
     cost->read_bytes += anchor_count * sizes->anchor;
 }
 
+/* Adds the switch and the second append of an open whose anchor does not read back: one erase, one
+ * anchor program and its read-back. */
+static void add_read_back_switch(const struct slot_sizes *sizes, struct fkv_operation_cost *cost)
+{
+    cost->erase_count += 1U;
+    cost->program_count += 1U;
+    cost->program_bytes += sizes->anchor;
+    cost->read_count += 1U;
+    cost->read_bytes += sizes->anchor;
+}
+
 /* Adds the reads of sector_count data sectors, each read once: its header, then every record slot
  * from the first to the end of the sector, at most one slot per seal slot of the sector. */
 static void add_sector_reads(const struct fkv_flash_port *port, const struct slot_sizes *sizes,
@@ -129,6 +141,7 @@ void worst_case_cost_compute(const struct fkv_flash_port *port, struct fkv_worst
     add_anchor_reads(port, &sizes, &cost_out->open);
     add_walk_reads(port, &sizes, &cost_out->open);
     add_anchors(&sizes, FKV_ANCHORS_PER_OPEN, &cost_out->open);
+    add_read_back_switch(&sizes, &cost_out->open);
 
     cost_out->open_any_content = cost_out->open;
     add_sector_reads(port, &sizes, sector_allocation_data_sector_count(port),
