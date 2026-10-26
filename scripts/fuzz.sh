@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fuzzes the engine with corrupted flash images. The libFuzzer target open_image_fuzz turns each
-# input into the image of a four-sector RAM NOR device, opens it, reads, writes and closes the
+# input into the image of a five-sector RAM NOR device, opens it, reads, writes and closes the
 # store, and opens it again; a memory error, an undefined behaviour or an acknowledged put that
 # the next open does not find ends the run with a crash input.
 #
