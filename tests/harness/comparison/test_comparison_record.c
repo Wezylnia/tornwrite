@@ -1,0 +1,253 @@
+/* The comparison records as JSON Lines. Each record is written from literal fields and compared as
+ * a whole line with the line that docs/record-schema.md defines. */
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <comparison/comparison.h>
+#include <scan/scan.h>
+
+#include "unity.h"
+
+#define LINE_CAPACITY 2048U
+
+static FILE *stream;
+static struct comparison_config config;
+
+void setUp(void)
+{
+    memset(&config, 0, sizeof(config));
+    config.geometry = (struct fsim_geometry){.sector_size_bytes = 4096U,
+                                             .sector_count = 16U,
+                                             .read_unit_bytes = 1U,
+                                             .program_unit_bytes = 1U};
+    config.workload_seed = 1234U;
+    config.key_count = 24U;
+    config.operation_count = 60U;
+    config.restart_interval = 50U;
+    stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+}
+
+void tearDown(void)
+{
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+    stream = NULL;
+}
+
+/* Compares the only line of the stream with `expected`, which ends with LF. */
+static void expect_line(const char *expected)
+{
+    char line[LINE_CAPACITY] = {0};
+
+    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
+    TEST_ASSERT_NOT_NULL(fgets(line, sizeof(line), stream));
+    TEST_ASSERT_EQUAL_STRING(expected, line);
+}
+
+void test_step_record_is_one_line_with_every_field_in_order(void)
+{
+    struct comparison_step step = {0};
+
+    step.kind = COMPARISON_STEP_PUT;
+    step.operation_index = 6U;
+    step.status = KV_STATUS_OK;
+    step.first_operation = 100U;
+    step.work.flash.erase_count = 1U;
+    step.work.flash.program_count = 2U;
+    step.work.flash.program_bytes = 3U;
+    step.work.flash.read_count = 4U;
+    step.work.flash.read_bytes = 5U;
+    step.work.operation_count = 6U;
+    step.work.simulated_time_ns = 7U;
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
+                      comparison_write_step_record(stream, "flashkv", &config, 7U, &step));
+    expect_line("{\"schema_version\":1,\"record_type\":\"comparison_step\",\"library\":\"flashkv\","
+                "\"workload_seed\":1234,\"step_index\":7,\"kind\":\"put\",\"operation_index\":6,"
+                "\"status\":0,\"first_operation\":100,\"operation_count\":6,\"erase_count\":1,"
+                "\"program_count\":2,\"program_bytes\":3,\"read_count\":4,\"read_bytes\":5,"
+                "\"simulated_time_ns\":7}\n");
+}
+
+void test_recovery_record_of_a_cut_whose_probe_was_written(void)
+{
+    struct comparison_recovery cut = {0};
+
+    cut.cut_position = 3U;
+    cut.step_index = 9U;
+    cut.cut_operation_index = 15U;
+    cut.interrupted_operation_count = 2U;
+    cut.interrupted_status = KV_STATUS_IO_ERROR;
+    cut.mount_status = SCAN_STATUS_OK;
+    cut.probed = true;
+    cut.probe_status = KV_STATUS_OK;
+    cut.recovery_work.operation_count = 20U;
+    cut.recovery_work.flash.program_count = 1U;
+    cut.recovery_work.flash.program_bytes = 2U;
+    cut.recovery_work.flash.read_count = 3U;
+    cut.recovery_work.flash.read_bytes = 4U;
+    cut.recovery_work.simulated_time_ns = 5U;
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
+                      comparison_write_recovery_record(stream, "flashkv", &config, &cut));
+    expect_line("{\"schema_version\":1,\"record_type\":\"comparison_recovery\","
+                "\"library\":\"flashkv\",\"workload_seed\":1234,\"cut_position\":3,"
+                "\"step_index\":9,\"cut_operation_index\":15,"
+                "\"interrupted_operation_count\":2,\"interrupted_status\":-5,"
+                "\"mount_status\":0,\"probe_status\":0,\"recovery_operation_count\":20,"
+                "\"recovery_erase_count\":0,\"recovery_program_count\":1,"
+                "\"recovery_program_bytes\":2,\"recovery_read_count\":3,"
+                "\"recovery_read_bytes\":4,\"recovery_simulated_time_ns\":5}\n");
+}
+
+void test_recovery_record_of_a_mount_that_failed_has_no_probe_status(void)
+{
+    struct comparison_recovery cut = {0};
+
+    cut.cut_position = 1U;
+    cut.interrupted_status = KV_STATUS_IO_ERROR;
+    cut.mount_status = SCAN_STATUS_IO_ERROR;
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
+                      comparison_write_recovery_record(stream, "flashkv", &config, &cut));
+    expect_line("{\"schema_version\":1,\"record_type\":\"comparison_recovery\","
+                "\"library\":\"flashkv\",\"workload_seed\":1234,\"cut_position\":1,"
+                "\"step_index\":0,\"cut_operation_index\":0,"
+                "\"interrupted_operation_count\":0,\"interrupted_status\":-5,"
+                "\"mount_status\":-4,\"probe_status\":null,\"recovery_operation_count\":0,"
+                "\"recovery_erase_count\":0,\"recovery_program_count\":0,"
+                "\"recovery_program_bytes\":0,\"recovery_read_count\":0,"
+                "\"recovery_read_bytes\":0,\"recovery_simulated_time_ns\":0}\n");
+}
+
+void test_wear_record_gives_the_lifetime_from_the_most_worn_sector(void)
+{
+    struct comparison_wear wear = {0};
+
+    config.operation_count = 2000U;
+    config.profile.endurance_erases = 100000U;
+    wear.sector_count = 16U;
+    wear.endurance_erases = 100000U;
+    wear.total_erase_count = 40U;
+    wear.min_sector_erase_count = 2U;
+    wear.max_sector_erase_count = 4U;
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
+                      comparison_write_wear_record(stream, "flashkv", &config, &wear));
+    expect_line("{\"schema_version\":1,\"record_type\":\"comparison_wear\",\"library\":\"flashkv\","
+                "\"workload_seed\":1234,\"sector_count\":16,\"endurance_erases\":100000,"
+                "\"total_erase_count\":40,\"min_sector_erase_count\":2,"
+                "\"max_sector_erase_count\":4,\"lifetime_operations\":50000000}\n");
+}
+
+void test_wear_record_without_erases_has_null_lifetime(void)
+{
+    struct comparison_wear wear = {0};
+
+    wear.sector_count = 16U;
+    wear.endurance_erases = 100000U;
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
+                      comparison_write_wear_record(stream, "flashkv", &config, &wear));
+    expect_line("{\"schema_version\":1,\"record_type\":\"comparison_wear\",\"library\":\"flashkv\","
+                "\"workload_seed\":1234,\"sector_count\":16,\"endurance_erases\":100000,"
+                "\"total_erase_count\":0,\"min_sector_erase_count\":0,"
+                "\"max_sector_erase_count\":0,\"lifetime_operations\":null}\n");
+}
+
+static void fill_run_totals(struct comparison_run *measured, uint64_t payload_bytes)
+{
+    measured->total.flash.erase_count = 3U;
+    measured->total.flash.program_count = 4U;
+    measured->total.flash.program_bytes = 5U;
+    measured->total.flash.read_count = 6U;
+    measured->total.flash.read_bytes = 7U;
+    measured->total.operation_count = 8U;
+    measured->total.simulated_time_ns = 9U;
+    measured->restart_count = 1U;
+    measured->refused_put_count = 2U;
+    measured->payload_bytes = payload_bytes;
+    measured->largest_put_work = (struct comparison_flash_work){1U, 2U, 3U, 4U, 5U};
+    measured->largest_restart_work = (struct comparison_flash_work){0U, 0U, 0U, 6U, 0U};
+    measured->latency[COMPARISON_STEP_GET] = (struct comparison_latency){1U, 2U, 3U, 4U};
+    measured->latency[COMPARISON_STEP_PUT] = (struct comparison_latency){2U, 5U, 6U, 7U};
+    measured->latency[COMPARISON_STEP_RESTART] = (struct comparison_latency){1U, 8U, 8U, 8U};
+}
+
+void test_run_record_gives_ratios_and_one_object_per_kind(void)
+{
+    struct comparison_run measured = {0};
+
+    fill_run_totals(&measured, 40U);
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
+                      comparison_write_run_record(stream, "flashkv", &config, &measured));
+    expect_line("{\"schema_version\":1,\"record_type\":\"comparison_run\",\"library\":\"flashkv\","
+                "\"workload_seed\":1234,\"key_count\":24,\"operation_count\":60,"
+                "\"restart_interval\":50,\"sector_size_bytes\":4096,\"sector_count\":16,"
+                "\"program_unit_bytes\":1,\"flash_operation_count\":8,\"simulated_time_ns\":9,"
+                "\"restart_count\":1,\"refused_put_count\":2,\"payload_bytes\":40,"
+                "\"program_bytes\":5,\"erase_count\":3,\"write_amplification_milli\":125,"
+                "\"erases_per_mib_payload_milli\":78643200,"
+                "\"largest_put_work\":{\"erase_count\":1,\"program_count\":2,\"program_bytes\":3,"
+                "\"read_count\":4,\"read_bytes\":5},"
+                "\"largest_restart_work\":{\"erase_count\":0,\"program_count\":0,"
+                "\"program_bytes\":0,\"read_count\":6,\"read_bytes\":0},"
+                "\"latency\":{\"get\":{\"count\":1,\"mean_ns\":2,\"p99_ns\":3,\"worst_ns\":4},"
+                "\"put\":{\"count\":2,\"mean_ns\":5,\"p99_ns\":6,\"worst_ns\":7},"
+                "\"delete\":{\"count\":0,\"mean_ns\":0,\"p99_ns\":0,\"worst_ns\":0},"
+                "\"restart\":{\"count\":1,\"mean_ns\":8,\"p99_ns\":8,\"worst_ns\":8}}}\n");
+}
+
+void test_run_record_without_payload_has_null_ratios(void)
+{
+    struct comparison_run measured = {0};
+
+    fill_run_totals(&measured, 0U);
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
+                      comparison_write_run_record(stream, "flashkv", &config, &measured));
+    expect_line("{\"schema_version\":1,\"record_type\":\"comparison_run\",\"library\":\"flashkv\","
+                "\"workload_seed\":1234,\"key_count\":24,\"operation_count\":60,"
+                "\"restart_interval\":50,\"sector_size_bytes\":4096,\"sector_count\":16,"
+                "\"program_unit_bytes\":1,\"flash_operation_count\":8,\"simulated_time_ns\":9,"
+                "\"restart_count\":1,\"refused_put_count\":2,\"payload_bytes\":0,"
+                "\"program_bytes\":5,\"erase_count\":3,\"write_amplification_milli\":null,"
+                "\"erases_per_mib_payload_milli\":null,"
+                "\"largest_put_work\":{\"erase_count\":1,\"program_count\":2,\"program_bytes\":3,"
+                "\"read_count\":4,\"read_bytes\":5},"
+                "\"largest_restart_work\":{\"erase_count\":0,\"program_count\":0,"
+                "\"program_bytes\":0,\"read_count\":6,\"read_bytes\":0},"
+                "\"latency\":{\"get\":{\"count\":1,\"mean_ns\":2,\"p99_ns\":3,\"worst_ns\":4},"
+                "\"put\":{\"count\":2,\"mean_ns\":5,\"p99_ns\":6,\"worst_ns\":7},"
+                "\"delete\":{\"count\":0,\"mean_ns\":0,\"p99_ns\":0,\"worst_ns\":0},"
+                "\"restart\":{\"count\":1,\"mean_ns\":8,\"p99_ns\":8,\"worst_ns\":8}}}\n");
+}
+
+void test_records_with_null_arguments_are_rejected_and_write_nothing(void)
+{
+    struct comparison_step step = {0};
+
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT,
+                      comparison_write_step_record(NULL, "flashkv", &config, 0U, &step));
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT,
+                      comparison_write_step_record(stream, NULL, &config, 0U, &step));
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT,
+                      comparison_write_step_record(stream, "flashkv", NULL, 0U, &step));
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT,
+                      comparison_write_step_record(stream, "flashkv", &config, 0U, NULL));
+    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
+    TEST_ASSERT_EQUAL_INT64(0, ftell(stream));
+}
+
+int main(void)
+{
+    UNITY_BEGIN();
+    RUN_TEST(test_step_record_is_one_line_with_every_field_in_order);
+    RUN_TEST(test_recovery_record_of_a_cut_whose_probe_was_written);
+    RUN_TEST(test_recovery_record_of_a_mount_that_failed_has_no_probe_status);
+    RUN_TEST(test_wear_record_gives_the_lifetime_from_the_most_worn_sector);
+    RUN_TEST(test_wear_record_without_erases_has_null_lifetime);
+    RUN_TEST(test_run_record_gives_ratios_and_one_object_per_kind);
+    RUN_TEST(test_run_record_without_payload_has_null_ratios);
+    RUN_TEST(test_records_with_null_arguments_are_rejected_and_write_nothing);
+    return UNITY_END();
+}

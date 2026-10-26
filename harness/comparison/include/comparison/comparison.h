@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include <flashsim/flashsim.h>
 #include <kvapi/kvapi.h>
@@ -233,5 +234,34 @@ comparison_measure_recovery(const struct comparison_config *config,
                             const struct comparison_library *library,
                             const struct comparison_run *run, uint32_t cut_position,
                             struct comparison_recovery *recovery_out);
+
+/* Writes one comparison_step record, followed by LF, to `stream`. `step_index` is the position of
+ * the step in its run. Returns INVALID_ARGUMENT for NULL pointers; NO_MEMORY, COUNTER_OVERFLOW, or
+ * IO_ERROR when the record cannot be built or written. The caller owns and flushes the stream. */
+COMPARISON_WARN_UNUSED_RESULT enum comparison_status
+comparison_write_step_record(FILE *stream, const char *library,
+                             const struct comparison_config *config, size_t step_index,
+                             const struct comparison_step *step);
+
+/* Writes one comparison_recovery record, followed by LF, to `stream`. The status rules are those
+ * of comparison_write_step_record. */
+COMPARISON_WARN_UNUSED_RESULT enum comparison_status
+comparison_write_recovery_record(FILE *stream, const char *library,
+                                 const struct comparison_config *config,
+                                 const struct comparison_recovery *recovery);
+
+/* Writes one comparison_wear record, followed by LF, to `stream`. The lifetime is null when no
+ * sector was erased. The status rules are those of comparison_write_step_record. */
+COMPARISON_WARN_UNUSED_RESULT enum comparison_status
+comparison_write_wear_record(FILE *stream, const char *library,
+                             const struct comparison_config *config,
+                             const struct comparison_wear *wear);
+
+/* Writes one comparison_run record, followed by LF, to `stream`. The ratios are null when the
+ * payload is zero. The status rules are those of comparison_write_step_record. */
+COMPARISON_WARN_UNUSED_RESULT enum comparison_status
+comparison_write_run_record(FILE *stream, const char *library,
+                            const struct comparison_config *config,
+                            const struct comparison_run *run);
 
 #endif
