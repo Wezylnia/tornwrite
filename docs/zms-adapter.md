@@ -15,7 +15,7 @@ which is searched before Zephyr's own include directory:
 |---|---|
 | `zephyr/kernel.h` | `struct k_mutex` and its calls. The host runs ZMS from one thread; the mutex counts how often it is held and asserts that every unlock matches a lock. |
 | `zephyr/device.h` | The `struct device` declaration. Its definition is the adapter's flash device. |
-| `zephyr/drivers/flash.h` | The flash driver calls that ZMS makes, `struct flash_parameters` and `FLASH_ERASE_C_EXPLICIT`, with Zephyr's signatures. |
+| `zephyr/drivers/flash.h` | The flash driver calls that ZMS makes, `struct flash_parameters` and `FLASH_ERASE_C_EXPLICIT`, with Zephyr's signatures; macros map Zephyr's names of the calls to the driver's. |
 | `zephyr/logging/log.h` | The logging macros; the messages are discarded. |
 | `zephyr/sys/util.h` | The utility macros that ZMS uses: `MIN`, `ARRAY_SIZE`, `BIT`, `GENMASK`, `GENMASK64`, `FIELD_GET`, `FIELD_PREP`, `DIV_ROUND_UP`, `SIZEOF_FIELD` and `IS_ENABLED`. |
 | `zephyr/sys/__assert.h` | The assertion macros, mapped to `assert`. |
@@ -34,6 +34,11 @@ unit, the erased value is `0xFF`, and the device has the explicit erase capabili
 sectors and refuses a range that does not start and end on a sector boundary. Every call returns
 `-EINVAL` for a range off the device and `-EIO` when the simulator refuses an operation, a power cut
 included. The device must read single bytes, because ZMS reads byte ranges at any offset.
+
+The driver defines its calls under the prefix `zms_flash_device_`, and the compatibility header
+`zephyr/drivers/flash.h` maps Zephyr's names (`flash_read`, `flash_write`, `flash_erase`,
+`flash_get_parameters` and `flash_get_page_info_by_offs`) to them. ZMS compiles unchanged, and a
+program can link ZMS beside the Zephyr NVS adapter, whose driver defines Zephyr's names itself.
 
 ## Keys and values
 

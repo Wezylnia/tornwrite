@@ -115,7 +115,8 @@ Module prefixes: `jsonl_`, `choice_`, `fsim_`, `kv_`, `ref_`, `wl_`, `oracle_`, 
 engine). The scan targets are `littlefs_scan_target`, `flashdb_scan_target`, `spiffs_scan_target`,
 `flashkv_scan_target` and `zephyr_nvs_scan_target`, and the shared argument helpers of the scan tools use `scan_cli_`. The
 compatibility headers in `adapters/zephyr_nvs/compat` and `adapters/zms/compat` keep the names of the Zephyr headers and
-interfaces they replace.
+interfaces they replace. The ZMS flash driver defines those calls under the prefix `zms_flash_device_`, and its
+`zephyr/drivers/flash.h` maps Zephyr's names to them, so that ZMS and Zephyr NVS link into one program.
 
 Names describe what a thing is or does. They never carry a sequence number, a work stage, a
 version word such as `new`, `old`, `final` or `fixed`, or the name of a person or tool. Format

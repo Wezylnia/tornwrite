@@ -40,7 +40,7 @@ static bool flash_range_is_on_device(const struct device *dev, off_t offset, siz
     return start <= device_bytes && length <= device_bytes - start;
 }
 
-int flash_read(const struct device *dev, off_t offset, void *data, size_t len)
+int zms_flash_device_read(const struct device *dev, off_t offset, void *data, size_t len)
 {
     if (!flash_range_is_on_device(dev, offset, len) || (data == NULL && len > 0U)) {
         return -EINVAL;
@@ -48,7 +48,7 @@ int flash_read(const struct device *dev, off_t offset, void *data, size_t len)
     return fsim_read(dev->flash, (size_t)offset, data, len) == FSIM_STATUS_OK ? 0 : -EIO;
 }
 
-int flash_write(const struct device *dev, off_t offset, const void *data, size_t len)
+int zms_flash_device_write(const struct device *dev, off_t offset, const void *data, size_t len)
 {
     if (!flash_range_is_on_device(dev, offset, len) || (data == NULL && len > 0U)) {
         return -EINVAL;
@@ -56,7 +56,7 @@ int flash_write(const struct device *dev, off_t offset, const void *data, size_t
     return fsim_program(dev->flash, (size_t)offset, data, len) == FSIM_STATUS_OK ? 0 : -EIO;
 }
 
-int flash_erase(const struct device *dev, off_t offset, size_t size)
+int zms_flash_device_erase(const struct device *dev, off_t offset, size_t size)
 {
     if (!flash_range_is_on_device(dev, offset, size) ||
         (size_t)offset % dev->sector_size_bytes != 0U || size % dev->sector_size_bytes != 0U) {
@@ -72,18 +72,13 @@ int flash_erase(const struct device *dev, off_t offset, size_t size)
     return 0;
 }
 
-const struct flash_parameters *flash_get_parameters(const struct device *dev)
+const struct flash_parameters *zms_flash_device_get_parameters(const struct device *dev)
 {
     return dev == NULL ? NULL : &dev->parameters;
 }
 
-size_t flash_get_write_block_size(const struct device *dev)
-{
-    return dev == NULL ? 0U : dev->parameters.write_block_size;
-}
-
-int flash_get_page_info_by_offs(const struct device *dev, off_t offset,
-                                struct flash_pages_info *info)
+int zms_flash_device_get_page_info_by_offs(const struct device *dev, off_t offset,
+                                           struct flash_pages_info *info)
 {
     if (!flash_range_is_on_device(dev, offset, 1U) || info == NULL) {
         return -EINVAL;
