@@ -127,6 +127,7 @@ summary line. Its exit code is TLC's: 0 when every invariant holds, 12 when one 
 | [fault-model.md](docs/fault-model.md) | Fault models and their sources |
 | [flash-image-format.md](docs/flash-image-format.md) | Flash image file format |
 | [record-schema.md](docs/record-schema.md) | JSON Lines trace and scan record schema |
+| [library-footprint.md](docs/library-footprint.md) | Static footprint of the seven comparison libraries: ROM, RAM and stack fields, the shims, and what is not counted |
 | [oracle-rules.md](docs/oracle-rules.md) | Durability rules |
 | [littlefs-adapter.md](docs/littlefs-adapter.md) | LittleFS adapter |
 | [flashdb-adapter.md](docs/flashdb-adapter.md) | FlashDB adapter |

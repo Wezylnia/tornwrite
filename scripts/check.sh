@@ -15,7 +15,9 @@
 #             keeps its minimum line coverage, and the engine its minimum branch coverage
 #   footprint the engine's ROM and RAM on a Cortex-M3 stay within their targets, and no function
 #             recurses (scripts/engine-footprint.sh)
-#   qemu      the store-and-recover program on FreeRTOS passes on the ARM MPS2 AN385 board of QEMU
+#   library_footprint  the static ROM, static RAM and stack of each of the seven libraries are measured,
+#             and no library function recurses (scripts/library-footprint.sh)
+#   qemu     the store-and-recover program on FreeRTOS passes on the ARM MPS2 AN385 board of QEMU
 #             (emulation/qemu/run-freertos-store.sh)
 #   renode    the store-and-recover program on FreeRTOS passes on the STM32F407 board of Renode
 #             1.17.0, through its model of the STM32F4 flash interface
@@ -35,7 +37,7 @@ set -uo pipefail
 readonly SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.."
 
-readonly ALL_STEPS=(format build tidy cppcheck misra assertions coverage footprint qemu renode powercut)
+readonly ALL_STEPS=(format build tidy cppcheck misra assertions coverage footprint library_footprint qemu renode powercut)
 readonly QUICK_STEPS=(format tidy cppcheck assertions)
 readonly BUILD_PRESETS=(gcc clang gcc-sanitizers clang-sanitizers)
 readonly ANALYSIS_PRESET=clang
@@ -82,10 +84,12 @@ project_files_all() {
         -o -type f \( -name '*.c' -o -name '*.h' \) -print | sort
 }
 
-# Prints the production C sources: everything except tests, the platforms and the emulation programs.
+# Prints the production C sources: everything except tests, the platforms and the emulation programs. The two
+# footprint shims are left out too: they include headers of the ARM footprint build only, so they have no entry in
+# the compilation database, and scripts/library-footprint.sh compiles them with the project warnings.
 production_sources() {
     project_files | grep '\.c$' | grep -v '^\./tests/' | grep -v '^\./platforms/' |
-        grep -v '^\./emulation/' || true
+        grep -v '^\./emulation/' | grep -v -E '^\./scripts/footprint/(flashsim_shim|lock_shim)\.c$' || true
 }
 
 # Prints the C sources of the bare-metal programs: the FreeRTOS platform and the power-cut programs,
@@ -316,6 +320,10 @@ step_footprint() {
     bash scripts/engine-footprint.sh
 }
 
+step_library_footprint() {
+    bash scripts/library-footprint.sh
+}
+
 step_qemu() {
     bash emulation/qemu/run-freertos-store.sh
 }
@@ -357,7 +365,7 @@ main() {
     local step
     for step in "${steps[@]}"; do
         case "${step}" in
-        format | build | tidy | cppcheck | misra | assertions | coverage | footprint | qemu | renode | powercut) ;;
+        format | build | tidy | cppcheck | misra | assertions | coverage | footprint | library_footprint | qemu | renode | powercut) ;;
         *)
             echo "unknown step: ${step} (expected one of: ${ALL_STEPS[*]} or quick)" >&2
             exit 2

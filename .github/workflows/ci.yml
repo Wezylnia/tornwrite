@@ -71,6 +71,9 @@ jobs:
           apt-get update && apt-get install -y --no-install-recommends ca-certificates git cmake
           ninja-build gcc g++ clang clang-format clang-tidy cppcheck gcovr gcc-arm-none-eabi
           binutils-arm-none-eabi python3 qemu-system-arm libglib2.0-dev pkg-config curl
+          libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
+      # The C library and the C++ runtime of the Cortex-M3 link of scripts/library-footprint.sh. Neither is counted
+      # in the measured sizes; the link needs them.
       # The portable Renode 1.17.0 package of the Renode release, checked against its SHA-256.
       - name: Install Renode
         run: >-
@@ -90,4 +93,4 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE" &&
           bash scripts/fetch-esp-idf.sh
       - name: Check
-        run: bash scripts/check.sh format tidy cppcheck misra assertions coverage footprint qemu renode powercut
+        run: bash scripts/check.sh format tidy cppcheck misra assertions coverage footprint library_footprint qemu renode powercut
