@@ -14,7 +14,7 @@
 
 #include "unity.h"
 
-/* The first seed of the comparison and the shape of the comparison workload. */
+/* The first seed of the standard workload and the shape of the comparison workload. */
 #define TEST_SEED                 UINT64_C(0x4D2A7C91)
 #define TEST_KEY_COUNT            24U
 #define TEST_SECTOR_BYTES         4096U
