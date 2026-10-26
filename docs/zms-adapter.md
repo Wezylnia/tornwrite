@@ -71,7 +71,8 @@ which the test asserts.
 ## Scan target
 
 `zms_scan_target` (name `zms`, module in `src/scan_target.c`) runs this adapter for the scan campaign
-on the `16x4096-prog1` layout, the only layout it supports. ZMS ids are 32 bits wide, as the
+on the `16x4096-prog1` layout, the only layout it supports, and is run with
+`build/gcc/tools/run_scan zms 16x4096-prog1 <output.jsonl> <seed>`. ZMS ids are 32 bits wide, as the
 campaign's keys are, so the target's store is the adapter's store: each four-byte key is passed to
 ZMS as its id. The campaign's key id is the two 32-bit halves of the seed combined by exclusive or;
 the probe key is that id plus one, and the filler key of a preload that id plus two, modulo 2^32. The
