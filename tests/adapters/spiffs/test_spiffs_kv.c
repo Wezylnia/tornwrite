@@ -806,6 +806,39 @@ static void test_get_accepts_a_null_buffer_only_with_a_zero_capacity(void)
     TEST_ASSERT_EQUAL_UINT(99U, output_length);
 }
 
+/* A put that finds the image full returns NO_SPACE, and the values stored before it stay readable.
+ * The workload's keys and values fill this geometry at 103 keys: SPIFFS reports the image full when
+ * it writes the record of key id 103. */
+static void test_put_on_a_full_image_returns_no_space_and_keeps_stored_values(void)
+{
+    static const uint32_t keys_that_fit = 103U;
+    static const uint32_t refused_key_id = 103U;
+    uint8_t key[WL_KEY_BYTES] = {0U};
+    uint8_t value[WL_VALUE_BYTES] = {0U};
+    uint8_t expected[WL_VALUE_BYTES] = {0U};
+    uint8_t output[WL_VALUE_BYTES] = {0U};
+    size_t output_length = 0U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = spiffs_kv_as_store(test_adapter);
+    for (uint32_t key_id = 0U; key_id < keys_that_fit; ++key_id) {
+        TEST_ASSERT_EQUAL_INT(WL_STATUS_OK, wl_encode_key(key_id, key));
+        TEST_ASSERT_EQUAL_INT(WL_STATUS_OK, wl_encode_value(key_id, 1U, value));
+        TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                              store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    }
+    TEST_ASSERT_EQUAL_INT(WL_STATUS_OK, wl_encode_key(refused_key_id, key));
+    TEST_ASSERT_EQUAL_INT(WL_STATUS_OK, wl_encode_value(refused_key_id, 1U, value));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NO_SPACE,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(WL_STATUS_OK, wl_encode_key(0U, key));
+    TEST_ASSERT_EQUAL_INT(WL_STATUS_OK, wl_encode_value(0U, 1U, expected));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, sizeof(key), output,
+                                                  sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, output, sizeof(expected));
+}
+
 static const struct test_entry tests[] = {
     TEST_ENTRY(test_format_put_get_and_remove_round_trip),
     TEST_ENTRY(test_get_too_small_preserves_output),
@@ -832,6 +865,7 @@ static const struct test_entry tests[] = {
     TEST_ENTRY(test_create_refuses_null_arguments),
     TEST_ENTRY(test_format_reports_library_error_when_an_erase_is_cut),
     TEST_ENTRY(test_seeded_workloads_match_reference_and_erase_sectors),
+    TEST_ENTRY(test_put_on_a_full_image_returns_no_space_and_keeps_stored_values),
 };
 
 int main(int argc, char **argv)

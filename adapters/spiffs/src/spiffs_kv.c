@@ -279,6 +279,13 @@ static char spiffs_kv_current_slot(const struct spiffs_kv_slot *slot_a,
     return b_valid ? 'b' : '\0';
 }
 
+/* Maps the SPIFFS status of a failed record write to a key-value status: a full image is NO_SPACE,
+ * and every other failure is an I/O error. */
+static enum kv_status spiffs_kv_write_failure(s32_t spiffs_status)
+{
+    return spiffs_status == SPIFFS_ERR_FULL ? KV_STATUS_NO_SPACE : KV_STATUS_IO_ERROR;
+}
+
 /* Writes one slot file in a single write: generation, value length, value, and the CRC32C of the
  * bytes before it. A cut leaves a prefix that fails the CRC, so the slot is then invalid. The value
  * holds at most SPIFFS_KV_MAX_VALUE_BYTES. */
@@ -297,12 +304,14 @@ static enum kv_status spiffs_kv_write_record(struct spiffs_kv *adapter, const ch
     const spiffs_file file =
         SPIFFS_open(&adapter->filesystem, path, SPIFFS_CREAT | SPIFFS_TRUNC | SPIFFS_WRONLY, 0U);
     if (file < 0) {
-        return KV_STATUS_IO_ERROR;
+        return spiffs_kv_write_failure(file);
     }
     const s32_t written = SPIFFS_write(&adapter->filesystem, file, record, (s32_t)record_bytes);
     const s32_t closed = SPIFFS_close(&adapter->filesystem, file);
-    return written == (s32_t)record_bytes && closed == SPIFFS_OK ? KV_STATUS_OK
-                                                                 : KV_STATUS_IO_ERROR;
+    if (written == (s32_t)record_bytes && closed == SPIFFS_OK) {
+        return KV_STATUS_OK;
+    }
+    return spiffs_kv_write_failure(written < 0 ? written : closed);
 }
 
 /* Removes a slot file. A missing file, or one that was never found, is already removed. */

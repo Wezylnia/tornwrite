@@ -63,7 +63,9 @@ bits that read differently at each read.
 not touched until the new record is complete, so a power cut at any flash operation of the write
 leaves either the old value (the new slot is invalid or missing) or the new value (the new slot is
 complete). A slot cut in the middle fails its CRC and is ignored. When the current generation is
-`UINT32_MAX`, `put` returns `NO_SPACE` and leaves the value readable.
+`UINT32_MAX`, `put` returns `NO_SPACE` and leaves the value readable. A `put` whose record finds the
+image full also returns `NO_SPACE`: SPIFFS reports `SPIFFS_ERR_FULL` when it opens or writes the record,
+and the values stored before it stay readable. Any other failure of the record write is `IO_ERROR`.
 
 `remove` deletes the older slot first and the current one last. A cut between the two leaves the value
 in place and the remove unacknowledged.
