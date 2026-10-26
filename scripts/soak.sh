@@ -19,7 +19,7 @@
 set -euo pipefail
 
 readonly PRESET=gcc
-readonly LIBRARIES=(littlefs flashdb spiffs flashkv zephyr_nvs zms)
+readonly LIBRARIES=(littlefs flashdb spiffs flashkv zephyr_nvs zms esp_idf_nvs)
 readonly GEOMETRIES=(8x256-prog16 16x4096-prog1)
 # The option words of one campaign; each entry is a space-separated list, and the first is empty.
 readonly OPTION_SETS=("" "retry" "preload" "retry preload")
