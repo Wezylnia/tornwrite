@@ -129,6 +129,12 @@ flash_durability_add_test(regressions.flashdb.recovery_draws
 flash_durability_add_test(regressions.flashdb.recovery_status_reads
     SOURCE regressions/flashdb/test_flashdb_recovery_status_reads.c
     LIBRARIES scan flashdb_scan_target flashdb_kv workload choice flashsim)
+flash_durability_add_test(regressions.zms.recorded_cuts
+    SOURCE regressions/zms/test_zms_recorded_cuts.c
+    LIBRARIES scan zms_scan_target)
+flash_durability_add_test(regressions.zms.recovery_state
+    SOURCE regressions/zms/test_zms_recovery_state.c
+    LIBRARIES zms_kv workload choice flashsim)
 
 # The corrupted-image run is a library that the test and the libFuzzer target share.
 add_library(open_image_run STATIC fuzz/open_image/open_image_run.c)
