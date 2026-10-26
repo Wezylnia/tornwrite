@@ -21,6 +21,7 @@ harness/            simulator and checking infrastructure, one module per direct
   explore/          lazy discovery driver: depth-first exploration of deferred cases and their explore_result records
   shrink/           shortening of a violating choice sequence by zeroing its draws
 adapters/           one directory per storage library, binding it to flashsim and kvapi
+  esp_idf_nvs/
   flashdb/
   flashkv/
   littlefs/
@@ -41,7 +42,13 @@ dependencies and where new code goes.
 
 ## Build and test
 
-Requirements: CMake 3.25 or later, Ninja, GCC and Clang. Clone with `--recurse-submodules`.
+Requirements: CMake 3.25 or later, Ninja, GCC and Clang, each with its C++ compiler (`g++`,
+`clang++`) for the NVS component of ESP-IDF. Clone with `--recurse-submodules`, then check out the
+ESP-IDF sources, which the recursive clone skips:
+
+```sh
+bash scripts/fetch-esp-idf.sh
+```
 
 ```sh
 cmake --preset gcc

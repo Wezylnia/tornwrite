@@ -45,6 +45,13 @@ has no cycles.
 - Durability rules live only in `oracle`. Tests and the scanner call them and never restate them.
 - Workloads use only `kvapi`. A storage library joins the harness through one adapter.
 - `third_party/` is compiled as-is; compatibility code lives in the adapter.
+- The project is C11. The one exception is the NVS component of ESP-IDF, which is written in C++:
+  `adapters/esp_idf_nvs/CMakeLists.txt` is the only CMake file that enables the C++ compiler, and only
+  the third-party sources of its `esp_idf_nvs_vendor` target are compiled as C++, with the standard
+  and flags of the ESP-IDF host build. The adapter, its flash shim and its tests are C11 under the
+  project flags and call only the C interface of `nvs.h` and `nvs_flash.h`. The executables stay C
+  programs, linked by the C compiler with the runtime libraries that the C++ compiler names
+  (`CMAKE_CXX_IMPLICIT_LINK_LIBRARIES`).
 - No module keeps mutable global state, with two exceptions, each a single static binding because
   the interface that it serves passes no context pointer. The FlashDB adapter keeps a binding to its
   live adapter, because FAL calls the flash operations without a context pointer; a second

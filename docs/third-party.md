@@ -77,9 +77,15 @@
   - `components/esp_partition/include/esp_partition.h`
   - `components/esp_rom/include/esp_rom_crc.h` and `components/esp_rom/linux/esp_rom_crc.c`
 - Local modifications: none
-- Use: the NVS key-value store of the `nvs_flash` component, compiled for the host, with the
-  ESP-IDF headers that its sources and its C interface include, and the host CRC32 routine of
-  `esp_rom` that checks its entries.
+- Use: the NVS key-value store of the `nvs_flash` component, compiled for the host by the
+  `esp_idf_nvs_vendor` target of `adapters/esp_idf_nvs/CMakeLists.txt`: the component's C++ sources
+  of its host build, except the bootloader reader `nvs_bootloader.c`, and the host CRC32 routine of
+  `esp_rom` that checks its entries. The C++ sources are compiled with the standard of the ESP-IDF
+  host build (`gnu++2b` where the compiler accepts it), without exceptions and RTTI, and with
+  `ESP_PLATFORM` and `LINUX_TARGET` defined. The ESP-IDF headers that the sparse checkout leaves
+  out are replaced by the compatibility headers in `adapters/esp_idf_nvs/compat`: `sdkconfig.h`
+  (target Linux, every NVS option at its default), `esp_log.h`, `esp_heap_caps.h` and
+  `spi_flash_mmap.h`.
 
 ## FreeRTOS-Kernel
 
