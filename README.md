@@ -89,13 +89,15 @@ Two scripts run outside `check.sh`:
 
 ```sh
 scripts/memcheck.sh                           # every test of the gcc preset under valgrind memcheck
-scripts/soak.sh <output directory> <first seed> <seed count>
+scripts/soak.sh <output directory> <first seed> <seed count> [jobs]
 ```
 
 `memcheck.sh` fails when valgrind reports an error for any test, and needs valgrind. `soak.sh` runs the
 scan campaigns of every library over the seeds `<first seed>` to `<first seed> + <seed count> - 1`, with
 the option words of [scan-campaign.md](docs/scan-campaign.md) in each combination, and keeps the records
 that violate a rule in `<output directory>/failing-cases.jsonl`; it writes nothing into the repository.
+It runs at most `[jobs]` campaigns at once, by default as many as there are cores, and its outputs do not
+depend on the number of jobs.
 
 ## Formal model
 

@@ -289,7 +289,7 @@ refused with an error and no record.
 
 ## The durability comparison
 
-`scripts/comparison-durability.sh <output directory>` runs the durability measure of the comparison on the seven
+`scripts/comparison-durability.sh <output directory> [jobs]` runs the durability measure of the comparison on the seven
 libraries at `16x4096-prog1`. For each of the sixteen literal seeds, each library and each of the four
 option sets (`plain`, `retry`, `preload` and `retry preload`), it runs:
 
@@ -307,3 +307,9 @@ size of the records and the last line of the output. A violation makes its tool 
 script counts such runs and goes on. A preload run whose plan is not reached writes no records, and its
 output says `preload_not_reached=1`. The script exits with status 0 when no tool run failed for another
 reason.
+
+The runs of one library and seed form jobs: the workload sampling, and for each option set the chain of
+its scan, its exploration and the two samplings, which read the exploration's records. At most `[jobs]`
+jobs run at once, by default as many as there are cores. Each tool run is deterministic and writes only
+its own files, and `manifest.tsv` lists the runs in the order of the seeds, libraries and option sets,
+so the records and every manifest column but the seconds do not depend on the number of jobs.
