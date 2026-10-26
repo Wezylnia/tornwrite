@@ -81,12 +81,22 @@ static void put_value(struct fkv_store *target, uint8_t key, uint8_t round, cons
     }
 }
 
+/* Erases every sector of the port, so the store is formatted on an erased flash. */
+static void erase_flash(void)
+{
+    for (size_t sector = 0U; sector < port.sector_count; ++sector) {
+        if (port.erase(port.context, sector) != FKV_PORT_OK) {
+            fail("erase");
+        }
+    }
+}
+
 static void run_store_and_recover(void)
 {
     uint8_t key = 0U;
 
-    ram_nor_erase_all();
-    port = ram_nor_port();
+    port = board_flash_port();
+    erase_flash();
     if (fkv_format(&store, &port) != FKV_OK) {
         fail("format");
     }

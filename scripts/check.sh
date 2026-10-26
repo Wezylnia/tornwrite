@@ -49,12 +49,13 @@ readonly INEXACT_FIXTURE_DIR=tests/fixtures/inexact-assertions
 # The flags of the FreeRTOS platform sources for the analysis. They are not in the compilation
 # database, which holds the host build only. clang-tidy reads them for the ARM target, and the kernel
 # headers come in as system headers, whose findings are not reported. cppcheck takes the include
-# paths alone.
+# paths alone. The FreeRTOS configuration is the one of the mps2-an385 board.
 readonly PLATFORM_TIDY_FLAGS=(-target arm-none-eabi -mcpu=cortex-m3 -mthumb -std=c11
-    -I engine/include -I platforms/freertos/include
+    -I engine/include -I platforms/freertos/include -I platforms/freertos/boards/mps2-an385
     -isystem third_party/FreeRTOS-Kernel/include
     -isystem third_party/FreeRTOS-Kernel/portable/GCC/ARM_CM3)
 readonly PLATFORM_CPPCHECK_FLAGS=(--std=c11 -I engine/include -I platforms/freertos/include
+    -I platforms/freertos/boards/mps2-an385
     -I third_party/FreeRTOS-Kernel/include -I third_party/FreeRTOS-Kernel/portable/GCC/ARM_CM3)
 # The host plugin of the power-cut campaign. Its source is checked with the QEMU plugin header and the
 # GLib headers, not with the platform flags of the bare-metal programs.

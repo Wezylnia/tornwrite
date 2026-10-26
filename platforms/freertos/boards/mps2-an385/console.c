@@ -29,19 +29,3 @@ void console_put_string(const char *text)
         put_char(text[index]);
     }
 }
-
-void console_put_unsigned(uint32_t value)
-{
-    char digits[10];
-    size_t count = 0U;
-
-    do {
-        digits[count] = (char)('0' + (char)(value % 10U));
-        ++count;
-        value /= 10U;
-    } while (value != 0U);
-    while (count > 0U) {
-        --count;
-        put_char(digits[count]);
-    }
-}

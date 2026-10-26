@@ -58,7 +58,8 @@ static enum fkv_port_status ram_nor_erase(void *context, size_t sector_index)
     return FKV_PORT_OK;
 }
 
-struct fkv_flash_port ram_nor_port(void)
+/* The RAM flash of the board: five sectors of 4096 bytes, programmed one byte at a time. */
+struct fkv_flash_port board_flash_port(void)
 {
     const struct fkv_flash_port port = {
         .context = NULL,
@@ -70,11 +71,4 @@ struct fkv_flash_port ram_nor_port(void)
         .erase = ram_nor_erase,
     };
     return port;
-}
-
-void ram_nor_erase_all(void)
-{
-    for (size_t sector = 0U; sector < RAM_NOR_SECTOR_COUNT; ++sector) {
-        (void)ram_nor_erase(NULL, sector);
-    }
 }
