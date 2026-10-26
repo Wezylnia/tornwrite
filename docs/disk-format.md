@@ -19,7 +19,7 @@ Check values: the ASCII string `123456789` gives `0xE3069283`; 32 zero bytes giv
 ## Programming granularity
 
 Every structure occupies a whole number of program units (`program_unit_bytes`). The padding that
-rounds a structure up to a program unit is never programmed, so it keeps the erased value `0xFF`.
+rounds a structure up to a program unit is passed to its program call as the erased value `0xFF`, so it stays erased.
 Each record and each anchor record is written with one program call.
 
 ## Sector header (16 bytes)
@@ -278,7 +278,7 @@ full scan, which finds the old state or the empty store.
   together with the sector header. They do not have to fit together: when they do not, a
   transaction that does not fit after the session's snapshot goes into a new sector;
 - the chain limit is not below the reserve: the chain limit is computed on the data pool of `N - 2`
-  sectors (write protocol 8), so at least 3 sectors with a reserve of 1, and 5 with a reserve of 2;
+  sectors (write protocol 8), so a geometry with a reserve of 1 needs at least 5 sectors, and one with a reserve of 2 at least 7;
 - the data pool holds more than twice the chain limit, `N - 2 > 2L`, so that the walk of "Recovery"
   point 2 and the reuse of sectors do not meet.
 

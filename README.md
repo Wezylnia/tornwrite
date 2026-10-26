@@ -119,7 +119,8 @@ summary line. Its exit code is TLC's: 0 when every invariant holds, 12 when one 
 | Document | Content |
 |---|---|
 | [architecture.md](docs/architecture.md) | Modules, dependencies, directory and naming conventions |
-| [disk-format.md](docs/disk-format.md) | flashkv disk format v1: sector header, record, transaction, write and recovery protocol |
+| [porting-guide.md](docs/porting-guide.md) | Running the engine on a new board: the flash port contract, the geometry rules, the FreeRTOS board layer and the two boards of the repository |
+| [disk-format.md](docs/disk-format.md) | flashkv disk format v2: sector header, record, transaction, write and recovery protocol |
 | [commit-and-recovery-protocol.md](docs/commit-and-recovery-protocol.md) | flashkv guarantees, why each holds, the tests that check them, and the worst-case cost of each call |
 | [misra-deviations.md](docs/misra-deviations.md) | The engine's MISRA C:2012 deviations and their reasons |
 | [flash-interface.md](docs/flash-interface.md) | Simulator API, timing, faults, trace replay and library flash contracts |

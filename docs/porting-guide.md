@@ -1,0 +1,222 @@
+# Porting Guide
+
+This guide shows how to run the `flashkv` engine on a board that the repository does not support yet. It
+states what the engine needs from the board's flash, the geometry rules that `fkv_format` checks, and the
+parts of the FreeRTOS platform that a board supplies. The two boards of the repository serve as worked
+examples. The disk format and the recovery protocol are stated in [disk-format.md](disk-format.md) and
+[commit-and-recovery-protocol.md](commit-and-recovery-protocol.md); this guide links to them and does not
+repeat their rules.
+
+## 1. The flash port
+
+The engine reaches flash only through `struct fkv_flash_port` in
+[`engine/include/flashkv/flash_port.h`](../engine/include/flashkv/flash_port.h). The caller fills it and
+passes it to `fkv_format`, `fkv_open` and `fkv_worst_case_cost`. The store copies it.
+
+| Field | Meaning |
+|---|---|
+| `context` | Passed unchanged to `read`, `program` and `erase`. |
+| `sector_size_bytes` | Size of every sector, in bytes. |
+| `sector_count` | Number of sectors, numbered from 0. The engine uses the last two sectors for its anchors. |
+| `program_unit_bytes` | Smallest programmable unit: 1, 2, 4, 8, 16 or 32. |
+| `read` | Copies `length_bytes` bytes from the byte offset `address_bytes` into `buffer`. |
+| `program` | Writes `length_bytes` bytes from `buffer` at the byte offset `address_bytes`. |
+| `erase` | Erases the sector `sector_index` in full. |
+
+`read`, `program` and `erase` return `FKV_PORT_OK` (0) or `FKV_PORT_ERROR` (-1). A power cut is not reported
+separately: it appears as `FKV_PORT_ERROR` from the operation that it interrupted.
+
+### What the engine assumes of the port
+
+A port that breaks one of these rules corrupts the store without reporting an error. Each rule is checked
+on the board.
+
+1. **Erase.** `erase` sets every byte of the sector to `0xFF`. The engine recognises an erased header and
+   an erased slot by their `0xFF` bytes.
+2. **Program.** The engine programs a slot only after its sector is erased, and it programs each slot once.
+   A program call stores the bytes that it is given, so a read after the call returns them. The engine does
+   not depend on how the bits of a program combine: the NOR ports of this repository store the AND of the
+   old byte and the data, which is the data on an erased byte.
+3. **Units.** Every program call starts at a multiple of `program_unit_bytes`, and its length is a multiple
+   of it. A record or an anchor is written with one program call. Its padding is passed as `0xFF`.
+4. **Reads.** `read` accepts any offset and any length. The engine reads a record header and then the rest
+   of the record, so its reads are not aligned to the program unit.
+5. **Failures.** A failing `erase` or `program` returns `FKV_PORT_ERROR`. The engine then marks that sector
+   failed for the rest of the session and writes the record in another sector. A port that reports success
+   for a failed operation is not supported.
+
+## 2. Geometry
+
+`fkv_format` and `fkv_open` refuse a port with `FKV_INVALID_ARGUMENT` unless all of these hold (the checks
+are in `validate_port` of [`engine/src/store.c`](../engine/src/store.c), and are explained in
+[disk-format.md, Geometry validation](disk-format.md#geometry-validation)):
+
+- `program_unit_bytes` is 1, 2, 4, 8, 16 or 32, and it divides `sector_size_bytes`;
+- `2 <= sector_count <= FKV_MAX_SECTORS`, which is 64 with the default capacities;
+- one sector holds a full snapshot, and it also holds the largest transaction, each with the sector header;
+- the chain limit is at least the reserve;
+- the data pool of `sector_count - 2` sectors holds more than twice the chain limit.
+
+The reserve is 1 when a full snapshot and the largest transaction fit together in one sector with its
+header, and 2 otherwise. The chain limit is the smaller of `FKV_MAX_CHAIN_SECTORS` and the data pool less 1
+less the reserve. With the default capacities, the geometries that the boards of this repository use come
+out as follows:
+
+| Sector size | Reserve | Chain limit | Smallest accepted sector count | Refused sector counts |
+|---|---|---|---|---|
+| 4096 bytes | 1 | 1 at 5 sectors | 5 | 6 to 10 |
+| 131072 bytes | 1 | 1 at 5 sectors | 5 | 6 to 10 |
+| 2976 bytes | 2 | 2 at 7 sectors | 7 | 5, 6 and 8 to 10 |
+
+A geometry that is refused by `fkv_format` is refused by `fkv_worst_case_cost` as well, since both call the
+same check.
+
+## 3. Capacities
+
+[`engine/include/flashkv/config.h`](../engine/include/flashkv/config.h) sets the capacities of the engine.
+Each macro may be defined before the header is included.
+
+| Macro | Default | Meaning |
+|---|---|---|
+| `FKV_MAX_KEYS` | 32 | Keys in a store |
+| `FKV_MAX_KEY_BYTES` | 16 | Longest key |
+| `FKV_MAX_VALUE_BYTES` | 64 | Longest value |
+| `FKV_MAX_TRANSACTION_OPERATIONS` | 8 | Operations in one transaction |
+| `FKV_MAX_SECTORS` | 64 | Most sectors of a port |
+| `FKV_MAX_CHAIN_SECTORS` | 4 | Chain limit before a write compacts the chain |
+
+The engine allocates no memory, so its arrays and the store structure take their size from these values.
+The RAM of `struct fkv_store` grows with `FKV_MAX_KEYS`, `FKV_MAX_KEY_BYTES`, `FKV_MAX_VALUE_BYTES`,
+`FKV_MAX_TRANSACTION_OPERATIONS` and `FKV_MAX_SECTORS`, and the worst-case costs of section 4 depend on the
+capacities through the formulas of the protocol document. The footprint check (section 7) measures the small configuration of
+`scripts/engine-footprint.sh --small-capacities`: 8 keys of up to 8 bytes, values of up to 16 bytes,
+transactions of up to 2 operations and a chain limit of 2. Both boards of this repository use the default
+values.
+
+## 4. Latency budget
+
+`fkv_worst_case_cost` (declared in [`flashkv.h`](../engine/include/flashkv/flashkv.h)) returns, for the
+geometry of a port and the configured capacities, the most erases, program calls, programmed bytes, read
+calls and read bytes of four kinds of call:
+
+- `write`: `fkv_put`, `fkv_delete` and `fkv_transaction_commit`;
+- `close`;
+- `open`: an open of flash that the engine wrote, which recovers by a walk from an anchor;
+- `open_any_content`: an open of any flash content.
+
+Use `open_any_content` for a budget, because its bound holds whatever the flash contains. The formulas, their
+derivation and the values of the repository's geometries are in
+[commit-and-recovery-protocol.md, Worst-case cost](commit-and-recovery-protocol.md#worst-case-cost); this
+guide does not repeat them.
+
+To convert the costs into time on a chip, multiply the erase count by the time of one sector erase, the
+programmed bytes by the time of one programmed byte, and the read bytes by the time of one read byte, and add
+the three products. The bounds assume that no flash call fails. Each sector that fails during a call adds at
+most one write cost to that call (protocol derivation 5).
+
+## 5. The FreeRTOS platform layer
+
+The store-and-recover program runs on every board of `platforms/freertos`. A board supplies three functions
+and three files; the program itself does not change.
+
+| Path | Contents | Shared or per board |
+|---|---|---|
+| `src/startup.c` | Vector table and reset handler: copies `.data`, clears `.bss` and calls `main` | shared |
+| `src/main.c`, `src/store_recover.c` | Starts the scheduler and the store task; the program | shared |
+| `src/semihosting.c` | `semihosting_exit`: a `bkpt 0xAB` with an application exit or a run-time error reason | shared |
+| `src/memory.c` | The memory functions of the C library that the image needs | shared |
+| `include/board.h` | The interface that a board implements | shared |
+| `boards/<board>/console.c` | `console_init` and `console_put_string` | per board |
+| `boards/<board>/` flash port source (`ram_nor_port.c`, `flash_controller_port.c` in the repository) | `board_flash_port` | per board |
+| `boards/<board>/FreeRTOSConfig.h` | Clock, tick, heap and interrupt priorities of FreeRTOS | per board |
+| `linker/<board>.ld` | Memory map of the image | per board |
+
+### Steps for a new board
+
+1. **Decide the flash.** Choose the sector size, the sector count and the program unit, and check them
+   against section 2. The store uses every sector that the port reports, so the image must lie outside
+   them. On memory-mapped flash the linker's `FLASH` region ends before the first store sector, as on the
+   STM32F407 of section 6. In RAM the store is an array in the RAM section, as `ram_nor_port.c` does.
+2. **Write the console.** `console_init` enables the UART. `console_put_string` writes a string and waits
+   for the transmit buffer before each byte.
+3. **Write the flash port.** `board_flash_port` returns the port of step 1 with the three functions. The
+   erase of the port must make a sector read `0xFF` (section 1).
+4. **Write `FreeRTOSConfig.h`.** Set `configCPU_CLOCK_HZ`, the tick rate, the heap size and `configPRIO_BITS`.
+   With `n` priority bits, the kernel interrupt priority is `((1 << n) - 1) << (8 - n)`, the lowest priority,
+   and the highest priority that may call the kernel from an interrupt is `5 << (8 - n)`. The two boards give
+   240 and 80 with 4 bits, and 224 and 160 with 3 bits.
+5. **Write the linker script.** Start from `linker/mps2-an385.ld`. It defines the `FLASH` and `RAM` regions,
+   the `.isr_vector` section with `KEEP`, and the symbols that `startup.c` uses: `stack_top`,
+   `data_load_start`, `data_start`, `data_end`, `bss_start` and `bss_end`.
+6. **Add the board to the build script.** `platforms/freertos/build-store-and-recover.sh` maps each board
+   name to its CPU in a `case` statement, and it exits with status 2 for a name that is not in the `case`. It
+   compiles every `.c` file of `boards/<board>/` and uses the `ARM_CM3` port of FreeRTOS for every board, with
+   the floating point unit off (`-mfloat-abi=soft`). A Cortex-M4 board therefore uses the Cortex-M3 port.
+7. **Build and run.** `platforms/freertos/build-store-and-recover.sh <board>` prints the path of the image.
+   Run the image on an emulator with a script like the ones of section 7. On hardware, a debugger must handle
+   the semihosting `bkpt` of the program's exit: without one, the `bkpt` raises a HardFault, and the default
+   handler of the vector table loops.
+
+The static analysis reads every source under `platforms/` with the include paths and the Cortex-M3 target of
+the `mps2-an385` configuration (`PLATFORM_TIDY_FLAGS` and `PLATFORM_CPPCHECK_FLAGS` in `scripts/check.sh`). A
+board whose sources need other flags adds them to those two lists.
+
+## 6. Worked examples
+
+### mps2-an385 (QEMU, Cortex-M3)
+
+- **Flash.** `ram_nor_port.c` keeps the store in the static array `ram_nor_bytes`, which holds five sectors of
+  4096 bytes. The program unit is 1. A program ANDs the data into each byte, and an erase writes `0xFF`.
+- **Console.** `console.c` uses the CMSDK UART0 at `0x40004000`: the data register, the state register, whose
+  bit 0 is set while the transmit buffer is full, and the control register, whose bit 0 enables the
+  transmitter.
+- **Memory.** `mps2-an385.ld` places the image in the first megabyte of the flash alias at address 0, and the
+  data and the stack in the first megabyte of RAM at `0x20000000`.
+- **FreeRTOS.** 25 MHz, 3 priority bits.
+
+### stm32f407 (Renode, Cortex-M4)
+
+- **Flash.** `flash_controller_port.c` uses chip sectors 6 to 10: five sectors of 128 KiB from `0x08040000`.
+  Port sector `i` is chip sector `6 + i`. Reads go through the memory mapping. A program sets `PG` in
+  `FLASH_CR`, then stores the AND of the current byte and the data, and waits for `FLASH_SR` to clear its
+  busy flag. A cell of NOR flash holds that AND after a program, and Renode stores a written byte as it is, so
+  the model holds the same byte as the chip. An erase sets `SER`, the sector number and `STRT` in `FLASH_CR`,
+  and waits in the same way. The error flags of `FLASH_SR` are cleared by writing 1 to them. `FLASH_CR` is
+  unlocked with the two keys in `FLASH_KEYR` when a program or an erase call starts, and locked again
+  when that call ends.
+- **Console.** `console.c` uses USART2 at `0x40004400` at 115200 baud from the 16 MHz clock that is active after
+  reset (divider `0x8B`). It configures no pins, because Renode's USART model needs none.
+- **Memory.** `stm32f407.ld` places the image in the first 256 KiB of flash at `0x08000000`, which are chip
+  sectors 0 to 5, and the data and the stack in 128 KiB of SRAM at `0x20000000`.
+- **FreeRTOS.** 16 MHz, 4 priority bits.
+
+## 7. Running and checking
+
+Two scripts run the program on an emulator:
+
+- `emulation/qemu/run-freertos-store.sh` builds the mps2-an385 image and runs it under
+  `qemu-system-arm -M mps2-an385`. It passes when the console shows `store and recover: PASS` and QEMU exits
+  with status 0.
+- `emulation/renode/run-freertos-store.sh` builds the stm32f407 image and runs it under Renode 1.17.0 with
+  [`stm32f407-store.resc`](../emulation/renode/stm32f407-store.resc). It needs `renode` on the `PATH`, or its
+  path in `RENODE`, and it rejects any other version. It passes when USART2 shows the pass line and the run
+  ends with the application exit reason `0x00020026`.
+
+`scripts/check.sh` runs these steps, which concern a port:
+
+| Step | What it checks |
+|---|---|
+| `qemu` | The program passes on QEMU |
+| `renode` | The program passes on Renode |
+| `powercut` | Three seeded power cuts on QEMU each recover the state of the last acknowledged operation or of the one in progress |
+| `footprint` | The engine, compiled for Cortex-M3 with `-Os`, stays within 16384 bytes of ROM and 6144 bytes of RAM, and no function recurses ([engine-footprint.sh](../scripts/engine-footprint.sh)) |
+| `misra` | The engine sources pass the MISRA C:2012 addon of cppcheck, except for rules 8.7, 12.1 and 15.5 ([misra-deviations.md](misra-deviations.md)) |
+| `tidy`, `cppcheck` | Every source under `platforms/`, with the flags of the `mps2-an385` configuration (section 5) |
+
+`bash scripts/check.sh qemu renode` runs the two emulator steps; `bash scripts/check.sh` runs every step.
+
+## 8. Scope
+
+This guide covers the engine's flash port and the platform layer. It does not cover the behaviour of a chip
+under power loss. The power cuts of the `powercut` step run the program on a model of the flash, and the
+fault models of the simulator are stated in [fault-model.md](fault-model.md).
