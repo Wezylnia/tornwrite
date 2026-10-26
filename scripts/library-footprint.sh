@@ -242,16 +242,9 @@ measure_library() {
     "${LINK_DRIVER}" -mcpu=cortex-m3 -mthumb -specs=nosys.specs -nostartfiles -Wl,--gc-sections \
         "-Wl,-e,${ROOTS[0]}" "${root_flags[@]}" "${link_inputs[@]}" \
         -o "${elf}" >"${directory}/link.log" 2>&1 || fail "${library} does not link, see ${directory}/link.log"
-    # The call graph keeps the functions that the library's own objects define, those with a line in a .su file. The C
-    # library is linked for the calls that the library makes into it, but a cycle inside it is not the library's, and
-    # its frames are not counted.
-    arm-none-eabi-objdump -d "${elf}" >"${directory}/${library}.full.dis"
-    cat "${directory}"/*.su | awk -F'\t' 'function base(name) { while (match(name, /\.(constprop|isra|part|lto_priv|cold)(\.[0-9]+)*$/)) name = substr(name, 1, RSTART - 1); return name } { count = split($1, parts, ":"); print base(parts[count]) }' \
-        | sort -u >"${directory}/own-functions.txt"
-    awk 'function base(name) { while (match(name, /\.(constprop|isra|part|lto_priv|cold)(\.[0-9]+)*$/)) name = substr(name, 1, RSTART - 1); return name }
-        NR == FNR { own[$0] = 1; next }
-        /^[0-9a-f]+ <.+>:$/ { name = $0; sub(/^[0-9a-f]+ </, "", name); sub(/>:$/, "", name); keep = (base(name) in own) }
-        keep' "${directory}/own-functions.txt" "${directory}/${library}.full.dis" >"${listing}"
+    # The call graph is the whole linked listing. The C library is linked for the calls that the library makes into it;
+    # its functions have no frame sizes, so a cycle inside it is not reported, and its frames count zero bytes.
+    arm-none-eabi-objdump -d "${elf}" >"${listing}"
 
     entries=$(IFS=,; echo "${OPERATIONS[*]},${ROOTS[*]}")
     measure_stack "${directory}" "${listing}" "${entries}"

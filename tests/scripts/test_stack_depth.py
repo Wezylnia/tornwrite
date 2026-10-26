@@ -131,5 +131,60 @@ class RecursionAndArgumentsTest(unittest.TestCase):
         self.assertEqual(2, status)
 
 
+class CxxNamesAndFrameScopeTest(unittest.TestCase):
+    def test_cxx_frames_and_calls_meet_by_their_bare_names(self):
+        # gcc writes the frame of a C++ function with its demangled name, and the listing has the mangled label.
+        calls = {"entry": ["_ZN3nvs4Page12activatePageEv"], "_ZN3nvs4Page12activatePageEv": []}
+
+        status, output, _errors = run_on(calls, {"entry": 16, "nvs::Page::activatePage()": 24}, "entry")
+
+        self.assertEqual(0, status)
+        self.assertIn("entry entry deepest_stack_bytes 40\n", output)
+
+    def test_a_frame_line_with_a_return_type_meets_its_call(self):
+        # gcc writes a C++ frame line with the return type before the name, also for an extern "C" function.
+        calls = {"entry": ["nvs_set_blob"], "nvs_set_blob": []}
+
+        status, output, _errors = run_on(
+            calls, {"entry": 16, "esp_err_t nvs_set_blob(nvs_handle_t, const char*)": 24}, "entry")
+
+        self.assertEqual(0, status)
+        self.assertIn("entry entry deepest_stack_bytes 40\n", output)
+
+    def test_two_functions_with_one_bare_name_form_no_cycle(self):
+        # Storage::writeItem calls Page::writeItem: two functions of the listing that share the bare name writeItem.
+        # Each is charged the largest frame of that name, 32 bytes, so the deepest stack is 8 + 32 + 32.
+        calls = {"entry": ["_ZN3nvs7Storage9writeItemEv"],
+                 "_ZN3nvs7Storage9writeItemEv": ["_ZN3nvs4Page9writeItemEv"], "_ZN3nvs4Page9writeItemEv": []}
+        frames = {"entry": 8, "esp_err_t nvs::Storage::writeItem()": 32, "esp_err_t nvs::Page::writeItem()": 16}
+
+        status, output, _errors = run_on(calls, frames, "entry")
+
+        self.assertEqual(0, status)
+        self.assertIn("recursion_cycles 0\n", output)
+        self.assertIn("entry entry deepest_stack_bytes 72\n", output)
+
+    def test_a_cycle_without_frame_sizes_is_not_reported(self):
+        # ping and pong have no line in a .su file, so the cycle is in the C library and not in the measured code.
+        calls = {"entry": [], "ping": ["pong"], "pong": ["ping"]}
+
+        status, output, _errors = run_on(calls, {"entry": 8}, "entry")
+
+        self.assertEqual(0, status)
+        self.assertIn("recursion_cycles 0\n", output)
+
+    def test_repeated_frame_lines_count_the_largest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "listing.txt").write_text(listing_of({"entry": ["helper"], "helper": []}), encoding="utf-8")
+            (root / "a.su").write_text("a.c:1:1:entry\t8\tstatic\n", encoding="utf-8")
+            (root / "b.su").write_text("b.c:1:1:helper\t40\tstatic\na.c:9:1:helper\t8\tstatic\n", encoding="utf-8")
+
+            status, output, _errors = run_main(["stack-depth.py", str(root / "listing.txt"), str(root), "entry"])
+
+        self.assertEqual(0, status)
+        self.assertIn("entry entry deepest_stack_bytes 48\n", output)
+
+
 if __name__ == "__main__":
     unittest.main()

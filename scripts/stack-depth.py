@@ -1,17 +1,24 @@
-"""Reports the deepest stack of the engine's public calls and whether any function recurses.
+"""Reports the deepest stack of the entry functions of a linked program and whether any function recurses.
 
-Usage: stack-depth.py <objdump listing of the linked engine> <directory of the .su files> <entries>
+Usage: stack-depth.py <objdump listing of the linked program> <directory of the .su files> <entries>
 
-The listing is the output of arm-none-eabi-objdump -d. Its direct calls (bl and b.w to a named
-function) are the edges of the call graph; a call through a function pointer has no edge, so the
-port callbacks are not counted. Each function's frame size comes from its line of a .su file, which
-gcc writes with -fstack-usage. Compiler suffixes such as .constprop.0 or .isra.0 are removed from
-both sides before the names are matched. The entries are comma-separated function names.
+The listing is the output of arm-none-eabi-objdump -d. Its direct calls (bl and b.w to a named function) are
+the edges of the call graph; a call through a function pointer has no edge, so a callback is counted only when
+it is an entry of its own. Each function's frame size comes from its line of a .su file, which gcc writes with
+-fstack-usage. The functions of the call graph are the labels of the listing without the suffixes that the
+compiler adds to a function it transforms, so two C++ functions that share a name stay apart. A function's frame
+is found by its bare name: a C++ name is demangled with c++filt, and its return type, its parameter list, its
+qualifiers and the compiler's suffixes are removed, on the frame lines and on the labels alike. Where several
+frame lines have one bare name, the largest counts, so each function of that name is charged the largest frame,
+an upper bound. The entries are comma-separated function names.
 
-Prints the number of recursion cycles, then the deepest stack of each entry, then the largest of
-them as `deepest_entry` and `deepest_stack_bytes`, and the largest frame. Exits with 1 when a
-cycle exists, and with 2 for a bad argument or an entry that the listing does not hold."""
+Prints the number of recursion cycles, then the deepest stack of each entry, then the largest of them as
+`deepest_entry` and `deepest_stack_bytes`, and the largest frame. A cycle is counted when one of its functions
+has a frame size; a cycle among functions without frame sizes is outside the measured code. Exits with 1 when
+a counted cycle exists, and with 2 for a bad argument or an entry that the listing does not hold."""
+import functools
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -28,18 +35,37 @@ def base_name(name):
     return name
 
 
+@functools.lru_cache(maxsize=None)
+def demangled(name):
+    """Returns the C++ name of a mangled symbol, and the name itself when it is not mangled."""
+    if not name.startswith("_Z"):
+        return name
+    result = subprocess.run(["c++filt", name], capture_output=True, text=True, check=False)
+    return result.stdout.strip() or name
+
+
+def bare_name(name):
+    """Returns the name that a frame line and a call share: the demangled name without its return type, its
+    parameter list and its qualifiers, and without the suffixes that the compiler adds."""
+    words = demangled(name).split("(", 1)[0].split()
+    return base_name(words[-1].rsplit("::", 1)[-1]) if words else name
+
+
 def read_frames(su_directory):
-    """Returns the frame size of each function of the .su files, keyed by its base name."""
+    """Returns the frame size of each function of the .su files, keyed by its bare name. A name with several lines keeps
+    its largest frame."""
     frames = {}
     for su_file in su_directory.glob("*.su"):
         for line in su_file.read_text(encoding="utf-8").splitlines():
             location, size, _kind = line.split("\t")
-            frames[base_name(location.split(":")[-1])] = int(size)
+            name = bare_name(location.split(":", 3)[-1])
+            frames[name] = max(frames.get(name, 0), int(size))
     return frames
 
 
 def read_calls(listing):
-    """Returns the direct calls of each function in the listing, keyed by base name."""
+    """Returns the direct calls of each function in the listing. A function is its label in the listing without the
+    suffixes that the compiler adds, so two C++ functions that share a bare name stay apart."""
     calls = {}
     current = None
     for line in listing.splitlines():
@@ -64,12 +90,18 @@ class DepthSearch:
         self.depth = {}
         self.cycles = []
 
+    def frame_of(self, name):
+        """Returns the frame size of the function, found by its bare name, or 0 when it has no frame line."""
+        return self.frames.get(bare_name(name), 0)
+
     def visit(self, name, path):
         """Returns the deepest stack of name, counting its frame and the deepest callee's."""
         if self.state.get(name) == BLACK:
             return self.depth[name]
         if self.state.get(name) == GREY:
-            self.cycles.append(path[path.index(name):] + [name])
+            cycle = path[path.index(name):] + [name]
+            if any(bare_name(member) in self.frames for member in cycle):
+                self.cycles.append(cycle)
             return 0
         self.state[name] = GREY
         deepest_callee = 0
@@ -77,7 +109,7 @@ class DepthSearch:
             if callee in self.calls:
                 deepest_callee = max(deepest_callee, self.visit(callee, path + [name]))
         self.state[name] = BLACK
-        self.depth[name] = self.frames.get(name, 0) + deepest_callee
+        self.depth[name] = self.frame_of(name) + deepest_callee
         return self.depth[name]
 
 
@@ -96,15 +128,16 @@ def main():
         print("  " + " -> ".join(cycle))
     deepest_entry = None
     for entry in sys.argv[3].split(","):
-        if entry not in search.depth:
+        key = base_name(entry)
+        if key not in search.depth:
             print(f"entry {entry} is not in the listing", file=sys.stderr)
             return 2
-        print(f"entry {entry} deepest_stack_bytes {search.depth[entry]}")
-        if deepest_entry is None or search.depth[entry] > search.depth[deepest_entry]:
+        print(f"entry {entry} deepest_stack_bytes {search.depth[key]}")
+        if deepest_entry is None or search.depth[key] > search.depth[base_name(deepest_entry)]:
             deepest_entry = entry
     largest_frame = max(frames, key=frames.get)
     print(f"deepest_entry {deepest_entry}")
-    print(f"deepest_stack_bytes {search.depth[deepest_entry]}")
+    print(f"deepest_stack_bytes {search.depth[base_name(deepest_entry)]}")
     print(f"largest_frame {largest_frame} {frames[largest_frame]}")
     return 1 if search.cycles else 0
 

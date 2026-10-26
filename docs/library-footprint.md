@@ -36,9 +36,13 @@ block functions, FlashDB's FAL functions, SPIFFS's HAL functions and flashkv's p
 added to the deepest operation. The sum is an upper bound, because a callback can run from any operation. Zephyr NVS,
 ZMS and ESP-IDF NVS call their flash functions directly, so those calls are part of their operation graphs.
 
-The call graph keeps only the functions that the library's objects define, the functions with a line in a `.su` file of
-the build. The C library's function bodies are left out, so a call into the C library adds zero stack bytes and a cycle
-inside the C library is not reported. A cycle among the library's own functions makes the script exit 1.
+The call graph is the whole linked listing, and its functions are the labels of the listing without the suffixes that
+the compiler adds to a transformed function, so two C++ functions that share a name stay apart. A function's frame size
+is found by its bare name: a C++ name is demangled with `c++filt`, and its return type, its parameter list, its
+qualifiers and the compiler's suffixes are removed, on the `.su` lines and on the labels alike. Where several lines
+share a bare name the largest counts, so each function of that name is charged the largest frame, an upper bound. The C
+library's functions have no frame size, so a call into the C library adds zero stack bytes. A cycle makes the script
+exit 1 only when one of its functions has a frame size, so a cycle inside the C library is not reported.
 
 ## Not counted
 
