@@ -1,7 +1,7 @@
 # ESP-IDF NVS Adapter
 
 The adapter runs the NVS key-value store of ESP-IDF v5.5.6 (the `nvs_flash` component) on a
-simulated NOR flash (`flashsim`). The library sources are the pinned submodule in
+simulated NOR flash (`flashsim`) and exposes it through the common `kvapi` interface. The library sources are the pinned submodule in
 `third_party/esp-idf` and are compiled unmodified; the release, the license and the checked-out paths
 are recorded in [`third-party.md`](third-party.md).
 
@@ -67,6 +67,43 @@ A write is passed to the device as one program. The SPI flash driver of ESP-IDF 
 the program pages of the chip; the shim does not, so a device whose profile has program pages
 refuses a write that crosses one.
 
+## Keys and values
+
+`esp_idf_nvs_kv` (`adapters/esp_idf_nvs/src/esp_idf_nvs_kv.c`) exposes NVS through `kvapi`, and calls
+only the C interface of `nvs.h` and `nvs_flash.h`. NVS names an entry by a string of at most 15
+characters within a namespace. A key holds 1 to 7 bytes (`ESP_IDF_NVS_KV_MAX_KEY_BYTES`) and is stored
+under its lowercase hexadecimal name, two characters per byte, so the four-byte key `6b 00 00 00`
+is the entry `6b000000`. Every entry is in the namespace `kv` of the partition `nvs`. A value holds 1
+to 256 bytes (`ESP_IDF_NVS_KV_MAX_VALUE_BYTES`) and is stored as a blob. Other lengths are
+`INVALID_ARGUMENT`.
+
+| Operation | Behaviour |
+|---|---|
+| `esp_idf_nvs_kv_create` | Binds the device to the partition shim; a second adapter while one is alive is `BUSY`. |
+| `esp_idf_nvs_kv_format` | `nvs_flash_erase_partition_ptr`, which erases every sector, then a mount. |
+| `esp_idf_nvs_kv_mount` | `nvs_flash_init_partition`, then `nvs_open_from_partition` of the namespace for reading and writing, which writes the namespace entry when the flash has none. A mounted adapter is unmounted first. |
+| `esp_idf_nvs_kv_destroy` | `nvs_close` and `nvs_flash_deinit_partition`, which write nothing to the flash, then the partition is unbound. |
+| `put` | `nvs_set_blob`, then `nvs_commit`. NVS writes nothing when the value is unchanged. A full store (`ESP_ERR_NVS_NOT_ENOUGH_SPACE`) is `NO_SPACE`, and an allocation that fails in NVS is `NO_MEMORY`. |
+| `get` | One `nvs_get_blob` into the adapter's 256-byte buffer, then a copy; a value that does not fit is `BUFFER_TOO_SMALL` and leaves the outputs unchanged. |
+| `remove` | `nvs_erase_key`, then `nvs_commit`; an absent key (`ESP_ERR_NVS_NOT_FOUND`) is `NOT_FOUND`. |
+| `sync` | `nvs_commit`, which writes nothing: NVS writes each entry before its call returns. |
+| `reopen` | Clears a power cut on the device and mounts NVS again. |
+
+Any other failure of NVS is `IO_ERROR`, and so is a store call on an adapter that is not mounted,
+whose namespace handle NVS does not know. Every store callback returns `INVALID_ARGUMENT` for a NULL
+adapter.
+
+NVS reads a value twice in every get: `nvs_get_blob` first reads the blob index to learn the size
+(`Storage::getItemDataSize` in `nvs_storage.cpp`), then reads the index again and the data
+(`Storage::readMultiPageBlob`). No call of the C interface returns a value in one read.
+
+A flash read that fails while NVS looks a key up makes NVS report the key absent: `Page::findItem`
+marks the page invalid when a read fails (`nvs_page.cpp`), and `Storage::findItem` returns
+`ESP_ERR_NVS_NOT_FOUND` once the lookup of every page has failed or missed (`nvs_storage.cpp`). A get
+or a remove whose lookup read fails therefore returns `NOT_FOUND`, and the keys of that page stay
+invisible until the next mount. A read that fails after the lookup, of the value itself, is
+`IO_ERROR`.
+
 ## Tests
 
 `tests/adapters/esp_idf_nvs/test_esp_partition.c`: the partition that the bind describes; the refusal
@@ -74,3 +111,12 @@ of a second device, of a NULL argument and of a device that NVS cannot use; the 
 subtype and label; writes and reads, the NOR bit rule of a raw write and the erase of whole sectors;
 the bounds of each call at the end of the partition and one byte past it; a foreign, NULL or unbound
 partition; and a power cut in each call.
+
+`tests/adapters/esp_idf_nvs/test_esp_idf_nvs_kv.c`: format, put, get and remove round trips; an
+overwrite; the hexadecimal name of a key, read back through the C interface of NVS; keys of every
+length from three seeds, compared with a model of the test; a get that does not fit; the NULL
+adapter, an unmounted adapter, the empty and NULL value, and the key and value limits; values across
+a new adapter on the same flash and across `reopen`; a second adapter while one is alive and a
+refused device; a full store; power cuts in a put, a get, a remove, a format and a mount; and three
+seeded workloads compared with the reference model after every step. The first workload, 10,000
+operations, makes NVS erase a sector, which the test asserts.

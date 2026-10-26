@@ -277,3 +277,8 @@ target_include_directories(test_zms_scan PRIVATE ${PROJECT_SOURCE_DIR}/tests/har
 flash_durability_add_test(esp_idf_nvs.esp_partition
     SOURCE adapters/esp_idf_nvs/test_esp_partition.c
     LIBRARIES esp_idf_nvs_partition flashsim choice)
+flash_durability_add_test(esp_idf_nvs.kv
+    SOURCE adapters/esp_idf_nvs/test_esp_idf_nvs_kv.c
+    LIBRARIES esp_idf_nvs_kv workload refmodel oracle flashsim choice)
+target_include_directories(test_esp_idf_nvs_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests
+    ${PROJECT_SOURCE_DIR}/tests/adapters)

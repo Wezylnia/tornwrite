@@ -1,7 +1,7 @@
-# ESP-IDF NVS over flashsim: the library target of the NVS component and the partition shim over the
-# flash. The NVS component of ESP-IDF is written in C++, so this file is the one place of the build
-# that enables the C++ compiler, and only the third-party sources of the esp_idf_nvs_vendor target
-# below are compiled with it; the shim is C11. The compatibility headers in compat/ replace the
+# ESP-IDF NVS over flashsim: the library target of the NVS component, the partition shim over the
+# flash and the kvapi adapter. The NVS component of ESP-IDF is written in C++, so this file is the
+# one place of the build that enables the C++ compiler, and only the third-party sources of the
+# esp_idf_nvs_vendor target below are compiled with it; the shim and the adapter are C11. The compatibility headers in compat/ replace the
 # ESP-IDF headers that the component includes and the sparse checkout leaves out.
 enable_language(CXX)
 include(CheckCXXCompilerFlag)
@@ -88,4 +88,9 @@ target_include_directories(esp_idf_nvs_partition SYSTEM PUBLIC
     compat
     ${ESP_IDF_DIR}/components/esp_common/include
     ${ESP_IDF_DIR}/components/esp_partition/include
+)
+
+flash_durability_add_module(esp_idf_nvs_kv
+    SOURCES src/esp_idf_nvs_kv.c
+    DEPENDS flashsim kvapi esp_idf_nvs_partition esp_idf_nvs_vendor
 )
