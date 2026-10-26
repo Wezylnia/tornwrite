@@ -1,0 +1,180 @@
+/* The records of one seed of the standard workload, written by comparison_write_seed_records.
+ * Writing the records twice gives identical bytes, and each kind of record appears as many times as
+ * the run has steps, cut positions and flashkv bound rows. */
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <comparison/comparison.h>
+#include <flashkv_kv/flashkv_port.h>
+#include <flashkv_kv/scan_target.h>
+#include <flashsim/flashsim.h>
+
+#include "unity.h"
+
+/* The first seed of the standard workload, and the capacity of the output buffers. */
+#define TEST_SEED            UINT64_C(0x4D2A7C91)
+#define TEST_OUTPUT_CAPACITY (1U << 20U)
+
+/* The steps of the standard workload: 2000 operations and a restart after each of the 39 multiples
+ * of 50 below 2000. */
+#define TEST_STEP_COUNT 2039U
+
+static struct comparison_config config;
+static struct comparison_library library;
+static struct fsim_device *device;
+static struct fkv_flash_port port;
+static FILE *first;
+static FILE *second;
+static char first_bytes[TEST_OUTPUT_CAPACITY + 1U];
+static char second_bytes[TEST_OUTPUT_CAPACITY + 1U];
+
+void setUp(void)
+{
+    memset(&config, 0, sizeof(config));
+    library.target = flashkv_scan_target();
+    library.key_limit = 32U;
+    device = NULL;
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_standard_config(&config, TEST_SEED));
+
+    first = tmpfile();
+    second = tmpfile();
+    TEST_ASSERT_NOT_NULL(first);
+    TEST_ASSERT_NOT_NULL(second);
+}
+
+void tearDown(void)
+{
+    if (device != NULL) {
+        fsim_device_destroy(device);
+        device = NULL;
+    }
+    TEST_ASSERT_EQUAL_INT(0, fclose(first));
+    TEST_ASSERT_EQUAL_INT(0, fclose(second));
+}
+
+/* Reads everything written to `stream` into `bytes` and returns its length. */
+static size_t read_all(FILE *stream, char *bytes)
+{
+    size_t length = 0U;
+
+    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
+    length = fread(bytes, 1U, TEST_OUTPUT_CAPACITY, stream);
+    TEST_ASSERT_TRUE(feof(stream));
+    bytes[length] = '\0';
+    return length;
+}
+
+/* Counts the occurrences of `needle` in `text`. Each record holds its type and each operation name
+ * once, so the count is the number of records of that type or operation. */
+static size_t count_occurrences(const char *text, const char *needle)
+{
+    size_t count = 0U;
+    const char *found = strstr(text, needle);
+
+    while (found != NULL) {
+        ++count;
+        found = strstr(found + strlen(needle), needle);
+    }
+    return count;
+}
+
+static void write_records(FILE *stream, const struct fkv_flash_port *flash_port)
+{
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_write_seed_records(
+                                                stream, "flashkv", &library, &config, flash_port));
+}
+
+static void create_flashkv_port(void)
+{
+    TEST_ASSERT_EQUAL(FSIM_STATUS_OK,
+                      fsim_device_create(&config.geometry, &config.profile, &device));
+    TEST_ASSERT_EQUAL(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(device, &port));
+}
+
+void test_repeated_writes_of_one_seed_give_identical_bytes(void)
+{
+    size_t first_length = 0U;
+    size_t second_length = 0U;
+
+    create_flashkv_port();
+    write_records(first, &port);
+    write_records(second, &port);
+    first_length = read_all(first, first_bytes);
+    second_length = read_all(second, second_bytes);
+    TEST_ASSERT_EQUAL_UINT64(first_length, second_length);
+    TEST_ASSERT_EQUAL_MEMORY(first_bytes, second_bytes, first_length);
+}
+
+void test_flashkv_seed_writes_one_run_one_step_per_operation_and_restart_and_sixteen_cuts(void)
+{
+    create_flashkv_port();
+    write_records(first, &port);
+    read_all(first, first_bytes);
+    TEST_ASSERT_EQUAL_UINT64(1U,
+                             count_occurrences(first_bytes, "\"record_type\":\"comparison_run\""));
+    TEST_ASSERT_EQUAL_UINT64(TEST_STEP_COUNT,
+                             count_occurrences(first_bytes, "\"record_type\":\"comparison_step\""));
+    TEST_ASSERT_EQUAL_UINT64(
+        COMPARISON_CUT_POSITION_COUNT,
+        count_occurrences(first_bytes, "\"record_type\":\"comparison_recovery\""));
+    TEST_ASSERT_EQUAL_UINT64(1U,
+                             count_occurrences(first_bytes, "\"record_type\":\"comparison_wear\""));
+    TEST_ASSERT_EQUAL_UINT64(
+        4U, count_occurrences(first_bytes, "\"record_type\":\"comparison_flashkv_bound\""));
+    TEST_ASSERT_EQUAL_UINT64(1U, count_occurrences(first_bytes, "\"operation\":\"close\""));
+}
+
+void test_library_without_a_bound_writes_no_bound_records(void)
+{
+    write_records(first, NULL);
+    read_all(first, first_bytes);
+    TEST_ASSERT_EQUAL_UINT64(
+        0U, count_occurrences(first_bytes, "\"record_type\":\"comparison_flashkv_bound\""));
+    TEST_ASSERT_EQUAL_UINT64(TEST_STEP_COUNT,
+                             count_occurrences(first_bytes, "\"record_type\":\"comparison_step\""));
+}
+
+void test_standard_config_is_the_comparison_flash_and_workload(void)
+{
+    struct comparison_config standard;
+
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_standard_config(&standard, TEST_SEED));
+    TEST_ASSERT_EQUAL_UINT64(4096U, standard.geometry.sector_size_bytes);
+    TEST_ASSERT_EQUAL_UINT64(16U, standard.geometry.sector_count);
+    TEST_ASSERT_EQUAL_UINT64(1U, standard.geometry.program_unit_bytes);
+    TEST_ASSERT_EQUAL_UINT64(0U, standard.profile.program_page_bytes);
+    TEST_ASSERT_EQUAL_UINT64(100000U, standard.profile.endurance_erases);
+    TEST_ASSERT_EQUAL_UINT32(24U, standard.key_count);
+    TEST_ASSERT_EQUAL_UINT32(2000U, standard.operation_count);
+    TEST_ASSERT_EQUAL_UINT32(50U, standard.restart_interval);
+    TEST_ASSERT_EQUAL_UINT64(TEST_SEED, standard.workload_seed);
+}
+
+void test_null_arguments_are_rejected(void)
+{
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT,
+                      comparison_write_seed_records(NULL, "flashkv", &library, &config, NULL));
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT,
+                      comparison_write_seed_records(first, NULL, &library, &config, NULL));
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT,
+                      comparison_write_seed_records(first, "flashkv", NULL, &config, NULL));
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT,
+                      comparison_write_seed_records(first, "flashkv", &library, NULL, NULL));
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT,
+                      comparison_standard_config(NULL, TEST_SEED));
+}
+
+int main(void)
+{
+    UNITY_BEGIN();
+    RUN_TEST(test_repeated_writes_of_one_seed_give_identical_bytes);
+    RUN_TEST(test_flashkv_seed_writes_one_run_one_step_per_operation_and_restart_and_sixteen_cuts);
+    RUN_TEST(test_library_without_a_bound_writes_no_bound_records);
+    RUN_TEST(test_standard_config_is_the_comparison_flash_and_workload);
+    RUN_TEST(test_null_arguments_are_rejected);
+    return UNITY_END();
+}

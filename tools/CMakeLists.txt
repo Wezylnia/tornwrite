@@ -38,3 +38,7 @@ add_executable(shrink_choices shrink_choices.c)
 target_link_libraries(shrink_choices PRIVATE scan_cli shrink)
 flash_durability_enable_warnings(shrink_choices)
 
+
+add_executable(run_comparison run_comparison.c)
+target_link_libraries(run_comparison PRIVATE comparison scan_cli)
+flash_durability_enable_warnings(run_comparison)

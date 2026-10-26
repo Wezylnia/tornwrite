@@ -1,0 +1,146 @@
+# Cross-library comparison
+
+> Type: method note · Status: valid · Code: `harness/comparison`, `tools/run_comparison.c`
+
+The comparison runs the seven storage libraries on the same simulated flash, with the same seeded
+workload and the same power cuts, and reports one set of measures for each library. The records are
+JSON Lines of [record-schema.md](record-schema.md#comparison-run-record). Tables and charts are made
+from the records by a later analysis step; this note fixes what is measured and how.
+
+## Flash and workload
+
+The standard configuration is built by `comparison_standard_config` in `harness/comparison/src/report.c`.
+
+| Setting | Value |
+|---|---|
+| Geometry | 16 sectors of 4096 bytes, read unit 1 byte, program unit 1 byte |
+| Program page | none: the page limit of the board is not applied to this layout |
+| Timing | esp32-spi-nor board (`harness/flashsim/src/board.c`): read 160 ns per byte, program 11719 ns per byte, erase 400000000 ns per sector |
+| Endurance | 100000 erases per sector (esp32-spi-nor board) |
+| Keys and values | 4-byte key ids, 16-byte values (`WL_KEY_BYTES`, `WL_VALUE_BYTES`) |
+| Keys | 24 key ids |
+| Operations | 2000, drawn by `wl_generate` from the seed (GET, PUT, DELETE) |
+| Restarts | a cold restart after every 50 operations, but not after the last |
+
+The timing and the endurance of the board are used on the generic 16x4096 layout. The times are
+simulated: they are sums of the timing of each flash operation, not measured wall-clock times.
+
+### Seeds
+
+Each library runs the sixteen seeds below, fixed before the first run, in this order: `0x4D2A7C91`, `0x9E13B5F0`,
+`0x2C6F08A4`, `0xB71D3E66`, `0x5A88D1C3`, `0xE04F9B2D`, `0x17C3A6E8`, `0x6D92F40B`, `0xA5E01C7F`,
+`0x3B4C8D59`, `0xF2171E06`, `0x8078A2B4`, `0x0E9D5C3A`, `0xC4B6F1D8`, `0x7150E92F`, `0xD9A3046C`.
+
+## Measures
+
+### Measured run
+
+`comparison_measure_run` replays the workload on a freshly formatted flash with no power cut. It
+writes one step per operation and one restart step per restart. Each step records its kind, its
+status, the index of its operation, the number of flash operations before it, the flash work it did
+(erases, programs and their bytes, reads and their bytes, operations) and its simulated time. The
+run keeps the totals of the workload after formatting, the largest work of a put and of a restart,
+the latency of each kind of step, and the payload.
+
+- A get or a delete of an absent key and a put that finds no space are accepted. Any other status
+  is an I/O error, and the run stops.
+- The payload is the key and value bytes of each put that succeeded.
+- The latency of a kind is taken over its steps: the mean is rounded down, the 99th percentile is
+  the sample of rank ceil(0.99 n), and the worst is the largest sample. The restart kind is the
+  open after a clean close: the library instance is destroyed and mounted again.
+
+### Recovery at cut positions
+
+Cut position j, from 1 to 16, divides the workload into 17 equal parts. Its threshold is
+floor(j * 2000 / 17). The cut step is the first put at or after the threshold whose status is OK and
+which did at least one flash operation. The power cut is a clean cut at the middle flash operation of
+that put: the operation number F + ceil(n / 2), where F is the number of flash operations before the
+put and n the number of flash operations of the put. A clean cut leaves that operation unstarted.
+
+The cut run replays the steps before the cut step exactly as the measured run did, and each
+operation must answer with the status of the measured run. Then:
+
+1. The power cut interrupts the operation of the cut step, which fails with an I/O error.
+2. The device is reopened and the library instance is mounted again. The work of this mount is the
+   recovery work.
+3. When the mount succeeds, one probe put writes key id 24, which is outside the workload keys, with
+   generation 1. Its status is the probe status.
+
+`interrupted_operation_count` is the number of flash operations that the cut step completed before
+the cut: ceil(n / 2) - 1.
+
+### Wear
+
+The erase count of each sector is read after formatting and after the run. The wear is the
+difference, so the erases of formatting are not counted. The record keeps the sector count, the
+endurance of the profile, the total erases, and the smallest and largest erase count of one sector.
+The lifetime estimate is endurance times the operation count divided by the largest erase count of a
+sector in the run. It is in workload operations, and it is null when no sector was erased. The
+estimate assumes that the mix of this run repeats.
+
+### Write amplification and erases per payload
+
+Both are computed from the measured run. The write amplification is the program bytes of the run
+divided by the payload, in thousandths. The erases per mebibyte of payload are the erases of the run
+times 2^20 divided by the payload, in thousandths. Both are null when the payload is zero.
+
+### Capacity
+
+`comparison_measure_capacity` stores keys 0, 1, 2, ... with one value each, from a freshly formatted
+flash, until the library refuses a put or 1024 keys are stored. It records the keys stored, the
+status of the refusal, the key limit that the library declares, and the usable bytes: the stored keys
+times 20 bytes (4-byte key and 16-byte value). When the measure reaches the 1024-key cap first, the
+status is OK and the capacity is a lower bound. The capacity does not depend on the seed, so it is
+measured once per library.
+
+The key limit is 32 for flashkv, which takes it from the engine's `FKV_MAX_KEYS`, and 0 for the other
+libraries, which declare none. flashkv refuses its 33rd key with the capacity status of the engine,
+which the adapter maps to NO_SPACE.
+
+### flashkv worst-case bound
+
+The engine computes the most flash work that one write, one close and one open do on a geometry
+(`fkv_worst_case_cost`). The bound records set that bound beside the observed worst work of the
+run:
+
+| Row | Bound | Observed worst |
+|---|---|---|
+| write | write of the engine | largest put of the run |
+| close | close of the engine | not run: the flashkv adapter never calls the engine's close, so the row carries the bound alone |
+| open | open of the engine | largest restart of the run |
+| open_any_content | open of the engine, for any content | largest recovery mount of the cut runs |
+
+## Records
+
+| Record type | Written | Holds |
+|---|---|---|
+| `comparison_run` | once per seed | totals, ratios, the latency objects, the largest works |
+| `comparison_step` | once per step of the run | the work and the time of one step |
+| `comparison_recovery` | once per cut position | the cut, the interrupted work, the recovery work and the probe |
+| `comparison_wear` | once per seed | the sector erase counts and the lifetime estimate |
+| `comparison_flashkv_bound` | four times per seed, for flashkv only | one row of the bound |
+| `comparison_capacity` | once per library | the capacity measure |
+
+Field names and types are in [record-schema.md](record-schema.md).
+
+## Running
+
+The command `run_comparison` writes the records of one seed to standard output, or the capacity
+record with `capacity`. The raw records of a campaign stay outside the repository, in `~/comparison-runs/`.
+
+```bash
+run_comparison flashkv 4D2A7C91 > ~/comparison-runs/flashkv-4D2A7C91.jsonl
+run_comparison flashkv capacity > ~/comparison-runs/flashkv-capacity.jsonl
+```
+
+## Limits
+
+- Times are simulated from the timing of the board. They are not measured on a chip, and they do not
+  include the time of the host or of the library's own computation.
+- The timing and the endurance of the esp32-spi-nor board are used on a 16x4096 layout without its
+  256-byte program pages. A library with a page limit is not held to that limit here.
+- The cut positions are 16 of the 17 equal parts of the workload. Each cut is one power cut in one
+  put, so the measures say nothing about every cut of the workload.
+- The lifetime estimate comes from one run of 2000 operations and assumes that the run repeats.
+- The capacity is a lower bound when the 1024-key cap is reached.
+- The flashkv close row is not run, because the flashkv adapter does not call the engine's close.

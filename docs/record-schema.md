@@ -154,3 +154,149 @@ as [`scan-campaign.md`](scan-campaign.md#sampling-cuts-on-a-multi-key-workload) 
 | `details` | string | Short explanation of the observed outcome. |
 
 Every field is required. The record holds no times.
+
+## Comparison run record
+
+`run_comparison` writes one `comparison_run` record per seed, as [`comparison.md`](comparison.md#measured-run) describes.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `comparison_run` | Record discriminator. |
+| `library` | string | Library name, such as `flashkv`. |
+| `workload_seed` | unsigned 64-bit integer | Seed of the workload. |
+| `key_count` | unsigned 32-bit integer | Number of workload key ids. |
+| `operation_count` | unsigned 32-bit integer | Number of workload operations. |
+| `restart_interval` | unsigned 32-bit integer | Operations between two cold restarts, or `0`. |
+| `sector_size_bytes` | unsigned 64-bit integer | Sector size of the flash. |
+| `sector_count` | unsigned 64-bit integer | Number of sectors of the flash. |
+| `program_unit_bytes` | unsigned 64-bit integer | Program unit of the flash. |
+| `flash_operation_count` | unsigned 64-bit integer | Flash operations of the workload after formatting. |
+| `simulated_time_ns` | unsigned 64-bit integer | Simulated time of the workload. |
+| `restart_count` | unsigned 64-bit integer | Restart steps of the run. |
+| `refused_put_count` | unsigned 64-bit integer | Puts that the library refused for lack of space. |
+| `payload_bytes` | unsigned 64-bit integer | Key and value bytes of the puts that succeeded. |
+| `program_bytes` | unsigned 64-bit integer | Bytes programmed by the workload. |
+| `erase_count` | unsigned 64-bit integer | Erases of the workload. |
+| `write_amplification_milli` | unsigned 64-bit integer or `null` | Program bytes per payload byte, in thousandths; `null` without payload. |
+| `erases_per_mib_payload_milli` | unsigned 64-bit integer or `null` | Erases per mebibyte of payload, in thousandths; `null` without payload. |
+| `largest_put_work` | object | Largest flash work of one put: `erase_count`, `program_count`, `program_bytes`, `read_count`, `read_bytes`. |
+| `largest_restart_work` | object | Largest flash work of one restart, with the same five fields. |
+| `latency` | object | Objects `get`, `put`, `delete`, `restart`; each holds `count`, `mean_ns`, `p99_ns` and `worst_ns`. |
+
+Every field is required. The steps are in `comparison_step` records.
+
+## Comparison step record
+
+One `comparison_step` record per step of a run, after the run record.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `comparison_step` | Record discriminator. |
+| `library` | string | Library name. |
+| `workload_seed` | unsigned 64-bit integer | Seed of the workload. |
+| `step_index` | unsigned 64-bit integer | Zero-based position of the step in the run. |
+| `kind` | string enum | `get`, `put`, `delete`, or `restart`. |
+| `operation_index` | unsigned 64-bit integer | Zero-based workload operation of the step; a restart follows the operation with this index. |
+| `status` | integer | Key-value status of the operation, as `enum kv_status` codes it; `0` for a restart. |
+| `first_operation` | unsigned 64-bit integer | Flash operations before the step, counted after formatting. |
+| `operation_count` | unsigned 64-bit integer | Flash operations of the step. |
+| `erase_count` | unsigned 64-bit integer | Erases of the step. |
+| `program_count` | unsigned 64-bit integer | Programs of the step. |
+| `program_bytes` | unsigned 64-bit integer | Bytes programmed by the step. |
+| `read_count` | unsigned 64-bit integer | Reads of the step. |
+| `read_bytes` | unsigned 64-bit integer | Bytes read by the step. |
+| `simulated_time_ns` | unsigned 64-bit integer | Simulated time of the step. |
+
+Every field is required.
+
+## Comparison recovery record
+
+One `comparison_recovery` record per cut position, from 1 to 16.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `comparison_recovery` | Record discriminator. |
+| `library` | string | Library name. |
+| `workload_seed` | unsigned 64-bit integer | Seed of the workload. |
+| `cut_position` | unsigned 64-bit integer | Cut position, from 1 to 16. |
+| `step_index` | unsigned 64-bit integer | Step of the run that the cut interrupts. |
+| `cut_operation_index` | unsigned 64-bit integer | One-based flash operation of the cut, counted after formatting. |
+| `interrupted_operation_count` | unsigned 64-bit integer | Flash operations that the interrupted step completed before the cut. |
+| `interrupted_status` | integer | Key-value status of the interrupted operation. |
+| `mount_status` | integer | Scan status of the mount after the power loss; `0` when it succeeded. |
+| `probe_status` | integer or `null` | Key-value status of the probe put; `null` when the mount failed and no probe ran. |
+| `recovery_operation_count` | unsigned 64-bit integer | Flash operations of the mount. |
+| `recovery_erase_count` | unsigned 64-bit integer | Erases of the mount. |
+| `recovery_program_count` | unsigned 64-bit integer | Programs of the mount. |
+| `recovery_program_bytes` | unsigned 64-bit integer | Bytes programmed by the mount. |
+| `recovery_read_count` | unsigned 64-bit integer | Reads of the mount. |
+| `recovery_read_bytes` | unsigned 64-bit integer | Bytes read by the mount. |
+| `recovery_simulated_time_ns` | unsigned 64-bit integer | Simulated time of the mount. |
+
+Every field is required. The status codes are those of `enum kv_status` and `enum scan_status`.
+
+## Comparison wear record
+
+One `comparison_wear` record per seed, after the run's step records.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `comparison_wear` | Record discriminator. |
+| `library` | string | Library name. |
+| `workload_seed` | unsigned 64-bit integer | Seed of the workload. |
+| `sector_count` | unsigned 64-bit integer | Number of sectors. |
+| `endurance_erases` | unsigned 64-bit integer | Erases per sector that the profile allows. |
+| `total_erase_count` | unsigned 64-bit integer | Erases of the workload, summed over the sectors. |
+| `min_sector_erase_count` | unsigned 64-bit integer | Smallest erase count of one sector in the workload. |
+| `max_sector_erase_count` | unsigned 64-bit integer | Largest erase count of one sector in the workload. |
+| `lifetime_operations` | unsigned 64-bit integer or `null` | Workload operations until the most worn sector reaches the endurance; `null` when no sector was erased. |
+
+Every field is required.
+
+## Comparison capacity record
+
+One `comparison_capacity` record per library. The capacity does not depend on a seed, so the record has no `workload_seed`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `comparison_capacity` | Record discriminator. |
+| `library` | string | Library name. |
+| `key_cap` | unsigned 64-bit integer | Number of keys that the measure tries to store. |
+| `keys_stored` | unsigned 64-bit integer | Keys stored before the library refused one. |
+| `status_at_stop` | integer | Key-value status of the refusal; `0` when the measure reached `key_cap`. |
+| `key_limit` | unsigned 64-bit integer | Key limit that the library declares, or `0` for none. |
+| `key_bytes` | unsigned 64-bit integer | Key size of the workload. |
+| `value_bytes` | unsigned 64-bit integer | Value size of the workload. |
+| `usable_bytes` | unsigned 64-bit integer | Key and value bytes of the stored keys. |
+
+Every field is required.
+
+## Comparison flashkv bound record
+
+One `comparison_flashkv_bound` record per row of the flashkv bound, four per seed for `flashkv`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `comparison_flashkv_bound` | Record discriminator. |
+| `library` | string | Library name, `flashkv`. |
+| `workload_seed` | unsigned 64-bit integer | Seed of the workload. |
+| `operation` | string enum | `write`, `close`, `open`, or `open_any_content`. |
+| `observed_run` | boolean | `false` when the adapter does not run the operation kind. |
+| `bound_erase_count` | unsigned 64-bit integer | Erases of the engine's worst case of the operation. |
+| `bound_program_count` | unsigned 64-bit integer | Programs of the engine's worst case. |
+| `bound_program_bytes` | unsigned 64-bit integer | Bytes programmed by the engine's worst case. |
+| `bound_read_count` | unsigned 64-bit integer | Reads of the engine's worst case. |
+| `bound_read_bytes` | unsigned 64-bit integer | Bytes read by the engine's worst case. |
+| `observed_erase_count` | unsigned 64-bit integer or `null` | Largest erases observed for the operation kind; `null` when not run. |
+| `observed_program_count` | unsigned 64-bit integer or `null` | Largest programs observed; `null` when not run. |
+| `observed_program_bytes` | unsigned 64-bit integer or `null` | Largest bytes programmed observed; `null` when not run. |
+| `observed_read_count` | unsigned 64-bit integer or `null` | Largest reads observed; `null` when not run. |
+| `observed_read_bytes` | unsigned 64-bit integer or `null` | Largest bytes read observed; `null` when not run. |
+
+Every field is required. Each observed field is the largest value of that field over the operations of the kind, so the fields may come from different operations.

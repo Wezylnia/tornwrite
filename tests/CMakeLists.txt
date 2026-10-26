@@ -64,6 +64,9 @@ target_include_directories(test_capacity PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(comparison.flashkv_bound
     SOURCE harness/comparison/test_flashkv_bound.c LIBRARIES comparison flashkv_kv flashsim)
 target_include_directories(test_flashkv_bound PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+flash_durability_add_test(comparison.report
+    SOURCE harness/comparison/test_comparison_report.c LIBRARIES comparison flashkv_kv flashkv_scan_target)
+target_include_directories(test_comparison_report PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(oracle.rules
     SOURCE harness/oracle/test_oracle.c LIBRARIES oracle refmodel)
 target_include_directories(test_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests)

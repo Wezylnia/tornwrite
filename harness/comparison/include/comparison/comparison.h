@@ -328,4 +328,20 @@ comparison_write_flashkv_bound_record(FILE *stream, const char *library,
                                       const struct comparison_config *config, const char *operation,
                                       const struct comparison_bound_row *row);
 
+/* Fills `config_out` with the standard configuration of the comparison for `seed`: the flash of 16
+ * sectors of 4096 bytes with the timing and the endurance of the esp32-spi-nor board and no program
+ * page, and the workload of 24 keys, 2000 operations and a cold restart after every 50 operations.
+ * Returns INVALID_ARGUMENT for a NULL output, and DEVICE_ERROR when the board is missing. */
+COMPARISON_WARN_UNUSED_RESULT enum comparison_status
+comparison_standard_config(struct comparison_config *config_out, uint64_t seed);
+
+/* Writes the records of one seed of the comparison to `stream`: the run record, one step record per
+ * step, the wear record, one recovery record per cut position and, when `port` is not NULL, the
+ * four rows of the flashkv bound. Every record names `library_name`. Returns INVALID_ARGUMENT for
+ * NULL pointers other than `port`, and otherwise the statuses of comparison_measure_run,
+ * comparison_measure_recovery, comparison_flashkv_bound_compute and the record writers. */
+COMPARISON_WARN_UNUSED_RESULT enum comparison_status comparison_write_seed_records(
+    FILE *stream, const char *library_name, const struct comparison_library *library,
+    const struct comparison_config *config, const struct fkv_flash_port *port);
+
 #endif
