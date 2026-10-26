@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include <ctype.h>
+#include <esp_idf_nvs_kv/scan_target.h>
 #include <flashdb_kv/scan_target.h>
 #include <flashkv_kv/scan_target.h>
 #include <flashsim/board.h>
@@ -54,6 +55,9 @@ const struct scan_target *scan_cli_find_target(const char *library_name)
     }
     if (strcmp(library_name, "zms") == 0) {
         return zms_scan_target();
+    }
+    if (strcmp(library_name, "esp_idf_nvs") == 0) {
+        return esp_idf_nvs_scan_target();
     }
     return NULL;
 }

@@ -24,8 +24,10 @@ enum scan_status {
 
 struct scan_target;
 
-/* The largest number of filler puts that a preload may make before its update. */
-#define SCAN_PRELOAD_MAX_FILLER_PUTS 256U
+/* The largest number of filler puts that a preload may make before its update. The ESP-IDF NVS
+ * store on 16 sectors of 4096 bytes is erased by its update after 628 filler puts, so the bound
+ * is above that count. */
+#define SCAN_PRELOAD_MAX_FILLER_PUTS 1024U
 
 /* One campaign's flash and workload. The flash geometry must be one the target supports. */
 struct scan_config {

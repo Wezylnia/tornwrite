@@ -94,3 +94,9 @@ flash_durability_add_module(esp_idf_nvs_kv
     SOURCES src/esp_idf_nvs_kv.c
     DEPENDS flashsim kvapi esp_idf_nvs_partition esp_idf_nvs_vendor
 )
+
+# Scan target: the only part of the ESP-IDF NVS adapter that knows the scanner.
+flash_durability_add_module(esp_idf_nvs_scan_target
+    SOURCES src/scan_target.c
+    DEPENDS esp_idf_nvs_kv scan
+)

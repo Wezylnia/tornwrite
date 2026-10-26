@@ -104,6 +104,28 @@ or a remove whose lookup read fails therefore returns `NOT_FOUND`, and the keys 
 invisible until the next mount. A read that fails after the lookup, of the value itself, is
 `IO_ERROR`.
 
+## Scan target
+
+`esp_idf_nvs_scan_target` (`src/scan_target.c`) runs the adapter under `scan` as the target
+`esp_idf_nvs`. It supports one flash layout: 16 sectors of 4096 bytes, read and programmed one byte at
+a time. Its store is the adapter's store, so each four-byte campaign key is stored under its
+hexadecimal name.
+
+The campaign of seed `0x20261018` finds a key that NVS loses in an overwrite. The overwrite writes the
+new value's chunk at offset 128 and then the index that names it, and it erases the old value's chunk
+and index last. A power cut after the new chunk's last entry is written, and before the index,
+leaves the old value readable in flash. At the next mount, the check that the last item of a page is
+not a duplicate (`Page::mLoadEntryTable`, `nvs_page.cpp`, lines 734 to 741) searches the key's chunks
+of any version and erases the first one. It belongs to the old value and lies below the new chunk.
+The old index then names no data, and `Storage::eraseMismatchedBlobIndexes` (`nvs_storage.cpp`)
+erases it, so the key reads as absent. The campaign records this as `cut_partial_value` at operations
+176 and 177 of the update, in the plain and the retry campaign. The other workload seeds of
+`scripts/soak.sh` show the same rule at the same operations.
+
+Not covered by this document: a torn program at operation 176 gives the same rule under some workload
+seeds, and under one seed the second mount reads a different value than the first after a torn
+program at operation 178. Neither is classified here.
+
 ## Tests
 
 `tests/adapters/esp_idf_nvs/test_esp_partition.c`: the partition that the bind describes; the refusal
@@ -111,6 +133,10 @@ of a second device, of a NULL argument and of a device that NVS cannot use; the 
 subtype and label; writes and reads, the NOR bit rule of a raw write and the erase of whole sectors;
 the bounds of each call at the end of the partition and one byte past it; a foreign, NULL or unbound
 partition; and a power cut in each call.
+
+`tests/adapters/esp_idf_nvs/test_esp_idf_nvs_scan.c`: the scan target's name and flash layout; the
+campaign of seed `0x20261018` in four modes (plain, retry, preload, and retry with preload), each record
+compared whole; and the preload plan, which erases a sector after 628 filler puts and not after 627.
 
 `tests/adapters/esp_idf_nvs/test_esp_idf_nvs_kv.c`: format, put, get and remove round trips; an
 overwrite; the hexadecimal name of a key, read back through the C interface of NVS; keys of every
