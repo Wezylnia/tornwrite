@@ -86,6 +86,27 @@ class SeedSpreadRowsTest(unittest.TestCase):
                          [["flashkv", 7, 2, 3, 5]])
 
 
+class TableSectionsTest(unittest.TestCase):
+    def test_sections_hold_the_title_headers_and_rows_of_each_table(self):
+        # Three scan cases of one seed: one ghost value, one weak-sector violation and one clean case. The
+        # tables of the other families have no records, so they have no rows.
+        records = [scan(1, "clean_cut", "ghost_value"), scan(1, "weak_sector", "confirmed_write_missing"),
+                   scan(1, "clean_cut", None)]
+        rules = ["confirmed_write_missing", "ghost_value", "cut_partial_value", "deleted_key_resurrected",
+                 "recovery_not_writable", "mount_divergence", "recovery_mount_failed",
+                 "recovery_retry_mount_failed", "oracle_execution_failed"]
+        self.assertEqual(durability_tables.table_sections(records), [
+            ("Scan campaigns", ["library", "cases", *rules, "weak sector violating cases"],
+             [["flashkv", 3, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1]]),
+            ("Explorations", ["library", "cases", "violating runs", "violating cases", *rules], []),
+            ("Sampled cuts", ["library", "cases", "violating samples", "violating cases", *rules], []),
+            ("Workload samples", ["library", "samples", "violating samples", *rules], []),
+            ("Violating records per seed", ["library", "pooled violating records", "seed minimum",
+                                            "seed median", "seed maximum"],
+             [["flashkv", 2, 2, 2, 2]]),
+        ])
+
+
 class RuleTest(unittest.TestCase):
     def test_unknown_rule_is_refused(self):
         with self.assertRaises(ValueError):

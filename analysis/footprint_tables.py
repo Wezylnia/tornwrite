@@ -41,6 +41,18 @@ def table_rows(footprint_records):
     return rows
 
 
+def table_sections(all_records):
+    """Returns the footprint table as a (title, headers, rows) triple in a list, computed from the footprint
+    records."""
+    return [("Footprint", HEADERS, table_rows(records.select(all_records, "footprint_result")))]
+
+
+def render_sections(sections):
+    """Returns the Markdown of the sections: each table without a heading, since the footprint table is the
+    whole file."""
+    return "".join(markdown.table(headers, rows) for _, headers, rows in sections)
+
+
 def render(all_records):
     """Returns the Markdown of the footprint table, computed from the footprint records."""
-    return markdown.table(HEADERS, table_rows(records.select(all_records, "footprint_result")))
+    return render_sections(table_sections(all_records))

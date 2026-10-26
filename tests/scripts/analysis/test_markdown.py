@@ -1,5 +1,6 @@
 """Tests of analysis/markdown.py: the header and separator rows, the words for null and booleans, the
-escaped pipe inside a cell, and the refusal of a row whose width differs from the headers."""
+escaped pipe inside a cell, the refusal of a row whose width differs from the headers, and the tables
+under their titles, with no text for no tables."""
 
 import sys
 import unittest
@@ -26,6 +27,15 @@ class TableTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             markdown.table(["a", "b"], [[1]])
 
+
+
+class TitledTablesTest(unittest.TestCase):
+    def test_each_table_follows_its_title_and_the_tables_are_joined_by_a_blank_line(self):
+        self.assertEqual(markdown.titled_tables([("First", ["a"], [[1]]), ("Second", ["b"], [])]),
+                         "## First\n\n| a |\n|---|\n| 1 |\n\n## Second\n\n| b |\n|---|\n")
+
+    def test_no_sections_give_no_text(self):
+        self.assertEqual(markdown.titled_tables([]), "")
 
 if __name__ == "__main__":
     unittest.main()

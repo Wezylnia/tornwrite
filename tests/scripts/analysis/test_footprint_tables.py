@@ -25,6 +25,16 @@ def heap_record(library):
     return record
 
 
+class TableSectionTest(unittest.TestCase):
+    def test_section_is_titled_footprint_and_holds_the_row_of_the_library(self):
+        headers = ["library", "status", "reason", "caller buffer bytes", "rom text bytes", "rom rodata bytes",
+                   "rom data bytes", "rom bytes", "ram data bytes", "ram bss bytes", "heap peak bytes",
+                   "heap peak allocations", "stack bytes", "ram bytes"]
+        self.assertEqual(footprint_tables.table_sections([static_record("flashkv")]),
+                         [("Footprint", headers, [["flashkv", "measured", None, 36, 1000, 200, 16, 1216,
+                                                   16, 100, None, None, None, None]])])
+
+
 class FootprintRowsTest(unittest.TestCase):
     def test_row_holds_the_sizes_of_the_static_record(self):
         rows = footprint_tables.table_rows([static_record("flashkv")])

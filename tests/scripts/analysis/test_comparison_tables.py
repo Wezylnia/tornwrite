@@ -154,5 +154,46 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(comparison_tables.render(all_records), text)
 
 
+class TableSectionsTest(unittest.TestCase):
+    def test_sections_hold_the_title_headers_and_rows_of_each_table(self):
+        # One seed holds one value of each measure, so each row repeats its value as the seed minimum,
+        # median and maximum. The capacity and bound tables have no records, so they have no rows.
+        all_records = [step(1, "get", 4), step(1, "put", 10), step(1, "delete", 6), step(1, "restart", 8),
+                       run(1, 1000, 4000, 6, 4000, 6291456), wear(1, 4), recovery(1, 100, 4, 40, 0)]
+        spread = ["library", "measure", "pooled", "seed minimum", "seed median", "seed maximum"]
+        capacity = ["library", "key cap", "keys stored", "refusal", "key limit", "usable bytes"]
+        bound = ["operation", "run", "erase bound", "erase observed", "program bound", "program observed",
+                 "program bytes bound", "program bytes observed", "read bound", "read observed",
+                 "read bytes bound", "read bytes observed", "within bound"]
+        self.assertEqual(comparison_tables.table_sections(all_records), [
+            ("Latency per operation kind", spread, [
+                ["flashkv", "get mean (ns)", 4, 4, 4, 4],
+                ["flashkv", "get p99 (ns)", 4, 4, 4, 4],
+                ["flashkv", "get worst (ns)", 4, 4, 4, 4],
+                ["flashkv", "put mean (ns)", 10, 10, 10, 10],
+                ["flashkv", "put p99 (ns)", 10, 10, 10, 10],
+                ["flashkv", "put worst (ns)", 10, 10, 10, 10],
+                ["flashkv", "delete mean (ns)", 6, 6, 6, 6],
+                ["flashkv", "delete p99 (ns)", 6, 6, 6, 6],
+                ["flashkv", "delete worst (ns)", 6, 6, 6, 6],
+                ["flashkv", "restart mean (ns)", 8, 8, 8, 8],
+                ["flashkv", "restart p99 (ns)", 8, 8, 8, 8],
+                ["flashkv", "restart worst (ns)", 8, 8, 8, 8]]),
+            ("Recovery at the cut positions", spread, [
+                ["flashkv", "recovery time mean (ns)", 100, 100, 100, 100],
+                ["flashkv", "recovery time worst (ns)", 100, 100, 100, 100],
+                ["flashkv", "recovery operations mean", 4, 4, 4, 4],
+                ["flashkv", "recovery operations worst", 4, 4, 4, 4],
+                ["flashkv", "recovery read bytes worst", 40, 40, 40, 40],
+                ["flashkv", "mount failures (count)", 0, 0, 0, 0]]),
+            ("Lifetime and write amplification", spread, [
+                ["flashkv", "lifetime, user bytes", 25000000, 25000000, 25000000, 25000000],
+                ["flashkv", "write amplification (milli)", 4000, 4000, 4000, 4000],
+                ["flashkv", "erases per MiB payload (milli)", 6291456, 6291456, 6291456, 6291456]]),
+            ("Capacity", capacity, []),
+            ("flashkv worst-case bound", bound, []),
+        ])
+
+
 if __name__ == "__main__":
     unittest.main()

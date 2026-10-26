@@ -219,14 +219,19 @@ def comparison_rows(all_records):
     }
 
 
+def table_sections(all_records):
+    """Returns the comparison tables as (title, headers, rows) triples, computed from the comparison records of
+    every library."""
+    rows = comparison_rows(all_records)
+    return [
+        ("Latency per operation kind", SPREAD_HEADERS, rows["latency"]),
+        ("Recovery at the cut positions", SPREAD_HEADERS, rows["recovery"]),
+        ("Lifetime and write amplification", SPREAD_HEADERS, rows["lifetime"]),
+        ("Capacity", CAPACITY_HEADERS, rows["capacity"]),
+        ("flashkv worst-case bound", BOUND_HEADERS, rows["bound"]),
+    ]
+
+
 def render(all_records):
     """Returns the Markdown of the comparison tables, computed from the comparison records of every library."""
-    rows = comparison_rows(all_records)
-    sections = [
-        ("## Latency per operation kind", markdown.table(SPREAD_HEADERS, rows["latency"])),
-        ("## Recovery at the cut positions", markdown.table(SPREAD_HEADERS, rows["recovery"])),
-        ("## Lifetime and write amplification", markdown.table(SPREAD_HEADERS, rows["lifetime"])),
-        ("## Capacity", markdown.table(CAPACITY_HEADERS, rows["capacity"])),
-        ("## flashkv worst-case bound", markdown.table(BOUND_HEADERS, rows["bound"])),
-    ]
-    return "\n".join(f"{title}\n\n{body}" for title, body in sections)
+    return markdown.titled_tables(table_sections(all_records))

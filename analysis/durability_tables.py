@@ -134,17 +134,21 @@ def seed_spread_rows(all_records):
     return rows
 
 
-def render(all_records):
-    """Returns the Markdown of the durability tables, computed from the records of the campaign families."""
+def table_sections(all_records):
+    """Returns the durability tables as (title, headers, rows) triples, computed from the records of the campaign
+    families."""
     by_family = {name: records_of_family(all_records, name)
                  for name in ("scan", "explore", "sample", "workload")}
     counted = [record for record in all_records if family(record["record_type"]) is not None]
-    sections = [
-        ("## Scan campaigns", markdown.table(SCAN_HEADERS, scan_rows(by_family["scan"]))),
-        ("## Explorations", markdown.table(EXPLORE_HEADERS, explore_rows(by_family["explore"]))),
-        ("## Sampled cuts", markdown.table(SAMPLE_HEADERS, sample_rows(by_family["sample"]))),
-        ("## Workload samples", markdown.table(WORKLOAD_HEADERS,
-                                               workload_rows(by_family["workload"]))),
-        ("## Violating records per seed", markdown.table(SEED_HEADERS, seed_spread_rows(counted))),
+    return [
+        ("Scan campaigns", SCAN_HEADERS, scan_rows(by_family["scan"])),
+        ("Explorations", EXPLORE_HEADERS, explore_rows(by_family["explore"])),
+        ("Sampled cuts", SAMPLE_HEADERS, sample_rows(by_family["sample"])),
+        ("Workload samples", WORKLOAD_HEADERS, workload_rows(by_family["workload"])),
+        ("Violating records per seed", SEED_HEADERS, seed_spread_rows(counted)),
     ]
-    return "\n".join(f"{title}\n\n{body}" for title, body in sections)
+
+
+def render(all_records):
+    """Returns the Markdown of the durability tables, computed from the records of the campaign families."""
+    return markdown.titled_tables(table_sections(all_records))
