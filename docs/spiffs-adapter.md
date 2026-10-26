@@ -103,6 +103,17 @@ function that they start in.
   reaches it through a program in a weak sector, and `spiffs.kv` through the scan of the flash image
   that its test of a get makes for the record.
 
+## Recorded cut with retry and preload
+
+The recorded torn program of seed `0x20261029` (16x4096-prog1, operation 5861, with the retry and the
+preload of the scanner's plan) completes 53 bytes of page 193. The span-0 entry of the object index
+header is at bytes 53 and 54 of the page; at the cut it reads `df ff`, and the desired value is
+`c2 00`. The truncate of the retried put finds that index invalid (`SPIFFS_ERR_INDEX_REF_INVALID`,
+`third_party/spiffs/src/spiffs_nucleus.c` line 1818), leaves its loop (line 1819), and frees the span
+in its working copy (line 1807). The header rewrite after the loop (lines 1921 and 1922) then
+overwrites the error with OK. The next write into the span finds it free (`SPIFFS_ERR_INDEX_REF_FREE`),
+and the put of the new value returns `-5` (`KV_STATUS_IO_ERROR`).
+
 ## Tests
 
 - `tests/adapters/spiffs/test_crc32c.c`: the check values of CRC32C and piecewise updates.
@@ -114,3 +125,6 @@ function that they start in.
   with the reference model after every step.
 - `tests/adapters/spiffs/test_spiffs_scan.c`: the target name and layout, and the campaign for the
   seed `0x20261018`, with the counts above.
+- `tests/regressions/spiffs/test_spiffs_recorded_cuts.c`: the recorded case of seed `0x20261029` with
+  the retry and the preload, replayed with `scan_replay_case` and run by hand: the two bytes at the
+  cut, the retried put, and a neighbour that completes 55 units, where the entry is whole.

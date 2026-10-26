@@ -39,10 +39,23 @@ program unit as `prog_size`. The adapter itself then refuses units that do not f
 campaigns run with `build/gcc/tools/run_scan littlefs <geometry> <output.jsonl> <seed>`, for
 example in `8x256-prog16` or `16x4096-prog1`.
 
+## Recorded cut at operation 193
+
+The recorded torn program of seed `0x2026102F` (8x256-prog16, operation 193) completes 8 units and
+leaves bits 20, 25 and 29 of the CRC word of the commit at offset 122 unstable. The word is at
+offsets 126 to 129, and its unstable mask is `00 00 10 22`: a draw of 0 reads the word as
+`45 2b ef dd`, a draw of 1 as `45 2b ff ff`. The put's two commits follow the commit at 122 in block
+0. The fetch that reads bit 25 as 1 rejects the commit at 122 (`third_party/littlefs/lfs.c` line
+1208), falls back to the view of block 1 (lines 1146 to 1183), and so drops the two commits of the
+put. The compaction then writes block 0 from that view, the put returns OK, and the read-back finds
+nothing: `lfs_dir_getslice` returns `LFS_ERR_NOENT` (line 783).
+
 ## Tests
 
 `tests/adapters/littlefs/test_littlefs_kv.c` checks format and mount, CRUD across remount, buffer
 preservation on errors, key-length limits, geometry mismatch, weak-sector choices, and 10,000 seeded
 operations against the reference model. `tests/harness/scan/test_scan.c` checks the scan campaign's
 JSONL records, fault-model coverage, zero oracle violations, and byte-for-byte determinism for a
-fixed seed.
+fixed seed. `tests/regressions/littlefs/test_littlefs_recorded_cuts.c` replays the recorded cut of
+seed `0x2026102F`, pins its CRC word and unstable mask, the probe put and the read-back, and a
+neighbour in which the three bits are programmed.
