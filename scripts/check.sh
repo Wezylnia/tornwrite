@@ -17,6 +17,9 @@
 #             recurses (scripts/engine-footprint.sh)
 #   qemu      the store-and-recover program on FreeRTOS passes on the ARM MPS2 AN385 board of QEMU
 #             (emulation/qemu/run-freertos-store.sh)
+#   renode    the store-and-recover program on FreeRTOS passes on the STM32F407 board of Renode
+#             1.17.0, through its model of the STM32F4 flash interface
+#             (emulation/renode/run-freertos-store.sh)
 #   powercut  three seeded power cuts of the workload on QEMU each recover the state of the last
 #             acknowledged operation or of the one in progress (emulation/qemu/run-power-cut.sh)
 #
@@ -32,7 +35,7 @@ set -uo pipefail
 readonly SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.."
 
-readonly ALL_STEPS=(format build tidy cppcheck misra assertions coverage footprint qemu powercut)
+readonly ALL_STEPS=(format build tidy cppcheck misra assertions coverage footprint qemu renode powercut)
 readonly QUICK_STEPS=(format tidy cppcheck assertions)
 readonly BUILD_PRESETS=(gcc clang gcc-sanitizers clang-sanitizers)
 readonly ANALYSIS_PRESET=clang
@@ -317,6 +320,10 @@ step_qemu() {
     bash emulation/qemu/run-freertos-store.sh
 }
 
+step_renode() {
+    bash emulation/renode/run-freertos-store.sh
+}
+
 step_powercut() {
     bash emulation/qemu/run-power-cut.sh 1 2 3
 }
@@ -350,7 +357,7 @@ main() {
     local step
     for step in "${steps[@]}"; do
         case "${step}" in
-        format | build | tidy | cppcheck | misra | assertions | coverage | footprint | qemu | powercut) ;;
+        format | build | tidy | cppcheck | misra | assertions | coverage | footprint | qemu | renode | powercut) ;;
         *)
             echo "unknown step: ${step} (expected one of: ${ALL_STEPS[*]} or quick)" >&2
             exit 2

@@ -76,9 +76,11 @@ scripts/check.sh format build    # selected steps
 | `misra` | the MISRA C:2012 addon of `cppcheck` reports nothing for the engine beyond the deviations in [misra-deviations.md](docs/misra-deviations.md) |
 | `coverage` | every test passes in one run with the sanitizers on; `choice`, `explore`, `flashsim`, `jsonl`, `oracle`, `refmodel`, `shrink` and `engine` each keep at least 90% line coverage; `engine` keeps at least 80% branch coverage |
 | `qemu` | the store-and-recover program on FreeRTOS passes on the ARM MPS2 AN385 board of QEMU |
+| `renode` | the store-and-recover program on FreeRTOS passes on the STM32F407 board of Renode 1.17.0, through its model of the STM32F4 flash interface ([run-freertos-store.sh](emulation/renode/run-freertos-store.sh)) |
 | `powercut` | three seeded power cuts of the workload on QEMU each recover the state of the last acknowledged operation or of the one in progress ([run-power-cut.sh](emulation/qemu/run-power-cut.sh)) |
 
-Additional tools: clang-format, clang-tidy, cppcheck and gcovr.
+Additional tools: clang-format, clang-tidy, cppcheck, gcovr and Renode 1.17.0 (`renode` on the
+`PATH`, or its path in `RENODE`).
 
 Two scripts run outside `check.sh`:
 

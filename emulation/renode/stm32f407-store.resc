@@ -1,0 +1,37 @@
+:name: STM32F407 store and recover
+:description: The store-and-recover program of the FreeRTOS platform on the STM32F4 platform of Renode, with semihosting and USART2 written to a file.
+
+# The image to run, and the file that receives the bytes of USART2. The defaults are the files of
+# platforms/freertos/build-store-and-recover.sh in the build tree of the repository.
+$image?=@$ORIGIN/../../build/freertos-stm32f407/store-and-recover.elf
+$usart?=@$ORIGIN/../../build/freertos-stm32f407/usart2.txt
+
+using sysbus
+mach create "stm32f407"
+
+# Renode's STM32F4 platform with a semihosting handler on the CPU, which ends the run on the
+# program's SYS_EXIT. The initialisation of the system bus is the platform's own, without the
+# register description that it downloads, so the run needs no network.
+machine LoadPlatformDescriptionFromString
+"""
+using "platforms/cpus/stm32f4.repl"
+
+semihosting: CPU.SemihostingHandler @ cpu
+
+sysbus:
+    init:
+        Tag <0x40021000, 0x40021003> "GPIOE_MODER" 0xFFFFFFFF
+        Tag <0x40021004, 0x40021007> "GPIOE_OTYPER" 0x00000008
+        Tag <0x50000010, 0x5000003f> "USB:RESET" 0x80000000
+"""
+
+usart2 CreateFileBackend $usart true
+
+# The model of the flash interface warns at each write to FLASH_CR after the first erase, and at each
+# write of the PG bit, which it does not model; its errors are still shown.
+logLevel 3 flash_controller
+
+# A halted CPU lets the virtual time run on at once, so a run ends soon after the program exits.
+emulation SetGlobalAdvanceImmediately true
+
+sysbus LoadELF $image
