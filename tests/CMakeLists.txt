@@ -263,3 +263,8 @@ flash_durability_add_test(zms.kv
     LIBRARIES zms_kv kvapi workload refmodel oracle flashsim)
 target_include_directories(test_zms_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters)
 target_include_directories(test_zms_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+flash_durability_add_test(zms.scan
+    SOURCE adapters/zms/test_zms_scan.c
+    LIBRARIES zms_scan_target)
+target_include_directories(test_zms_scan PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
+target_include_directories(test_zms_scan PRIVATE ${PROJECT_SOURCE_DIR}/tests/harness/scan)

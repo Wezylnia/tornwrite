@@ -30,6 +30,7 @@
 | `zephyr_nvs_scan_target` | `adapters/zephyr_nvs` (`src/scan_target.c`) | Scan target that runs Zephyr NVS for `scan`; its store maps each key to the NVS id | `zephyr_nvs_kv`, `scan` |
 | `zms_flash` | `adapters/zms` (`src/flash_device.c`) | The Zephyr flash driver calls that ZMS makes, on a flashsim device, and the compatibility headers (`compat/`) for the Zephyr headers ZMS includes | `flashsim`, `kvapi` |
 | `zms_kv` | `adapters/zms` | Zephyr ZMS on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, `zms_flash`, `zms_vendor` |
+| `zms_scan_target` | `adapters/zms` (`src/scan_target.c`) | Scan target that runs Zephyr ZMS for `scan`; its store passes each key to ZMS as its 32-bit id | `zms_kv`, `scan` |
 
 Each module is one CMake library target. A dependency exists only when it is listed in the
 module's `DEPENDS` argument; the table above and the CMake files state the same graph, and the graph
@@ -113,7 +114,7 @@ Module prefixes: `jsonl_`, `choice_`, `fsim_`, `kv_`, `ref_`, `wl_`, `oracle_`, 
 `shrink_`, `lfs_kv_`,
 `flashdb_kv_`, `spiffs_kv_`, `flashkv_` (the engine's adapter), `zephyr_nvs_`, `zms_` and `fkv_` (the
 engine). The scan targets are `littlefs_scan_target`, `flashdb_scan_target`, `spiffs_scan_target`,
-`flashkv_scan_target` and `zephyr_nvs_scan_target`, and the shared argument helpers of the scan tools use `scan_cli_`. The
+`flashkv_scan_target`, `zephyr_nvs_scan_target` and `zms_scan_target`, and the shared argument helpers of the scan tools use `scan_cli_`. The
 compatibility headers in `adapters/zephyr_nvs/compat` and `adapters/zms/compat` keep the names of the Zephyr headers and
 interfaces they replace. The ZMS flash driver defines those calls under the prefix `zms_flash_device_`, and its
 `zephyr/drivers/flash.h` maps Zephyr's names to them, so that ZMS and Zephyr NVS link into one program.

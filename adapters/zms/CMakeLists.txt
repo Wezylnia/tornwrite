@@ -11,3 +11,9 @@ flash_durability_add_module(zms_kv
     SOURCES src/zms_kv.c
     DEPENDS flashsim kvapi zms_flash zms_vendor
 )
+
+# Scan target: the only part of the ZMS adapter that knows the scanner.
+flash_durability_add_module(zms_scan_target
+    SOURCES src/scan_target.c
+    DEPENDS zms_kv scan
+)

@@ -67,3 +67,58 @@ does not fit; the NULL adapter; the empty value; the key and value limits, inclu
 values across a new adapter on the same flash and across `reopen`; a refused device; and three seeded
 workloads compared with the reference model after every step. The first workload reaches an erase,
 which the test asserts.
+
+## Scan target
+
+`zms_scan_target` (name `zms`, module in `src/scan_target.c`) runs this adapter for the scan campaign
+on the `16x4096-prog1` layout, the only layout it supports. ZMS ids are 32 bits wide, as the
+campaign's keys are, so the target's store is the adapter's store: each four-byte key is passed to
+ZMS as its id. The campaign's key id is the two 32-bit halves of the seed combined by exclusive or;
+the probe key is that id plus one, and the filler key of a preload that id plus two, modulo 2^32. The
+reserved id `0xFFFFFFFF` sets the limits:
+
+- A key id of `0xFFFFFFFF` is refused with `INVALID_ARGUMENT`, so the campaign stops with `IO_ERROR`
+  at its first put.
+- A key id of `0xFFFFFFFE` has the reserved id as its probe key. The check that the probe key is
+  absent is refused with `INVALID_ARGUMENT`, a store error, so the cases that reach the write probe
+  report `oracle_execution_failed`.
+- A key id of `0xFFFFFFFD` has the reserved id as its filler key, so the preloaded campaign stops
+  with `IO_ERROR` at its first filler put.
+
+### What the campaign finds
+
+For the seed `0x20261018`, `tests/adapters/zms/test_zms_scan.c` pins every record of the plain and
+the retry campaigns and every violating record of the two preloaded campaigns, and explains each from
+the library sources:
+
+| Campaign | Records | Violations by rule |
+|---|---|---|
+| plain | 8 | `recovery_not_writable` 4, `confirmed_write_missing` 1 (weak sector) |
+| `retry` | 6 | `confirmed_write_missing` 1 |
+| `preload` | 559 | `recovery_not_writable` 273, `recovery_mount_failed` 1, `confirmed_write_missing` 1 (weak sector) |
+| `retry preload` | 557 | `confirmed_write_missing` 270, `recovery_mount_failed` 1, `mount_divergence` 1 |
+
+Three behaviours of `subsys/kvss/zms/zms.c` give the violations outside the weak-sector case:
+
+- **Data that no ATE names.** A put programs its data and then its ATE (`zms_flash_write_entry`).
+  The mount sets the data write address from the last valid ATE (`zms_recover_last_ate`) and checks
+  that the next ATE slot is erased (`zms_init`), but not the data area. A cut between the two
+  programs leaves the update's data at the next data write address. The next put with data outside
+  its ATE programs over it and stores the AND of the two values, and ZMS keeps no data CRC by
+  default, so the write probe reads back other bytes (`recovery_not_writable`). A retried put of the
+  same value programs the same bytes and passes, unless the cut left unstable bits, which a program
+  does not settle (`confirmed_write_missing`, or `mount_divergence` between two mounts).
+- **An open sector without an empty ATE.** A put that closes a sector writes the close ATE, then
+  erases the next sector and writes its empty ATE (`zms_sector_close`, `zms_gc`). A cut between the
+  two leaves a closed sector followed by a sector with no valid empty ATE. The mount takes that
+  sector as the open one and its cycle counter from the invalid empty ATE (`zms_init`), while a
+  lookup checks each ATE against cycle 0, which `zms_get_sector_cycle` gives a sector without an empty
+  ATE. No entry written after the mount is found: the write probe fails, and a retried update is lost.
+- **A torn erase of the next sector.** When the torn erase leaves unstable bits in every ATE slot of
+  that sector, the mount's search for an erased ATE slot reaches the data write address, and
+  `zms_init` returns `-ESPIPE`. `zms_mount` does not erase the sector again, so the mount fails
+  (`recovery_mount_failed`).
+
+The weak-sector case marks every sector weak at once, a state that one power cut does not produce,
+so its outcome is a stress-case outcome: ZMS does not read back what it programs, and the accepted
+update holds other bytes (`confirmed_write_missing`).

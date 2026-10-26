@@ -69,6 +69,12 @@ checks run in the order of the table's columns, and the record names the first o
   (`recovery_not_writable` otherwise).
 - **Not applied.** The deleted-key rule: the one-key update deletes nothing.
 
+The checks do not depend on the target. On ZMS (`zms`) every case applies the rules of its row of the
+table, the second cold mount and the write probe, and the deleted-key rule is not applied, for the
+reason above. The ZMS store passes the 32-bit key id to the library unchanged, so the probe key is
+always an entry other than the workload key; for a key id of `0xFFFFFFFE` it is the id that ZMS
+reserves, as [`zms-adapter.md`](zms-adapter.md#scan-target) describes.
+
 A first mount that fails records `recovery_mount_failed` (`recovery_retry_mount_failed` for the
 second recovery mount of the nested case) and runs no check. A store error during a check is
 recorded as `oracle_execution_failed`.

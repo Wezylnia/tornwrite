@@ -26,6 +26,7 @@ adapters/           one directory per storage library, binding it to flashsim an
   littlefs/
   spiffs/
   zephyr_nvs/
+  zms/
 tools/              command-line programs built on the harness: scan and exploration runs, their replays, trace replay and choice shrinking
 tests/              Unity tests; the tree mirrors the source tree
 formal/             TLA+ model of the anchor protocol, and the script that checks it with TLC
@@ -122,5 +123,6 @@ summary line. Its exit code is TLC's: 0 when every invariant holds, 12 when one 
 | [spiffs-adapter.md](docs/spiffs-adapter.md) | SPIFFS adapter |
 | [flashkv-adapter.md](docs/flashkv-adapter.md) | flashkv engine adapter and scan target |
 | [zephyr-nvs-adapter.md](docs/zephyr-nvs-adapter.md) | Zephyr NVS adapter, its flash driver and compatibility headers |
+| [zms-adapter.md](docs/zms-adapter.md) | Zephyr ZMS adapter, its flash driver, compatibility headers and scan target |
 | [scan-campaign.md](docs/scan-campaign.md) | Running a scan campaign for a target, replaying and tracing one case, replaying a trace, shortening a choice sequence, and sampling cuts on a multi-key workload |
 | [third-party.md](docs/third-party.md) | Third-party components, versions and licenses |
