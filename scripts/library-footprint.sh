@@ -14,11 +14,11 @@
 set -euo pipefail
 
 readonly CROSS_FLAGS=(-mcpu=cortex-m3 -mthumb -Os -ffunction-sections -fdata-sections -fstack-usage)
-# The project warnings are printed to the build log and do not stop the measurement: the sizes do not depend on them,
-# and the adapters include vendor headers that these flags reject.
-readonly WARNING_FLAGS=(-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wstrict-prototypes)
+# The warnings of the project sources are errors, as in the engine's footprint. The vendor headers are included as
+# system headers, so their warnings do not reach this build.
+readonly WARNING_FLAGS=(-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wstrict-prototypes -Werror)
 readonly COMMON_INCLUDES=(harness/kvapi/include harness/flashsim/include harness/choice/include)
-readonly SUPPORT_SOURCES=(scripts/footprint/flashsim_shim.c scripts/footprint/lock_shim.c)
+readonly SUPPORT_SOURCES=(scripts/footprint/flashsim_shim.c)
 readonly LIBRARIES=(littlefs flashdb spiffs flashkv zephyr_nvs zms esp_idf_nvs)
 
 die() {
@@ -120,8 +120,8 @@ configure_zms() {
     ROOTS=(zms_kv_as_store zms_kv_create zms_kv_format zms_kv_mount)
 }
 
-# The ESP-IDF NVS vendor sources are C++. They are compiled with the standard and the flags of the ESP-IDF host build
-# (adapters/esp_idf_nvs/CMakeLists.txt) and with ESP_PLATFORM, without LINUX_TARGET.
+# The ESP-IDF NVS vendor sources are C++. They are compiled with the standard and the defines of the ESP-IDF host build
+# (adapters/esp_idf_nvs/CMakeLists.txt): ESP_PLATFORM and LINUX_TARGET, the host build without encryption support.
 configure_esp_idf_nvs() {
     local nvs=third_party/esp-idf/components/nvs_flash/src
     VENDOR_SOURCES=("${nvs}/nvs_api.cpp" "${nvs}/nvs_cxx_api.cpp" "${nvs}/nvs_item_hash_list.cpp"
@@ -130,11 +130,11 @@ configure_esp_idf_nvs() {
         "${nvs}/nvs_partition_lookup.cpp" "${nvs}/nvs_partition_manager.cpp" "${nvs}/nvs_types.cpp"
         "${nvs}/nvs_platform.cpp" third_party/esp-idf/components/esp_rom/linux/esp_rom_crc.c)
     PROJECT_SOURCES=(adapters/esp_idf_nvs/src/partition.c adapters/esp_idf_nvs/src/esp_idf_nvs_kv.c)
-    INCLUDES=(scripts/footprint adapters/esp_idf_nvs/compat adapters/esp_idf_nvs/include adapters/esp_idf_nvs/src
+    INCLUDES=(adapters/esp_idf_nvs/compat adapters/esp_idf_nvs/include adapters/esp_idf_nvs/src
         third_party/esp-idf/components/nvs_flash/include third_party/esp-idf/components/nvs_flash/private_include
         third_party/esp-idf/components/esp_rom/include third_party/esp-idf/components/esp_common/include
         third_party/esp-idf/components/esp_partition/include)
-    VENDOR_DEFINES=(ESP_PLATFORM)
+    VENDOR_DEFINES=(ESP_PLATFORM LINUX_TARGET)
     VENDOR_C_STD=gnu17
     LINK_DRIVER=arm-none-eabi-g++
     OPERATIONS=(esp_idf_nvs_kv_put esp_idf_nvs_kv_get esp_idf_nvs_kv_remove esp_idf_nvs_kv_sync esp_idf_nvs_kv_reopen)
@@ -154,7 +154,10 @@ compile_source() {
     local compiler=arm-none-eabi-gcc include define
     local -a language includes=() defines=()
     for include in "${INCLUDES[@]}" "${COMMON_INCLUDES[@]}"; do
-        includes+=("-I${include}")
+        case "${include}" in
+        third_party/*) includes+=(-isystem "${include}") ;;
+        *) includes+=("-I${include}") ;;
+        esac
     done
     if [ "${kind}" = vendor ]; then
         language=("-std=${VENDOR_C_STD}")

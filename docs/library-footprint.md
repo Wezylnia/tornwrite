@@ -48,10 +48,7 @@ inside the C library is not reported. A cycle among the library's own functions 
   every library.
 - The device interface. `scripts/footprint/flashsim_shim.c` defines the flashsim calls that the ports make: every
   request succeeds and nothing is stored.
-- The lock interface. `scripts/footprint/sys/lock.h` extends the newlib header with the `_lock_t` type and the lock
-  calls of the ESP-IDF NVS platform layer, and `scripts/footprint/lock_shim.c` defines them as no-ops, because the
-  footprint build has no threads.
-- The shims are linked into every library's build and appear in no size field.
+- The device shim is linked into every library's build and appears in no size field.
 - The allocator's own overhead. The heap counts are requested bytes of live blocks; see [Heap](#heap).
 
 ## The printf family
@@ -74,19 +71,19 @@ and `fal_cfg.h`, SPIFFS's `adapters/spiffs/config/spiffs_config.h`, and the head
 Zephyr NVS and ZMS take their geometry at run time, so the workload's geometry (16 sectors of 4096 bytes, program unit of
 one byte) is not part of the compiled code.
 
-Vendor C sources are compiled with `-std=gnu11` and no project warnings, and the ESP-IDF C source with `-std=gnu17`. The
-ESP-IDF C++ sources are compiled with `-std=gnu++2b -fno-exceptions -fno-rtti` and `ESP_PLATFORM`, the standard and flags
-of the ESP-IDF host build in [`adapters/esp_idf_nvs/CMakeLists.txt`](../adapters/esp_idf_nvs/CMakeLists.txt). Project
-sources (the engine, the ports and the key-value files) are compiled as C11 with the project warnings. The warnings are
-printed to the build log and do not stop the measurement, because the sizes do not depend on them. The engine's footprint
-in `scripts/engine-footprint.sh` keeps `-Werror`.
+Vendor C sources are compiled with `-std=gnu11` and the ESP-IDF C source with `-std=gnu17`, both without project warnings.
+The ESP-IDF C++ sources are compiled with `-std=gnu++2b -fno-exceptions -fno-rtti`, `ESP_PLATFORM` and `LINUX_TARGET`: the
+standard and defines of the ESP-IDF host build in [`adapters/esp_idf_nvs/CMakeLists.txt`](../adapters/esp_idf_nvs/CMakeLists.txt).
+The vendor include directories are system directories (`-isystem`), so the warnings of the vendor headers do not reach the
+build. Project sources (the engine, the ports and the key-value files, and the device shim) are compiled as C11 with the
+project warnings, which are errors, as in `scripts/engine-footprint.sh`.
 
 ## ESP-IDF NVS
 
-The NVS sources are compiled with `ESP_PLATFORM` and without `LINUX_TARGET`. The host build defines both. Without
-`LINUX_TARGET`, `nvs_partition_lookup.cpp` and `nvs_partition_manager.cpp` include the encrypted partition header, which
-includes `mbedtls/aes.h`. The sparse ESP-IDF checkout has no mbedtls, so the record of this library is `not_measured`, with
-the first compiler error as its reason. With `LINUX_TARGET`, the encrypted partition code is left out, as in the host build.
+The NVS sources are compiled with `ESP_PLATFORM` and `LINUX_TARGET`, as the ESP-IDF host build compiles them. This row
+is the NVS of the host build without encryption support: its platform layer uses a no-op lock, and the encrypted partition
+code, which includes `mbedtls/aes.h`, is left out. A target build with encryption support links the encrypted-partition
+code and mbedtls on top of this row, so its image is larger than the row.
 
 ## Heap
 

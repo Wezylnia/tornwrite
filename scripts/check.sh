@@ -84,12 +84,12 @@ project_files_all() {
         -o -type f \( -name '*.c' -o -name '*.h' \) -print | sort
 }
 
-# Prints the production C sources: everything except tests, the platforms and the emulation programs. The two
-# footprint shims are left out too: they include headers of the ARM footprint build only, so they have no entry in
-# the compilation database, and scripts/library-footprint.sh compiles them with the project warnings.
+# Prints the production C sources: everything except tests, the platforms and the emulation programs. The footprint's
+# device shim is left out too: it includes a header of the ARM footprint build only, so it has no entry in the
+# compilation database, and scripts/library-footprint.sh compiles it with the project warnings.
 production_sources() {
     project_files | grep '\.c$' | grep -v '^\./tests/' | grep -v '^\./platforms/' |
-        grep -v '^\./emulation/' | grep -v -E '^\./scripts/footprint/(flashsim_shim|lock_shim)\.c$' || true
+        grep -v '^\./emulation/' | grep -v -E '^\./scripts/footprint/flashsim_shim\.c$' || true
 }
 
 # Prints the C sources of the bare-metal programs: the FreeRTOS platform and the power-cut programs,
