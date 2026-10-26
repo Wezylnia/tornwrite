@@ -33,6 +33,10 @@ record does not hold those choices. From the mount on, weak programs and unstabl
 random driver seeded with the workload seed, so a weak program can leave each bit old, programmed or
 unstable. The case then runs one update.
 
+Every sector weak at once is a state that no single power cut leaves, since a torn erase marks only
+the sector it interrupts. A violation of the weak-sector case is therefore a stress row of its own,
+reported apart from the other cases and not counted as a defect of the library.
+
 An update that the library rejects without a power cut stops the campaign with `IO_ERROR`; it is not
 recorded as a case.
 

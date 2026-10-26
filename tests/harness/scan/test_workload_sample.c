@@ -626,9 +626,9 @@ static void expect_no_work(const struct scan_flash_work *work)
 /* The workload erases four sectors: the first put's snapshot sector and three chain sectors, so the
  * chain stays within its limit of four and no write compacts. The largest write is then the first
  * put: an erase, the sector header (16 bytes), the COMMIT of the empty snapshot (16), the put's PUT
- * record (12 + 4 + 16) and its COMMIT (16), 4 programs of 80 bytes; a later write programs at most
- * a header, a record and a COMMIT. A write reads nothing, and without restarts there is no restart
- * work. */
+ * record (12 + 4 + 16) and its COMMIT (16), 4 programs of 80 bytes, and the program of the
+ * snapshot's 12-byte anchor, which is read back once. A later write programs at most a header,
+ * a record and a COMMIT. Without restarts there is no restart work. */
 static void test_workload_sampling_measures_the_workload_and_writes_one_record_per_sample(void)
 {
     struct scan_workload_summary summary;
@@ -649,10 +649,11 @@ static void test_workload_sampling_measures_the_workload_and_writes_one_record_p
     /* The snapshot of the write also programs its anchor: one program more than the write without
      * it. */
     TEST_ASSERT_EQUAL_UINT64(5U, summary.largest_write_work.program_count);
-    /* The snapshot anchor adds its 12-byte slot to the program bytes of the write. */
+    /* The snapshot anchor adds its 12-byte slot to the program bytes of the write, and the
+     * read-back of that slot is the write's one read. */
     TEST_ASSERT_EQUAL_UINT64(92U, summary.largest_write_work.program_bytes);
-    TEST_ASSERT_EQUAL_UINT64(0U, summary.largest_write_work.read_count);
-    TEST_ASSERT_EQUAL_UINT64(0U, summary.largest_write_work.read_bytes);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.largest_write_work.read_count);
+    TEST_ASSERT_EQUAL_UINT64(12U, summary.largest_write_work.read_bytes);
     expect_no_work(&summary.largest_restart_work);
     TEST_ASSERT_EQUAL_UINT(6U, count_lines(stream));
     expect_campaign_lines(&plain_config, stream);
@@ -737,10 +738,10 @@ static void test_workload_sampling_restarts_after_every_interval_but_the_last(vo
     expect_largest_work(&summary);
     TEST_ASSERT_EQUAL_UINT(15U, most_live_keys_at_a_restart());
     TEST_ASSERT_EQUAL_UINT64(1U, summary.largest_restart_work.erase_count);
-    /* The open programs its snapshot and two anchors: the reservation anchor and its own. */
-    TEST_ASSERT_EQUAL_UINT64(19U, summary.largest_restart_work.program_count);
-    /* The two anchors of the open add 2 * 12 bytes to its program bytes. */
-    TEST_ASSERT_EQUAL_UINT64(536U, summary.largest_restart_work.program_bytes);
+    /* The open programs its snapshot and the anchor of the snapshot. */
+    TEST_ASSERT_EQUAL_UINT64(18U, summary.largest_restart_work.program_count);
+    /* The anchor of the open adds 12 bytes to its program bytes. */
+    TEST_ASSERT_EQUAL_UINT64(524U, summary.largest_restart_work.program_bytes);
     TEST_ASSERT_EQUAL_UINT64(direct.flash_operation_count, summary.flash_operation_count);
     TEST_ASSERT_EQUAL_UINT64(2U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
@@ -779,8 +780,9 @@ static size_t direct_step_count(enum scan_workload_step kind)
 
 /* With a wrapper whose every get reads 4 bytes of the flash, the measured workload has one flash
  * operation per get beyond those of the plain run; wl_generate draws 199 gets among the 600
- * operations of the plain configuration. The largest write counts only puts and deletes,
- * so it stays the first put's erase and 4 programs of 80 bytes, with no read. */
+ * operations of the plain configuration. The largest write counts only puts and deletes, so it
+ * stays the first put's erase, its 4 programs of 80 bytes and the anchor's program, and the
+ * read-back of that anchor is its only read. */
 static void test_workload_sampling_counts_no_get_as_a_write(void)
 {
     struct scan_workload_config config = plain_config;
@@ -800,8 +802,8 @@ static void test_workload_sampling_counts_no_get_as_a_write(void)
     TEST_ASSERT_EQUAL_UINT64(5U, summary.largest_write_work.program_count);
     /* The snapshot anchor adds its 12-byte slot to the program bytes of the write. */
     TEST_ASSERT_EQUAL_UINT64(92U, summary.largest_write_work.program_bytes);
-    TEST_ASSERT_EQUAL_UINT64(0U, summary.largest_write_work.read_count);
-    TEST_ASSERT_EQUAL_UINT64(0U, summary.largest_write_work.read_bytes);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.largest_write_work.read_count);
+    TEST_ASSERT_EQUAL_UINT64(12U, summary.largest_write_work.read_bytes);
     expect_no_work(&summary.largest_restart_work);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
@@ -809,9 +811,10 @@ static void test_workload_sampling_counts_no_get_as_a_write(void)
 }
 
 /* With 100 keys, the puts of a new key while 32 keys are live are refused with NO_SPACE: 77 of
- * them, as the model of the direct run counts; the campaign counts as many. Sample 1 tears a delete
- * while 32 keys are live, so the store may recover full and refuse the write probe's new key with
- * NO_SPACE, which a full store may do. */
+ * them, as the model of the direct run counts; the campaign counts as many. Sample 1 tears a put
+ * while 32 keys are live. The cut of each sample is drawn over the flash operations of the direct
+ * run, which include the read-backs of the anchors, so the step it tears is the one the direct
+ * run's table gives for that cut. */
 static void test_workload_sampling_above_the_engine_capacity_counts_the_refused_puts(void)
 {
     struct scan_workload_config config = plain_config;
@@ -829,7 +832,7 @@ static void test_workload_sampling_above_the_engine_capacity_counts_the_refused_
     TEST_ASSERT_EQUAL_UINT64(2U, summary.record_count);
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
     const struct direct_step *step = expect_sample(&config, 1U);
-    TEST_ASSERT_EQUAL_INT(SCAN_WORKLOAD_STEP_DELETE, step->kind);
+    TEST_ASSERT_EQUAL_INT(SCAN_WORKLOAD_STEP_PUT, step->kind);
     TEST_ASSERT_EQUAL_UINT(32U, step->live_before);
 }
 

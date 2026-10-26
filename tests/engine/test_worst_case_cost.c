@@ -16,9 +16,9 @@
  * With a program unit of 1, a sector header slot takes 16 bytes, the largest put 12 + 16 + 64 = 92,
  * a commit 16 and a seal 12. A full snapshot takes 32 * 92 + 16 = 2960 bytes and the largest
  * transaction 8 * 92 + 16 = 752. A write is a sector header, a snapshot and a transaction; a close
- * is a sector header, a snapshot and a seal; an open writes a sector header and a snapshot, and
- * reads every header and at most every sector once, from its first record slot to its end, each
- * slot with at most two calls.
+ * is a sector header, a snapshot and a seal; an open writes a sector header, a snapshot and its
+ * anchor, and reads every header and at most every sector once, from its first record slot to its
+ * end, each slot with at most two calls.
  *
  * The measured costs come from a full store on 16 sectors of 4096 bytes: 32 keys of 16 bytes with
  * 64-byte values, and a live chain of four sectors, the chain limit, whose last sector is full. */
@@ -107,34 +107,38 @@ static void expect_worst_case(const struct fkv_flash_port *port,
  * reservation of that snapshot add 2 programs of 12 bytes each and one switch erase of an anchor
  * sector: 2 erases, 45 programs, 3752 bytes. A close programs 1 + 33 + 1 = 35 slots and the two
  * anchors: 2 erases, 37 programs, 2988 + 24 = 3012 bytes. An open erases its snapshot sector and
- * the anchor switch, and programs 34 slots and the two anchors: 2 erases, 36 programs, 2976 + 24 =
- * 3000 bytes. The open reads the 14 data sectors, 1 header and 2 * 340 record slots each: 14 * 681
- * = 9534 calls and 14 * 4096 = 57344 bytes, and the 2 * 341 anchor slots of 12 bytes: 682 calls and
- * 8184 bytes, so 10216 calls and 65528 bytes. */
+ * the anchor switch, and programs 34 slots and the one anchor of its snapshot: 2 erases, 35
+ * programs, 2976 + 12 = 2988 bytes. The open reads the 14 data sectors, 1 header and 2 * 340 record
+ * slots each: 14 * 681 = 9534 calls and 14 * 4096 = 57344 bytes, and the 2 * 341 anchor slots of 12
+ * bytes: 682 calls and 8184 bytes, so 10216 calls and 65528 bytes. Each appended anchor is read
+ * back by one call of 12 bytes: the write and the close read 2 calls and 24 bytes for their two
+ * anchors, and the open 10216 + 1 = 10217 calls and 65528 + 12 = 65540 bytes for its one. */
 static void test_worst_case_cost_of_the_comparison_geometry(void)
 {
     const struct fkv_flash_port port = geometry_port(4096U, 16U, 1U);
-    const struct fkv_operation_cost write = {2U, 45U, 3752U, 0U, 0U};
-    const struct fkv_operation_cost close = {2U, 37U, 3012U, 0U, 0U};
-    const struct fkv_operation_cost open = {2U, 36U, 3000U, 10216U, 65528U};
+    const struct fkv_operation_cost write = {2U, 45U, 3752U, 2U, 24U};
+    const struct fkv_operation_cost close = {2U, 37U, 3012U, 2U, 24U};
+    const struct fkv_operation_cost open = {2U, 35U, 2988U, 10217U, 65540U};
 
     expect_worst_case(&port, &write, &close, &open);
 }
 
 /* With a program unit of 32, a header slot takes 32 bytes, a put 96, a commit 32 and a seal 32. A
  * full snapshot takes 32 * 96 + 32 = 3104 bytes and the largest transaction 8 * 96 + 32 = 800, and
- * 32 + 3104 + 800 = 3936 bytes fit in a sector, so the reserve is 1. The two anchors take one slot
- * of 32 bytes each, so a write programs 3936 + 64 = 4000 bytes in 45 programs, a close 3168 + 64 =
- * 3232 bytes in 37, and an open 3136 + 64 = 3200 bytes in 36, each with two erases. The open reads
- * 14 sectors of 4064 / 32 = 127 slots: 14 + 14 * 254 = 3570 calls and 14 * 16 + 14 * 4064 = 57120
- * bytes, and the anchor sectors of 4096 / 32 = 128 slots each: 256 calls and 8192 bytes, so 3826
- * calls and 65312 bytes. */
+ * 32 + 3104 + 800 = 3936 bytes fit in a sector, so the reserve is 1. An anchor takes one slot of 32
+ * bytes, so a write programs 3936 + 64 = 4000 bytes in 45 programs and a close 3168 + 64 = 3232
+ * bytes in 37, each with two anchors, and an open 3136 + 32 = 3168 bytes in 35, with one; each has
+ * two erases. The open reads 14 sectors of 4064 / 32 = 127 slots: 14 + 14 * 254 = 3570 calls and
+ * 14 * 16 + 14 * 4064 = 57120 bytes, and the anchor sectors of 4096 / 32 = 128 slots each: 256
+ * calls and 8192 bytes, so 3826 calls and 65312 bytes. The read-back of each anchor is one call of
+ * 32 bytes, the program unit: the write and the close read 2 calls and 64 bytes, and the open 3826
+ * + 1 = 3827 calls and 65312 + 32 = 65344 bytes. */
 static void test_worst_case_cost_rounds_every_slot_to_the_program_unit(void)
 {
     const struct fkv_flash_port port = geometry_port(4096U, 16U, 32U);
-    const struct fkv_operation_cost write = {2U, 45U, 4000U, 0U, 0U};
-    const struct fkv_operation_cost close = {2U, 37U, 3232U, 0U, 0U};
-    const struct fkv_operation_cost open = {2U, 36U, 3200U, 3826U, 65312U};
+    const struct fkv_operation_cost write = {2U, 45U, 4000U, 2U, 64U};
+    const struct fkv_operation_cost close = {2U, 37U, 3232U, 2U, 64U};
+    const struct fkv_operation_cost open = {2U, 35U, 3168U, 3827U, 65344U};
 
     expect_worst_case(&port, &write, &close, &open);
 }
@@ -144,16 +148,18 @@ static void test_worst_case_cost_rounds_every_slot_to_the_program_unit(void)
  * anchor sectors, the fewest that a reserve of 2 accepts. A write erases two sectors and the anchor
  * switch, and programs 2 + 33 + 9 + 2 anchors = 46 slots of 32 + 2960 + 752 + 24 = 3768 bytes; a
  * close programs 2 + 33 + 1 + 2 = 38 slots of 32 + 2960 + 12 + 24 = 3028 bytes, with three erases.
- * An open erases its snapshot sector and the anchor switch, and programs 1 + 33 + 2 = 36 slots of
- * 16 + 2960 + 24 = 3000 bytes. The open reads 5 headers and 5 sectors of ceil(2960 / 12) = 247
+ * An open erases its snapshot sector and the anchor switch, and programs 1 + 33 + 1 = 35 slots of
+ * 16 + 2960 + 12 = 2988 bytes. The open reads 5 headers and 5 sectors of ceil(2960 / 12) = 247
  * slots: 5 + 5 * 494 = 2475 calls and 5 * 16 + 5 * 2960 = 14880 bytes, and 2 * 248 anchor slots of
- * 12 bytes: 496 calls and 5952 bytes, so 2971 calls and 20832 bytes. */
+ * 12 bytes: 496 calls and 5952 bytes, so 2971 calls and 20832 bytes. The read-back of each anchor
+ * is one call of 12 bytes: 2 calls and 24 bytes for the write and the close, and 2971 + 1 = 2972
+ * calls and 20832 + 12 = 20844 bytes for the open. */
 static void test_worst_case_cost_counts_two_sectors_when_the_reserve_is_two(void)
 {
     const struct fkv_flash_port port = geometry_port(2976U, 7U, 1U);
-    const struct fkv_operation_cost write = {3U, 46U, 3768U, 0U, 0U};
-    const struct fkv_operation_cost close = {3U, 38U, 3028U, 0U, 0U};
-    const struct fkv_operation_cost open = {2U, 36U, 3000U, 2971U, 20832U};
+    const struct fkv_operation_cost write = {3U, 46U, 3768U, 2U, 24U};
+    const struct fkv_operation_cost close = {3U, 38U, 3028U, 2U, 24U};
+    const struct fkv_operation_cost open = {2U, 35U, 2988U, 2972U, 20844U};
 
     expect_worst_case(&port, &write, &close, &open);
 }
@@ -161,15 +167,18 @@ static void test_worst_case_cost_counts_two_sectors_when_the_reserve_is_two(void
 /* The sector count changes only the open's reads: 5 sectors, the fewest that 4096-byte sectors
  * accept, read 3 data sectors of 681 calls each, 2043 calls and 3 * 4096 = 12288 bytes, and their
  * anchor slots, 682 calls and 8184 bytes; 64 sectors, the most, read 62 * 681 = 42222 calls and
- * 62 * 4096 = 253952 bytes, and the same anchor slots. */
+ * 62 * 4096 = 253952 bytes, and the same anchor slots. The read-back of each anchor is one call of
+ * 12 bytes: 2 calls and 24 bytes for the write and the close, and one call for the open's anchor,
+ * so the fewest sectors read 2726 calls and 20484 bytes, the most sectors 42905 calls and 262148
+ * bytes. */
 static void test_worst_case_cost_of_the_fewest_and_the_most_sectors(void)
 {
     const struct fkv_flash_port fewest = geometry_port(4096U, 5U, 1U);
     const struct fkv_flash_port most = geometry_port(4096U, 64U, 1U);
-    const struct fkv_operation_cost write = {2U, 45U, 3752U, 0U, 0U};
-    const struct fkv_operation_cost close = {2U, 37U, 3012U, 0U, 0U};
-    const struct fkv_operation_cost fewest_open = {2U, 36U, 3000U, 2725U, 20472U};
-    const struct fkv_operation_cost most_open = {2U, 36U, 3000U, 42904U, 262136U};
+    const struct fkv_operation_cost write = {2U, 45U, 3752U, 2U, 24U};
+    const struct fkv_operation_cost close = {2U, 37U, 3012U, 2U, 24U};
+    const struct fkv_operation_cost fewest_open = {2U, 35U, 2988U, 2726U, 20484U};
+    const struct fkv_operation_cost most_open = {2U, 35U, 2988U, 42905U, 262148U};
 
     expect_worst_case(&fewest, &write, &close, &fewest_open);
     expect_worst_case(&most, &write, &close, &most_open);
@@ -230,11 +239,12 @@ static void put_key(struct fkv_store *store, size_t index, uint8_t fill, size_t 
 }
 
 /* Formats 16 sectors through state and fills the store. A put of a 16-byte key and a 64-byte value
- * takes 92 + 16 = 108 bytes. The first put of the session writes an empty snapshot, 16 + 16 bytes,
- * into sector 0, and 37 puts fill it to byte 4028; sectors 1 and 2 take 37 puts each, to byte
- * 16 + 37 * 108 = 4012. Sector 3 takes 36 puts, to byte 3904, then a put of key 0 with a 40-byte
- * value, 84 bytes, and one with a 64-byte value, which ends at byte 4096. The chain then holds
- * sectors 0 to 3 with sequence numbers 1 to 4, and every key holds a 64-byte value of 0x61. */
+ * takes 92 + 16 = 108 bytes. The first put after the format writes an empty snapshot, 16 + 16
+ * bytes, into sector 0, and 37 puts fill it to byte 4028; sectors 1 and 2 take 37 puts each, to
+ * byte 16 + 37 * 108 = 4012. Sector 3 takes 36 puts, to byte 3904, then a put of key 0 with a
+ * 40-byte value, 84 bytes, and one with a 64-byte value, which ends at byte 4096. The chain then
+ * holds sectors 0 to 3 with sequence numbers 1 to 4, and every key holds a 64-byte value of 0x61.
+ */
 static void create_full_store(struct failing_port_state *state, struct fkv_store *store)
 {
     struct fkv_flash_port inner = {0};
@@ -275,8 +285,9 @@ static void test_write_that_compacts_a_full_store_writes_its_snapshot_and_anchor
 {
     struct failing_port_state state = {0};
     struct fkv_store store;
-    /* 43 slots of the compaction and the anchor of its snapshot: 44 programs, 12 bytes more. */
-    const struct fkv_operation_cost expected = {1U, 44U, 3740U, 0U, 0U};
+    /* 43 slots of the compaction and the anchor of its snapshot: 44 programs, 12 bytes more. The
+     * anchor is read back by one call of 12 bytes. */
+    const struct fkv_operation_cost expected = {1U, 44U, 3740U, 1U, 12U};
 
     create_full_store(&state, &store);
     begin_largest_transaction(&store);
@@ -293,8 +304,9 @@ static void test_close_that_compacts_a_full_store_writes_its_snapshot_and_anchor
 {
     struct failing_port_state state = {0};
     struct fkv_store store;
-    /* 35 slots of the compaction and its anchor: 36 programs, 12 bytes more. */
-    const struct fkv_operation_cost expected = {1U, 36U, 3000U, 0U, 0U};
+    /* 35 slots of the compaction and its anchor: 36 programs, 12 bytes more. The anchor is read
+     * back by one call of 12 bytes. */
+    const struct fkv_operation_cost expected = {1U, 36U, 3000U, 1U, 12U};
 
     create_full_store(&state, &store);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
@@ -302,27 +314,29 @@ static void test_close_that_compacts_a_full_store_writes_its_snapshot_and_anchor
     fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 4U, 5U, true);
 }
 
-/* The full store was not closed, so an open writes a snapshot into sector 4 with sequence 5: 1
- * erase, 34 programs and 2976 bytes, the open's writes of the comparison geometry. It reads the 16
- * headers, 16 calls of 16 bytes, then the four sectors of the chain, each record with a call for
- * its 12-byte header and one for the rest:
+/* The open walks from the anchor of the snapshot in sector 0, sequence 1, and writes its own
+ * snapshot into sector 4 with sequence 1 + 10 + 1 = 12: the anchored sequence, the span of 16
+ * sectors, min(2 * 4 + 2, 14 - 1) = 10, and one. That is 1 erase, 34 programs and 2976 bytes, and
+ * the anchor of the snapshot, 12 bytes. Before the walk it reads every slot of the two anchor
+ * sectors. The walk reads the headers of sectors 0 to 4, where sector 4 is erased, then the four
+ * sectors of the chain, each record with a call for its 12-byte header and one for the rest:
  * - sector 0: the empty snapshot's commit, 37 puts with their commits and an empty slot, 2 + 148 +
  * 1 = 151 calls of 16 + 3996 + 12 = 4024 bytes;
  * - sectors 1 and 2: 37 puts and an empty slot, 149 calls of 3996 + 12 = 4008 bytes each;
  * - sector 3: 38 puts and no empty slot, 152 calls of 4080 bytes.
- * In all, 16 + 151 + 149 + 149 + 152 = 617 calls and 256 + 4024 + 4008 + 4008 + 4080 = 16376
- * bytes. */
-static void test_open_of_a_full_unsealed_store_writes_its_snapshot_and_two_anchors(void)
+ * In all, the records take 151 + 149 + 149 + 152 = 601 calls. */
+static void test_open_of_a_full_unsealed_store_writes_and_anchors_its_snapshot(void)
 {
     struct failing_port_state state = {0};
     struct failing_port_state reopen_state = {0};
     struct fkv_store store;
     struct fkv_store reopened;
     struct fkv_flash_port inner = {0};
-    /* 34 slots, the anchor of the snapshot and the reservation anchor before it: 36 programs. The
-     * walk reads the anchor slots, 682 calls of 12 bytes, and the 5 headers and 601 record slots of
-     * the chain. */
-    const struct fkv_operation_cost expected = {1U, 36U, 3000U, 1288U, 24384U};
+    /* 34 slots and the anchor of the snapshot: 35 programs. The open reads the anchor slots, 682
+     * calls of 12 bytes, and the 5 headers and 601 record slots of the walk: 682 + 5 + 601 = 1288
+     * calls of 8184 + 80 + 4024 + 4008 + 4008 + 4080 = 24384 bytes. The anchor is read back by one
+     * call of 12 bytes: 1289 calls and 24396 bytes. */
+    const struct fkv_operation_cost expected = {1U, 35U, 2988U, 1289U, 24396U};
 
     create_full_store(&state, &store);
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &inner));
@@ -332,10 +346,13 @@ static void test_open_of_a_full_unsealed_store_writes_its_snapshot_and_two_ancho
     fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 4U, 12U, true);
 }
 
-/* The compacting commit above with its last program, the transaction's commit and the 44th call,
- * failing in sector 4. The commit marks sector 4 failed and redoes the write after a compaction
- * into sector 5 with sequence 6, at the same cost: 2 erases, 86 programs and 7456 bytes, the write
- * cost and one more write cost for the failing sector. A reopen finds the transaction. */
+/* The transaction's commit fails in sector 4, the 46th call: the erase of sector 4 and its header
+ * (calls 1 and 2), the 32 puts and the commit of the snapshot (calls 3 to 35), the snapshot's
+ * anchor (call 36) and its read-back (call 37), the 8 puts (calls 38 to 45), then the commit. The
+ * commit marks sector 4 failed and redoes the write after a compaction into sector 5 with sequence
+ * 6, at the same cost: 2 erases, 88 programs and 7480 bytes, the write cost and one more write cost
+ * for the failing sector, with one read-back for each of the two anchors. A reopen finds the
+ * transaction. */
 static void test_write_whose_last_record_fails_does_twice_the_work_of_a_write(void)
 {
     struct failing_port_state state = {0};
@@ -343,14 +360,15 @@ static void test_write_whose_last_record_fails_does_twice_the_work_of_a_write(vo
     struct fkv_store reopened;
     uint8_t key[FKV_MAX_KEY_BYTES];
     uint8_t value[FKV_MAX_VALUE_BYTES];
-    /* 86 slots of the two attempts, and the anchors of the first snapshot and of the redone
-     * snapshot: 88 programs and 2 * 12 bytes more. */
-    const struct fkv_operation_cost expected = {2U, 88U, 7480U, 0U, 0U};
+    /* Each attempt programs 1 header, 33 slots of the snapshot, its anchor, 8 puts and a commit, or
+     * 9 slots of the transaction: 44 programs per attempt, 88 in all. Each attempt is
+     * 16 + 2960 + 12 + 752 = 3740 bytes, so the two attempts program 7480 bytes. */
+    const struct fkv_operation_cost expected = {2U, 88U, 7480U, 2U, 24U};
 
     create_full_store(&state, &store);
     begin_largest_transaction(&store);
     failing_port_clear_counts(&state);
-    state.fail_call_number = 45U;
+    state.fail_call_number = 46U;
     TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_commit(&store));
     expect_cost(&expected, &state.cost, "write");
     fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 5U, 6U, true);
@@ -371,7 +389,7 @@ int main(void)
     RUN_TEST(test_worst_case_cost_refuses_the_geometries_that_format_refuses);
     RUN_TEST(test_write_that_compacts_a_full_store_writes_its_snapshot_and_anchor);
     RUN_TEST(test_close_that_compacts_a_full_store_writes_its_snapshot_and_anchor);
-    RUN_TEST(test_open_of_a_full_unsealed_store_writes_its_snapshot_and_two_anchors);
+    RUN_TEST(test_open_of_a_full_unsealed_store_writes_and_anchors_its_snapshot);
     RUN_TEST(test_write_whose_last_record_fails_does_twice_the_work_of_a_write);
     return UNITY_END();
 }

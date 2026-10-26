@@ -27,10 +27,8 @@ struct scan_context {
     size_t pending_count;
     uint32_t pending_transaction;
     uint32_t largest_transaction;
-    bool chain_ends_with_seal;
     bool candidate_applied;
     bool found;
-    bool ended_torn;
     size_t start_sector;
 };
 
@@ -236,7 +234,6 @@ static enum fkv_status read_record(struct scan_context *context, struct sector_s
     if (record->transaction > context->largest_transaction) {
         context->largest_transaction = record->transaction;
     }
-    context->chain_ends_with_seal = record->type == FKV_RECORD_SEAL;
     if (record->type == FKV_RECORD_COMMIT) {
         return read_commit(context, scan, record);
     }
@@ -272,9 +269,6 @@ static enum fkv_status scan_sector(struct scan_context *context, size_t sector,
 
     context->pending_count = 0U;
     outcome->ended_torn = false;
-    if (scan.undecided) {
-        context->chain_ends_with_seal = false;
-    }
     while (!sector_ended && status == FKV_OK && offset < port->sector_size_bytes) {
         struct fkv_record record = {0};
         enum fkv_slot_class slot_class = FKV_SLOT_EMPTY;
@@ -362,7 +356,6 @@ static enum fkv_status join_chain(struct scan_context *context, const struct cha
         ended_torn = outcome.ended_torn;
         expected_sequence += 1U;
     }
-    context->ended_torn = ended_torn;
     return status;
 }
 
@@ -382,20 +375,15 @@ static enum fkv_status recover_live_chain(struct scan_context *context)
     return join_chain(context, &start);
 }
 
-/* Reads the walk of anchor into context and recovers the live chain from it. A walk that stops at a
- * sector that is not erased makes the store unanchored: the next snapshot must then be anchored. */
-static enum fkv_status recover_from_walk(struct fkv_store *store, const struct fkv_anchor *anchor,
+/* Reads the walk of anchor into context and recovers the live chain from it. */
+static enum fkv_status recover_from_walk(const struct fkv_store *store,
+                                         const struct fkv_anchor *anchor,
                                          struct scan_context *context)
 {
-    bool stopped_on_written = false;
-    enum fkv_status status =
-        sector_table_read_walk(store, anchor, &context->table, &stopped_on_written);
+    const enum fkv_status status = sector_table_read_walk(store, anchor, &context->table);
 
     if (status != FKV_OK) {
         return status;
-    }
-    if (stopped_on_written) {
-        store->unanchored = true;
     }
     return recover_live_chain(context);
 }
@@ -438,31 +426,42 @@ static uint32_t first_number_after(uint32_t anchored_sequence, size_t span)
     return first > UINT32_MAX ? FKV_NUMBER_EXHAUSTED : (uint32_t)first;
 }
 
-enum fkv_status recovery_run(struct fkv_store *store, bool *snapshot_needed_out)
+/* Reports whether one of the walks that the open makes from the anchors starts at the initial
+ * anchor, sequence 0, which names the empty state. The walk from the newest anchor is always made,
+ * and the walk from the previous one only when the newest walk reaches no snapshot. */
+static bool walks_reach_the_initial_anchor(const struct anchor_scan *anchors)
+{
+    return anchors->newest.sequence == 0U ||
+           (anchors->previous_found && anchors->previous.sequence == 0U);
+}
+
+enum fkv_status recovery_run(struct fkv_store *store)
 {
     struct anchor_scan anchors;
     struct scan_context context = {.store = store};
     enum fkv_status status = anchor_log_scan(store, &anchors);
-    bool anchored = false;
+    bool settled = false;
 
-    *snapshot_needed_out = false;
     if (status != FKV_OK) {
         return status;
     }
     store->anchor_sector = anchors.newest_sector;
-    store->anchor_slots_used = anchors.used[anchors.newest_sector];
+    store->newest_anchor_in_active = anchors.newest_found;
+    /* The slot after the last used one may hold a program that was cut, so the next anchor skips
+     * it. */
+    store->anchor_slots_used = anchors.used[anchors.newest_sector] + 1U;
     if (anchors.newest_found) {
         store->anchored_sequence = anchors.newest.sequence;
     }
-    if (anchors.newest_found && !anchors.torn) {
+    if (anchors.newest_found) {
         status = recover_from_anchors(store, &anchors, &context);
-        anchored = status == FKV_OK && context.found;
+        settled = status == FKV_OK && (context.found || walks_reach_the_initial_anchor(&anchors));
     }
-    if (status == FKV_OK && !anchored) {
+    if (status == FKV_OK && !settled) {
         context = (struct scan_context){.store = store};
         status = recover_full_scan(store, &context);
     }
-    if (status == FKV_OK && anchored) {
+    if (status == FKV_OK && settled) {
         store->next_sequence = first_number_after(anchors.newest.sequence,
                                                   sector_allocation_sequence_span(&store->port));
     }
@@ -470,7 +469,6 @@ enum fkv_status recovery_run(struct fkv_store *store, bool *snapshot_needed_out)
         store->snapshot_known = true;
         store->snapshot_sector = context.start_sector;
         store->snapshot_sequence = context.table.headers[context.start_sector].sequence;
-        *snapshot_needed_out = context.ended_torn || !context.chain_ends_with_seal;
     }
     if (status == FKV_OK && context.table.valid_count > 0U) {
         store->next_transaction = fkv_next_number(context.largest_transaction);

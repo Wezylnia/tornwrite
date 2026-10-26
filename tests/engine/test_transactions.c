@@ -232,11 +232,11 @@ static void test_transaction_moves_to_the_next_sector_when_the_active_sector_has
 
 /* In 3072-byte sectors a full snapshot and the largest transaction each fit, but not together. The
  * first session fills sector 0 with 32 keys of two bytes and 64-byte values: 32 bytes of snapshot,
- * 32 puts of 94 bytes and a 12-byte seal, 3052 bytes. The first write of the next session writes
- * its snapshot, 2528 bytes with sequence 2, into sector 1. Its transaction of eight puts, 640
- * bytes, does not fit after the snapshot, so it goes into sector 2, the next in cyclic order, with
- * sequence 3; sector 0 keeps its header until the allocation order comes back to it. */
-static void test_first_write_moves_a_transaction_that_does_not_fit_after_its_snapshot(void)
+ * 32 puts of 94 bytes and a 12-byte seal, 3052 bytes. The open of the next session writes its
+ * snapshot, 2528 bytes with sequence 1 + 10 + 1 = 12, into sector 1. A transaction of eight puts,
+ * 640 bytes, does not fit after the snapshot, so it goes into sector 2, the next in cyclic order,
+ * with sequence 13; sector 0 keeps its header until the allocation order comes back to it. */
+static void test_transaction_that_does_not_fit_after_the_open_snapshot_takes_the_next_sector(void)
 {
     const struct fsim_geometry geometry = {.sector_size_bytes = 3072U,
                                            .sector_count = 16U,
@@ -333,7 +333,7 @@ int main(void)
     RUN_TEST(test_transaction_delete_needs_the_key_at_that_point);
     RUN_TEST(test_transaction_exceeding_the_key_limit_is_refused_without_writing);
     RUN_TEST(test_transaction_moves_to_the_next_sector_when_the_active_sector_has_no_room);
-    RUN_TEST(test_first_write_moves_a_transaction_that_does_not_fit_after_its_snapshot);
+    RUN_TEST(test_transaction_that_does_not_fit_after_the_open_snapshot_takes_the_next_sector);
     RUN_TEST(test_close_writes_a_seal_and_refuses_later_calls);
     RUN_TEST(test_close_without_a_session_writes_nothing);
     RUN_TEST(test_close_is_refused_while_a_transaction_is_open);

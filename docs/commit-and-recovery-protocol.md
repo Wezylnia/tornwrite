@@ -21,8 +21,9 @@ A `fkv_put`, `fkv_delete` or `fkv_transaction_commit` that returns `OK` survives
   - `test_power_cut.c`: `test_clean_cut_at_each_operation_of_a_put_leaves_before_or_after`,
     `test_clean_cut_at_each_operation_of_a_transaction_leaves_before_or_after`,
     `test_torn_commit_that_reads_valid_is_acknowledged`.
-  - `tests/adapters/flashkv/test_flashkv_scan.c`: `test_campaign_completes_without_violations`, the
-    eager scan of every flash operation of an update, with clean, torn and weak-sector cases.
+  - `tests/adapters/flashkv/test_flashkv_scan.c`:
+    `test_campaign_reports_only_the_weak_sector_stress_violation`, the eager scan of every flash
+    operation of an update, with clean and torn cuts and a nested recovery cut.
   - `tests/harness/scan/test_workload_sample.c`:
     `test_workload_sampling_measures_the_workload_and_writes_one_record_per_sample`, random cuts on a
     multi-key workload.
@@ -62,13 +63,18 @@ acknowledged transaction deleted stays deleted.
 
 Two opens of the same flash recover the same content, even when the last COMMIT holds unstable bits.
 
-- **Why.** An open whose chain does not end cleanly with a seal records its reading in a snapshot before
-  it returns, and the anchor of that snapshot is appended before the open returns. A later open then
-  starts from the same snapshot (durable decision on open). A torn anchor slot, or an erased sector that
-  the newest anchor names, makes the open fall back to the previous anchor or to the full scan.
+- **Why.** Every open records its reading in a snapshot before it returns, and the anchor of that
+  snapshot is appended and read back before the open returns. A later open then starts from the same
+  snapshot (durable decision on open). A torn anchor slot is ignored, and an erased sector that the
+  newest anchor names makes the open walk from the previous anchor. A switch of anchor sectors never
+  erases a valid anchor (anchor sectors). The anchor rules are checked by the TLA+ model
+  [`formal/anchor_commit.tla`](../formal/anchor_commit.tla).
 - **Tests.** `test_open_snapshot.c`: `test_a_commit_read_valid_then_torn_gives_the_same_content_at_both_opens`,
-  `test_open_scans_every_sector_when_an_anchor_slot_is_torn`. `test_anchor_sectors.c`:
-  `test_open_falls_back_to_the_previous_anchor_when_the_newest_names_an_erased_sector`. The second cold
+  `test_open_walks_from_the_newest_anchor_when_an_anchor_slot_is_torn`,
+  `test_open_skips_one_anchor_slot_before_its_next_anchor`. `test_anchor_sectors.c`:
+  `test_open_falls_back_to_the_previous_anchor_when_the_newest_names_an_erased_sector`,
+  `test_switch_erases_the_active_sector_in_place_when_it_holds_no_newest_anchor`,
+  `test_anchor_append_whose_slot_does_not_read_back_keeps_the_anchored_sequence`. The second cold
   mount of every scan and sample case.
 
 ### 5. Idempotent recovery and recovery progress
@@ -80,7 +86,8 @@ snapshot neither lose that state nor add erases.
   sector in cyclic order, so the next open erases the sector that the cut open left and reuses it (write
   protocol 4).
 - **Tests.** `test_open_snapshot.c`: `test_cut_at_each_write_of_the_open_snapshot_leaves_the_recovered_state`,
-  `test_open_cut_at_its_snapshot_erase_recovers_the_state`.
+  `test_open_cut_at_its_snapshot_erase_recovers_the_state`. `test_power_cut.c`:
+  `test_clean_cut_at_each_operation_of_an_open_leaves_the_same_keys`.
 
 ### 6. Fresh sectors only
 
@@ -92,7 +99,7 @@ before its header is written.
   again at its next use.
 - **Tests.** `test_power_cut.c`: `test_sector_left_half_erased_by_a_cut_is_erased_again_before_its_next_use`,
   `test_torn_erase_of_a_fresh_sector_keeps_the_old_header_readable`. `test_recovery.c`:
-  `test_first_write_after_open_takes_the_next_sector_and_sequence`.
+  `test_open_snapshot_takes_the_next_sector_and_sequence`.
 
 ### 7. Format
 
@@ -123,18 +130,20 @@ A write that meets a failing sector is either redone in other sectors and durabl
 
 - **Why.** A failing erase moves the allocation on; a failing header or record redoes the whole write
   after a compaction or as a snapshot, so no torn record or sequence gap is left in the live chain (write
-  protocol 7). A snapshot whose anchor fails is acknowledged only when no failed sector lies between an
-  older anchor and it; otherwise the write returns `FLASH_ERROR` (anchors).
+  protocol 7). A snapshot whose anchor fails or does not read back is not acknowledged: the write
+  returns `FLASH_ERROR` and closes the store (anchors 1 and 2).
 - **Tests.** `test_failing_sectors.c`: every test, including
-  `test_redo_snapshot_whose_anchor_fails_after_a_failed_sector_is_not_acknowledged`. `test_failing_port.c`:
-  each operation failing at each of its flash calls.
+  `test_redo_snapshot_whose_anchor_fails_after_a_failed_sector_is_not_acknowledged` and
+  `test_snapshot_whose_anchor_fails_closes_the_store_and_keeps_the_last_acknowledged_put`.
+  `test_failing_port.c`: each operation failing at each of its flash calls.
 
 ### 10. Bounded work per call
 
 The flash work of each call is at most what `fkv_worst_case_cost` reports, whatever the history.
 
-- **Why.** A call writes at most one snapshot and at most two anchors, and recovery reads each anchor
-  slot and each data sector at most once. The derivation is below.
+- **Why.** A write or a close writes at most one snapshot and two anchors, and an open one snapshot and
+  one anchor; recovery reads each anchor slot and each data sector at most once. The derivation is
+  below.
 - **Tests.** `test_worst_case_cost.c`: the formulas on five geometries, and calls that reach the write,
   close and open costs exactly. `test_configured_capacities.c`: the formulas and a write that compacts
   with capacities other than the defaults. `test_recovery.c`:
@@ -167,29 +176,29 @@ bytes of one write, one close and one open, for calls in which no flash call fai
 
 | Cost | Erases | Programs | Program bytes | Reads | Read bytes |
 |---|---|---|---|---|---|
-| write | `r + 1` | `r + K + T + 4` | `r·H + (K + T)·P + 2·C + 2·A` | 0 | 0 |
-| close | `r + 1` | `r + K + 4` | `r·H + K·P + C + S + 2·A` | 0 | 0 |
-| open | 2 | `K + 4` | `H + K·P + C + 2·A` | `D·(1 + 2·⌈(B − H) / S⌉) + 2·⌊B / A⌋` | `D·B + 2·A·⌊B / A⌋` |
+| write | `r + 1` | `r + K + T + 4` | `r·H + (K + T)·P + 2·C + 2·A` | 2 | `2·A` |
+| close | `r + 1` | `r + K + 4` | `r·H + K·P + C + S + 2·A` | 2 | `2·A` |
+| open | 2 | `K + 3` | `H + K·P + C + A` | `D·(1 + 2·⌈(B − H) / S⌉) + 2·⌊B / A⌋ + 1` | `D·B + 2·A·⌊B / A⌋ + A` |
 
 ### Derivation
 
-1. **The write.** The most expensive write compacts or starts a session: it appends a reservation anchor
-   when the sequence span is exceeded, allocates a snapshot sector (one erase, one header program of `H`
-   bytes), writes at most `K` PUT records and a COMMIT, appends the snapshot's anchor, then writes the
-   transaction, at most `T` records and a COMMIT. The one anchor sector switch of the call is the extra
-   erase. With a reserve of 1 the transaction fits in the snapshot's sector; with a reserve of 2 it may
+1. **The write.** The most expensive write compacts, or is the first write after a format: it appends an
+   anchor when the sequence span is exceeded, allocates a snapshot sector (one erase, one header
+   program of `H` bytes), writes at most `K` PUT records and a COMMIT, appends the snapshot's anchor,
+   then writes the transaction, at most `T` records and a COMMIT. The one anchor sector switch of the
+   call is the extra erase. Each anchor is read back by one call of `A` bytes. With a reserve of 1 the transaction fits in the snapshot's sector; with a reserve of 2 it may
    take one more sector, one more erase and header. A write never writes two snapshots (write protocol
    8), and it reads nothing, since the entries are in RAM.
 2. **The close.** The same snapshot and its anchors, then the SEAL of `S` bytes, in the snapshot's sector
    or, with a reserve of 2, in one more.
 3. **The open's writes.** One snapshot in one sector, its header, at most `K` PUT records and its COMMIT,
-   with its reservation and snapshot anchors and one anchor sector switch: two erases and `K + 4`
-   programs.
+   with the snapshot's anchor and one anchor sector switch: two erases and `K + 3` programs. Its
+   sequence numbers start above the span, so it appends no other anchor.
 4. **The open's reads.** Recovery reads every slot of both anchor sectors, `2·⌊B / A⌋` calls of `A`
    bytes. It then reads each of the `D` data sectors once at most: its header, 16 bytes, then its record
    slots, at most `⌈(B − H) / S⌉` of them, each in two read calls, from its first record slot to its end.
-   Each data sector is therefore read in `B` bytes at most. The bound depends only on the geometry, so
-   it holds for any flash content.
+   Each data sector is therefore read in `B` bytes at most. The read-back of the open's anchor adds one
+   call of `A` bytes. The bound depends only on the geometry, so it holds for any flash content.
 5. **Failing sectors.** Each sector that fails during a call adds at most the write cost to that call. A
    failing erase or header program wastes at most an erase and a header; a failing record wastes at most
    the attempt in which it fails, itself at most one write, and the redo is the call's own cost.
@@ -201,12 +210,13 @@ unit of 1:
 
 | Geometry | Reserve | Write | Close | Open writes | Open reads |
 |---|---|---|---|---|---|
-| 16 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 2 erases, 36 programs, 3000 bytes | 10216 calls, 65528 bytes |
-| 5 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 2 erases, 36 programs, 3000 bytes | 2725 calls, 20472 bytes |
-| 7 × 2976 | 2 | 3 erases, 46 programs, 3768 bytes | 3 erases, 38 programs, 3028 bytes | 2 erases, 36 programs, 3000 bytes | 2971 calls, 20832 bytes |
+| 16 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 2 erases, 35 programs, 2988 bytes | 10217 calls, 65540 bytes |
+| 5 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 2 erases, 35 programs, 2988 bytes | 2726 calls, 20484 bytes |
+| 7 × 2976 | 2 | 3 erases, 46 programs, 3768 bytes | 3 erases, 38 programs, 3028 bytes | 2 erases, 35 programs, 2988 bytes | 2972 calls, 20844 bytes |
 
-The 5-sector geometry is accepted for 4096-byte sectors, whose data pool of 3 sectors is more than twice
-the chain limit of 1. For 2976-byte sectors the reserve is 2, and the 5-sector device is refused: its
+The write and the close also read their two anchors back: 2 calls and 24 bytes on each geometry. The
+5-sector geometry is accepted for 4096-byte sectors, whose data pool of 3 sectors is more than twice
+the chain limit of 1; its span is `min(4, 2) = 2`. For 2976-byte sectors the reserve is 2, and the 5-sector device is refused: its
 chain limit of 0 is below the reserve. The 7-sector device is the smallest one that holds a reserve of 2
 (see the geometry rules of the format).
 
@@ -221,8 +231,8 @@ derives these times from the boards' timing and asserts them; a change to a form
 
 | Board | Write | Close | Open |
 |---|---|---|---|
-| nRF52: erase 85,000,000 ns per sector, program 10,250 ns per byte, read 0 ns per byte | 208,458,000 ns | 200,873,000 ns | 200,750,000 ns |
-| ESP32: erase 400,000,000 ns per sector, program 11,719 ns per byte, read 160 ns per byte | 843,969,688 ns | 835,297,628 ns | 877,098,760 ns |
+| nRF52: erase 85,000,000 ns per sector, program 10,250 ns per byte, read 0 ns per byte | 208,458,000 ns | 200,873,000 ns | 200,627,000 ns |
+| ESP32: erase 400,000,000 ns per sector, program 11,719 ns per byte, read 160 ns per byte | 843,973,528 ns | 835,301,468 ns | 876,960,052 ns |
 
 The ESP32 part has pages of 256 bytes, and the port splits a program at each page boundary. The timing
 model charges per byte, so the split adds no time here. A chip whose page program has its own setup time
@@ -242,6 +252,6 @@ An application calls `fkv_worst_case_cost` on its port and multiplies the costs 
 to check them against its budget. `tests/engine/test_configured_capacities.c` builds the engine with
 8 keys of up to 8 bytes, values of up to 16 bytes, transactions of 2 operations and a chain limit
 of 2: a write then costs 2 erases, 15 programs and 432 bytes, and a close 2 erases, 13 programs and
-356 bytes. On 512-byte sectors an open costs 2 erases, 12 programs, 344 bytes, 594 read calls and 4080
+356 bytes. On 512-byte sectors an open costs 2 erases, 11 programs, 332 bytes, 595 read calls and 4092
 read bytes. A write that compacts at the chain limit costs 1 erase, 14 programs and 420 bytes, which is
 within the write cost.

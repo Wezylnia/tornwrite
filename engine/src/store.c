@@ -63,11 +63,11 @@ static void reset_state(struct fkv_store *store)
     store->anchor_sector = 0U;
     store->anchor_slots_used = 0U;
     store->anchored_sequence = 0U;
+    store->newest_anchor_in_active = false;
     store->snapshot_known = false;
     store->snapshot_sector = 0U;
     store->snapshot_sequence = 0U;
     store->active_sequence = 0U;
-    store->unanchored = false;
 }
 
 /* Checks the port, copies it into the store, and resets the state. A refused port leaves the store
@@ -167,17 +167,16 @@ enum fkv_status fkv_format(struct fkv_store *store, const struct fkv_flash_port 
     return status;
 }
 
-/* Recovers the state, then writes the snapshot that makes the recovered reading durable when the
- * last session did not end cleanly with a seal. */
+/* Recovers the state, then writes and anchors a snapshot of it. The walk of the next open reaches
+ * that snapshot from its own anchor. */
 enum fkv_status fkv_open(struct fkv_store *store, const struct fkv_flash_port *port)
 {
-    bool snapshot_needed = false;
     enum fkv_status status = begin_store(store, port);
 
     if (status == FKV_OK) {
-        status = recovery_run(store, &snapshot_needed);
+        status = recovery_run(store);
     }
-    if (status == FKV_OK && snapshot_needed) {
+    if (status == FKV_OK) {
         status = store_log_write_snapshot(store);
     }
     if (status == FKV_OK) {

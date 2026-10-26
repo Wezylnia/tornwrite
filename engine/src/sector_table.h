@@ -28,11 +28,10 @@ FKV_WARN_UNUSED_RESULT enum fkv_status sector_table_read(const struct fkv_store 
  * in cyclic order, and takes each sector whose header is valid and joins the walk: the first sector
  * must be a snapshot numbered anchor->sequence or anchor->sequence + 1, and each later sector must
  * be numbered one more than the sector before it. The walk stops at the first sector that does not
- * join. Fills table with the sectors of the walk in that order, and sets stopped_on_written_out
- * when the sector where the walk stopped is not erased. Returns FLASH_ERROR when a read fails. */
+ * join. Fills table with the sectors of the walk in that order. Returns FLASH_ERROR when a read
+ * fails. */
 FKV_WARN_UNUSED_RESULT enum fkv_status sector_table_read_walk(const struct fkv_store *store,
                                                               const struct fkv_anchor *anchor,
-                                                              struct sector_table *table,
-                                                              bool *stopped_on_written_out);
+                                                              struct sector_table *table);
 
 #endif

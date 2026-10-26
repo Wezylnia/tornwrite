@@ -310,10 +310,11 @@ static void test_round_trip_through_close_and_open(void)
     fixture_expect_absent(&reopened, key_j, sizeof(key_j));
 }
 
-/* The chain ends with a seal, so the open writes nothing and the first write after it is a
- * snapshot. It takes the first sector outside the live chain, with the next sequence number, and
- * the recovered records stay readable after it. */
-static void test_first_write_after_open_takes_the_next_sector_and_sequence(void)
+/* The device has no anchor, so the open scans every data sector and numbers its own snapshot after
+ * the largest sequence it read, 2. The snapshot takes the first sector outside the live chain,
+ * sector 2, with sequence 3, and a put after the open appends to it. The recovered records stay
+ * readable after it. */
+static void test_open_snapshot_takes_the_next_sector_and_sequence(void)
 {
     struct sector_image snapshot;
     struct sector_image later;
@@ -590,9 +591,14 @@ static void test_open_reads_each_record_once_and_each_header_once(void)
     memset(&test_read_counter, 0, sizeof(test_read_counter));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_operation_observer(
                                               test_device, count_reads, &test_read_counter));
+    /* The open reads the two sectors and writes its own snapshot, since the chain does not end in a
+     * seal. The open appends the one anchor of its snapshot, which is read back by one call of 12
+     * bytes: 8496 + 12 = 8508 bytes. The open's scan read the
+     * first slot of the first anchor sector as erased, and the read-back reads that slot again, so
+     * the 12 bytes of the read-back overlap the scan. */
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
-    TEST_ASSERT_EQUAL_UINT64(8496U, test_read_counter.bytes);
-    TEST_ASSERT_EQUAL_UINT64(0U, test_read_counter.overlapping_bytes);
+    TEST_ASSERT_EQUAL_UINT64(8508U, test_read_counter.bytes);
+    TEST_ASSERT_EQUAL_UINT64(12U, test_read_counter.overlapping_bytes);
 }
 
 /* A newest snapshot whose commit does not match its puts is rejected: recovery takes the older
@@ -663,7 +669,7 @@ int main(void)
     RUN_TEST(test_open_ignores_sectors_older_than_the_newest_acknowledged_snapshot);
     RUN_TEST(test_open_treats_a_damaged_sector_header_as_free_space);
     RUN_TEST(test_round_trip_through_close_and_open);
-    RUN_TEST(test_first_write_after_open_takes_the_next_sector_and_sequence);
+    RUN_TEST(test_open_snapshot_takes_the_next_sector_and_sequence);
     RUN_TEST(test_get_after_open_reads_no_flash);
     RUN_TEST(test_open_refuses_a_transaction_with_more_records_than_it_can_hold);
     RUN_TEST(test_open_refuses_recovered_state_beyond_the_key_limit);

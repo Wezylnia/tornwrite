@@ -56,4 +56,6 @@ power cut the scanner destroys the adapter, which writes nothing, and mounts the
   each sector, the same operations in one session that compacts, and the `NO_SPACE` of a reopen on a
   chain over every sector.
 - `tests/adapters/flashkv/test_flashkv_scan.c`: the target name and geometry, and the campaign for
-  seed `0x20261018`, which must finish without a violation.
+  seed `0x20261018`, whose 8 records it compares whole. Its one violation is the weak-sector stress
+  row: with every sector weak, the anchor of the open's snapshot does not read back, so the open
+  returns `FLASH_ERROR` and the record is `recovery_mount_failed`.

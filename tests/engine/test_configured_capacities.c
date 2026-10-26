@@ -9,6 +9,7 @@
 
 #include "failing_port.h"
 #include "format.h"
+#include "sector_allocation.h"
 
 /* The engine built with capacities other than its defaults, as the library flashkv_small_capacities
  * of tests/CMakeLists.txt: 8 keys of up to 8 bytes, values of up to 16 bytes, transactions of up to
@@ -132,7 +133,8 @@ static void put_key(struct fkv_store *store, size_t index, uint8_t fill)
  * snapshot and of the reservation of that snapshot, of 12 bytes each, and the switch erase of an
  * anchor sector add 2 erases, 15 programs and 432 bytes. A close programs 1 + 9 + 1 = 11 slots of
  * 16 + 304 + 12 = 332 bytes, and its two anchors make 2 erases, 13 programs and 356 bytes. An open
- * programs 10 slots of 320 bytes and its two anchors: 2 erases, 12 programs and 344 bytes. Its
+ * programs 10 slots of 320 bytes and the anchor of its snapshot: 2 erases, 11 programs and 332
+ * bytes. Its
  * reads are those of the geometry: 14 data sectors of 4096 bytes give 14 * 681 = 9534 calls and 14
  * * 4096 = 57344 bytes, and the 2 * 341 anchor slots of 12 bytes give 682 calls and 8184 bytes, so
  * 10216 calls and 65528 bytes. 6 data sectors of 512 bytes give 6 * 85 = 510 calls and 3072 bytes,
@@ -143,10 +145,14 @@ static void test_worst_case_cost_follows_the_configured_capacities(void)
     const struct fkv_flash_port port = create_port(&state, 4096U, 16U);
     struct fkv_flash_port small_sectors = port;
     struct fkv_worst_case cost;
-    const struct fkv_operation_cost write = {2U, 15U, 432U, 0U, 0U};
-    const struct fkv_operation_cost close = {2U, 13U, 356U, 0U, 0U};
-    const struct fkv_operation_cost open = {2U, 12U, 344U, 10216U, 65528U};
-    const struct fkv_operation_cost small_open = {2U, 12U, 344U, 594U, 4080U};
+    /* The write and the close append two anchors each, and read each back by a call of 12 bytes, so
+     * they read 2 calls and 24 bytes. The open reads 10216 calls and 65528 bytes of the comparison
+     * geometry and the read-back of its one anchor adds 1 call and 12 bytes; on 512-byte sectors it
+     * reads 594 calls and 4080 bytes, plus the same 1 call and 12 bytes. */
+    const struct fkv_operation_cost write = {2U, 15U, 432U, 2U, 24U};
+    const struct fkv_operation_cost close = {2U, 13U, 356U, 2U, 24U};
+    const struct fkv_operation_cost open = {2U, 11U, 332U, 10217U, 65540U};
+    const struct fkv_operation_cost small_open = {2U, 11U, 332U, 595U, 4092U};
 
     TEST_ASSERT_EQUAL(FKV_OK, fkv_worst_case_cost(&port, &cost));
     expect_cost(&write, &cost.write, "write");
@@ -196,8 +202,8 @@ static void test_write_at_the_configured_chain_limit_compacts_and_costs_one_eras
     uint8_t read_back[FKV_MAX_VALUE_BYTES];
     size_t read_length = 0U;
     /* 13 slots of the compaction and the anchor of its snapshot: one erase, no anchor switch, 14
-     * programs and 408 + 12 = 420 bytes. */
-    const struct fkv_operation_cost expected = {1U, 14U, 420U, 0U, 0U};
+     * programs and 408 + 12 = 420 bytes. The anchor is read back by one call of 12 bytes. */
+    const struct fkv_operation_cost expected = {1U, 14U, 420U, 1U, 12U};
 
     create_store_at_the_chain_limit(&state, &store);
     memset(value, 0x77, sizeof(value));
@@ -246,9 +252,26 @@ static void test_store_refuses_one_past_each_configured_capacity(void)
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key, 8U, value, 16U));
 }
 
+/* The sequence span is 2L + 2, capped at the data sector count minus one. With a reserve of 1, the
+ * chain limit is min(D - 2, 2) for D data sectors, so a 5-sector device with 3 data sectors has
+ * L = 1 and span min(4, 2) = 2; an 8-sector device with 6 data sectors has L = 2 and span min(6, 5)
+ * = 5; a 16-sector device with 14 data sectors has L = 2 and span min(6, 13) = 6. */
+static void test_sequence_span_is_capped_at_the_data_sector_count_minus_one(void)
+{
+    struct fkv_flash_port port = {
+        .sector_size_bytes = 512U, .sector_count = 5U, .program_unit_bytes = 1U};
+
+    TEST_ASSERT_EQUAL_UINT(2U, sector_allocation_sequence_span(&port));
+    port.sector_count = 8U;
+    TEST_ASSERT_EQUAL_UINT(5U, sector_allocation_sequence_span(&port));
+    port.sector_count = 16U;
+    TEST_ASSERT_EQUAL_UINT(6U, sector_allocation_sequence_span(&port));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_sequence_span_is_capped_at_the_data_sector_count_minus_one);
     RUN_TEST(test_worst_case_cost_follows_the_configured_capacities);
     RUN_TEST(test_write_at_the_configured_chain_limit_compacts_and_costs_one_erase);
     RUN_TEST(test_store_refuses_one_past_each_configured_capacity);

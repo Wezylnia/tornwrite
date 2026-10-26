@@ -65,7 +65,7 @@ static void note_valid(struct anchor_scan *scan, size_t anchor_sector,
 }
 
 /* Reads every slot of one anchor sector and keeps its valid anchors in scan. It sets the used count
- * of the sector, and the torn flag when a slot is neither erased nor valid. */
+ * of the sector; a slot that is neither erased nor valid counts as used and is not kept. */
 static enum fkv_status scan_anchor_sector(const struct fkv_store *store, size_t anchor_sector,
                                           struct anchor_scan *scan)
 {
@@ -87,9 +87,7 @@ static enum fkv_status scan_anchor_sector(const struct fkv_store *store, size_t 
             continue;
         }
         scan->used[anchor_sector] = slot + 1U;
-        if (slot_class == FKV_SLOT_TORN) {
-            scan->torn = true;
-        } else {
+        if (slot_class != FKV_SLOT_TORN) {
             note_valid(scan, anchor_sector, &anchor);
         }
     }
@@ -101,7 +99,6 @@ enum fkv_status anchor_log_scan(const struct fkv_store *store, struct anchor_sca
 {
     enum fkv_status status = FKV_OK;
 
-    scan->torn = false;
     scan->newest_found = false;
     scan->previous_found = false;
     scan->newest_sector = 0U;
@@ -111,28 +108,51 @@ enum fkv_status anchor_log_scan(const struct fkv_store *store, struct anchor_sca
     return status;
 }
 
-/* Makes the other anchor sector the active one, erasing it. The active sector holds the newest
- * anchor, so the erase never removes it. */
+/* Prepares the next anchor sector for an append. When the active anchor sector holds the newest
+ * valid anchor, the other sector is erased and becomes the active one. Otherwise the active sector
+ * holds no valid anchor, and it is erased in place. Either way no valid anchor is erased. */
 static enum fkv_status switch_anchor_sector(struct fkv_store *store)
 {
     const size_t other = FKV_ANCHOR_SECTOR_COUNT - 1U - store->anchor_sector;
+    const size_t target = store->newest_anchor_in_active ? other : store->anchor_sector;
 
-    if (store->port.erase(store->port.context, flash_sector(store, other)) != FKV_PORT_OK) {
-        store->unanchored = true;
+    if (store->port.erase(store->port.context, flash_sector(store, target)) != FKV_PORT_OK) {
         return FKV_FLASH_ERROR;
     }
-    store->anchor_sector = other;
+    if (store->newest_anchor_in_active) {
+        store->anchor_sector = other;
+        store->newest_anchor_in_active = false;
+    }
     store->anchor_slots_used = 0U;
     return FKV_OK;
+}
+
+/* Reports whether the slot of the active anchor sector reads back as the bytes that were programmed
+ * into it. */
+static bool slot_reads_back(const struct fkv_store *store, size_t slot, const uint8_t *expected)
+{
+    uint8_t read_bytes[FKV_ANCHOR_SLOT_MAX_BYTES];
+    const size_t length_bytes = anchor_slot_bytes(&store->port);
+
+    if (read_anchor_slot(store, store->anchor_sector, slot, read_bytes) != FKV_OK) {
+        return false;
+    }
+    for (size_t index = 0U; index < length_bytes; ++index) {
+        if (read_bytes[index] != expected[index]) {
+            return false;
+        }
+    }
+    return true;
 }
 
 enum fkv_status anchor_log_append(struct fkv_store *store, uint32_t sequence, size_t data_sector)
 {
     const struct fkv_anchor anchor = {.sequence = sequence, .sector_index = (uint32_t)data_sector};
     uint8_t bytes[FKV_ANCHOR_SLOT_MAX_BYTES];
+    size_t slot = 0U;
     size_t address = 0U;
 
-    if (store->anchor_slots_used == slots_per_sector(&store->port)) {
+    if (store->anchor_slots_used >= slots_per_sector(&store->port)) {
         const enum fkv_status status = switch_anchor_sector(store);
         if (status != FKV_OK) {
             return status;
@@ -140,14 +160,15 @@ enum fkv_status anchor_log_append(struct fkv_store *store, uint32_t sequence, si
     }
     fkv_fill_bytes(bytes, FKV_ERASED_BYTE, sizeof(bytes));
     fkv_anchor_encode(&anchor, bytes);
-    address = slot_address(store, store->anchor_sector, store->anchor_slots_used);
+    slot = store->anchor_slots_used;
+    address = slot_address(store, store->anchor_sector, slot);
     store->anchor_slots_used += 1U;
     if (store->port.program(store->port.context, address, bytes, anchor_slot_bytes(&store->port)) !=
-        FKV_PORT_OK) {
-        store->unanchored = true;
+            FKV_PORT_OK ||
+        !slot_reads_back(store, slot, bytes)) {
         return FKV_FLASH_ERROR;
     }
     store->anchored_sequence = sequence;
-    store->unanchored = false;
+    store->newest_anchor_in_active = true;
     return FKV_OK;
 }

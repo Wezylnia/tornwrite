@@ -76,8 +76,7 @@ static bool walk_sector_joins(const struct fkv_sector_header *header,
 }
 
 enum fkv_status sector_table_read_walk(const struct fkv_store *store,
-                                       const struct fkv_anchor *anchor, struct sector_table *table,
-                                       bool *stopped_on_written_out)
+                                       const struct fkv_anchor *anchor, struct sector_table *table)
 {
     const size_t data_sectors = sector_allocation_data_sector_count(&store->port);
     uint8_t header_bytes[FKV_SECTOR_HEADER_BYTES];
@@ -86,7 +85,6 @@ enum fkv_status sector_table_read_walk(const struct fkv_store *store,
     uint32_t expected_sequence = anchor->sequence;
 
     *table = empty_table;
-    *stopped_on_written_out = false;
     for (size_t step = 0U; step < data_sectors; ++step) {
         struct fkv_sector_header header = {0U, false};
         enum fkv_status status = read_header(store, sector, header_bytes);
@@ -99,7 +97,6 @@ enum fkv_status sector_table_read_walk(const struct fkv_store *store,
         const bool joins =
             walk_sector_joins(&header, sector_class, step, anchor, expected_sequence);
         if (!joins) {
-            *stopped_on_written_out = sector_class != FKV_SECTOR_ERASED;
             break;
         }
         table->headers[sector] = header;

@@ -5,6 +5,7 @@
 #include <choice/choice.h>
 #include <flashsim/trace.h>
 
+#include "anchor.h"
 #include "engine_fixture.h"
 
 static struct fsim_device *test_device = NULL;
@@ -223,17 +224,21 @@ static void populate_open_session(struct fsim_device *device, struct fkv_store *
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(store, key_k, sizeof(key_k), value_abc, sizeof(value_abc)));
 }
 
-/* Puts key k, closes the store and opens it again, so that the next write is the first write of a
- * new session. */
-static void populate_new_session(struct fsim_device *device, struct fkv_store *store)
+/* Puts key k and closes the store, so that sector 0 holds a sealed session of key k. */
+static void populate_sealed_session(struct fsim_device *device, struct fkv_store *store)
 {
     populate_open_session(device, store);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_close(store));
-    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(device, store));
 }
 
 typedef void (*fixture_populate)(struct fsim_device *device, struct fkv_store *store);
 typedef enum fkv_status (*fixture_operation)(struct fkv_store *store);
+
+/* Opens store on the test device. */
+static enum fkv_status open_test_device(struct fkv_store *store)
+{
+    return fixture_open(test_device, store);
+}
 
 static enum fkv_status put_key_j(struct fkv_store *store)
 {
@@ -282,6 +287,32 @@ static void expect_operation_count(fixture_populate populate, fixture_operation 
     test_device = NULL;
 }
 
+/* Runs the operation on a store that populate prepares, with a clean cut at its flash operation
+ * cut, unstarted (choice 0) or completed (choice 1). The store is then reopened, and it must hold
+ * exactly the key set keys. */
+static void expect_cut_leaves_keys(fixture_populate populate, fixture_operation operation,
+                                   uint64_t cut, uint32_t choice, unsigned keys)
+{
+    struct fkv_store store;
+    struct fkv_store reopened;
+    struct choice_driver *choices = NULL;
+    uint64_t base = 0U;
+
+    test_device = fixture_create_device();
+    populate(test_device, &store);
+    base = fixture_operation_count(test_device);
+    TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_replay(&choice, 1U, &choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_arm_clean_cut(test_device, base + cut, choices));
+    choice_driver_destroy(choices);
+    TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, operation(&store));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(test_device));
+    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &reopened));
+    expect_key_set(&reopened, keys);
+    fsim_device_destroy(test_device);
+    test_device = NULL;
+}
+
 /* Runs the operation on a store that populate prepares, with a clean cut at each of its flash
  * operations, once with the cut operation unstarted (choice 0) and once completed (choice 1). After
  * each cut the store is reopened, and it must hold exactly the key set
@@ -294,24 +325,22 @@ static void expect_clean_cut_at_each_operation(fixture_populate populate,
     expect_operation_count(populate, operation, operation_count);
     for (uint64_t cut = 1U; cut <= operation_count; ++cut) {
         for (uint32_t choice = 0U; choice < 2U; ++choice) {
-            struct fkv_store store;
-            struct fkv_store reopened;
-            struct choice_driver *choices = NULL;
-            uint64_t base = 0U;
+            expect_cut_leaves_keys(populate, operation, cut, choice,
+                                   expected_keys[(2U * (cut - 1U)) + choice]);
+        }
+    }
+}
 
-            test_device = fixture_create_device();
-            populate(test_device, &store);
-            base = fixture_operation_count(test_device);
-            TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_replay(&choice, 1U, &choices));
-            TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                                  fsim_device_arm_clean_cut(test_device, base + cut, choices));
-            choice_driver_destroy(choices);
-            TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, operation(&store));
-            TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(test_device));
-            TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &reopened));
-            expect_key_set(&reopened, expected_keys[(2U * (cut - 1U)) + choice]);
-            fsim_device_destroy(test_device);
-            test_device = NULL;
+/* As expect_clean_cut_at_each_operation, for an operation after which every cut, at each operation
+ * and with either choice, leaves the key set keys. */
+static void expect_clean_cut_at_each_operation_leaves(fixture_populate populate,
+                                                      fixture_operation operation,
+                                                      uint64_t operation_count, unsigned keys)
+{
+    expect_operation_count(populate, operation, operation_count);
+    for (uint64_t cut = 1U; cut <= operation_count; ++cut) {
+        for (uint32_t choice = 0U; choice < 2U; ++choice) {
+            expect_cut_leaves_keys(populate, operation, cut, choice, keys);
         }
     }
 }
@@ -326,19 +355,18 @@ static void test_clean_cut_at_each_operation_of_a_put_leaves_before_or_after(voi
     expect_clean_cut_at_each_operation(populate_open_session, put_key_j, 2U, expected_keys);
 }
 
-/* The first write of a session writes six operations: the erase of a new sector, its snapshot
- * header, the snapshot's put of key k and its commit, then the put of key j and its commit. The
- * old chain stays intact until the snapshot is committed, and the snapshot holds the same key, so
- * only the completed last commit adds key j. */
-static void test_clean_cut_at_each_operation_of_a_first_session_write_leaves_before_or_after(void)
+/* The open of a sealed session makes 698 operations: 692 reads, then the 6 operations of its
+ * snapshot. It reads the 682 slots of the two anchor sectors, the headers of sectors 0 and 1 on the
+ * walk from the anchor of sequence 1, and 8 times in sector 0: the COMMIT of the empty snapshot
+ * that began the session, the PUT of key k and its COMMIT, each as its 12-byte record header and
+ * then its 4 other bytes, the SEAL, whose 12 bytes are the whole record, and the empty slot that
+ * ends the log. Its snapshot erases sector 1, programs the header, the PUT of key k and the COMMIT,
+ * then the anchor, and reads the anchor back. The open changes no key, so a cut at any of its
+ * operations, unstarted or completed, leaves key k alone. */
+static void test_clean_cut_at_each_operation_of_an_open_leaves_the_same_keys(void)
 {
-    static const unsigned expected_keys[16] = {
-        KEY_SET_K, KEY_SET_K, KEY_SET_K, KEY_SET_K,
-        KEY_SET_K, KEY_SET_K, KEY_SET_K, KEY_SET_K,
-        KEY_SET_K, KEY_SET_K, KEY_SET_K, KEY_SET_K,
-        KEY_SET_K, KEY_SET_K, KEY_SET_K, KEY_SET_K | KEY_SET_J};
-
-    expect_clean_cut_at_each_operation(populate_new_session, put_key_j, 8U, expected_keys);
+    expect_clean_cut_at_each_operation_leaves(populate_sealed_session, open_test_device, 698U,
+                                              KEY_SET_K);
 }
 
 /* A three-operation transaction is written only at its commit: its three records, then the commit.
@@ -434,10 +462,27 @@ static void test_torn_put_record_leaves_the_transaction_unacknowledged(void)
     expect_key_set(&reopened, KEY_SET_K);
 }
 
-/* The snapshot at index 0 is sealed, so the open writes nothing. The first write then puts its new
- * snapshot into a free sector that still holds an older valid header, a sequence-1 sector with key
- * j. Its erase is torn with every bit unchanged, so the old header and its record stay readable.
- * Recovery must not read the old sector, so key j stays absent. */
+/* Programs into a slot of the first anchor sector the anchor of sequence and data_sector. */
+static void program_first_anchor_sector_slot(size_t slot, uint32_t sequence, size_t data_sector)
+{
+    const struct fkv_anchor anchor = {.sequence = sequence, .sector_index = (uint32_t)data_sector};
+    uint8_t bytes[FKV_ANCHOR_RECORD_BYTES] = {0U};
+
+    fkv_anchor_encode(&anchor, bytes);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(test_device,
+                                                       ((size_t)(FIXTURE_SECTOR_COUNT - 2U) *
+                                                        FIXTURE_SECTOR_SIZE_BYTES) +
+                                                           (slot * (size_t)FKV_ANCHOR_RECORD_BYTES),
+                                                       bytes, sizeof(bytes)));
+}
+
+/* The snapshot at index 0 is sealed and anchored in slot 1. The open's snapshot takes sector 1, the
+ * next in cyclic order, a free sector that still holds an older valid header: a sequence-1 sector
+ * with key j. The open's erase of it is torn with every bit unchanged, so the old header and its
+ * record stay readable. The erase is the open's operation 691, after 690 reads: the 682 anchor
+ * slots, the headers of sectors 0 and 1 on the walk, and 6 reads in sector 0, the PUT of key k and
+ * its COMMIT in two calls each, the SEAL in one and the empty slot in one. Recovery must not read
+ * the old sector: its sequence 1 does not follow sector 0's 2, so key j stays absent. */
 static void test_torn_erase_of_a_fresh_sector_keeps_the_old_header_readable(void)
 {
     static uint32_t unchanged_erase_values[FIXTURE_SECTOR_BIT_COUNT];
@@ -462,7 +507,9 @@ static void test_torn_erase_of_a_fresh_sector_keeps_the_old_header_readable(void
     image_put(&image, 1U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
     image_commit(&image, 1U, 1U);
     fixture_program_sector(test_device, 1U, &image);
-    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
+    /* Slot 1 of the first anchor sector anchors the snapshot in sector 0, as a committed snapshot
+     * is. */
+    program_first_anchor_sector_slot(1U, 2U, 0U);
     base = fixture_operation_count(test_device);
 
     for (size_t index = 0U; index < FIXTURE_SECTOR_BIT_COUNT; ++index) {
@@ -471,9 +518,8 @@ static void test_torn_erase_of_a_fresh_sector_keeps_the_old_header_readable(void
     TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_replay(unchanged_erase_values,
                                                              FIXTURE_SECTOR_BIT_COUNT, &choices));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                          fsim_device_arm_torn_erase(test_device, base + 1U, 1U, choices));
-    TEST_ASSERT_EQUAL(FKV_FLASH_ERROR,
-                      fkv_put(&store, key_b, sizeof(key_b), value_abc, sizeof(value_abc)));
+                          fsim_device_arm_torn_erase(test_device, base + 691U, 1U, choices));
+    TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fixture_open(test_device, &store));
     choice_driver_destroy(choices);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(test_device));
 
@@ -496,11 +542,14 @@ static void choose_an_erased_header_and_the_rest_unchanged(uint32_t *values)
 }
 
 /* A sealed session of key k is in sector 0, and sector 1 holds an older sector with sequence 9 and
- * a put of key j with a 64-byte value, which ends at byte 16 + 77 + 16 = 109. The first write of
- * the next session allocates sector 1, and its erase is torn: the header is erased and the rest
- * keeps the old bytes. The reopened store sees sector 1 as erased, and the next put allocates it
- * again: it erases it a second time, three erases with the format's, before it writes its snapshot
- * and the put, 80 bytes, so byte 100 of the old record reads 0xFF. */
+ * a put of key j with a 64-byte value, which ends at byte 16 + 77 + 16 = 109. The open's snapshot
+ * takes sector 1, and its erase, the open's operation 693, is torn: the header is erased and the
+ * rest keeps the old bytes. The 692 reads before it are the 682 anchor slots, the headers of
+ * sectors 0 and 1 on the walk, and 8 reads in sector 0: the COMMIT of the empty snapshot, the PUT
+ * and its COMMIT in two calls each, the SEAL in one and the empty slot in one. The next open sees
+ * sector 1 as erased and takes it again for its snapshot: it erases it a third time, with the
+ * format's and the torn one, and writes the header with sequence 1 + 10 + 1 = 12, the snapshot of
+ * key k and then the put of key l, 80 bytes in all, so byte 100 of the old record reads 0xFF. */
 static void test_sector_left_half_erased_by_a_cut_is_erased_again_before_its_next_use(void)
 {
     static uint32_t erase_values[FIXTURE_SECTOR_BIT_COUNT];
@@ -520,16 +569,14 @@ static void test_sector_left_half_erased_by_a_cut_is_erased_again_before_its_nex
     image_put(&image, 9U, key_j, sizeof(key_j), long_value, sizeof(long_value));
     image_commit(&image, 9U, 1U);
     fixture_program_sector(test_device, 1U, &image);
-    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
 
     choose_an_erased_header_and_the_rest_unchanged(erase_values);
     TEST_ASSERT_EQUAL(CHOICE_STATUS_OK,
                       choice_create_replay(erase_values, FIXTURE_SECTOR_BIT_COUNT, &choices));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                          fsim_device_arm_torn_erase(
-                              test_device, fixture_operation_count(test_device) + 2U, 1U, choices));
-    TEST_ASSERT_EQUAL(FKV_FLASH_ERROR,
-                      fkv_put(&store, key_l, sizeof(key_l), value_xyz, sizeof(value_xyz)));
+    TEST_ASSERT_EQUAL_INT(
+        FSIM_STATUS_OK, fsim_device_arm_torn_erase(
+                            test_device, fixture_operation_count(test_device) + 693U, 1U, choices));
+    TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fixture_open(test_device, &store));
     choice_driver_destroy(choices);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(test_device));
 
@@ -539,7 +586,7 @@ static void test_sector_left_half_erased_by_a_cut_is_erased_again_before_its_nex
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_get_erase_count(test_device, 1U, &sector_one_erases));
     TEST_ASSERT_EQUAL_UINT64(3U, sector_one_erases);
-    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 1U, 22U, true);
+    fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 1U, 12U, true);
     fixture_expect_flash(test_device, FIXTURE_SECTOR_SIZE_BYTES + 100U, erased_byte, 1U);
     expect_key_set(&reopened, KEY_SET_K | KEY_SET_L);
 }
@@ -550,7 +597,7 @@ int main(void)
     RUN_TEST(test_format_cut_at_each_erase_leaves_the_old_state_or_the_empty_store);
     RUN_TEST(test_torn_erase_of_the_snapshot_during_format_opens_empty);
     RUN_TEST(test_clean_cut_at_each_operation_of_a_put_leaves_before_or_after);
-    RUN_TEST(test_clean_cut_at_each_operation_of_a_first_session_write_leaves_before_or_after);
+    RUN_TEST(test_clean_cut_at_each_operation_of_an_open_leaves_the_same_keys);
     RUN_TEST(test_clean_cut_at_each_operation_of_a_transaction_leaves_before_or_after);
     RUN_TEST(test_clean_cut_at_each_operation_of_a_close_leaves_the_same_keys);
     RUN_TEST(test_torn_commit_that_reads_valid_is_acknowledged);

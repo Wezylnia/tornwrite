@@ -59,7 +59,10 @@ size_t sector_allocation_chain_limit(const struct fkv_flash_port *port)
 
 size_t sector_allocation_sequence_span(const struct fkv_flash_port *port)
 {
-    return (2U * sector_allocation_chain_limit(port)) + 2U;
+    const size_t uncapped = (2U * sector_allocation_chain_limit(port)) + 2U;
+    const size_t cap = sector_allocation_data_sector_count(port) - 1U;
+
+    return uncapped < cap ? uncapped : cap;
 }
 
 size_t sector_allocation_chain_length(const struct fkv_store *store)

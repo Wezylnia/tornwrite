@@ -57,7 +57,7 @@ struct fkv_store {
     size_t anchor_sector;
     size_t anchor_slots_used;
     uint32_t anchored_sequence;
-    bool unanchored;
+    bool newest_anchor_in_active;
     bool snapshot_known;
     size_t snapshot_sector;
     uint32_t snapshot_sequence;
@@ -98,11 +98,13 @@ FKV_WARN_UNUSED_RESULT enum fkv_status fkv_format(struct fkv_store *store,
 
 /* Opens the store on the flash behind port and recovers its acknowledged state: a transaction is
  * applied when its commit was read, and not otherwise. Flash with no valid sector header opens as
- * an empty store. When the last session did not end with a seal, writes a snapshot of the
- * recovered state into a free sector before returning, so that every later open finds the same
- * content; the session has then started. Returns FLASH_ERROR, NO_SPACE when that snapshot finds no
- * free sector or cannot be numbered, or CAPACITY when the state holds more than FKV_MAX_KEYS keys,
- * and leaves the store closed. */
+ * an empty store. Then writes a snapshot of the recovered state into a free sector and anchors it
+ * before returning, so that the next open walks from that snapshot and finds the same content; the
+ * session has then started. When the sequence or the transaction numbers are used up, the open
+ * writes nothing, and every write of the session returns NO_SPACE. Returns FLASH_ERROR when a read
+ * fails, when no sector is left for the snapshot after a failure, or when its anchor fails;
+ * NO_SPACE when the snapshot finds no free sector; or CAPACITY when the state holds more than
+ * FKV_MAX_KEYS keys; and leaves the store closed. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_open(struct fkv_store *store,
                                                 const struct fkv_flash_port *port);
 

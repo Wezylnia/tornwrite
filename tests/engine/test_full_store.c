@@ -7,10 +7,10 @@
 
 /* The active sector at its end: a write that fills it to its last byte, and a write one byte
  * longer, which moves to the next sector. The writes at the chain limit are in test_compaction.c.
- * With 4096-byte sectors programmed one byte at a time, the first write of a session puts 32 bytes
- * after the start of its sector: the 16-byte sector header and the 16-byte COMMIT of the empty
- * snapshot. A put of the one-byte key "k" with an n-byte value then takes 12 + 1 + n bytes of PUT
- * and 16 bytes of COMMIT, so a 64-byte value takes 93 bytes. A SEAL takes 12 bytes. */
+ * With 4096-byte sectors programmed one byte at a time, the first write after a format puts 32
+ * bytes after the start of its sector: the 16-byte sector header and the 16-byte COMMIT of the
+ * empty snapshot. A put of the one-byte key "k" with an n-byte value then takes 12 + 1 + n bytes of
+ * PUT and 16 bytes of COMMIT, so a 64-byte value takes 93 bytes. A SEAL takes 12 bytes. */
 
 static struct fsim_device *test_device;
 

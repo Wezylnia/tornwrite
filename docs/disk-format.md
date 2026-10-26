@@ -63,9 +63,15 @@ of 12 bytes rounded up to the program unit. The padding of a slot stays `0xFF`. 
 - **valid** when its CRC matches and its sector index is below `N - 2`;
 - **torn** otherwise.
 
-The **active anchor sector** holds the newest valid anchor. When it has no empty slot left, the other
-anchor sector is erased and becomes the active one. The erase never removes the newest anchor, which is
-in the active sector.
+The **active anchor sector** is the one that the next anchor goes to. After an open it is the anchor
+sector that holds the newest valid anchor, or the first anchor sector when no valid anchor exists.
+When it has no slot left, one anchor sector is erased before the append:
+
+- when the active sector holds the newest valid anchor, the other anchor sector is erased and becomes
+  the active one;
+- otherwise the active sector holds no valid anchor, and it is erased in place.
+
+No valid anchor is ever erased.
 
 `format` ends by appending the **initial anchor**: sequence `0`, data sector `0`. Its 12 bytes are
 `00 00 00 00 00 00 00 00 8A B2 28 8C`.
@@ -112,28 +118,28 @@ records.
    If the active sector has no room, a new sector is allocated first; when the live chain already has
    as many sectors as the chain limit, the write compacts the chain first (point 8).
 2. The call that writes the COMMIT returns success only after the COMMIT program call succeeds and,
-   for a snapshot, after its anchor is appended ("Anchors"). That is the durability point.
-3. The first write of a session starts with a snapshot. A session starts at open or format. Before any
-   write, the engine allocates a new snapshot sector and writes every live key as a PUT record in
-   ascending key-byte order, then a COMMIT. The requested transaction follows. When the open that
-   started the session wrote a snapshot (see "Durable decision on open"), that snapshot is the
-   session's first write, and later writes append to its sector. No program call ever targets a
-   sector that a previous session wrote.
+   for a snapshot, after its anchor is appended and read back ("Anchors"). That is the durability
+   point.
+3. A session starts with a snapshot in a newly allocated sector: every live key as a PUT record in
+   ascending key-byte order, then a COMMIT. `open` writes it ("Durable decision on open"), and later
+   writes append to its sector. `format` starts no session, so the first write after it starts with
+   that snapshot, and the requested transaction follows. No program call ever targets a sector that a
+   previous session wrote.
 4. Sector allocation picks the first sector after the most recently allocated one, in cyclic order
    over the data pool, that is outside the live chain and has not failed in this session. After
-   `format` the first allocation takes sector 0. The sequence reservation of "Anchors" is checked
-   first. The sector is erased completely, then its header is written with the next sequence number.
+   `format` the first allocation takes sector 0. The sequence span of "Anchors" is checked first,
+   except for the snapshot of `open`. The sector is erased completely, then its header is written with the next sequence number.
    If no sector is free, or the sequence number would pass `0xFFFFFFFF`, the result is `NO_SPACE`.
 5. A transaction number is one more than the largest transaction number read. The snapshot is a
-   transaction too, so the first write of a session and a write that compacts need two numbers, and a
-   seal that compacts needs one. When the numbers a write needs would pass `0xFFFFFFFF`, the write
+   transaction too, so the first write after a format and a write that compacts need two numbers, and
+   the snapshot of `open` and a seal that compacts need one. When the numbers a write needs would pass `0xFFFFFFFF`, the write
    returns `NO_SPACE` before any program or erase call, and the store stays open. Numbers never wrap.
 6. `close` writes a SEAL record when the session has written to a sector and the last record there is
    not a SEAL. When the active sector has no room for the seal, a new sector is allocated first, and
    compacted first, as for a transaction. The seal carries the number of the last committed
    transaction.
 7. A sector whose `erase` or `program` fails is marked failed for the rest of the session, and
-   allocation skips it, and the unanchored flag is set ("Anchors"). A failing erase moves the
+   allocation skips it. A failing erase moves the
    allocation to the next free sector. A failing header program uses up its sequence number: a
    snapshot sector moves to the next free sector, since it starts a chain of its own, and a chain
    sector moves the whole write, since the next sector's number would not follow the chain's and
@@ -151,10 +157,10 @@ records.
      minus 1 minus the reserve. The data pool has `N - 2` sectors.
    - When a transaction or a seal needs a sector and the live chain already has as many sectors as the
      chain limit, the engine first writes a snapshot of the live entries into a newly allocated sector,
-     as the first write of a session does. Once its COMMIT is written, that sector is the whole live
+     as a session starts with. Once its COMMIT is written, that sector is the whole live
      chain and the sectors of the old chain are free. The transaction or the seal then goes into the
      snapshot's sector, or into one more allocated sector when it does not fit there.
-   - The first write of a session never compacts: its snapshot already starts a chain of one sector.
+   - The first write after a format never compacts: its snapshot starts a chain of one sector.
    - A write therefore writes at most one snapshot, erases at most two data sectors and writes at most
      two sector headers.
    - Allocation in cyclic order erases the sectors in turn. Every live entry is rewritten at each
@@ -162,42 +168,44 @@ records.
 
 ## Anchors
 
-Anchors are appended to the active anchor sector. Three rules govern them.
+Anchors are appended to the active anchor sector. These rules govern them.
 
 1. **Snapshot anchor.** When a snapshot's COMMIT is written, the engine appends an anchor naming that
-   snapshot: its sequence number and its data sector.
-2. **Sequence reservation.** Let `L` be the chain limit and `W = 2L + 2`. Before a write allocates a
-   sector, when the next sequence number lies more than `W` above the sequence of the newest valid
-   anchor, the engine appends a reservation anchor first:
-   - for a snapshot, the anchor names the empty state before it: sequence `next - 1`, and the sector
-     that the snapshot takes;
-   - for a chain sector, the anchor names the newest committed snapshot, or the empty state when no
-     snapshot is committed.
-   The sequence numbers of a write therefore stay within `W` of the newest anchor. A reservation
-   anchor that fails returns `FLASH_ERROR` before the sector is allocated.
-3. **Unanchored flag.** The engine keeps one flag in RAM. It is set when a data sector write fails,
-   when an anchor program fails, and when an anchor sector erase fails. It is cleared when an anchor
-   is appended.
-
-A snapshot whose anchor append fails is acknowledged only when the flag was clear at its COMMIT. The
-older anchor then reaches it, because no failed sector lies between that anchor and the snapshot.
-Otherwise the write returns `FLASH_ERROR` and closes the store. The snapshot of `open` must be
-anchored: when its anchor fails, `open` fails.
+   snapshot: its sequence number and its data sector. The snapshot is acknowledged only when that
+   append succeeds. When it fails, the write returns `FLASH_ERROR` and closes the store, and `open`
+   fails.
+2. **Read-back.** After it programs an anchor slot, the engine reads the slot back and compares it
+   with the bytes it programmed. A slot that does not read back fails the append with `FLASH_ERROR`.
+   The slot of a failed append counts as used, so the next anchor goes to the slot after it.
+3. **Skipped slot.** After an open, the next anchor skips one slot: it goes to the slot after the one
+   after the last slot that is not erased, since that slot may hold a program that a cut left
+   unstable. An open with no valid anchor applies the same rule to the first anchor sector.
+4. **Sequence span.** Let `L` be the chain limit and `D` the number of data sectors, `N - 2`. The span
+   is `W = min(2L + 2, D - 1)`. Before a write allocates a sector, when the next sequence number lies
+   more than `W` above the sequence of the newest anchor, the engine appends an anchor that names the
+   newest committed snapshot, or the initial anchor when no snapshot is committed since the format.
+   When the span is still exceeded, the write returns `FLASH_ERROR` before the sector is allocated.
+   Every committed snapshot is anchored before it is acknowledged, so that anchor names the newest
+   anchored snapshot again: a session uses at most `W` sequence numbers after its newest anchor, and
+   a write that needs more returns `FLASH_ERROR`. The snapshot of `open` does not check the span,
+   since its numbers start above it (recovery 7).
 
 ## Recovery (open)
 
 1. **Anchor slots.** Every slot of both anchor sectors is read and classified. The newest valid anchor
-   and the previous valid anchor are kept. A torn slot, or no valid anchor, makes the open run the full
-   scan of point 4.
+   and the previous valid anchor are kept. A torn slot counts as used and is otherwise ignored. With no
+   valid anchor, the open runs the full scan of point 4.
 2. **Walk from the newest anchor.** The walk starts at the sector that the newest anchor names, sector
    `i` with sequence `a`. Sector `i` must hold a valid snapshot header with sequence `a` or `a + 1`.
    The next sectors are read in cyclic index order; each joins when its sequence number is one more than
-   the previous sector's. The walk stops at the first sector that does not join. When that sector is
-   not erased, the open sets the unanchored flag. The sectors that join are read as in point 5.
+   the previous sector's. The walk stops at the first sector that does not join. The sectors that join
+   are read as in point 5.
 3. **Walk from the previous anchor.** When the walk of point 2 reads no acknowledged snapshot, the walk
    starts from the previous valid anchor, as point 2 does.
-4. **Full scan.** When neither walk reads an acknowledged snapshot, or when point 1 found no valid
-   anchor, the open reads every sector header. The valid sectors are ordered by sequence number; the
+4. **Full scan.** When point 1 found no valid anchor, or when neither walk reads an acknowledged
+   snapshot and neither anchor is the initial anchor, the open reads every sector header. A walk from
+   the initial anchor, sequence `0`, that reads no acknowledged snapshot gives the empty store without
+   a scan. The valid sectors are ordered by sequence number; the
    sector index breaks ties. The newest acknowledged snapshot starts the chain, and the chain joins
    sectors whose sequence numbers continue by one. The chain ends at the first sequence gap and after a
    sector that ends in a torn record.
@@ -211,21 +219,21 @@ anchored: when its anchor fails, `open` fails.
    search of point 4 tests a snapshot sector, its PUT records are applied to the entry table as they
    are read. When the first COMMIT of that sector does not match, or the sector ends before one, the
    entry table is cleared and the search goes on with the next older snapshot sector.
-7. **Numbering.** An open that walks from an anchor numbers the next sequence number as the anchor's
-   sequence plus `W + 1`. A full scan numbers it as the largest valid header sequence plus one. The next
+7. **Numbering.** An open that walks from an anchor numbers the next sequence number as the newest
+   anchor's sequence plus `W + 1`. A full scan numbers it as the largest valid header sequence plus one. The next
    transaction number is one more than the largest transaction number of the records read.
 8. Garbage sectors count as free and are erased before use. With no valid sector, the store opens empty.
 9. `open` returns `CAPACITY` and leaves the store closed when a chain transaction holds more PUT and
    DELETE records than `FKV_MAX_TRANSACTION_OPERATIONS`, or when the recovered state holds more than
    `FKV_MAX_KEYS` keys. The engine's own writes never produce either.
 10. Recovery itself only reads. What `open` writes after it is described in the next section.
-11. Each anchor slot is read once, and each data sector at most once. An anchored walk reads only the
-    sectors whose sequence numbers lie within `W` of the anchor. A full scan reads every sector once
+11. Each anchor slot is read once, and each data sector at most once. On flash that the engine
+    wrote, a walk reads only the sectors whose sequence numbers lie within `W` of its anchor. A full scan reads every sector once
     from its first record slot to its end, whatever the flash holds; `fkv_worst_case_cost` gives this
     bound in calls and bytes.
 
 The walk reads only sectors that have not been allocated again since the anchor. Allocation takes
-sectors in cyclic order, and the reservation keeps the sequence numbers of a walk within `W`; the
+sectors in cyclic order, and the span keeps the sequence numbers of a walk within `W`; the
 geometry rule of "Geometry validation" keeps the data pool larger than `2L`.
 
 ## Durable decision on open
@@ -233,21 +241,21 @@ geometry rule of "Geometry validation" keeps the data pool larger than `2L`.
 The last COMMIT of the chain may hold unstable bits, and two opens can read such a COMMIT
 differently. `open` therefore records its reading on cleanly programmed flash before it returns:
 
-1. The last valid record of the chain is the last valid record of its last sector that holds one; a
-   sector with only its header holds none. When that record is a SEAL and the last sector of the
-   chain ends at an empty slot or at the end of the sector, the last session ended cleanly and
-   `open` writes nothing.
-2. Otherwise, when the chain is not empty, `open` writes a snapshot of the recovered state, as the
-   first write of a session does (write protocol 3 and 4), appends its anchor, and returns only after
-   the COMMIT and the anchor are written. The snapshot's sector is then the whole live chain, and the
-   session has started: the next write appends to that sector, and `close` seals it.
+1. `open` writes a snapshot of the recovered state into a newly allocated sector (write protocol 3
+   and 4), appends its anchor, and returns only after the COMMIT is written and the anchor reads
+   back. The snapshot's sector is then the whole live chain, and the session has started: the next
+   write appends to that sector, and `close` seals it. An empty store gets a snapshot with no PUT
+   record.
+2. The snapshot's sequence number is the newest anchor's sequence plus `W + 1` (recovery 7), above
+   every number that the span allowed since that anchor. The anchor of the snapshot names it, so the
+   walk of the next open starts at it.
 3. The snapshot needs a sequence number and a transaction number. When either counter is used up,
-   or no sector is free, `open` returns `NO_SPACE` before any write and the store stays closed. A
-   store whose last session ended with a seal needs neither and opens.
+   `open` writes nothing and the session does not start: every write then returns `NO_SPACE` before
+   any program or erase call, and `close` writes nothing, so the flash stays as `open` found it. When
+   no sector is free, `open` returns `NO_SPACE` and the store stays closed.
 4. A sector that fails while the snapshot is written is handled as in point 7 of the write protocol.
-   When no sector is left, or the anchor of the snapshot cannot be appended, `open` returns
-   `FLASH_ERROR` and the store stays closed.
-5. With no acknowledged snapshot the chain is empty, and `open` writes nothing.
+   When no sector is left, or the anchor of the snapshot fails, `open` returns `FLASH_ERROR` and the
+   store stays closed.
 
 ## Format
 
@@ -265,8 +273,8 @@ full scan, which finds the old state or the empty store.
 - `2 <= sector_count <= FKV_MAX_SECTORS`;
 - a full snapshot (header, `FKV_MAX_KEYS` largest PUT records, and a COMMIT) and the largest
   transaction (`FKV_MAX_TRANSACTION_OPERATIONS` largest records, and a COMMIT) each fit in one sector
-  together with the sector header. They do not have to fit together: when they do not, the first
-  write of a session puts its transaction into a new sector after the snapshot sector;
+  together with the sector header. They do not have to fit together: when they do not, a
+  transaction that does not fit after the session's snapshot goes into a new sector;
 - the chain limit is not below the reserve: the chain limit is computed on the data pool of `N - 2`
   sectors (write protocol 8), so at least 3 sectors with a reserve of 1, and 5 with a reserve of 2;
 - the data pool holds more than twice the chain limit, `N - 2 > 2L`, so that the walk of "Recovery"

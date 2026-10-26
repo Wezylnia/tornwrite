@@ -25,7 +25,8 @@ static const uint8_t value_xyz[3] = {0x78U, 0x79U, 0x7AU};
 
 /* Programs a sealed snapshot sector at index 0 of a device of sector_count sectors, with the given
  * sequence number, that puts key k in the given transaction, opens the store and checks key k. The
- * seal ends the session, so the open writes nothing. */
+ * open writes and anchors its own snapshot of key k in sector 1, unless the sequence or the
+ * transaction numbers are used up: then it writes nothing. */
 static void open_snapshot_on_sectors(struct fkv_store *store, size_t sector_count,
                                      uint32_t sequence, uint32_t transaction)
 {
@@ -47,8 +48,9 @@ static void open_snapshot_with_numbers(struct fkv_store *store, uint32_t sequenc
     open_snapshot_on_sectors(store, FIXTURE_SECTOR_COUNT, sequence, transaction);
 }
 
-/* After a sector with the largest sequence number, no sector can be numbered: a put returns
- * NO_SPACE before any flash operation, and the store stays open with its keys. */
+/* After a sector with the largest sequence number, no sector can be numbered: the open writes
+ * nothing, a put returns NO_SPACE before any flash operation, and the store stays open with its
+ * keys. */
 static void test_put_after_the_largest_sequence_number_is_refused_without_writing(void)
 {
     struct fkv_store store;
@@ -62,8 +64,8 @@ static void test_put_after_the_largest_sequence_number_is_refused_without_writin
     fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
 }
 
-/* After a transaction with the largest transaction number, a put returns NO_SPACE before any flash
- * operation. */
+/* After a transaction with the largest transaction number, the open writes nothing, and a put
+ * returns NO_SPACE before any flash operation. */
 static void test_put_after_the_largest_transaction_number_is_refused_without_writing(void)
 {
     struct fkv_store store;
@@ -76,8 +78,8 @@ static void test_put_after_the_largest_transaction_number_is_refused_without_wri
     TEST_ASSERT_EQUAL_UINT64(before, fixture_operation_count(test_device));
 }
 
-/* The first write of a session needs two transaction numbers, one for its snapshot and one for the
- * put. With one number left the put returns NO_SPACE before any flash operation. */
+/* With one transaction number left, the open's snapshot takes it, so the put that follows finds no
+ * number and returns NO_SPACE before any flash operation. */
 static void test_first_write_with_one_transaction_number_left_is_refused_without_writing(void)
 {
     struct fkv_store store;
@@ -90,10 +92,10 @@ static void test_first_write_with_one_transaction_number_left_is_refused_without
     TEST_ASSERT_EQUAL_UINT64(before, fixture_operation_count(test_device));
 }
 
-/* With two transaction numbers left, the first write of the session takes them both: its snapshot
- * is transaction UINT32_MAX - 1 and its put UINT32_MAX. The next put is refused. The close needs no
- * number, because its seal carries the last transaction, and an open reads that transaction back.
- */
+/* With two transaction numbers left, the open's snapshot takes UINT32_MAX - 1 and the put of key j
+ * UINT32_MAX. The next put is refused. The close needs no number, because its seal carries the last
+ * transaction. The reopen reads that transaction back, finds no number left for its snapshot, and
+ * opens without writing. */
 static void test_the_last_two_transaction_numbers_are_used_before_writes_stop(void)
 {
     struct fkv_store store;
@@ -144,10 +146,10 @@ static void test_commit_after_the_largest_transaction_number_keeps_the_transacti
     fixture_expect_absent(&store, key_j, sizeof(key_j));
 }
 
-/* On three sectors the chain limit is 1. The first put of the session writes the snapshot of key k
- * into sector 1, 48 bytes with its header, and 43 puts of key j with 64-byte values end at byte
- * 48 + 43 * 93 = 4047. A put of a 10-byte value takes 39 of the 49 bytes left and leaves 10, fewer
- * than a SEAL's 12. The image's transaction is UINT32_MAX - 45, so the snapshot takes
+/* On five sectors, three of them data sectors, the chain limit is 1. The open writes the snapshot
+ * of key k into sector 1, 48 bytes with its header, and 43 puts of key j with 64-byte values end at
+ * byte 48 + 43 * 93 = 4047. A put of a 10-byte value takes 39 of the 49 bytes left and leaves 10,
+ * fewer than a SEAL's 12. The image's transaction is UINT32_MAX - 45, so the snapshot takes
  * UINT32_MAX - 44 and the last put UINT32_MAX. The close must compact before its seal, the
  * compaction needs a transaction number and none is left, so the close returns NO_SPACE before any
  * flash operation and the store stays open with both keys. */

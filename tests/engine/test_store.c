@@ -49,23 +49,39 @@ static const uint8_t delete_records[29] = {0x02U, 0x01U, 0x00U, 0x00U, 0x04U, 0x
                                            0x00U, 0x04U, 0x00U, 0x00U, 0x00U, 0x5FU, 0x94U, 0xC7U,
                                            0xA7U, 0x01U, 0x00U, 0x00U, 0x00U};
 
-/* A port whose reads return erased bytes and whose writes succeed, for geometry checks. */
+/* The bytes of the last program of the dummy port, kept up to the capacity. A read of the same
+ * address and length returns them, so a read-back of a program succeeds; every other read returns
+ * erased bytes. */
+#define DUMMY_PROGRAM_CAPACITY_BYTES 32U
+
+static struct {
+    size_t address_bytes;
+    size_t length_bytes;
+    uint8_t bytes[DUMMY_PROGRAM_CAPACITY_BYTES];
+} dummy_last_program;
+
+/* A port whose reads return the last program and whose writes succeed, for geometry checks. */
 static enum fkv_port_status dummy_read(void *context, size_t address_bytes, uint8_t *buffer,
                                        size_t length_bytes)
 {
     (void)context;
-    (void)address_bytes;
     memset(buffer, 0xFF, length_bytes);
+    if (address_bytes == dummy_last_program.address_bytes &&
+        length_bytes == dummy_last_program.length_bytes) {
+        memcpy(buffer, dummy_last_program.bytes, length_bytes);
+    }
     return FKV_PORT_OK;
 }
 
 static enum fkv_port_status dummy_program(void *context, size_t address_bytes,
                                           const uint8_t *buffer, size_t length_bytes)
 {
+    const size_t kept_bytes = length_bytes <= DUMMY_PROGRAM_CAPACITY_BYTES ? length_bytes : 0U;
+
     (void)context;
-    (void)address_bytes;
-    (void)buffer;
-    (void)length_bytes;
+    dummy_last_program.address_bytes = address_bytes;
+    dummy_last_program.length_bytes = kept_bytes;
+    memcpy(dummy_last_program.bytes, buffer, kept_bytes);
     return FKV_PORT_OK;
 }
 

@@ -6,9 +6,12 @@
 
 /* A record slot is read with at most two calls: its record header, then the rest of the record. */
 #define FKV_READS_PER_SLOT 2U
-/* A call appends at most two anchors: the reservation anchor of a snapshot and the anchor of that
- * snapshot. It switches the active anchor sector at most once, which erases the other one. */
-#define FKV_ANCHORS_PER_CALL  2U
+/* A write or a close appends at most two anchors: the reservation anchor before its snapshot and
+ * the anchor of that snapshot. An open appends one, the anchor of its own snapshot, since its
+ * numbers start above the span of the newest anchor. A call switches the active anchor sector at
+ * most once, which erases one anchor sector. */
+#define FKV_ANCHORS_PER_WRITE 2U
+#define FKV_ANCHORS_PER_OPEN  1U
 #define FKV_SWITCHES_PER_CALL 1U
 
 /* The slots of one geometry, each rounded up to the program unit. */
@@ -55,12 +58,16 @@ static void add_transaction(const struct slot_sizes *sizes, size_t operation_cou
     cost->program_bytes += (operation_count * sizes->put) + sizes->commit;
 }
 
-/* Adds the anchor programs and the anchor sector switch that one call can make. */
-static void add_anchors(const struct slot_sizes *sizes, struct fkv_operation_cost *cost)
+/* Adds the programs of anchor_count anchors, the read-back of each, and the anchor sector switch
+ * that one call can make. */
+static void add_anchors(const struct slot_sizes *sizes, size_t anchor_count,
+                        struct fkv_operation_cost *cost)
 {
     cost->erase_count += FKV_SWITCHES_PER_CALL;
-    cost->program_count += FKV_ANCHORS_PER_CALL;
-    cost->program_bytes += FKV_ANCHORS_PER_CALL * sizes->anchor;
+    cost->program_count += anchor_count;
+    cost->program_bytes += anchor_count * sizes->anchor;
+    cost->read_count += anchor_count;
+    cost->read_bytes += anchor_count * sizes->anchor;
 }
 
 /* Adds the reads of an open: every sector header, and every sector read once from its first record
@@ -97,19 +104,19 @@ void worst_case_cost_compute(const struct fkv_flash_port *port, struct fkv_worst
     add_sectors(&sizes, reserve, &cost_out->write);
     add_transaction(&sizes, FKV_MAX_KEYS, &cost_out->write);
     add_transaction(&sizes, FKV_MAX_TRANSACTION_OPERATIONS, &cost_out->write);
-    add_anchors(&sizes, &cost_out->write);
+    add_anchors(&sizes, FKV_ANCHORS_PER_WRITE, &cost_out->write);
 
     cost_out->close = no_cost;
     add_sectors(&sizes, reserve, &cost_out->close);
     add_transaction(&sizes, FKV_MAX_KEYS, &cost_out->close);
     cost_out->close.program_count += 1U;
     cost_out->close.program_bytes += sizes.seal;
-    add_anchors(&sizes, &cost_out->close);
+    add_anchors(&sizes, FKV_ANCHORS_PER_WRITE, &cost_out->close);
 
     cost_out->open = no_cost;
     add_sectors(&sizes, 1U, &cost_out->open);
     add_transaction(&sizes, FKV_MAX_KEYS, &cost_out->open);
     add_recovery_reads(port, &sizes, &cost_out->open);
     add_anchor_reads(port, &sizes, &cost_out->open);
-    add_anchors(&sizes, &cost_out->open);
+    add_anchors(&sizes, FKV_ANCHORS_PER_OPEN, &cost_out->open);
 }

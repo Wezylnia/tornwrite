@@ -15,27 +15,30 @@
  *
  * The costs come from fkv_worst_case_cost for each board's geometry, with a sector of 4096 bytes. A
  * write makes 2 erases, its sector and the anchor switch, and 45 programs of 3752 bytes in all. A
- * close makes 2 erases and 37 programs of 3012 bytes. An open makes 2 erases and 36 programs of
- * 3000 bytes, and 42904 read calls of 262136 bytes: 62 data sectors of 681 calls and 4096 bytes
- * each, and the 2 * 341 anchor slots of 12 bytes, 682 calls and 8184 bytes.
+ * close makes 2 erases and 37 programs of 3012 bytes. An open makes 2 erases and 35 programs of
+ * 2988 bytes, its snapshot and the snapshot's anchor, and 42904 read calls of 262136 bytes: 62 data
+ * sectors of 681 calls and 4096 bytes each, and the 2 * 341 anchor slots of 12 bytes, 682 calls and
+ * 8184 bytes.
  *
  * nRF52 (erase 85,000,000 ns per sector, program 10,250 ns per byte, read 0 ns per byte):
  * write: 2 * 85,000,000 + 3752 * 10,250 = 208,458,000 ns.
  * close: 2 * 85,000,000 + 3012 * 10,250 = 200,873,000 ns.
- * open:  2 * 85,000,000 + 3000 * 10,250 = 200,750,000 ns.
+ * open:  2 * 85,000,000 + 2988 * 10,250 = 200,627,000 ns.
  *
  * ESP32 (erase 400,000,000 ns per sector, program 11,719 ns per byte, read 160 ns per byte):
- * write: 2 * 400,000,000 + 3752 * 11,719 = 843,969,688 ns.
- * close: 2 * 400,000,000 + 3012 * 11,719 = 835,297,628 ns.
- * open:  2 * 400,000,000 + 3000 * 11,719 + 262,136 * 160 = 877,098,760 ns.
+ * write: 2 * 400,000,000 + 3752 * 11,719 + 24 * 160 = 843,969,688 + 3,840 = 843,973,528 ns. The 24
+ *        bytes are the read-backs of the two anchors that the write appends.
+ * close: 2 * 400,000,000 + 3012 * 11,719 + 24 * 160 = 835,297,628 + 3,840 = 835,301,468 ns.
+ * open:  2 * 400,000,000 + 2988 * 11,719 + (262,136 + 12) * 160 = 835,016,372 + 41,943,680
+ *        = 876,960,052 ns, the 12 bytes being the read-back of the anchor of the open.
  */
 #define STORE_SECTOR_COUNT 64U
 #define NRF52_WRITE_NS     208458000U
 #define NRF52_CLOSE_NS     200873000U
-#define NRF52_OPEN_NS      200750000U
-#define ESP32_WRITE_NS     843969688U
-#define ESP32_CLOSE_NS     835297628U
-#define ESP32_OPEN_NS      877098760U
+#define NRF52_OPEN_NS      200627000U
+#define ESP32_WRITE_NS     843973528U
+#define ESP32_CLOSE_NS     835301468U
+#define ESP32_OPEN_NS      876960052U
 
 static struct fsim_device *test_device;
 
