@@ -92,6 +92,13 @@ Under the fault model's unstable-read rule, the loss follows from the library's 
 rule rests on the vendor sources in `docs/fault-model.md`, which describe unstable areas after an
 interrupted program; they do not measure how often a NOR bit changes between reads.
 
+Two more recorded cuts of the same kind are pinned in
+`tests/regressions/flashdb/test_flashdb_recovery_status_reads.c`. Seed `0x2026102D` at operation 163
+leaves bit 6 of the status byte at 0x40 unstable (`0x3F` or `0x7F`), and seed `0x20261027` at
+operation 156 leaves bit 5 of the status byte at 0x10 unstable (`0x1F` or `0x3F`). Each replays to a
+`mount_divergence` violation, in which the second cold mount recovers a different state from the
+first. Changing the second choice of a record from 2 to 1 removes the violation.
+
 A separate finding is latent. `read_kv` in `third_party/flashdb/src/fdb_kvdb.c` ignores the result
 of its header read and then decodes the status table from that header. When the read fails, the
 status table is uninitialized. MemorySanitizer reports the use in `_fdb_get_status`
@@ -129,4 +136,5 @@ The finding is a candidate for the library's read-error handling and is not clas
   with different recovery draws; the old value, and a missing key.
 - `tests/regressions/flashdb/test_flashdb_recovery_status_reads.c`: the status bytes that the two
   recorded cuts leave unstable, the mount's reads of them and its programs, the reads that decide the
-  outcome, and the complete state recovered when the bit keeps one value.
+  outcome, and the complete state recovered when the bit keeps one value. The byte checks and the replays of
+the cuts of seeds `0x2026102D` and `0x20261027` are in the same file.

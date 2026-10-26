@@ -63,6 +63,8 @@ static const struct fsim_geometry geometry = {.sector_size_bytes = 4096U,
                                               .program_unit_bytes = 1U};
 static const struct recorded_cut old_status_cut = {UINT64_C(0x20261018), 0x20261018U, 156U};
 static const struct recorded_cut new_status_cut = {UINT64_C(0x20261020), 0x20261020U, 163U};
+static const struct recorded_cut write_status_cut = {UINT64_C(0x2026102D), 0x2026102DU, 163U};
+static const struct recorded_cut pre_delete_status_cut = {UINT64_C(0x20261027), 0x20261027U, 156U};
 static const uint32_t cut_draws[] = {0U, 2U};
 
 void setUp(void)
@@ -392,6 +394,111 @@ static void test_a_status_bit_fixed_for_the_whole_recovery_gives_a_complete_stat
     assert_fixed_status_bit_recovers_a_complete_state(&new_status_cut, 1U);
 }
 
+/* Checks the status byte at the cut with draw 0 and with draw 1 of its one unstable bit: the two
+ * values are the expected ones, and they differ exactly in the unstable mask. */
+static void assert_status_byte_at_cut(const struct recorded_cut *cut, size_t address,
+                                      uint8_t zero_value, uint8_t one_value, uint8_t unstable_mask)
+{
+    static const uint32_t zero[] = {0U};
+    static const uint32_t one[] = {1U};
+    struct cut_image image = {0};
+
+    cut_update(cut, &image);
+    TEST_ASSERT_EQUAL_HEX8(zero_value, read_byte(&image, address, zero, 1U));
+    TEST_ASSERT_EQUAL_HEX8(one_value, read_byte(&image, address, one, 1U));
+    TEST_ASSERT_EQUAL_HEX8(unstable_mask, (uint8_t)(zero_value ^ one_value));
+    fsim_device_destroy(image.device);
+}
+
+/* Replays a recorded torn program with the given choices, and checks that the cut happened, the
+ * replay did not run out of choices, and the two cold mounts recovered different states. */
+static void assert_recorded_cut_mounts_diverge(const struct recorded_cut *cut,
+                                               const uint32_t *choices, size_t choice_count)
+{
+    const struct scan_config config = {.flash_geometry = geometry,
+                                       .workload_seed = cut->workload_seed};
+    struct scan_replay_result result = {0};
+
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK, scan_replay_case(flashdb_scan_target(), &config, SCAN_FAULT_TORN_PROGRAM,
+                                         cut->cut_operation_index, choices, choice_count, &result));
+    TEST_ASSERT_TRUE(result.cut_triggered);
+    TEST_ASSERT_FALSE(result.choices_exhausted);
+    TEST_ASSERT_EQUAL_STRING("mount_divergence", result.violation_rule);
+    TEST_ASSERT_EQUAL_STRING("second cold mount differs from the first", result.details);
+}
+
+/* Replays a recorded torn program with the given choices, and checks that the cut happened, the
+ * replay did not run out of choices, and no rule is violated. */
+static void assert_changed_choice_reports_no_violation(const struct recorded_cut *cut,
+                                                       const uint32_t *choices, size_t choice_count)
+{
+    const struct scan_config config = {.flash_geometry = geometry,
+                                       .workload_seed = cut->workload_seed};
+    struct scan_replay_result result = {0};
+
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK, scan_replay_case(flashdb_scan_target(), &config, SCAN_FAULT_TORN_PROGRAM,
+                                         cut->cut_operation_index, choices, choice_count, &result));
+    TEST_ASSERT_TRUE(result.cut_triggered);
+    TEST_ASSERT_FALSE(result.choices_exhausted);
+    TEST_ASSERT_NULL(result.violation_rule);
+}
+
+/* The cut stops the WRITE program of the status byte at 0x40 (PRE_WRITE 0x7F to WRITE 0x3F): draw 0
+ * reads WRITE and draw 1 reads PRE_WRITE, so bit 6 is the only unstable bit of the byte. */
+static void test_write_status_cut_leaves_bit_six_of_its_status_byte_unstable(void)
+{
+    assert_status_byte_at_cut(&write_status_cut, 0x40U, 0x3FU, 0x7FU, 0x40U);
+}
+
+/* With the recorded choices the two cold mounts recover different states: the first mount takes the
+ * WRITE read of bit 6, and the second takes the other read. */
+static void test_write_status_cut_mounts_diverge_with_the_recorded_choices(void)
+{
+    static const uint32_t choices[] = {0U, 2U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U, 0U, 0U};
+
+    assert_recorded_cut_mounts_diverge(&write_status_cut, choices,
+                                       sizeof(choices) / sizeof(choices[0]));
+}
+
+/* Changing only the second choice from 2 to 1 removes the divergence: the replay reports no
+ * violation. */
+static void test_write_status_cut_with_second_choice_one_reports_no_violation(void)
+{
+    static const uint32_t choices[] = {0U, 1U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U, 0U, 0U};
+
+    assert_changed_choice_reports_no_violation(&write_status_cut, choices,
+                                               sizeof(choices) / sizeof(choices[0]));
+}
+
+/* The cut stops the PRE_DELETE program of the status byte at 0x10 (WRITE 0x3F to PRE_DELETE 0x1F):
+ * draw 0 reads PRE_DELETE and draw 1 reads WRITE, so bit 5 is the only unstable bit of the byte. */
+static void test_pre_delete_status_cut_leaves_bit_five_of_its_status_byte_unstable(void)
+{
+    assert_status_byte_at_cut(&pre_delete_status_cut, 0x10U, 0x1FU, 0x3FU, 0x20U);
+}
+
+/* With the recorded choices the two cold mounts recover different states: the first mount takes the
+ * PRE_DELETE read of bit 5, and the second takes the other read. */
+static void test_pre_delete_status_cut_mounts_diverge_with_the_recorded_choices(void)
+{
+    static const uint32_t choices[] = {0U, 2U, 1U, 0U, 0U, 0U, 0U, 1U, 0U};
+
+    assert_recorded_cut_mounts_diverge(&pre_delete_status_cut, choices,
+                                       sizeof(choices) / sizeof(choices[0]));
+}
+
+/* Changing only the second choice from 2 to 1 removes the divergence: the replay reports no
+ * violation. */
+static void test_pre_delete_status_cut_with_second_choice_one_reports_no_violation(void)
+{
+    static const uint32_t choices[] = {0U, 1U, 1U, 0U, 0U, 0U, 0U, 1U, 0U};
+
+    assert_changed_choice_reports_no_violation(&pre_delete_status_cut, choices,
+                                               sizeof(choices) / sizeof(choices[0]));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -404,5 +511,11 @@ int main(void)
     RUN_TEST(test_fourth_new_status_read_decides_whether_the_old_record_is_copied);
     RUN_TEST(test_sixth_new_status_read_decides_whether_the_new_record_survives);
     RUN_TEST(test_a_status_bit_fixed_for_the_whole_recovery_gives_a_complete_state);
+    RUN_TEST(test_write_status_cut_leaves_bit_six_of_its_status_byte_unstable);
+    RUN_TEST(test_write_status_cut_mounts_diverge_with_the_recorded_choices);
+    RUN_TEST(test_write_status_cut_with_second_choice_one_reports_no_violation);
+    RUN_TEST(test_pre_delete_status_cut_leaves_bit_five_of_its_status_byte_unstable);
+    RUN_TEST(test_pre_delete_status_cut_mounts_diverge_with_the_recorded_choices);
+    RUN_TEST(test_pre_delete_status_cut_with_second_choice_one_reports_no_violation);
     return UNITY_END();
 }
