@@ -151,9 +151,9 @@ run_comparison flashkv capacity ~/comparison-runs/flashkv-capacity.jsonl > ~/com
 each one that is given writes its table: `comparison.md` from the comparison records, `footprint.md` from the
 footprint records and `durability.md` from the durability records. The charts are pgfplots figures in the
 `charts/` directory of the output: the 99th percentile latency, the recovery time, the lifetime, the write
-amplification, the erases per payload and the capacity of each library from the comparison records, the ROM
-and the RAM of each library from the footprint records, and the scan violations of each library by rule from
-the durability records.
+amplification, the erases per payload, the capacity and the put latency over the run of each library (first seed)
+from the comparison records, the ROM and the RAM of each library from the footprint records, and the scan
+violations of each library by rule from the durability records.
 
 ```bash
 python3 analysis/run_analysis.py --comparison ~/comparison-runs/records --out ~/comparison-runs/tables

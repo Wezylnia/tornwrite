@@ -17,6 +17,10 @@ FILLS_PER_LINE = 3
 AXIS_WIDTH = 0.8
 GROUP_WIDTH = 0.7
 MAX_BAR_WIDTH = 0.5
+LINE_MARK_SIZE = "0.8pt"
+PUT_LATENCY_SEED = 0x4D2A7C91  # The first seed of the comparison's seed list.
+PUT_LATENCY_WINDOW = 10
+PUT_LATENCY_FILE = "put-latency-over-the-run.tex"
 TEX_ESCAPES = {
     "\\": "\\textbackslash{}",
     "&": "\\&",
@@ -36,12 +40,29 @@ def tex_text(text):
     return "".join(TEX_ESCAPES.get(character, character) for character in str(text))
 
 
-def cycle_list_lines():
-    """Returns the lines of the cycle list option: one bar style per fill of SERIES_FILLS, with FILLS_PER_LINE
-    styles on each line."""
-    styles = [f"{{draw=black,fill={fill}}}" for fill in SERIES_FILLS]
+def bar_style(fill):
+    """Returns the style of a bar of the fill: a black outline around the fill."""
+    return f"{{draw=black,fill={fill}}}"
+
+
+def line_style(fill):
+    """Returns the style of a line of the fill: the line and its small filled markers in the fill colour."""
+    return f"{{color={fill},mark=*,mark size={LINE_MARK_SIZE}}}"
+
+
+def cycle_list_lines(style=bar_style):
+    """Returns the lines of the cycle list option: one style per fill of SERIES_FILLS, made by style, with
+    FILLS_PER_LINE styles on each line."""
+    styles = [style(fill) for fill in SERIES_FILLS]
     groups = [",".join(styles[start:start + FILLS_PER_LINE]) for start in range(0, len(styles), FILLS_PER_LINE)]
     return ("    cycle list={" + ",\n        ".join(groups) + "},").split("\n")
+
+
+def legend_lines():
+    """Returns the lines of the legend option: the entries sit below the axis, LEGEND_COLUMNS entries per row."""
+    return [f"    legend style={{at={{(0.5,-0.3)}}, anchor=north, legend columns={LEGEND_COLUMNS},"
+            " font=\\footnotesize,",
+            "        /tikz/every even column/.append style={column sep=0.3cm}},"]
 
 
 def bar_width(stacked, series_count, category_count):
@@ -82,9 +103,7 @@ def bar_figure(ylabel, categories, series, stacked=False):
         "    x tick label style={rotate=45, anchor=east},",
         "    xmin={[normalized]-0.5},",
         f"    xmax={{[normalized]{len(categories) - 0.5:g}}},",
-        f"    legend style={{at={{(0.5,-0.3)}}, anchor=north, legend columns={LEGEND_COLUMNS},"
-        " font=\\footnotesize,",
-        "        /tikz/every even column/.append style={column sep=0.3cm}},",
+        *legend_lines(),
         *cycle_list_lines(),
         "]",
         *plots,
@@ -166,6 +185,63 @@ def footprint_figure(rows):
         "bytes", categories,
         [("ROM", values_of({row[0]: row[rom_column] for row in rows}, categories)),
          ("RAM", values_of({row[0]: row[ram_column] for row in rows}, categories))]))
+
+
+def line_figure(xlabel, ylabel, series):
+    """Returns the pgfplots text of a line figure with a logarithmic y axis. Each series is a pair of a legend
+    entry and its points as (x, y) pairs, and a series without points is left out. The axis is AXIS_WIDTH of the
+    line width, like the bars of bar_figure, and it has the same legend, and the series take the line styles of
+    SERIES_FILLS in turn."""
+    plots = []
+    for legend, points in series:
+        if points:
+            coordinates = " ".join(f"({x},{y})" for x, y in points)
+            plots.append("\\addplot coordinates {" + coordinates + "};")
+            plots.append(f"\\addlegendentry{{{tex_text(legend)}}}")
+    lines = [
+        HEADER,
+        "\\begin{tikzpicture}",
+        "\\begin{axis}[",
+        "    ymode=log,",
+        "    scale only axis,",
+        f"    width={AXIS_WIDTH:g}\\linewidth,",
+        "    height=7cm,",
+        f"    xlabel={{{tex_text(xlabel)}}},",
+        f"    ylabel={{{tex_text(ylabel)}}},",
+        *legend_lines(),
+        *cycle_list_lines(line_style),
+        "]",
+        *plots,
+        "\\end{axis}",
+        "\\end{tikzpicture}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def put_windows(puts):
+    """Returns the (first operation index, largest simulated time) of each window of PUT_LATENCY_WINDOW puts. The
+    puts are the put steps of one library; they are read in step_index order, and the last window may be shorter."""
+    ordered = sorted(puts, key=lambda step: step["step_index"])
+    windows = [ordered[start:start + PUT_LATENCY_WINDOW] for start in range(0, len(ordered), PUT_LATENCY_WINDOW)]
+    return [(window[0]["operation_index"], max(step["simulated_time_ns"] for step in window))
+            for window in windows]
+
+
+def put_latency_figure(steps):
+    """Returns the put latency figure as a (file name, text) pair, or None when no step has PUT_LATENCY_SEED. The
+    steps are those of comparison_step records. The figure has one line per library, in the order of libraries,
+    and each point is a window of PUT_LATENCY_WINDOW puts at the operation index of its first put, with the largest
+    simulated time of the window as its value."""
+    seeded = [step for step in steps if step["workload_seed"] == PUT_LATENCY_SEED]
+    if not seeded:
+        return None
+    library_names = sorted({step["library"] for step in seeded}, key=libraries.order)
+    series = []
+    for library_name in library_names:
+        puts = [step for step in seeded if step["library"] == library_name and step["kind"] == "put"]
+        series.append((library_name, put_windows(puts)))
+    ylabel = f"largest put time in a window of {PUT_LATENCY_WINDOW} puts, ns"
+    return (PUT_LATENCY_FILE, line_figure("workload operation", ylabel, series))
 
 
 def write_figures(out, figures):

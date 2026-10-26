@@ -110,6 +110,18 @@ class RunAnalysisTest(unittest.TestCase):
         for name in names:
             self.assertEqual((first / name).read_bytes(), (second / name).read_bytes())
 
+    def test_put_latency_chart_is_listed_after_the_comparison_charts_when_the_seed_has_steps(self):
+        records = [dict(record, workload_seed=0x4D2A7C91) if "workload_seed" in record else record
+                   for record in COMPARISON_RECORDS if record["record_type"] != "comparison_step"]
+        records.append({"record_type": "comparison_step", "library": "flashkv", "workload_seed": 0x4D2A7C91,
+                        "kind": "put", "step_index": 0, "operation_index": 0, "simulated_time_ns": 10})
+        self.write_lines(self.comparison, records)
+        out = self.root / "tables"
+        status, printed = self.run_main(["--comparison", str(self.comparison), "--out", str(out)])
+        self.assertEqual(status, 0)
+        self.assertEqual(printed, ["comparison.md", *COMPARISON_CHARTS, "charts/put-latency-over-the-run.tex"])
+        self.assertTrue((out / "charts" / "put-latency-over-the-run.tex").exists())
+
     def test_call_without_an_input_is_refused(self):
         with contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit) as refusal:

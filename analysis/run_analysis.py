@@ -33,6 +33,9 @@ def build(comparison, footprint, durability, out):
                                    comparison_tables.render(comparison_records)))
         figures.extend(charts.comparison_figures(
             comparison_tables.comparison_rows(comparison_records)))
+        put_latency = charts.put_latency_figure(records.select(comparison_records, "comparison_step"))
+        if put_latency is not None:
+            figures.append(put_latency)
     if footprint:
         footprint_records = records.read_records(footprint)
         written.append(write_table(out, "footprint.md", footprint_tables.render(footprint_records)))
