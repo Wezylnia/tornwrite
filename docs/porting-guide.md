@@ -54,19 +54,21 @@ are in `validate_port` of [`engine/src/store.c`](../engine/src/store.c), and are
 - `program_unit_bytes` is 1, 2, 4, 8, 16 or 32, and it divides `sector_size_bytes`;
 - `2 <= sector_count <= FKV_MAX_SECTORS`, which is 64 with the default capacities;
 - one sector holds a full snapshot, and it also holds the largest transaction, each with the sector header;
-- the chain limit is at least the reserve;
-- the data pool of `sector_count - 2` sectors holds more than twice the chain limit.
+- the chain limit is at least the reserve.
 
 The reserve is 1 when a full snapshot and the largest transaction fit together in one sector with its
-header, and 2 otherwise. The chain limit is the smaller of `FKV_MAX_CHAIN_SECTORS` and the data pool less 1
-less the reserve. With the default capacities, the geometries that the boards of this repository use come
+header, and 2 otherwise. The chain limit is the least of `FKV_MAX_CHAIN_SECTORS`, the data pool less 1 less
+the reserve, and half the data pool, rounded up, less 1; the last term keeps the data pool more than twice
+the chain limit. With the default capacities, the geometries that the boards of this repository use come
 out as follows:
 
 | Sector size | Reserve | Chain limit | Smallest accepted sector count | Refused sector counts |
 |---|---|---|---|---|
-| 4096 bytes | 1 | 1 at 5 sectors | 5 | 6 to 10 |
-| 131072 bytes | 1 | 1 at 5 sectors | 5 | 6 to 10 |
-| 2976 bytes | 2 | 2 at 7 sectors | 7 | 5, 6 and 8 to 10 |
+| 4096 bytes | 1 | 1 at 5 sectors | 5 | 2 to 4 |
+| 131072 bytes | 1 | 1 at 5 sectors | 5 | 2 to 4 |
+| 2976 bytes | 2 | 2 at 7 sectors | 7 | 2 to 6 |
+
+Every count from the smallest accepted one to 64 is accepted; the counts above 64 exceed `FKV_MAX_SECTORS`.
 
 A geometry that is refused by `fkv_format` is refused by `fkv_worst_case_cost` as well, since both call the
 same check.

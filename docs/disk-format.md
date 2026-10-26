@@ -153,8 +153,8 @@ records.
 8. **Compaction.**
    - The reserve is 1 when a full snapshot and the largest transaction fit together in one sector with
      its header, and 2 otherwise.
-   - The chain limit is the smaller of `FKV_MAX_CHAIN_SECTORS` (`flashkv/config.h`) and the data pool
-     minus 1 minus the reserve. The data pool has `N - 2` sectors.
+   - The chain limit is the least of `FKV_MAX_CHAIN_SECTORS` (`flashkv/config.h`), the data pool minus 1
+     minus the reserve, and half the data pool, rounded up, minus 1. The data pool has `N - 2` sectors.
    - When a transaction or a seal needs a sector and the live chain already has as many sectors as the
      chain limit, the engine first writes a snapshot of the live entries into a newly allocated sector,
      as a session starts with. Once its COMMIT is written, that sector is the whole live
@@ -236,7 +236,7 @@ Anchors are appended to the active anchor sector. These rules govern them.
 
 The walk reads only sectors that have not been allocated again since the anchor. Allocation takes
 sectors in cyclic order, and the span keeps the sequence numbers of the sectors written after an
-anchor within `W` of it (anchors 4), so the cap of point 2 leaves none of them out; the geometry rule of "Geometry validation" keeps the data pool larger than `2L`.
+anchor within `W` of it (anchors 4), so the cap of point 2 leaves none of them out; the chain limit of "Geometry validation" keeps the data pool larger than `2L`.
 
 ## Durable decision on open
 
@@ -278,13 +278,15 @@ full scan, which finds the old state or the empty store.
   together with the sector header. They do not have to fit together: when they do not, a
   transaction that does not fit after the session's snapshot goes into a new sector;
 - the chain limit is not below the reserve: the chain limit is computed on the data pool of `N - 2`
-  sectors (write protocol 8), so a geometry with a reserve of 1 needs at least 5 sectors, and one with a reserve of 2 at least 7;
-- the data pool holds more than twice the chain limit, `N - 2 > 2L`, so that the walk of "Recovery"
-  point 2 and the reuse of sectors do not meet.
+  sectors (write protocol 8), so a geometry with a reserve of 1 needs at least 5 sectors, and one with a
+  reserve of 2 at least 7.
 
-With the default capacities, 4096-byte sectors are accepted at 5 sectors and at 11 or more sectors, and
-refused at 6 to 10. 2976-byte sectors, which need a reserve of 2, are accepted at 7 sectors and at 11 or
-more, and refused at 5, 6 and 8 to 10.
+The chain limit is at most half the data pool, rounded up, minus 1, so the data pool is always more than
+twice the chain limit. The walk of "Recovery" point 2 relies on that.
+
+With the default capacities, 4096-byte sectors are accepted from 5 to 64 sectors, and 2976-byte sectors,
+which need a reserve of 2, from 7 to 64. Fewer sectors are refused, since their chain limit is below the
+reserve, and 65 sectors are refused, since they are above `FKV_MAX_SECTORS`.
 
 The engine reads byte ranges at any offset, without alignment to a read unit. The `flashsim` port
 (`flashkv_port_from_device`) therefore refuses a device whose read unit is not one byte.

@@ -53,8 +53,10 @@ size_t sector_allocation_chain_limit(const struct fkv_flash_port *port)
     size_t reserve = sector_allocation_reserve(port);
     size_t data_sectors = sector_allocation_data_sector_count(port);
     size_t room = data_sectors > reserve ? data_sectors - 1U - reserve : 0U;
+    size_t half = data_sectors > 0U ? ((data_sectors + 1U) / 2U) - 1U : 0U;
+    size_t limit = room < FKV_MAX_CHAIN_SECTORS ? room : FKV_MAX_CHAIN_SECTORS;
 
-    return room < FKV_MAX_CHAIN_SECTORS ? room : FKV_MAX_CHAIN_SECTORS;
+    return limit < half ? limit : half;
 }
 
 size_t sector_allocation_sequence_span(const struct fkv_flash_port *port)

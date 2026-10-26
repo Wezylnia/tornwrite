@@ -6,6 +6,7 @@
 #include <choice/choice.h>
 
 #include "engine_fixture.h"
+#include "sector_allocation.h"
 
 static struct fsim_device *test_device;
 
@@ -182,9 +183,7 @@ static void test_store_that_was_never_opened_refuses_every_call(void)
  * anchor sectors, so the data pool is the sector count less 2. The chain limit, the data pool less
  * 1 less the reserve, must not be below the reserve: 4096-byte sectors hold a full snapshot and the
  * largest transaction together, a reserve of 1, so 2 and 4 sectors are too few; 2976-byte sectors
- * do not, a reserve of 2, so 4 and 6 sectors are too few. The walk of an open needs the data pool
- * above twice the chain limit, which refuses 6 to 10 sectors of 4096 bytes and 8 to 10 of 2976
- * bytes. */
+ * do not, a reserve of 2, so 4 and 6 sectors are too few. */
 static void test_geometry_outside_the_engine_limits_is_refused(void)
 {
     struct fkv_store store;
@@ -213,10 +212,6 @@ static void test_geometry_outside_the_engine_limits_is_refused(void)
     port = dummy_port(4096U, 4U, 1U);
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
     port = dummy_port(2976U, 6U, 1U);
-    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
-    port = dummy_port(4096U, 6U, 1U);
-    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
-    port = dummy_port(2976U, 8U, 1U);
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
     port = dummy_port(4096U, 65U, 1U);
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
@@ -259,6 +254,70 @@ static void test_geometry_within_the_engine_limits_opens(void)
     TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));
     port = dummy_port(2976U, 16U, 1U);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&store, &port));
+}
+
+/* Checks that a port of the given geometry, with a program unit of 1, is accepted, and that its
+ * chain limit and sequence span are the given values. */
+static void expect_chain_limit_and_span(size_t sector_size_bytes, size_t sector_count,
+                                        size_t chain_limit, size_t span)
+{
+    const struct fkv_flash_port port = dummy_port(sector_size_bytes, sector_count, 1U);
+    struct fkv_worst_case cost;
+
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_worst_case_cost(&port, &cost));
+    TEST_ASSERT_EQUAL_UINT(chain_limit, sector_allocation_chain_limit(&port));
+    TEST_ASSERT_EQUAL_UINT(span, sector_allocation_sequence_span(&port));
+}
+
+/* The chain limit L is the least of FKV_MAX_CHAIN_SECTORS, the data pool D less 1 less the reserve
+ * r, and ceil(D / 2) less 1, which keeps D above 2L. The span is min(2L + 2, D - 1). The reserve is
+ * 1 for 4096-byte sectors and 2 for 2976-byte sectors. The rows follow from the formula: 6 sectors
+ * of 4096 bytes have D = 4, so L = min(4, 2, 1) = 1 and the span is min(4, 3) = 3; 10 sectors of
+ * 2976 bytes have D = 8 and r = 2, so L = min(4, 5, 3) = 3 and the span is min(8, 7) = 7. */
+static void test_geometry_gives_each_data_pool_its_chain_limit_and_span(void)
+{
+    expect_chain_limit_and_span(4096U, 5U, 1U, 2U);
+    expect_chain_limit_and_span(4096U, 6U, 1U, 3U);
+    expect_chain_limit_and_span(4096U, 7U, 2U, 4U);
+    expect_chain_limit_and_span(4096U, 8U, 2U, 5U);
+    expect_chain_limit_and_span(4096U, 9U, 3U, 6U);
+    expect_chain_limit_and_span(4096U, 10U, 3U, 7U);
+    expect_chain_limit_and_span(4096U, 11U, 4U, 8U);
+    expect_chain_limit_and_span(2976U, 7U, 2U, 4U);
+    expect_chain_limit_and_span(2976U, 8U, 2U, 5U);
+    expect_chain_limit_and_span(2976U, 9U, 3U, 6U);
+    expect_chain_limit_and_span(2976U, 10U, 3U, 7U);
+    expect_chain_limit_and_span(2976U, 11U, 4U, 8U);
+}
+
+/* A store of 8 sectors of 4096 bytes has 6 data sectors and the chain limit 2. It formats, takes
+ * 300 puts that cycle through the keys 'a' to 'd' and so fill and compact the chain several times,
+ * closes, and opens again. Put j writes the key 'a' + j % 4 with 64 bytes of the value j mod 256,
+ * so the last put of each key is one of the puts 296 to 299, whose values are 0x28 to 0x2B. */
+static void test_store_on_eight_sectors_round_trips_through_compactions(void)
+{
+    static const uint8_t keys[4] = {0x61U, 0x62U, 0x63U, 0x64U};
+    static const uint8_t last_values[4] = {0x28U, 0x29U, 0x2AU, 0x2BU};
+    uint8_t value[64];
+    struct fkv_flash_port port = {0};
+    struct fkv_store store;
+    struct fkv_store reopened;
+
+    test_device = fixture_create_sized_device(FIXTURE_SECTOR_SIZE_BYTES, 8U);
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &port));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_format(&store, &port));
+    for (size_t put = 0U; put < 300U; ++put) {
+        const uint8_t key = keys[put % 4U];
+
+        memset(value, (int)(put & 0xFFU), sizeof(value));
+        TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, &key, sizeof(key), value, sizeof(value)));
+    }
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_open(&reopened, &port));
+    for (size_t index = 0U; index < 4U; ++index) {
+        memset(value, last_values[index], sizeof(value));
+        fixture_expect_value(&reopened, &keys[index], sizeof(keys[index]), value, sizeof(value));
+    }
 }
 
 static void test_invalid_arguments_are_refused_before_any_write(void)
@@ -592,6 +651,8 @@ int main(void)
     RUN_TEST(test_geometry_outside_the_engine_limits_is_refused);
     RUN_TEST(test_device_size_must_fit_in_size_t);
     RUN_TEST(test_geometry_within_the_engine_limits_opens);
+    RUN_TEST(test_geometry_gives_each_data_pool_its_chain_limit_and_span);
+    RUN_TEST(test_store_on_eight_sectors_round_trips_through_compactions);
     RUN_TEST(test_invalid_arguments_are_refused_before_any_write);
     RUN_TEST(test_longest_key_and_value_are_stored_read_and_deleted);
     RUN_TEST(test_empty_value_is_stored_and_read_with_a_null_buffer);

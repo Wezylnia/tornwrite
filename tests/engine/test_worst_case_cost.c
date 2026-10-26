@@ -201,6 +201,26 @@ static void test_worst_case_cost_of_the_fewest_and_the_most_sectors(void)
     expect_worst_case(&most, &write, &close, &most_open, &most_open_any_content);
 }
 
+/* The 8-sector geometry of 4096-byte sectors has 6 data sectors, a chain limit of min(4, 4, 2) = 2
+ * and a span of min(2 * 2 + 2, 5) = 5. A write programs 45 slots of 3752 bytes in 2 erases, a close
+ * 37 slots of 3012 bytes in 2 erases, and an open 35 slots of 2988 bytes in 2 erases, as on every
+ * 4096-byte geometry. The open reads the 2 * 341 anchor slots of 12 bytes, 682 calls and 8184
+ * bytes, then two walks of W + 1 = 6 sectors, each of 1 + 2 * 340 = 681 calls and 4096 bytes: 2 * 6
+ * * 681 = 8172 calls and 49152 bytes. Its read-back of the anchor is one call of 12 bytes, so the
+ * open reads 682 + 8172 + 1 = 8855 calls and 8184 + 49152 + 12 = 57348 bytes. An open on any
+ * content also reads the 6 data sectors, 6 * 681 = 4086 calls and 6 * 4096 = 24576 bytes: 12941
+ * calls and 81924 bytes. */
+static void test_worst_case_cost_of_the_eight_sector_geometry(void)
+{
+    const struct fkv_flash_port port = geometry_port(4096U, 8U, 1U);
+    const struct fkv_operation_cost write = {2U, 45U, 3752U, 2U, 24U};
+    const struct fkv_operation_cost close = {2U, 37U, 3012U, 2U, 24U};
+    const struct fkv_operation_cost open = {2U, 35U, 2988U, 8855U, 57348U};
+    const struct fkv_operation_cost open_any_content = {2U, 35U, 2988U, 12941U, 81924U};
+
+    expect_worst_case(&port, &write, &close, &open, &open_any_content);
+}
+
 static void test_worst_case_cost_refuses_a_null_argument_and_leaves_the_output(void)
 {
     const struct fkv_flash_port port = geometry_port(4096U, 16U, 1U);
@@ -215,18 +235,19 @@ static void test_worst_case_cost_refuses_a_null_argument_and_leaves_the_output(v
 }
 
 /* Each geometry that fkv_format refuses: 0, 1 and 2 sectors of 4096 bytes, whose chain limit is
- * below the reserve; 65 sectors, above FKV_MAX_SECTORS; 4 sectors of 2976 bytes, whose chain limit
- * of 1 is below their reserve of 2; 2975-byte sectors, which do not hold a full snapshot; and the
- * program units 3 and 64. */
+ * below the reserve; 4 sectors of 4096 bytes, whose chain limit of 0 is below the reserve of 1; 65
+ * sectors, above FKV_MAX_SECTORS; 4 and 6 sectors of 2976 bytes, whose chain limits of 0 and 1 are
+ * below their reserve of 2; 2975-byte sectors, which do not hold a full snapshot; and the program
+ * units 3 and 64. */
 static void test_worst_case_cost_refuses_the_geometries_that_format_refuses(void)
 {
-    static const size_t refused[8][3] = {{4096U, 0U, 1U},  {4096U, 1U, 1U},  {4096U, 2U, 1U},
-                                         {4096U, 65U, 1U}, {2976U, 4U, 1U},  {2975U, 5U, 1U},
-                                         {4096U, 16U, 3U}, {4096U, 16U, 64U}};
+    static const size_t refused[10][3] = {
+        {4096U, 0U, 1U}, {4096U, 1U, 1U}, {4096U, 2U, 1U}, {4096U, 4U, 1U},  {4096U, 65U, 1U},
+        {2976U, 4U, 1U}, {2976U, 6U, 1U}, {2975U, 5U, 1U}, {4096U, 16U, 3U}, {4096U, 16U, 64U}};
     struct fkv_worst_case untouched;
 
     memset(&untouched, 0xA5, sizeof(untouched));
-    for (size_t index = 0U; index < 8U; ++index) {
+    for (size_t index = 0U; index < 10U; ++index) {
         const struct fkv_flash_port port =
             geometry_port(refused[index][0], refused[index][1], refused[index][2]);
         struct fkv_worst_case cost;
@@ -426,6 +447,7 @@ int main(void)
     RUN_TEST(test_worst_case_cost_rounds_every_slot_to_the_program_unit);
     RUN_TEST(test_worst_case_cost_counts_two_sectors_when_the_reserve_is_two);
     RUN_TEST(test_worst_case_cost_of_the_fewest_and_the_most_sectors);
+    RUN_TEST(test_worst_case_cost_of_the_eight_sector_geometry);
     RUN_TEST(test_worst_case_cost_refuses_a_null_argument_and_leaves_the_output);
     RUN_TEST(test_worst_case_cost_refuses_the_geometries_that_format_refuses);
     RUN_TEST(test_write_that_compacts_a_full_store_writes_its_snapshot_and_anchor);

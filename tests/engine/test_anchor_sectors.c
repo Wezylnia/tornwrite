@@ -18,10 +18,6 @@
 #define ANCHOR_SECTOR_FIRST  14U
 #define ANCHOR_SECTOR_SECOND 15U
 #define ANCHOR_RECORD_BYTES  12U
-/* The smallest device whose data pool, the sectors that are not anchor sectors, is larger than
- * twice the chain limit of the default capacities, which is 4. */
-#define SMALLEST_DEVICE_SECTORS  11U
-#define TOO_SMALL_DEVICE_SECTORS 10U
 
 static struct fsim_device *test_device;
 
@@ -87,21 +83,6 @@ static void test_first_snapshot_is_anchored_after_its_commit(void)
                          ((size_t)ANCHOR_SECTOR_FIRST * FIXTURE_SECTOR_SIZE_BYTES) +
                              ANCHOR_RECORD_BYTES,
                          snapshot_anchor, sizeof(snapshot_anchor));
-}
-
-static void test_geometry_refuses_a_data_pool_of_eight_sectors(void)
-{
-    struct fkv_store store;
-
-    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, format_device(TOO_SMALL_DEVICE_SECTORS, &store));
-}
-
-static void
-test_geometry_accepts_the_smallest_device_with_a_data_pool_above_twice_the_chain_limit(void)
-{
-    struct fkv_store store;
-
-    TEST_ASSERT_EQUAL(FKV_OK, format_device(SMALLEST_DEVICE_SECTORS, &store));
 }
 
 /* The newest anchor may name a sector that a power cut left erased: the cut came after the anchor's
@@ -263,9 +244,6 @@ int main(void)
     RUN_TEST(test_format_writes_the_initial_anchor_to_the_first_anchor_sector);
     RUN_TEST(test_format_leaves_the_second_anchor_sector_erased);
     RUN_TEST(test_first_snapshot_is_anchored_after_its_commit);
-    RUN_TEST(test_geometry_refuses_a_data_pool_of_eight_sectors);
-    RUN_TEST(
-        test_geometry_accepts_the_smallest_device_with_a_data_pool_above_twice_the_chain_limit);
     RUN_TEST(test_open_falls_back_to_the_previous_anchor_when_the_newest_names_an_erased_sector);
     RUN_TEST(test_anchor_append_whose_slot_does_not_read_back_keeps_the_anchored_sequence);
     RUN_TEST(test_switch_erases_the_active_sector_in_place_when_it_holds_no_newest_anchor);

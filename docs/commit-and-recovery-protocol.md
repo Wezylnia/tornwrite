@@ -222,6 +222,7 @@ unit of 1:
 |---|---|---|---|---|---|---|
 | 16 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 2 erases, 35 programs, 2988 bytes | 15665 calls, 98308 bytes | 25199 calls, 155652 bytes |
 | 64 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 2 erases, 35 programs, 2988 bytes | 15665 calls, 98308 bytes | 57887 calls, 352260 bytes |
+| 8 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 2 erases, 35 programs, 2988 bytes | 8855 calls, 57348 bytes | 12941 calls, 81924 bytes |
 | 5 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 2 erases, 35 programs, 2988 bytes | 4769 calls, 32772 bytes | 6812 calls, 45060 bytes |
 | 7 × 2976 | 2 | 3 erases, 46 programs, 3768 bytes | 3 erases, 38 programs, 3028 bytes | 2 erases, 35 programs, 2988 bytes | 5447 calls, 35724 bytes | 7922 calls, 50604 bytes |
 

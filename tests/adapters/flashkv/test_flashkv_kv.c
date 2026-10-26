@@ -320,16 +320,16 @@ static enum flashkv_kv_status format_with_sector_count(size_t sector_count)
     return status;
 }
 
-/* The engine formats a flash of 4096-byte sectors of 5 sectors, and of 11 to 64 sectors: the data
- * pool, the sectors less the two anchor sectors, must be above twice the chain limit. Two and four
- * sectors leave too few data sectors for a chain limit of 1, 10 sectors fail the walk rule, and 65
- * sectors are above FKV_MAX_SECTORS; format reports ENGINE_ERROR for them. */
+/* The engine formats a flash of 4096-byte sectors of 5 to 64 sectors. It refuses fewer than five
+ * sectors, which leave too few data sectors for a chain limit of 1, and 65 sectors, which are above
+ * FKV_MAX_SECTORS; format reports ENGINE_ERROR for them. */
 static void test_format_accepts_only_the_sector_counts_the_limits_allow(void)
 {
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_ENGINE_ERROR, format_with_sector_count(2U));
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_ENGINE_ERROR, format_with_sector_count(4U));
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, format_with_sector_count(5U));
-    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_ENGINE_ERROR, format_with_sector_count(10U));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, format_with_sector_count(6U));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, format_with_sector_count(10U));
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, format_with_sector_count(11U));
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, format_with_sector_count(64U));
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_ENGINE_ERROR, format_with_sector_count(65U));

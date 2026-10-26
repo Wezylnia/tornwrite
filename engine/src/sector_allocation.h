@@ -23,9 +23,10 @@ bool sector_allocation_holds_the_largest_writes(const struct fkv_flash_port *por
  * commit of its snapshot is its last valid record. */
 size_t sector_allocation_reserve(const struct fkv_flash_port *port);
 
-/* Returns the chain limit of port: the smaller of FKV_MAX_CHAIN_SECTORS and the data sector count
- * minus 1 minus the reserve, or 0 when the data sector count is not above the reserve. A write that
- * needs a sector when the chain has this many compacts it first. */
+/* Returns the chain limit of port: the least of FKV_MAX_CHAIN_SECTORS, the data sector count D
+ * minus 1 minus the reserve, and ceil(D / 2) minus 1, which keeps D above twice the limit. The
+ * limit is 0 when D is not above the reserve. A write that needs a sector when the chain has this
+ * many compacts it first. */
 size_t sector_allocation_chain_limit(const struct fkv_flash_port *port);
 
 /* Returns the number of sequence numbers that a store may assign above the number of its newest

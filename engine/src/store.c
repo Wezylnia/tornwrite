@@ -35,8 +35,7 @@ static enum fkv_status validate_port(const struct fkv_flash_port *port)
         port->sector_count > FKV_MAX_SECTORS ||
         port->sector_size_bytes > SIZE_MAX / port->sector_count ||
         !sector_allocation_holds_the_largest_writes(port) ||
-        sector_allocation_chain_limit(port) < sector_allocation_reserve(port) ||
-        sector_allocation_data_sector_count(port) <= 2U * sector_allocation_chain_limit(port)) {
+        sector_allocation_chain_limit(port) < sector_allocation_reserve(port)) {
         return FKV_INVALID_ARGUMENT;
     }
     return FKV_OK;

@@ -261,9 +261,10 @@ static void test_store_refuses_one_past_each_configured_capacity(void)
 }
 
 /* The sequence span is 2L + 2, capped at the data sector count minus one. With a reserve of 1, the
- * chain limit is min(D - 2, 2) for D data sectors, so a 5-sector device with 3 data sectors has
- * L = 1 and span min(4, 2) = 2; an 8-sector device with 6 data sectors has L = 2 and span min(6, 5)
- * = 5; a 16-sector device with 14 data sectors has L = 2 and span min(6, 13) = 6. */
+ * chain limit is min(D - 2, 2, ceil(D / 2) - 1) for D data sectors, so a 5-sector device with 3
+ * data sectors has L = 1 and span min(4, 2) = 2; an 8-sector device with 6 data sectors has L = 2
+ * and span min(6, 5) = 5; a 16-sector device with 14 data sectors has L = 2 and span min(6, 13)
+ * = 6. */
 static void test_sequence_span_is_capped_at_the_data_sector_count_minus_one(void)
 {
     struct fkv_flash_port port = {
