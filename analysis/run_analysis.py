@@ -1,8 +1,9 @@
-"""The command line of the analysis. It reads the raw records of the comparison and writes the tables and the
-charts. Each input is optional, and each input that is given writes its table: comparison.md for the comparison
-records, footprint.md for the footprint records and durability.md for the durability records. Each input also
-writes its charts, as pgfplots figures in the charts directory. The output holds no timestamps, so two runs
-over the same records write the same bytes."""
+"""The command line of the analysis. It reads the raw records of the comparison and writes the tables, the results
+board and the charts. Each input is optional, and each input that is given writes its table: comparison.md for the
+comparison records, footprint.md for the footprint records and durability.md for the durability records. The
+board, board.html, is one static HTML page with the tables of the inputs that were given, each input as a part.
+Each input also writes its charts, as pgfplots figures in the charts directory. The output holds no timestamps, so
+two runs over the same records write the same bytes."""
 
 import argparse
 import sys
@@ -12,25 +13,30 @@ import charts
 import comparison_tables
 import durability_tables
 import footprint_tables
+import markdown
 import records
+import results_board
 
 
-def write_table(out, name, text):
+def write_file(out, name, text):
     """Writes the text as the file name in the output directory, and returns the name."""
     (out / name).write_text(text, encoding="utf-8", newline="\n")
     return name
 
 
 def build(comparison, footprint, durability, out):
-    """Writes the tables and the charts of the given inputs into the output directory. Returns the names of the
-    files written: the tables in the order comparison, footprint and durability, then the charts."""
+    """Writes the tables, the board and the charts of the given inputs into the output directory. Returns the names
+    of the files written: the tables in the order comparison, footprint and durability, the board, then the
+    charts."""
     out.mkdir(parents=True, exist_ok=True)
     written = []
     figures = []
+    parts = []
     if comparison:
         comparison_records = records.read_records(comparison)
-        written.append(write_table(out, "comparison.md",
-                                   comparison_tables.render(comparison_records)))
+        sections = comparison_tables.table_sections(comparison_records)
+        written.append(write_file(out, "comparison.md", markdown.titled_tables(sections)))
+        parts.append(("Comparison", sections))
         figures.extend(charts.comparison_figures(
             comparison_tables.comparison_rows(comparison_records)))
         put_latency = charts.put_latency_figure(records.select(comparison_records, "comparison_step"))
@@ -38,15 +44,19 @@ def build(comparison, footprint, durability, out):
             figures.append(put_latency)
     if footprint:
         footprint_records = records.read_records(footprint)
-        written.append(write_table(out, "footprint.md", footprint_tables.render(footprint_records)))
+        sections = footprint_tables.table_sections(footprint_records)
+        written.append(write_file(out, "footprint.md", footprint_tables.render_sections(sections)))
+        parts.append(("Footprint", sections))
         figures.append(charts.footprint_figure(
             footprint_tables.table_rows(records.select(footprint_records, "footprint_result"))))
     if durability:
         durability_records = records.read_records(durability)
-        written.append(write_table(out, "durability.md",
-                                   durability_tables.render(durability_records)))
+        sections = durability_tables.table_sections(durability_records)
+        written.append(write_file(out, "durability.md", markdown.titled_tables(sections)))
+        parts.append(("Durability", sections))
         figures.append(charts.scan_figure(durability_tables.scan_rows(
             durability_tables.records_of_family(durability_records, "scan"))))
+    written.append(write_file(out, "board.html", results_board.render_board(parts)))
     names = charts.write_figures(out / "charts", figures)
     return written + [f"charts/{name}" for name in names]
 

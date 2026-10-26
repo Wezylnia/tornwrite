@@ -354,5 +354,7 @@ add_test(NAME analysis.durability_tables
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_durability_tables.py)
 add_test(NAME analysis.charts
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_charts.py)
+add_test(NAME analysis.results_board
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_results_board.py)
 add_test(NAME analysis.run_analysis
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_run_analysis.py)

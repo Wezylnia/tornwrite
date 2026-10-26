@@ -77,8 +77,8 @@ class RunAnalysisTest(unittest.TestCase):
                                          "--footprint", str(self.footprint),
                                          "--durability", str(self.durability), "--out", str(out)])
         self.assertEqual(status, 0)
-        self.assertEqual(printed, ["comparison.md", "footprint.md", "durability.md", *COMPARISON_CHARTS,
-                                   "charts/footprint-sizes-by-library.tex",
+        self.assertEqual(printed, ["comparison.md", "footprint.md", "durability.md", "board.html",
+                                   *COMPARISON_CHARTS, "charts/footprint-sizes-by-library.tex",
                                    "charts/durability-scan-violations-by-library.tex"])
         # Each table file holds the render of its own records; the renders are tested in their own modules.
         self.assertEqual((out / "comparison.md").read_text(encoding="utf-8"),
@@ -88,13 +88,31 @@ class RunAnalysisTest(unittest.TestCase):
         self.assertEqual((out / "durability.md").read_text(encoding="utf-8"),
                          durability_tables.render(DURABILITY_RECORDS))
         self.assertEqual(sorted(path.name for path in (out / "charts").iterdir()),
-                         sorted(name.split("/")[1] for name in printed[3:]))
+                         sorted(name.split("/")[1] for name in printed if name.startswith("charts/")))
+
+    def test_board_lists_the_given_inputs_in_the_order_of_the_inputs(self):
+        out = self.root / "tables"
+        self.run_main(["--comparison", str(self.comparison), "--footprint", str(self.footprint),
+                       "--durability", str(self.durability), "--out", str(out)])
+        board = (out / "board.html").read_text(encoding="utf-8")
+        self.assertEqual([line for line in board.splitlines() if line.startswith("<h2>")],
+                         ["<h2>Comparison</h2>", "<h2>Footprint</h2>", "<h2>Durability</h2>"])
+
+    def test_board_of_a_comparison_run_holds_the_comparison_part_only(self):
+        out = self.root / "tables"
+        status, printed = self.run_main(["--comparison", str(self.comparison), "--out", str(out)])
+        self.assertEqual(status, 0)
+        self.assertEqual(printed[:2], ["comparison.md", "board.html"])
+        board = (out / "board.html").read_text(encoding="utf-8")
+        self.assertEqual(board.count("<h2>"), 1)
+        self.assertIn("<h2>Comparison</h2>", board)
+        self.assertEqual(board.count("<table>"), 5)
 
     def test_only_the_given_inputs_write_tables(self):
         out = self.root / "tables"
         status, printed = self.run_main(["--comparison", str(self.comparison), "--out", str(out)])
         self.assertEqual(status, 0)
-        self.assertEqual(printed, ["comparison.md", *COMPARISON_CHARTS])
+        self.assertEqual(printed, ["comparison.md", "board.html", *COMPARISON_CHARTS])
         self.assertFalse((out / "footprint.md").exists())
         self.assertFalse((out / "durability.md").exists())
         self.assertFalse((out / "charts" / "footprint-sizes-by-library.tex").exists())
@@ -105,7 +123,7 @@ class RunAnalysisTest(unittest.TestCase):
         for out in (first, second):
             self.run_main(["--comparison", str(self.comparison), "--footprint", str(self.footprint),
                            "--durability", str(self.durability), "--out", str(out)])
-        names = ["comparison.md", "footprint.md", "durability.md", "charts/capacity-by-library.tex",
+        names = ["comparison.md", "footprint.md", "durability.md", "board.html", "charts/capacity-by-library.tex",
                  "charts/footprint-sizes-by-library.tex"]
         for name in names:
             self.assertEqual((first / name).read_bytes(), (second / name).read_bytes())
@@ -119,7 +137,8 @@ class RunAnalysisTest(unittest.TestCase):
         out = self.root / "tables"
         status, printed = self.run_main(["--comparison", str(self.comparison), "--out", str(out)])
         self.assertEqual(status, 0)
-        self.assertEqual(printed, ["comparison.md", *COMPARISON_CHARTS, "charts/put-latency-over-the-run.tex"])
+        self.assertEqual(printed, ["comparison.md", "board.html", *COMPARISON_CHARTS,
+                                   "charts/put-latency-over-the-run.tex"])
         self.assertTrue((out / "charts" / "put-latency-over-the-run.tex").exists())
 
     def test_call_without_an_input_is_refused(self):
