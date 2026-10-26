@@ -18,11 +18,12 @@ jobs:
         preset: [gcc, clang, gcc-sanitizers, clang-sanitizers]
     steps:
       # libclang-rt-dev holds clang's AddressSanitizer and UndefinedBehaviorSanitizer runtimes,
-      # which --no-install-recommends leaves out.
+      # which --no-install-recommends leaves out. g++ brings the C++ compiler and the libstdc++
+      # headers that clang++ uses too, for the C++ sources of the ESP-IDF NVS component.
       - name: Install tools
         run: >-
           apt-get update && apt-get install -y --no-install-recommends ca-certificates git cmake
-          ninja-build gcc clang libclang-rt-dev
+          ninja-build gcc g++ clang libclang-rt-dev
       - uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -47,7 +48,7 @@ jobs:
       - name: Install tools
         run: >-
           apt-get update && apt-get install -y --no-install-recommends ca-certificates git cmake
-          ninja-build gcc libc6-dbg valgrind
+          ninja-build gcc g++ libc6-dbg valgrind
       - uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -68,7 +69,7 @@ jobs:
       - name: Install tools
         run: >-
           apt-get update && apt-get install -y --no-install-recommends ca-certificates git cmake
-          ninja-build gcc clang clang-format clang-tidy cppcheck gcovr gcc-arm-none-eabi
+          ninja-build gcc g++ clang clang-format clang-tidy cppcheck gcovr gcc-arm-none-eabi
           binutils-arm-none-eabi python3 qemu-system-arm libglib2.0-dev pkg-config
       - uses: actions/checkout@v4
         with:

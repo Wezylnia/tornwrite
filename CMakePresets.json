@@ -12,8 +12,16 @@
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
     },
-    { "name": "gcc", "inherits": "base", "cacheVariables": { "CMAKE_C_COMPILER": "gcc" } },
-    { "name": "clang", "inherits": "base", "cacheVariables": { "CMAKE_C_COMPILER": "clang" } },
+    {
+      "name": "gcc",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_C_COMPILER": "gcc", "CMAKE_CXX_COMPILER": "g++" }
+    },
+    {
+      "name": "clang",
+      "inherits": "base",
+      "cacheVariables": { "CMAKE_C_COMPILER": "clang", "CMAKE_CXX_COMPILER": "clang++" }
+    },
     {
       "name": "gcc-sanitizers",
       "inherits": "gcc",
