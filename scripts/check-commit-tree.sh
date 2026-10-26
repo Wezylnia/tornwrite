@@ -39,6 +39,10 @@ mv "$dst/.manifest.new" "$manifest"
 
 git -C "$src" archive "$commit" | tar -C "$dst" -xf -
 tar -C "$src" --exclude='*/.git' -cf - third_party | tar -C "$dst" -xf -
+# Tracked files that the working tree has deleted are removed too, so the tree is the one the commit makes.
+git -C "$src" ls-files --deleted | while IFS= read -r deleted; do
+    rm -f "$dst/$deleted"
+done
 # A listed submodule path brings its checked-out files, without its Git directory.
 if [ $# -gt 0 ]; then
     tar -C "$src" --exclude='*/.git' -cf - "$@" | tar -C "$dst" -xf -
