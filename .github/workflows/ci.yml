@@ -26,6 +26,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+      # The ESP-IDF submodule is skipped by the recursive checkout (update mode none); the script
+      # checks out its sparse, shallow and blob-filtered clone (docs/third-party.md).
+      - name: Fetch the ESP-IDF sources
+        run: >-
+          git config --global --add safe.directory "$GITHUB_WORKSPACE" &&
+          bash scripts/fetch-esp-idf.sh
       - name: Configure
         run: cmake --preset ${{ matrix.preset }}
       - name: Build
@@ -45,6 +51,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+      # The ESP-IDF submodule is skipped by the recursive checkout (update mode none); the script
+      # checks out its sparse, shallow and blob-filtered clone (docs/third-party.md).
+      - name: Fetch the ESP-IDF sources
+        run: >-
+          git config --global --add safe.directory "$GITHUB_WORKSPACE" &&
+          bash scripts/fetch-esp-idf.sh
       - name: Memcheck
         run: bash scripts/memcheck.sh
 
@@ -61,5 +73,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+      # The ESP-IDF submodule is skipped by the recursive checkout (update mode none); the script
+      # checks out its sparse, shallow and blob-filtered clone (docs/third-party.md).
+      - name: Fetch the ESP-IDF sources
+        run: >-
+          git config --global --add safe.directory "$GITHUB_WORKSPACE" &&
+          bash scripts/fetch-esp-idf.sh
       - name: Check
         run: bash scripts/check.sh format tidy cppcheck misra assertions coverage footprint qemu powercut

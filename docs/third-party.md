@@ -58,6 +58,29 @@
   `include/zephyr/kvss/nvs.h`, `include/zephyr/kvss/zms.h` and `include/zephyr/sys/crc.h`, so a
   sparse checkout of them is enough.
 
+## ESP-IDF
+
+- Repository: [espressif/esp-idf](https://github.com/espressif/esp-idf)
+- Release: `v5.5.6`
+- Pinned commit: `880a203ae603d08a94d06aa01e0d6761958e5e9e` (tag `v5.5.6`, an annotated tag)
+- License: Apache License 2.0, as stated in `third_party/esp-idf/LICENSE` and in the SPDX line of
+  each checked-out source. `nvs_handle.hpp`, `nvs_partition_lookup.cpp` and
+  `nvs_partition_lookup.hpp` carry no licence line and fall under the repository's `LICENSE`.
+- Location: `third_party/esp-idf` Git submodule. Its update mode is `none` in `.gitmodules`, so
+  `git submodule update`, also with `--recursive`, leaves it alone and never clones the nested
+  submodules of ESP-IDF. `scripts/fetch-esp-idf.sh` checks it out at the pinned commit as a shallow
+  clone (`--depth 1`) with the blob filter (`--filter=blob:none`) and a sparse checkout (non-cone) of
+  these paths, about 1.3 MB:
+  - `LICENSE`
+  - `components/nvs_flash/`
+  - `components/esp_common/include/esp_attr.h`, `esp_bit_defs.h`, `esp_compiler.h` and `esp_err.h`
+  - `components/esp_partition/include/esp_partition.h`
+  - `components/esp_rom/include/esp_rom_crc.h` and `components/esp_rom/linux/esp_rom_crc.c`
+- Local modifications: none
+- Use: the NVS key-value store of the `nvs_flash` component, compiled for the host, with the
+  ESP-IDF headers that its sources and its C interface include, and the host CRC32 routine of
+  `esp_rom` that checks its entries.
+
 ## FreeRTOS-Kernel
 
 - Repository: [FreeRTOS/FreeRTOS-Kernel](https://github.com/FreeRTOS/FreeRTOS-Kernel)

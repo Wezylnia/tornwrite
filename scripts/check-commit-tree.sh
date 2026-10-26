@@ -39,8 +39,9 @@ mv "$dst/.manifest.new" "$manifest"
 
 git -C "$src" archive "$commit" | tar -C "$dst" -xf -
 tar -C "$src" --exclude='*/.git' -cf - third_party | tar -C "$dst" -xf -
+# A listed submodule path brings its checked-out files, without its Git directory.
 if [ $# -gt 0 ]; then
-    tar -C "$src" -cf - "$@" | tar -C "$dst" -xf -
+    tar -C "$src" --exclude='*/.git' -cf - "$@" | tar -C "$dst" -xf -
 fi
 
 cd "$dst" || exit 2
