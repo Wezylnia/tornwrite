@@ -300,3 +300,30 @@ One `comparison_flashkv_bound` record per row of the flashkv bound, four per see
 | `observed_read_bytes` | unsigned 64-bit integer or `null` | Largest bytes read observed; `null` when not run. |
 
 Every field is required. Each observed field is the largest value of that field over the operations of the kind, so the fields may come from different operations.
+
+## Footprint result record
+
+`scripts/footprint/footprint_record.py` writes one `footprint_result` record per library, as
+[`library-footprint.md`](library-footprint.md) describes. The records are JSON Lines written by that script, not by the
+`jsonl` builder. The fields follow in this order.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `footprint_result` | Record discriminator. |
+| `library` | string | One of `littlefs`, `flashdb`, `spiffs`, `flashkv`, `zephyr_nvs`, `zms`, `esp_idf_nvs`. |
+| `status` | string enum | `measured`, or `not_measured` when the library's sources do not build. |
+| `reason` | string or `null` | The first compiler error of a `not_measured` library, otherwise `null`. |
+| `caller_buffer_bytes` | unsigned integer | Caller buffers of one operation: `WL_KEY_BYTES + 2 * WL_VALUE_BYTES`. A configuration value, set also in a `not_measured` record. |
+| `rom_text_bytes` | unsigned integer or `null` | `.text` of the library and its port. |
+| `rom_rodata_bytes` | unsigned integer or `null` | Read-only data of the library and its port. |
+| `rom_data_bytes` | unsigned integer or `null` | Initial data of the library and its port, stored in the flash image. |
+| `rom_bytes` | unsigned integer or `null` | Sum of the three ROM fields above. |
+| `ram_data_bytes` | unsigned integer or `null` | `.data` of the library and its port in RAM. |
+| `ram_bss_bytes` | unsigned integer or `null` | `.bss` of the library and its port. |
+| `heap_peak_bytes` | unsigned integer or `null` | Largest sum of requested bytes of live blocks; `null` in the static record. |
+| `heap_peak_allocations` | unsigned integer or `null` | Largest number of live blocks; `null` in the static record. |
+| `stack_bytes` | unsigned integer or `null` | Deepest operation stack plus deepest port callback stack, an upper bound. |
+| `ram_bytes` | unsigned integer or `null` | Data, bss, caller buffers, heap peak and stack; `null` until the heap peak is known. |
+
+Every measured field is `null` in a `not_measured` record. The records hold no times.

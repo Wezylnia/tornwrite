@@ -331,3 +331,9 @@ target_include_directories(footprint_heap_wrap PUBLIC ${PROJECT_SOURCE_DIR}/scri
 flash_durability_enable_warnings(footprint_heap_wrap)
 flash_durability_add_test(footprint.heap_wrap
     SOURCE scripts/footprint/test_heap_wrap.c LIBRARIES footprint_heap_wrap)
+
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+add_test(NAME footprint.stack_depth
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_stack_depth.py)
+add_test(NAME footprint.record
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/footprint/test_footprint_record.py)
