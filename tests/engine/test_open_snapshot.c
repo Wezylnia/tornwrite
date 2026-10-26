@@ -530,6 +530,90 @@ static void test_open_walks_from_the_newest_anchor_when_an_anchor_slot_is_torn(v
     }
 }
 
+/* A walk joins only the sectors numbered within the span of its anchor, 10 on sixteen sectors. The
+ * device holds a snapshot of key k in sector 0 with sequence 1, anchored in slot 0 of the first
+ * anchor sector, and sectors 1 to 11 with sequences 2 to 12, the last of which puts key j. The walk
+ * joins sectors 0 to 10, sequences 1 to 11, and stops without reading sector 11: its sequence 12
+ * lies above 1 + 10, a number that the engine assigns only after it appends a newer anchor. Key j
+ * is absent, and no data sector after sector 10 is read. */
+static void test_open_walk_stops_at_the_span_of_its_anchor(void)
+{
+    const struct fkv_anchor anchor = {.sequence = 1U, .sector_index = 0U};
+    uint8_t slot[FKV_ANCHOR_RECORD_BYTES];
+    struct sector_image image;
+    struct fkv_store store;
+    struct read_sectors reads = {{false}};
+
+    test_device = fixture_create_device();
+    image_begin(&image, 1U, true);
+    image_put(&image, 1U, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    image_commit(&image, 1U, 1U);
+    fixture_program_sector(test_device, 0U, &image);
+    for (uint32_t sequence = 2U; sequence <= 11U; ++sequence) {
+        image_begin(&image, sequence, false);
+        fixture_program_sector(test_device, sequence - 1U, &image);
+    }
+    image_begin(&image, 12U, false);
+    image_put(&image, 2U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+    image_commit(&image, 2U, 1U);
+    fixture_program_sector(test_device, 11U, &image);
+    fkv_anchor_encode(&anchor, slot);
+    TEST_ASSERT_EQUAL_INT(
+        FSIM_STATUS_OK,
+        fsim_program(test_device, (size_t)(FIXTURE_SECTOR_COUNT - 2U) * FIXTURE_SECTOR_SIZE_BYTES,
+                     slot, sizeof(slot)));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_set_operation_observer(test_device, log_reads, &reads));
+    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
+    fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_absent(&store, key_j, sizeof(key_j));
+    for (size_t sector = 0U; sector <= 10U; ++sector) {
+        TEST_ASSERT_TRUE(reads.read[sector]);
+    }
+    for (size_t sector = 11U; sector < FIXTURE_SECTOR_COUNT - 2U; ++sector) {
+        TEST_ASSERT_FALSE(reads.read[sector]);
+    }
+}
+
+/* The walk also stops after the sector numbered UINT32_MAX, since no sector can be numbered above
+ * it. The anchor names sector 0, a snapshot of key k with sequence UINT32_MAX - 1, and sector 1,
+ * with sequence UINT32_MAX, puts key j. The walk joins both sectors and reads no header after them,
+ * though its span would reach UINT32_MAX - 1 + 10. The open's snapshot would need a number above
+ * UINT32_MAX, so the open writes nothing and reads no other data sector. */
+static void test_open_walk_stops_after_the_largest_sequence_number(void)
+{
+    const struct fkv_anchor anchor = {.sequence = UINT32_MAX - 1U, .sector_index = 0U};
+    uint8_t slot[FKV_ANCHOR_RECORD_BYTES];
+    struct sector_image image;
+    struct fkv_store store;
+    struct read_sectors reads = {{false}};
+
+    test_device = fixture_create_device();
+    image_begin(&image, UINT32_MAX - 1U, true);
+    image_put(&image, 1U, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    image_commit(&image, 1U, 1U);
+    fixture_program_sector(test_device, 0U, &image);
+    image_begin(&image, UINT32_MAX, false);
+    image_put(&image, 2U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+    image_commit(&image, 2U, 1U);
+    fixture_program_sector(test_device, 1U, &image);
+    fkv_anchor_encode(&anchor, slot);
+    TEST_ASSERT_EQUAL_INT(
+        FSIM_STATUS_OK,
+        fsim_program(test_device, (size_t)(FIXTURE_SECTOR_COUNT - 2U) * FIXTURE_SECTOR_SIZE_BYTES,
+                     slot, sizeof(slot)));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_set_operation_observer(test_device, log_reads, &reads));
+    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &store));
+    fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_value(&store, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+    TEST_ASSERT_TRUE(reads.read[0]);
+    TEST_ASSERT_TRUE(reads.read[1]);
+    for (size_t sector = 2U; sector < FIXTURE_SECTOR_COUNT - 2U; ++sector) {
+        TEST_ASSERT_FALSE(reads.read[sector]);
+    }
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -545,5 +629,7 @@ int main(void)
     RUN_TEST(test_open_walks_from_the_newest_anchor_when_an_anchor_slot_is_torn);
     RUN_TEST(test_open_of_a_formatted_store_reads_only_the_first_data_sector);
     RUN_TEST(test_open_skips_one_anchor_slot_before_its_next_anchor);
+    RUN_TEST(test_open_walk_stops_at_the_span_of_its_anchor);
+    RUN_TEST(test_open_walk_stops_after_the_largest_sequence_number);
     return UNITY_END();
 }

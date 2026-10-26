@@ -79,13 +79,17 @@ enum fkv_status sector_table_read_walk(const struct fkv_store *store,
                                        const struct fkv_anchor *anchor, struct sector_table *table)
 {
     const size_t data_sectors = sector_allocation_data_sector_count(&store->port);
+    const uint64_t last_sequence =
+        (uint64_t)anchor->sequence + sector_allocation_sequence_span(&store->port);
     uint8_t header_bytes[FKV_SECTOR_HEADER_BYTES];
     static const struct sector_table empty_table = {.valid_count = 0U};
     size_t sector = anchor->sector_index;
-    uint32_t expected_sequence = anchor->sequence;
+    uint64_t expected_sequence = anchor->sequence;
 
     *table = empty_table;
-    for (size_t step = 0U; step < data_sectors; ++step) {
+    for (size_t step = 0U; step < data_sectors && expected_sequence <= last_sequence &&
+                           expected_sequence <= UINT32_MAX;
+         ++step) {
         struct fkv_sector_header header = {0U, false};
         enum fkv_status status = read_header(store, sector, header_bytes);
         enum fkv_sector_class sector_class = FKV_SECTOR_GARBAGE;
@@ -95,7 +99,7 @@ enum fkv_status sector_table_read_walk(const struct fkv_store *store,
         }
         sector_class = fkv_sector_header_parse(header_bytes, &header);
         const bool joins =
-            walk_sector_joins(&header, sector_class, step, anchor, expected_sequence);
+            walk_sector_joins(&header, sector_class, step, anchor, (uint32_t)expected_sequence);
         if (!joins) {
             break;
         }
@@ -103,7 +107,7 @@ enum fkv_status sector_table_read_walk(const struct fkv_store *store,
         table->valid[sector] = true;
         table->order[table->valid_count] = sector;
         table->valid_count += 1U;
-        expected_sequence = header.sequence + 1U;
+        expected_sequence = (uint64_t)header.sequence + 1U;
         sector = (sector + 1U) % data_sectors;
     }
     return FKV_OK;

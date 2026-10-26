@@ -198,8 +198,9 @@ Anchors are appended to the active anchor sector. These rules govern them.
 2. **Walk from the newest anchor.** The walk starts at the sector that the newest anchor names, sector
    `i` with sequence `a`. Sector `i` must hold a valid snapshot header with sequence `a` or `a + 1`.
    The next sectors are read in cyclic index order; each joins when its sequence number is one more than
-   the previous sector's. The walk stops at the first sector that does not join. The sectors that join
-   are read as in point 5.
+   the previous sector's and at most `a + W`. The walk stops at the first sector that does not join, and
+   after the sector numbered `a + W` or `2^32 - 1`, so it reads at most `W + 1` headers. The sectors
+   that join are read as in point 5.
 3. **Walk from the previous anchor.** When the walk of point 2 reads no acknowledged snapshot, the walk
    starts from the previous valid anchor, as point 2 does.
 4. **Full scan.** When point 1 found no valid anchor, or when neither walk reads an acknowledged
@@ -233,8 +234,8 @@ Anchors are appended to the active anchor sector. These rules govern them.
     bound in calls and bytes.
 
 The walk reads only sectors that have not been allocated again since the anchor. Allocation takes
-sectors in cyclic order, and the span keeps the sequence numbers of a walk within `W`; the
-geometry rule of "Geometry validation" keeps the data pool larger than `2L`.
+sectors in cyclic order, and the span keeps the sequence numbers of the sectors written after an
+anchor within `W` of it (anchors 4), so the cap of point 2 leaves none of them out; the geometry rule of "Geometry validation" keeps the data pool larger than `2L`.
 
 ## Durable decision on open
 
