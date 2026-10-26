@@ -337,3 +337,13 @@ add_test(NAME footprint.stack_depth
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_stack_depth.py)
 add_test(NAME footprint.record
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/footprint/test_footprint_record.py)
+
+# The analysis of the comparison: the record reader, the integer summaries and the Markdown tables.
+add_test(NAME analysis.records
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_records.py)
+add_test(NAME analysis.summary
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_summary.py)
+add_test(NAME analysis.markdown
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_markdown.py)
+add_test(NAME analysis.comparison_tables
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_comparison_tables.py)
