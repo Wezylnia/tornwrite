@@ -7,9 +7,10 @@
 
 #include "session.h"
 
-/* The number of keys that the capacity measure tries to store. A library that stores all of them
- * is reported with the status OK at the cap, which is a lower bound of its capacity. */
-#define COMPARISON_CAPACITY_KEY_CAP 1024U
+/* The number of keys that the capacity measure tries to store. The standard flash of 16 sectors of
+ * 4096 bytes holds at most 3276 pairs of 4-byte keys and 16-byte values, so no library reaches the
+ * cap, and every capacity ends with the library's own refusal. */
+#define COMPARISON_CAPACITY_KEY_CAP 4096U
 
 /* The generation of the values that the capacity measure writes. */
 #define COMPARISON_CAPACITY_GENERATION 1U

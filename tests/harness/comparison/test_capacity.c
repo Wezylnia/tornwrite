@@ -82,6 +82,22 @@ void test_null_arguments_are_rejected(void)
                       comparison_measure_capacity(&config, &library, NULL));
 }
 
+/* The capacity measure of flashkv reports the key cap of the comparison: 4096 keys, above the most
+ * pairs that the standard flash holds, so no measure stops at the cap. */
+void test_measure_reports_the_key_cap_of_4096_keys(void)
+{
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
+                      comparison_measure_capacity(&config, &library, &capacity));
+    TEST_ASSERT_EQUAL_UINT64(4096U, capacity.key_cap);
+}
+
+/* The standard flash of 16 sectors of 4096 bytes holds at most 3276 pairs of the workload's key and
+ * value sizes, before any overhead. */
+void test_standard_flash_holds_at_most_3276_pairs_of_the_workload_sizes(void)
+{
+    TEST_ASSERT_EQUAL_UINT64(3276U, (16U * 4096U) / (WL_KEY_BYTES + WL_VALUE_BYTES));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -89,5 +105,7 @@ int main(void)
     RUN_TEST(test_usable_bytes_are_stored_keys_times_key_and_value_bytes);
     RUN_TEST(test_library_without_a_key_limit_reports_zero);
     RUN_TEST(test_null_arguments_are_rejected);
+    RUN_TEST(test_measure_reports_the_key_cap_of_4096_keys);
+    RUN_TEST(test_standard_flash_holds_at_most_3276_pairs_of_the_workload_sizes);
     return UNITY_END();
 }

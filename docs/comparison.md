@@ -87,15 +87,25 @@ times 2^20 divided by the payload, in thousandths. Both are null when the payloa
 ### Capacity
 
 `comparison_measure_capacity` stores keys 0, 1, 2, ... with one value each, from a freshly formatted
-flash, until the library refuses a put or 1024 keys are stored. It records the keys stored, the
+flash, until the library refuses a put or 4096 keys are stored. It records the keys stored, the
 status of the refusal, the key limit that the library declares, and the usable bytes: the stored keys
-times 20 bytes (4-byte key and 16-byte value). When the measure reaches the 1024-key cap first, the
-status is OK and the capacity is a lower bound. The capacity does not depend on the seed, so it is
+times 20 bytes (4-byte key and 16-byte value). The capacity does not depend on the seed, so it is
 measured once per library.
+
+The cap is 4096 because the standard flash of 16 sectors of 4096 bytes holds at most 65536 / 20 =
+3276 pairs of these sizes, before any overhead. No library can store 4096 keys on it, so the
+status at the stop is always the library's own refusal, never OK.
 
 The key limit is 32 for flashkv, which takes it from the engine's `FKV_MAX_KEYS`, and 0 for the other
 libraries, which declare none. flashkv refuses its 33rd key with the capacity status of the engine,
 which the adapter maps to NO_SPACE.
+
+SPIFFS stops at 103 keys with `NO_SPACE`. The record write of the 104th key returns
+`SPIFFS_ERR_FULL`, which the adapter maps to `NO_SPACE`; the mapping is described in
+[spiffs-adapter.md](spiffs-adapter.md#replacement-and-power-cuts). Each key is one SPIFFS file, which
+takes an object index page and a data page, so 103 keys take 206 of the 256 logical pages of this
+geometry. The other pages hold SPIFFS's own bookkeeping, such as the lookup pages of each block,
+and the free space that it keeps for garbage collection.
 
 ### flashkv worst-case bound
 
@@ -144,5 +154,5 @@ run_comparison flashkv capacity ~/comparison-runs/flashkv-capacity.jsonl > ~/com
 - The cut positions are 16 of the 17 equal parts of the workload. Each cut is one power cut in one
   put, so the measures say nothing about every cut of the workload.
 - The lifetime estimate comes from one run of 2000 operations and assumes that the run repeats.
-- The capacity is a lower bound when the 1024-key cap is reached.
+- The capacity is the library's own refusal: the 4096-key cap is above the 3276 pairs that the standard flash holds.
 - The flashkv close row is not run, because the flashkv adapter does not call the engine's close.
