@@ -228,10 +228,11 @@ Anchors are appended to the active anchor sector. These rules govern them.
    DELETE records than `FKV_MAX_TRANSACTION_OPERATIONS`, or when the recovered state holds more than
    `FKV_MAX_KEYS` keys. The engine's own writes never produce either.
 10. Recovery itself only reads. What `open` writes after it is described in the next section.
-11. Each anchor slot is read once, and each data sector at most once. On flash that the engine
-    wrote, a walk reads only the sectors whose sequence numbers lie within `W` of its anchor. A full scan reads every sector once
-    from its first record slot to its end, whatever the flash holds; `fkv_worst_case_cost` gives this
-    bound in calls and bytes.
+11. Each anchor slot is read once. A walk reads at most `W + 1` headers, and each sector that joins
+    it once, so an open that walks from both anchors reads at most `2·(W + 1)` data sectors, whatever
+    the sector count. A full scan reads every data sector once from its first record slot to its end,
+    whatever the flash holds. `fkv_worst_case_cost` gives both bounds in calls and bytes: `open` for an
+    open that recovers by a walk, and `open_any_content` for any flash content.
 
 The walk reads only sectors that have not been allocated again since the anchor. Allocation takes
 sectors in cyclic order, and the span keeps the sequence numbers of the sectors written after an

@@ -134,11 +134,13 @@ static void put_key(struct fkv_store *store, size_t index, uint8_t fill)
  * anchor sector add 2 erases, 15 programs and 432 bytes. A close programs 1 + 9 + 1 = 11 slots of
  * 16 + 304 + 12 = 332 bytes, and its two anchors make 2 erases, 13 programs and 356 bytes. An open
  * programs 10 slots of 320 bytes and the anchor of its snapshot: 2 erases, 11 programs and 332
- * bytes. Its
- * reads are those of the geometry: 14 data sectors of 4096 bytes give 14 * 681 = 9534 calls and 14
- * * 4096 = 57344 bytes, and the 2 * 341 anchor slots of 12 bytes give 682 calls and 8184 bytes, so
- * 10216 calls and 65528 bytes. 6 data sectors of 512 bytes give 6 * 85 = 510 calls and 3072 bytes,
- * and the 2 * 42 anchor slots give 84 calls and 1008 bytes, so 594 calls and 4080 bytes. */
+ * bytes. With a chain limit of 2 the span is min(2 * 2 + 2, D - 1): 6 on 14 data sectors of 4096
+ * bytes and 5 on 6 data sectors of 512 bytes. On 4096-byte sectors the open reads the 2 * 341
+ * anchor slots of 12 bytes, 682 calls and 8184 bytes, and two walks of 7 sectors of 681 calls and
+ * 4096 bytes, 9534 calls and 57344 bytes; on any content it also reads the 14 data sectors, 9534
+ * calls and 57344 bytes. On 512-byte sectors it reads the 2 * 42 anchor slots, 84 calls and 1008
+ * bytes, and two walks of 6 sectors of 85 calls and 512 bytes, 1020 calls and 6144 bytes; on any
+ * content also the 6 data sectors, 510 calls and 3072 bytes. */
 static void test_worst_case_cost_follows_the_configured_capacities(void)
 {
     struct failing_port_state state = {0};
@@ -146,24 +148,30 @@ static void test_worst_case_cost_follows_the_configured_capacities(void)
     struct fkv_flash_port small_sectors = port;
     struct fkv_worst_case cost;
     /* The write and the close append two anchors each, and read each back by a call of 12 bytes, so
-     * they read 2 calls and 24 bytes. The open reads 10216 calls and 65528 bytes of the comparison
-     * geometry and the read-back of its one anchor adds 1 call and 12 bytes; on 512-byte sectors it
-     * reads 594 calls and 4080 bytes, plus the same 1 call and 12 bytes. */
+     * they read 2 calls and 24 bytes. The read-back of the open's one anchor adds 1 call and 12
+     * bytes to the reads above: 682 + 9534 + 1 = 10217 calls and 8184 + 57344 + 12 = 65540 bytes,
+     * or 19751 calls and 122884 bytes on any content; on 512-byte sectors 84 + 1020 + 1 = 1105
+     * calls and 1008 + 6144 + 12 = 7164 bytes, or 1615 calls and 10236 bytes on any content. */
     const struct fkv_operation_cost write = {2U, 15U, 432U, 2U, 24U};
     const struct fkv_operation_cost close = {2U, 13U, 356U, 2U, 24U};
     const struct fkv_operation_cost open = {2U, 11U, 332U, 10217U, 65540U};
-    const struct fkv_operation_cost small_open = {2U, 11U, 332U, 595U, 4092U};
+    const struct fkv_operation_cost open_any_content = {2U, 11U, 332U, 19751U, 122884U};
+    const struct fkv_operation_cost small_open = {2U, 11U, 332U, 1105U, 7164U};
+    const struct fkv_operation_cost small_open_any_content = {2U, 11U, 332U, 1615U, 10236U};
 
     TEST_ASSERT_EQUAL(FKV_OK, fkv_worst_case_cost(&port, &cost));
     expect_cost(&write, &cost.write, "write");
     expect_cost(&close, &cost.close, "close");
     expect_cost(&open, &cost.open, "open");
+    expect_cost(&open_any_content, &cost.open_any_content, "open on any content");
     small_sectors.sector_size_bytes = 512U;
     small_sectors.sector_count = 8U;
     TEST_ASSERT_EQUAL(FKV_OK, fkv_worst_case_cost(&small_sectors, &cost));
     expect_cost(&write, &cost.write, "write on 512-byte sectors");
     expect_cost(&close, &cost.close, "close on 512-byte sectors");
     expect_cost(&small_open, &cost.open, "open on 512-byte sectors");
+    expect_cost(&small_open_any_content, &cost.open_any_content,
+                "open on any content on 512-byte sectors");
     TEST_ASSERT_EQUAL_UINT(0U, state.calls);
 }
 

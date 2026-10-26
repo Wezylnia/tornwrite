@@ -13,6 +13,9 @@
 #define FKV_ANCHORS_PER_WRITE 2U
 #define FKV_ANCHORS_PER_OPEN  1U
 #define FKV_SWITCHES_PER_CALL 1U
+/* An open walks from the newest valid anchor and, when that walk reaches no acknowledged snapshot,
+ * from the previous one. */
+#define FKV_WALKS_PER_OPEN 2U
 
 /* The slots of one geometry, each rounded up to the program unit. */
 struct slot_sizes {
@@ -70,18 +73,25 @@ static void add_anchors(const struct slot_sizes *sizes, size_t anchor_count,
     cost->read_bytes += anchor_count * sizes->anchor;
 }
 
-/* Adds the reads of an open: every sector header, and every sector read once from its first record
- * slot to its end, at most one slot per seal slot of the sector. */
-static void add_recovery_reads(const struct fkv_flash_port *port, const struct slot_sizes *sizes,
-                               struct fkv_operation_cost *cost)
+/* Adds the reads of sector_count data sectors, each read once: its header, then every record slot
+ * from the first to the end of the sector, at most one slot per seal slot of the sector. */
+static void add_sector_reads(const struct fkv_flash_port *port, const struct slot_sizes *sizes,
+                             size_t sector_count, struct fkv_operation_cost *cost)
 {
     size_t record_area_bytes = port->sector_size_bytes - sizes->header;
     size_t slots_per_sector = (record_area_bytes + sizes->seal - 1U) / sizes->seal;
 
-    cost->read_count +=
-        sector_allocation_data_sector_count(port) * (1U + (FKV_READS_PER_SLOT * slots_per_sector));
-    cost->read_bytes +=
-        sector_allocation_data_sector_count(port) * (FKV_SECTOR_HEADER_BYTES + record_area_bytes);
+    cost->read_count += sector_count * (1U + (FKV_READS_PER_SLOT * slots_per_sector));
+    cost->read_bytes += sector_count * (FKV_SECTOR_HEADER_BYTES + record_area_bytes);
+}
+
+/* Adds the reads of the walks of an open. A walk reads at most the sectors numbered from its anchor
+ * to the anchor plus the sequence span, span + 1 sectors, each once. */
+static void add_walk_reads(const struct fkv_flash_port *port, const struct slot_sizes *sizes,
+                           struct fkv_operation_cost *cost)
+{
+    add_sector_reads(port, sizes, FKV_WALKS_PER_OPEN * (sector_allocation_sequence_span(port) + 1U),
+                     cost);
 }
 
 /* Adds the reads of the two anchor sectors at open: every anchor slot once. */
@@ -116,7 +126,11 @@ void worst_case_cost_compute(const struct fkv_flash_port *port, struct fkv_worst
     cost_out->open = no_cost;
     add_sectors(&sizes, 1U, &cost_out->open);
     add_transaction(&sizes, FKV_MAX_KEYS, &cost_out->open);
-    add_recovery_reads(port, &sizes, &cost_out->open);
     add_anchor_reads(port, &sizes, &cost_out->open);
+    add_walk_reads(port, &sizes, &cost_out->open);
     add_anchors(&sizes, FKV_ANCHORS_PER_OPEN, &cost_out->open);
+
+    cost_out->open_any_content = cost_out->open;
+    add_sector_reads(port, &sizes, sector_allocation_data_sector_count(port),
+                     &cost_out->open_any_content);
 }

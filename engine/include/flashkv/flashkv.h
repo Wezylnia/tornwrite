@@ -74,19 +74,22 @@ struct fkv_operation_cost {
 };
 
 /* The most flash work of each call on one geometry. write covers fkv_put, fkv_delete and
- * fkv_transaction_commit. */
+ * fkv_transaction_commit. open covers an open that recovers by a walk from an anchor, as an open of
+ * flash that the engine wrote does; open_any_content covers an open on any flash content, which may
+ * also read every data sector. */
 struct fkv_worst_case {
     struct fkv_operation_cost write;
     struct fkv_operation_cost close;
     struct fkv_operation_cost open;
+    struct fkv_operation_cost open_any_content;
 };
 
 /* Computes the most flash work that one write, one close and one open do on the geometry of port
  * when no flash call fails. Each sector that fails during a call adds at most the write cost to
- * that call. The open's reads hold for any flash content, because recovery reads each sector
- * header once and each sector at most once. The functions of port are not called. Returns
- * INVALID_ARGUMENT, leaving cost_out unchanged, for a NULL argument or a geometry that fkv_format
- * refuses. */
+ * that call. The open's reads depend only on the geometry: a walk reads at most the sequence span
+ * plus one sectors, and a full scan each data sector once. The functions of port are not called.
+ * Returns INVALID_ARGUMENT, leaving cost_out unchanged, for a NULL argument or a geometry that
+ * fkv_format refuses. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_worst_case_cost(const struct fkv_flash_port *port,
                                                            struct fkv_worst_case *cost_out);
 

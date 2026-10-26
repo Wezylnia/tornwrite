@@ -142,17 +142,22 @@ A write that meets a failing sector is either redone in other sectors and durabl
 The flash work of each call is at most what `fkv_worst_case_cost` reports, whatever the history.
 
 - **Why.** A write or a close writes at most one snapshot and two anchors, and an open one snapshot and
-  one anchor; recovery reads each anchor slot and each data sector at most once. The derivation is
-  below.
-- **Tests.** `test_worst_case_cost.c`: the formulas on five geometries, and calls that reach the write,
-  close and open costs exactly. `test_configured_capacities.c`: the formulas and a write that compacts
-  with capacities other than the defaults. `test_recovery.c`:
-  `test_open_reads_each_record_once_and_each_header_once`.
+  one anchor. Recovery reads each anchor slot once and at most two walks of `W + 1` sectors. Only an
+  open that finds no snapshot by a walk also reads each data sector once; the anchor model checks that
+  flash the engine wrote never leads there (`formal/anchor_commit.tla`, invariant `NoFallback`). The
+  derivation is below.
+- **Tests.** `test_worst_case_cost.c`: the formulas on five geometries, calls that reach the write,
+  close and open costs exactly, and an open of the same full store that does the same work on 16 and
+  64 sectors. `test_configured_capacities.c`: the formulas and a write that compacts with capacities
+  other than the defaults. `test_recovery.c`: `test_open_reads_each_record_once_and_each_header_once`.
+  `test_open_snapshot.c`: `test_open_walk_stops_at_the_span_of_its_anchor` and
+  `test_open_walk_stops_after_the_largest_sequence_number`.
 
 ## Worst-case cost
 
 `fkv_worst_case_cost` reports the most erases, program calls, program bytes, read calls and read
-bytes of one write, one close and one open, for calls in which no flash call fails.
+bytes of one write, one close, one open that recovers by a walk and one open on any flash content,
+for calls in which no flash call fails.
 
 ### Symbols
 
@@ -169,6 +174,8 @@ bytes of one write, one close and one open, for calls in which no flash call fai
 | `T` | `FKV_MAX_TRANSACTION_OPERATIONS` |
 | `N` | sector count |
 | `D` | data pool: `N - 2` sectors |
+| `L` | chain limit (disk format, "Geometry validation") |
+| `W` | sequence span: `min(2L + 2, D - 1)` |
 | `B` | sector size |
 | `r` | reserve: 1 when `H + K·P + C + T·P + C <= B`, and 2 otherwise |
 
@@ -178,7 +185,8 @@ bytes of one write, one close and one open, for calls in which no flash call fai
 |---|---|---|---|---|---|
 | write | `r + 1` | `r + K + T + 4` | `r·H + (K + T)·P + 2·C + 2·A` | 2 | `2·A` |
 | close | `r + 1` | `r + K + 4` | `r·H + K·P + C + S + 2·A` | 2 | `2·A` |
-| open | 2 | `K + 3` | `H + K·P + C + A` | `D·(1 + 2·⌈(B − H) / S⌉) + 2·⌊B / A⌋ + 1` | `D·B + 2·A·⌊B / A⌋ + A` |
+| open | 2 | `K + 3` | `H + K·P + C + A` | `2·⌊B / A⌋ + 2·(W + 1)·(1 + 2·⌈(B − H) / S⌉) + 1` | `2·A·⌊B / A⌋ + 2·(W + 1)·B + A` |
+| open on any content | 2 | `K + 3` | `H + K·P + C + A` | open reads `+ D·(1 + 2·⌈(B − H) / S⌉)` | open read bytes `+ D·B` |
 
 ### Derivation
 
@@ -195,10 +203,12 @@ bytes of one write, one close and one open, for calls in which no flash call fai
    with the snapshot's anchor and one anchor sector switch: two erases and `K + 3` programs. Its
    sequence numbers start above the span, so it appends no other anchor.
 4. **The open's reads.** Recovery reads every slot of both anchor sectors, `2·⌊B / A⌋` calls of `A`
-   bytes. It then reads each of the `D` data sectors once at most: its header, 16 bytes, then its record
-   slots, at most `⌈(B − H) / S⌉` of them, each in two read calls, from its first record slot to its end.
-   Each data sector is therefore read in `B` bytes at most. The read-back of the open's anchor adds one
-   call of `A` bytes. The bound depends only on the geometry, so it holds for any flash content.
+   bytes. Each data sector that a walk or the full scan reads costs at most its header, 16 bytes, then
+   its record slots, at most `⌈(B − H) / S⌉` of them, each in two read calls, from its first record slot
+   to its end: `1 + 2·⌈(B − H) / S⌉` calls and `B` bytes. A walk reads at most `W + 1` sectors
+   (recovery 2 of the disk format), and an open walks from two anchors at most. An open on any content
+   may also scan the `D` data sectors once each. The read-back of the open's anchor adds one call of
+   `A` bytes. Both bounds depend only on the geometry.
 5. **Failing sectors.** Each sector that fails during a call adds at most the write cost to that call. A
    failing erase or header program wastes at most an erase and a header; a failing record wastes at most
    the attempt in which it fails, itself at most one write, and the redo is the call's own cost.
@@ -208,11 +218,14 @@ bytes of one write, one close and one open, for calls in which no flash call fai
 With the default capacities (`K` = 32, `T` = 8, keys of 16 bytes, values of 64 bytes) and a program
 unit of 1:
 
-| Geometry | Reserve | Write | Close | Open writes | Open reads |
-|---|---|---|---|---|---|
-| 16 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 2 erases, 35 programs, 2988 bytes | 10217 calls, 65540 bytes |
-| 5 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 2 erases, 35 programs, 2988 bytes | 2726 calls, 20484 bytes |
-| 7 × 2976 | 2 | 3 erases, 46 programs, 3768 bytes | 3 erases, 38 programs, 3028 bytes | 2 erases, 35 programs, 2988 bytes | 2972 calls, 20844 bytes |
+| Geometry | Reserve | Write | Close | Open writes | Open reads | Open reads on any content |
+|---|---|---|---|---|---|---|
+| 16 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 2 erases, 35 programs, 2988 bytes | 15665 calls, 98308 bytes | 25199 calls, 155652 bytes |
+| 64 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 2 erases, 35 programs, 2988 bytes | 15665 calls, 98308 bytes | 57887 calls, 352260 bytes |
+| 5 × 4096 | 1 | 2 erases, 45 programs, 3752 bytes | 2 erases, 37 programs, 3012 bytes | 2 erases, 35 programs, 2988 bytes | 4769 calls, 32772 bytes | 6812 calls, 45060 bytes |
+| 7 × 2976 | 2 | 3 erases, 46 programs, 3768 bytes | 3 erases, 38 programs, 3028 bytes | 2 erases, 35 programs, 2988 bytes | 5447 calls, 35724 bytes | 7922 calls, 50604 bytes |
+
+The open's reads on 64 sectors equal those on 16: both have a chain limit of 4 and a span of 10.
 
 The write and the close also read their two anchors back: 2 calls and 24 bytes on each geometry. The
 5-sector geometry is accepted for 4096-byte sectors, whose data pool of 3 sectors is more than twice
@@ -229,10 +242,10 @@ The store of a board has 64 sectors, the most that `FKV_MAX_SECTORS` allows by d
 pool is then 62 sectors, and its two anchor sectors are the last two. `tests/engine/test_board_worst_case_time.c`
 derives these times from the boards' timing and asserts them; a change to a formula moves them.
 
-| Board | Write | Close | Open |
-|---|---|---|---|
-| nRF52: erase 85,000,000 ns per sector, program 10,250 ns per byte, read 0 ns per byte | 208,458,000 ns | 200,873,000 ns | 200,627,000 ns |
-| ESP32: erase 400,000,000 ns per sector, program 11,719 ns per byte, read 160 ns per byte | 843,973,528 ns | 835,301,468 ns | 876,960,052 ns |
+| Board | Write | Close | Open | Open on any content |
+|---|---|---|---|---|
+| nRF52: erase 85,000,000 ns per sector, program 10,250 ns per byte, read 0 ns per byte | 208,458,000 ns | 200,873,000 ns | 200,627,000 ns | 200,627,000 ns |
+| ESP32: erase 400,000,000 ns per sector, program 11,719 ns per byte, read 160 ns per byte | 843,973,528 ns | 835,301,468 ns | 850,745,652 ns | 891,377,972 ns |
 
 The ESP32 part has pages of 256 bytes, and the port splits a program at each page boundary. The timing
 model charges per byte, so the split adds no time here. A chip whose page program has its own setup time
@@ -244,14 +257,13 @@ The capacities of `flashkv/config.h` set the latency budget. Each may be redefin
 is included:
 - `FKV_MAX_KEYS`, `FKV_MAX_KEY_BYTES`, `FKV_MAX_VALUE_BYTES` and `FKV_MAX_TRANSACTION_OPERATIONS`
   set `K`, `P` and `T`, and so the write, close and open costs;
-- `FKV_MAX_CHAIN_SECTORS` sets how often a write compacts, against the chain sectors that an open of
-  the engine's own flash reads; the open's read bound does not depend on it, since it holds for any
-  flash content.
+- `FKV_MAX_CHAIN_SECTORS` sets how often a write compacts, against the sectors that an open reads:
+  the span `W = min(2L + 2, D - 1)` bounds each walk.
 
 An application calls `fkv_worst_case_cost` on its port and multiplies the costs by its chip's times
 to check them against its budget. `tests/engine/test_configured_capacities.c` builds the engine with
 8 keys of up to 8 bytes, values of up to 16 bytes, transactions of 2 operations and a chain limit
 of 2: a write then costs 2 erases, 15 programs and 432 bytes, and a close 2 erases, 13 programs and
-356 bytes. On 512-byte sectors an open costs 2 erases, 11 programs, 332 bytes, 595 read calls and 4092
-read bytes. A write that compacts at the chain limit costs 1 erase, 14 programs and 420 bytes, which is
+356 bytes. On 512-byte sectors an open costs 2 erases, 11 programs, 332 bytes, 1105 read calls and
+7164 read bytes, or 1615 read calls and 10236 read bytes on any content. A write that compacts at the chain limit costs 1 erase, 14 programs and 420 bytes, which is
 within the write cost.
