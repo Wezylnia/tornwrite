@@ -4,7 +4,7 @@
 
 Records use UTF-8 JSON Lines: one JSON object per line, terminated by LF. Field order is the order listed below. Numbers are non-negative decimal JSON integers unless stated otherwise. Strings use standard JSON escaping. A schema change that adds, removes, renames, or changes a field increments `schema_version`; readers reject unsupported versions.
 
-The record writers use the `jsonl` builder. It validates every text field as UTF-8, escapes JSON quotes, backslashes, and control bytes, and rejects a value placed where JSON does not allow it. A record is written only when it is complete, and invalid input writes no bytes. Each successful write appends one LF-terminated record; the caller owns and flushes the stream. `flashsim` writes `flash_operation` and `trace_replay_result` records, `scan` writes `scan_result` records, and `explore` writes `explore_result` records. Booleans are the JSON literals `true` and `false`.
+The record writers use the `jsonl` builder. It validates every text field as UTF-8, escapes JSON quotes, backslashes, and control bytes, and rejects a value placed where JSON does not allow it. A record is written only when it is complete, and invalid input writes no bytes. Each successful write appends one LF-terminated record; the caller owns and flushes the stream. `flashsim` writes `flash_operation` and `trace_replay_result` records, `scan` writes `scan_result` records, `explore` writes `explore_result` records, and `double_read` writes `double_read_event` and `double_read_site` records. Booleans are the JSON literals `true` and `false`.
 
 The random choice driver advances SplitMix64 from its 64-bit seed by `0x9E3779B97F4A7C15`, applies the standard xor/multiply mixing constants `0xBF58476D1CE4E5B9` and `0x94D049BB133111EB`, and uses each generated value's low 32 bits. Rejection sampling removes modulo bias below the requested bound. The same seed and bound sequence produce the same choices. Replay consumes the recorded sequence in order and rejects exhausted sequences or values outside the requested bound; recorded choices remain the authoritative replay input.
 
@@ -107,6 +107,62 @@ with the word `units` after the first word of its record type: `explore_units_re
 `explore_units_retry_result`, `explore_units_preload_result` and `explore_units_preload_retry_result`.
 The `choice_sequence` of such a record starts with the number of completed units, as
 [`exploration.md`](exploration.md#what-an-exploration-covers) describes.
+
+## Double-read event record
+
+One event of the double-read checker on the bytes of the torn program of one deferred run.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `double_read_event` | Record discriminator. |
+| `library` | string | Adapter identifier, such as `littlefs`. |
+| `workload_seed` | unsigned 64-bit integer | Seed used to generate the workload. |
+| `cut_operation_index` | unsigned 64-bit integer | One-based flash operation where the torn program is cut. |
+| `max_value_changes` | unsigned 32-bit integer | Value changes that the device may make over the run, counted over all its unstable bytes together. |
+| `retry_interrupted_update` | boolean | Whether the run puts the interrupted update again after recovery. |
+| `preload_before_update` | boolean | Whether the run puts the filler key before the update. |
+| `choose_completed_units` | boolean | Whether the run's first choice is the number of units that the torn program completes. |
+| `choice_sequence` | array of unsigned 32-bit integers | Choices of the run, in call order. |
+| `event` | string enum | `read_again_by_one_instance`, `read_again_by_a_later_instance`, `programmed_while_unsettled` or `programmed_without_a_read`. |
+| `operation_index` | unsigned 64-bit integer | One-based flash operation of the event. |
+| `instance` | unsigned 32-bit integer | One-based number of the library instance that made the operation: 1 formats the flash and runs the update until the cut, and each later cold mount takes the next number. |
+| `byte_address` | unsigned 64-bit integer | Address of the byte of the torn program. |
+| `previous_operation_index` | unsigned 64-bit integer | For a read again, the operation of the byte's last read with unstable bits before it; `0` for a program event. |
+| `previous_instance` | unsigned 32-bit integer | For a read again, the instance of that read; `0` for a program event. |
+| `call_stack` | array of unsigned 64-bit integers | Return addresses of the call stack at the event, innermost first, each as its offset from the start of the executable's image. |
+
+Every field is required. A byte has unstable bits at a read when its unstable mask is not zero after
+the read, and it is unsettled before a program when its unstable or deferred mask is not zero before
+the program. The events are:
+- `read_again_by_one_instance`: a byte with unstable bits is read again by the instance that read it last;
+- `read_again_by_a_later_instance`: a byte with unstable bits that an earlier instance read is read by a later one;
+- `programmed_while_unsettled`: a program covers an unsettled byte;
+- `programmed_without_a_read`: a program covers a byte that no read has covered since the cut.
+
+An erase stops the watch of the bytes it covers. A program reports `programmed_while_unsettled`
+before `programmed_without_a_read` for the same byte.
+
+## Double-read site record
+
+The events of one kind with one call stack over the explored runs of one case.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `double_read_site` | Record discriminator. |
+| `library` … `choose_completed_units` | | As in the double-read event record. |
+| `event` | string enum | As in the double-read event record. |
+| `call_stack` | array of unsigned 64-bit integers | As in the double-read event record. |
+| `event_count` | unsigned 64-bit integer | Events of this kind with this call stack in the runs of the case. |
+| `run_count` | unsigned 64-bit integer | Runs with one such event at least. |
+| `first_run` | unsigned 64-bit integer | One-based number of the first such run in the exploration of the case. |
+| `first_choice_sequence` | array of unsigned 32-bit integers | Choices of that run, in call order. |
+| `first_operation_index` | unsigned 64-bit integer | Operation of the first such event of that run. |
+| `first_instance` | unsigned 32-bit integer | Instance of that event. |
+| `first_byte_address` | unsigned 64-bit integer | Byte of that event. |
+
+Every field is required. `event_count` is at least `run_count`, and both are at least 1.
 
 ## Sample result record
 

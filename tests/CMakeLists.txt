@@ -31,6 +31,8 @@ flash_durability_add_test(flashsim.byte_state
 flash_durability_add_test(double_read.checker
     SOURCE harness/double_read/test_double_read.c LIBRARIES double_read choice)
 target_include_directories(test_double_read PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+flash_durability_add_test(double_read.record
+    SOURCE harness/double_read/test_double_read_record.c LIBRARIES double_read)
 flash_durability_add_test(flashsim.end_of_life
     SOURCE harness/flashsim/test_end_of_life.c LIBRARIES flashsim)
 flash_durability_add_test(flashsim.end_of_life_interactions

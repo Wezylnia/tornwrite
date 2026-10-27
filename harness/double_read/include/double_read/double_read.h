@@ -16,7 +16,9 @@ enum double_read_status {
     DOUBLE_READ_STATUS_OK = 0,
     DOUBLE_READ_STATUS_INVALID_ARGUMENT = -1,
     DOUBLE_READ_STATUS_NO_MEMORY = -2,
-    DOUBLE_READ_STATUS_DEVICE_ERROR = -3
+    DOUBLE_READ_STATUS_DEVICE_ERROR = -3,
+    DOUBLE_READ_STATUS_IO_ERROR = -4,
+    DOUBLE_READ_STATUS_COUNTER_OVERFLOW = -5
 };
 
 /* The events on the bytes of an interrupted program. A byte has unstable bits at a read when its
