@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <explore/explore.h>
 #include <flashsim/flashsim.h>
 #include <scan/record.h>
 #include <scan/scan.h>
@@ -87,6 +88,25 @@ struct scan_cli_replay_request {
  * written to standard error and `request_out->choices` is NULL. On success `request_out->choices`
  * is NULL for the empty sequence and otherwise owned by the caller, who frees it. */
 bool scan_cli_parse_replay_request(char **arguments, struct scan_cli_replay_request *request_out);
+
+/* The words of an exploration: the scan target, the flash and workload of the cases, the limits of
+ * the exploration and the path of the output file. */
+struct scan_cli_exploration_request {
+    const struct scan_target *target;
+    struct scan_config config;
+    struct explore_limits limits;
+    const char *output_path;
+};
+
+/* Reads the first seven words of an exploration from `arguments`, whose element 0 is the program
+ * name and is skipped: the library (1), the geometry (2), the output file (3), the seed (4), the
+ * largest number of value changes (5), the run limit per case (6), at least 1, and the pruning
+ * switch (7: on or off). `request_out->output_path` points to word 3. The retry, preload and units
+ * switches of `request_out->config` are false. `arguments` holds at least eight elements. On
+ * failure a diagnostic that names the word is written to standard error and `request_out` is
+ * cleared. */
+bool scan_cli_parse_exploration_request(char **arguments,
+                                        struct scan_cli_exploration_request *request_out);
 
 /* Writes a diagnostic to standard error. When the text cannot be written, the failure is reported
  * with perror. The caller's exit status is unaffected either way. */

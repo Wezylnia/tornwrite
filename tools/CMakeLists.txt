@@ -1,7 +1,7 @@
 # Command-line programs built on the harness.
 add_library(scan_cli STATIC scan_cli.c scan_cli_trace.c)
 target_include_directories(scan_cli PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(scan_cli PUBLIC scan littlefs_scan_target flashdb_scan_target spiffs_scan_target
+target_link_libraries(scan_cli PUBLIC scan explore littlefs_scan_target flashdb_scan_target spiffs_scan_target
     flashkv_scan_target zephyr_nvs_scan_target zms_scan_target esp_idf_nvs_scan_target)
 flash_durability_enable_warnings(scan_cli)
 

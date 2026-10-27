@@ -308,6 +308,51 @@ static bool scan_cli_parse_fault_model(const char *text, enum scan_fault_model *
     return false;
 }
 
+/* Reads the seven words of an exploration into `request_out`, as
+ * scan_cli_parse_exploration_request describes, and leaves the words before a refused one in it. */
+static bool parse_exploration_words(char **arguments,
+                                    struct scan_cli_exploration_request *request_out)
+{
+    request_out->target = scan_cli_find_target(arguments[1]);
+    const struct fsim_geometry *geometry = scan_cli_find_geometry(arguments[2]);
+    if (request_out->target == NULL || geometry == NULL) {
+        scan_cli_diagnose("Unknown library or geometry: %s %s\n", arguments[1], arguments[2]);
+        return false;
+    }
+    request_out->config = (struct scan_config){.flash_geometry = *geometry};
+    request_out->output_path = arguments[3];
+    if (!scan_cli_parse_uint64(arguments[4], &request_out->config.workload_seed)) {
+        scan_cli_diagnose("Invalid seed: %s\n", arguments[4]);
+        return false;
+    }
+    if (!scan_cli_parse_uint32(arguments[5], &request_out->limits.max_value_changes)) {
+        scan_cli_diagnose("Invalid max value changes: %s\n", arguments[5]);
+        return false;
+    }
+    if (!scan_cli_parse_uint64(arguments[6], &request_out->limits.max_runs_per_case) ||
+        request_out->limits.max_runs_per_case == 0U) {
+        scan_cli_diagnose("Invalid max runs per case, expected a positive integer: %s\n",
+                          arguments[6]);
+        return false;
+    }
+    if (!scan_cli_parse_switch(arguments[7], &request_out->limits.prune_states)) {
+        scan_cli_diagnose("Invalid pruning switch, expected on or off: %s\n", arguments[7]);
+        return false;
+    }
+    return true;
+}
+
+bool scan_cli_parse_exploration_request(char **arguments,
+                                        struct scan_cli_exploration_request *request_out)
+{
+    *request_out = (struct scan_cli_exploration_request){0};
+    if (!parse_exploration_words(arguments, request_out)) {
+        *request_out = (struct scan_cli_exploration_request){0};
+        return false;
+    }
+    return true;
+}
+
 bool scan_cli_parse_replay_request(char **arguments, struct scan_cli_replay_request *request_out)
 {
     request_out->choices = NULL;

@@ -9,13 +9,6 @@
 
 #include "scan_cli.h"
 
-struct exploration_request {
-    const struct scan_target *target;
-    struct scan_config config;
-    struct explore_limits limits;
-    const char *output_path;
-};
-
 /* Prints the summary line to standard output. Returns false when the line cannot be written. */
 static bool print_summary(const struct explore_summary *summary)
 {
@@ -28,43 +21,10 @@ static bool print_summary(const struct explore_summary *summary)
     return printed >= 0 && not_reached_line >= 0;
 }
 
-/* Reads the seven command-line words after the program name into `request_out`. On failure, a
- * diagnostic is written. */
-static bool parse_request(char **arguments, struct exploration_request *request_out)
-{
-    request_out->target = scan_cli_find_target(arguments[1]);
-    const struct fsim_geometry *geometry = scan_cli_find_geometry(arguments[2]);
-    if (request_out->target == NULL || geometry == NULL) {
-        scan_cli_diagnose("Unknown library or geometry: %s %s\n", arguments[1], arguments[2]);
-        return false;
-    }
-    request_out->config.flash_geometry = *geometry;
-    request_out->output_path = arguments[3];
-    if (!scan_cli_parse_uint64(arguments[4], &request_out->config.workload_seed)) {
-        scan_cli_diagnose("Invalid seed: %s\n", arguments[4]);
-        return false;
-    }
-    if (!scan_cli_parse_uint32(arguments[5], &request_out->limits.max_value_changes)) {
-        scan_cli_diagnose("Invalid max value changes: %s\n", arguments[5]);
-        return false;
-    }
-    if (!scan_cli_parse_uint64(arguments[6], &request_out->limits.max_runs_per_case) ||
-        request_out->limits.max_runs_per_case == 0U) {
-        scan_cli_diagnose("Invalid max runs per case, expected a positive integer: %s\n",
-                          arguments[6]);
-        return false;
-    }
-    if (!scan_cli_parse_switch(arguments[7], &request_out->limits.prune_states)) {
-        scan_cli_diagnose("Invalid pruning switch, expected on or off: %s\n", arguments[7]);
-        return false;
-    }
-    return true;
-}
-
 /* Explores `request` and writes one record per case to its output file. Writes the campaign
  * summary to `summary_out`. Returns false, after a diagnostic, when the output cannot be opened,
  * written or closed. */
-static bool explore_into_file(const struct exploration_request *request,
+static bool explore_into_file(const struct scan_cli_exploration_request *request,
                               struct explore_summary *summary_out)
 {
     FILE *output = fopen(request->output_path, "wb");
@@ -101,8 +61,8 @@ int main(int argc, char **argv)
             "Invalid optional word: expected retry, preload or units, each at most once\n");
         return EXIT_FAILURE;
     }
-    struct exploration_request request = {0};
-    if (!parse_request(argv, &request)) {
+    struct scan_cli_exploration_request request;
+    if (!scan_cli_parse_exploration_request(argv, &request)) {
         return EXIT_FAILURE;
     }
     request.config.retry_interrupted_update = retry;
