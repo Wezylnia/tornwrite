@@ -21,6 +21,7 @@ LINE_MARK_SIZE = "0.8pt"
 PUT_LATENCY_SEED = 0x4D2A7C91  # The first seed of the comparison's seed list.
 PUT_LATENCY_WINDOW = 10
 PUT_LATENCY_FILE = "put-latency-over-the-run.tex"
+PROGRESS_FILE = "recovery-progress-by-interruptions.tex"
 TEX_ESCAPES = {
     "\\": "\\textbackslash{}",
     "&": "\\&",
@@ -187,11 +188,11 @@ def footprint_figure(rows):
          ("RAM", values_of({row[0]: row[ram_column] for row in rows}, categories))]))
 
 
-def line_figure(xlabel, ylabel, series):
-    """Returns the pgfplots text of a line figure with a logarithmic y axis. Each series is a pair of a legend
-    entry and its points as (x, y) pairs, and a series without points is left out. The axis is AXIS_WIDTH of the
-    line width, like the bars of bar_figure, and it has the same legend, and the series take the line styles of
-    SERIES_FILLS in turn."""
+def line_figure(xlabel, ylabel, series, logarithmic=True):
+    """Returns the pgfplots text of a line figure, with a logarithmic y axis, or a linear one when logarithmic is
+    false. Each series is a pair of a legend entry and its points as (x, y) pairs, and a series without points is
+    left out. The axis is AXIS_WIDTH of the line width, like the bars of bar_figure, and it has the same legend,
+    and the series take the line styles of SERIES_FILLS in turn."""
     plots = []
     for legend, points in series:
         if points:
@@ -202,7 +203,7 @@ def line_figure(xlabel, ylabel, series):
         HEADER,
         "\\begin{tikzpicture}",
         "\\begin{axis}[",
-        "    ymode=log,",
+        *(["    ymode=log,"] if logarithmic else []),
         "    scale only axis,",
         f"    width={AXIS_WIDTH:g}\\linewidth,",
         "    height=7cm,",
@@ -242,6 +243,21 @@ def put_latency_figure(steps):
         series.append((library_name, put_windows(puts)))
     ylabel = f"largest put time in a window of {PUT_LATENCY_WINDOW} puts, ns"
     return (PUT_LATENCY_FILE, line_figure("workload operation", ylabel, series))
+
+
+def progress_figure(rows):
+    """Returns the recovery progress figure as a (file name, text) pair, or None when there are no rows. The rows
+    are those of progress_tables.count_rows: each row holds a library, an interruption count and, in its fourth
+    column, the mean final work per thousand of the reference work, which is the value of its point. The figure
+    has one line per library, in the order of libraries, with the interruption counts as its points, on a linear
+    axis."""
+    if not rows:
+        return None
+    library_names = sorted({row[0] for row in rows}, key=libraries.order)
+    series = [(name, [(row[1], row[3]) for row in rows if row[0] == name]) for name in library_names]
+    return (PROGRESS_FILE, line_figure("interrupted recoveries",
+                                       "mean final recovery work per thousand of the reference", series,
+                                       logarithmic=False))
 
 
 def write_figures(out, figures):

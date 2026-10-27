@@ -16,6 +16,7 @@ import comparison_tables  # noqa: E402
 import durability_tables  # noqa: E402
 import footprint_tables  # noqa: E402
 import markdown  # noqa: E402
+import progress_tables  # noqa: E402
 import run_analysis  # noqa: E402
 
 COMPARISON_CHARTS = ["charts/latency-p99-by-operation.tex", "charts/recovery-time-by-library.tex",
@@ -45,6 +46,13 @@ FOOTPRINT_RECORDS = [
 DURABILITY_RECORDS = [
     {"record_type": "scan_result", "library": "flashkv", "workload_seed": 1,
      "fault_model": "clean_cut", "violation_rule": None},
+]
+PROGRESS_RECORDS = [
+    {"record_type": "comparison_recovery_progress", "library": "littlefs", "workload_seed": 1,
+     "interruption_count": 1, "finished_within_budget": False,
+     "reference_work": {"operation_count": 100, "erase_count": 0},
+     "interrupted_work": {"operation_count": 40, "erase_count": 0},
+     "final_work": {"operation_count": 80, "erase_count": 0}},
 ]
 
 
@@ -142,6 +150,35 @@ class RunAnalysisTest(unittest.TestCase):
         self.assertEqual(printed, ["comparison.md", "board.html", *COMPARISON_CHARTS,
                                    "charts/put-latency-over-the-run.tex"])
         self.assertTrue((out / "charts" / "put-latency-over-the-run.tex").exists())
+
+    def test_progress_input_writes_its_table_board_part_and_chart(self):
+        progress_file = self.root / "progress.jsonl"
+        self.write_lines(progress_file, PROGRESS_RECORDS)
+        out = self.root / "tables"
+        status, printed = self.run_main(["--progress", str(progress_file), "--out", str(out)])
+        self.assertEqual(status, 0)
+        self.assertEqual(printed, ["progress.md", "board.html", "charts/recovery-progress-by-interruptions.tex"])
+        self.assertEqual((out / "progress.md").read_text(encoding="utf-8"),
+                         markdown.titled_tables(progress_tables.table_sections(PROGRESS_RECORDS)))
+        board = (out / "board.html").read_text(encoding="utf-8")
+        self.assertEqual([line for line in board.splitlines() if line.startswith("<h2>")],
+                         ["<h2>Recovery progress</h2>"])
+
+    def test_progress_table_follows_the_durability_table_and_its_part_follows_the_other_parts(self):
+        progress_file = self.root / "progress.jsonl"
+        self.write_lines(progress_file, PROGRESS_RECORDS)
+        out = self.root / "tables"
+        status, printed = self.run_main(["--comparison", str(self.comparison),
+                                         "--footprint", str(self.footprint),
+                                         "--durability", str(self.durability),
+                                         "--progress", str(progress_file), "--out", str(out)])
+        self.assertEqual(status, 0)
+        self.assertEqual(printed[:5], ["comparison.md", "footprint.md", "durability.md", "progress.md",
+                                       "board.html"])
+        board = (out / "board.html").read_text(encoding="utf-8")
+        self.assertEqual([line for line in board.splitlines() if line.startswith("<h2>")],
+                         ["<h2>Comparison</h2>", "<h2>Footprint</h2>", "<h2>Durability</h2>",
+                          "<h2>Recovery progress</h2>"])
 
     def test_call_without_an_input_is_refused(self):
         with contextlib.redirect_stderr(io.StringIO()):

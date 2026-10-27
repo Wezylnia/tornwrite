@@ -1,9 +1,9 @@
 """The command line of the analysis. It reads the raw records of the comparison and writes the tables, the results
 board and the charts. Each input is optional, and each input that is given writes its table: comparison.md for the
-comparison records, footprint.md for the footprint records and durability.md for the durability records. The
-board, board.html, is one static HTML page with the tables of the inputs that were given, each input as a part.
-Each input also writes its charts, as pgfplots figures in the charts directory. The output holds no timestamps, so
-two runs over the same records write the same bytes."""
+comparison records, footprint.md for the footprint records, durability.md for the durability records and progress.md
+for the recovery progress records. The board, board.html, is one static HTML page with the tables of the inputs that
+were given, each input as a part. Each input also writes its charts, as pgfplots figures in the charts directory. The
+output holds no timestamps, so two runs over the same records write the same bytes."""
 
 import argparse
 import sys
@@ -14,6 +14,7 @@ import comparison_tables
 import durability_tables
 import footprint_tables
 import markdown
+import progress_tables
 import records
 import results_board
 
@@ -24,10 +25,10 @@ def write_file(out, name, text):
     return name
 
 
-def build(comparison, footprint, durability, out):
+def build(comparison, footprint, durability, progress, out):
     """Writes the tables, the board and the charts of the given inputs into the output directory. Returns the names
-    of the files written: the tables in the order comparison, footprint and durability, the board, then the
-    charts."""
+    of the files written: the tables in the order comparison, footprint, durability and progress, the board, then
+    the charts."""
     out.mkdir(parents=True, exist_ok=True)
     written = []
     figures = []
@@ -56,6 +57,14 @@ def build(comparison, footprint, durability, out):
         parts.append(("Durability", sections))
         figures.append(charts.scan_figure(durability_tables.scan_rows(
             durability_tables.records_of_family(durability_records, "scan"))))
+    if progress:
+        progress_records = records.read_records(progress)
+        sections = progress_tables.table_sections(progress_records)
+        written.append(write_file(out, "progress.md", markdown.titled_tables(sections)))
+        parts.append(("Recovery progress", sections))
+        figure = charts.progress_figure(progress_tables.count_rows(progress_records))
+        if figure is not None:
+            figures.append(figure)
     written.append(write_file(out, "board.html", results_board.render_board(parts)))
     names = charts.write_figures(out / "charts", figures)
     return written + [f"charts/{name}" for name in names]
@@ -70,10 +79,12 @@ def parse_arguments(argv):
                         help="footprint records: files or directories of JSON Lines")
     parser.add_argument("--durability", nargs="+", metavar="PATH",
                         help="durability records: files or directories of JSON Lines")
+    parser.add_argument("--progress", nargs="+", metavar="PATH",
+                        help="recovery progress records: files or directories of JSON Lines")
     parser.add_argument("--out", required=True, metavar="DIR", help="directory that receives the output")
     arguments = parser.parse_args(argv)
-    if not (arguments.comparison or arguments.footprint or arguments.durability):
-        parser.error("give at least one of --comparison, --footprint and --durability")
+    if not (arguments.comparison or arguments.footprint or arguments.durability or arguments.progress):
+        parser.error("give at least one of --comparison, --footprint, --durability and --progress")
     return arguments
 
 
@@ -81,7 +92,7 @@ def main(argv=None):
     """Writes the tables and the charts of the given inputs, prints the names of the files, and returns 0."""
     arguments = parse_arguments(argv)
     for name in build(arguments.comparison, arguments.footprint, arguments.durability,
-                      Path(arguments.out)):
+                      arguments.progress, Path(arguments.out)):
         print(name)
     return 0
 

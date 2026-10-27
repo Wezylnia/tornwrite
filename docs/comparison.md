@@ -192,10 +192,13 @@ footprint records and `durability.md` from the durability records. The charts ar
 amplification, the erases per payload, the capacity and the put latency over the run of each library (first seed)
 from the comparison records, the ROM and the RAM of each library from the footprint records, and the scan
 violations of each library by rule from the durability records. The analysis also writes `board.html`, a static
-page with every table of the inputs that were given.
+page with every table of the inputs that were given. The `--progress` input reads the recovery progress records
+and writes `progress.md` with its two tables, a part of `board.html` and the chart
+`recovery-progress-by-interruptions.tex`, which plots the mean final recovery work of each library, per thousand
+of the reference recovery, against the count of interrupted recoveries.
 
 ```bash
-python3 analysis/run_analysis.py --comparison ~/comparison-runs/records --out ~/comparison-runs/tables
+python3 analysis/run_analysis.py --comparison ~/comparison-runs/records --progress ~/progress-runs --out ~/comparison-runs/tables
 ```
 
 Each measure of a library has a pooled value, computed over all the records of the library, and the minimum,

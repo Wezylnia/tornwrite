@@ -358,6 +358,8 @@ add_test(NAME analysis.markdown
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_markdown.py)
 add_test(NAME analysis.comparison_tables
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_comparison_tables.py)
+add_test(NAME analysis.progress_tables
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_progress_tables.py)
 add_test(NAME analysis.footprint_tables
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_footprint_tables.py)
 add_test(NAME analysis.durability_tables
