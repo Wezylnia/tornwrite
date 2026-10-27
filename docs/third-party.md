@@ -46,7 +46,10 @@
 - Release: `v4.4.2`
 - Pinned commit: `dccb09599635bdff17633fa7e9dab014b91dce90` (tag `v4.4.2`)
 - License: Apache License 2.0, as stated in `third_party/zephyr/LICENSE`
-- Location: `third_party/zephyr` Git submodule, cloned shallow (`shallow = true` in `.gitmodules`)
+- Location: `third_party/zephyr` Git submodule, cloned shallow (`shallow = true` in `.gitmodules`),
+  with the whole tree checked out (316 MB): the Zephyr module of `platforms/zephyr` builds with
+  Zephyr's own build system, its `native_sim` board, `arch/posix`, the kernel and the flash simulator
+  driver.
 - Local modifications: none
 - Use: the NVS key-value store (`subsys/kvss/nvs/nvs.c`) and the ZMS key-value store
   (`subsys/kvss/zms/zms.c`), each with the CRC8 routine that it checks its entries with
@@ -55,8 +58,13 @@
   compatibility headers in `adapters/zephyr_nvs/compat` and `adapters/zms/compat`, and the flash
   drivers they call are in `adapters/zephyr_nvs/src/flash_device.c` and
   `adapters/zms/src/flash_device.c`. The build reads only these sources and
-  `include/zephyr/kvss/nvs.h`, `include/zephyr/kvss/zms.h` and `include/zephyr/sys/crc.h`, so a
-  sparse checkout of them is enough.
+  `include/zephyr/kvss/nvs.h`, `include/zephyr/kvss/zms.h` and `include/zephyr/sys/crc.h`.
+- Use by the Zephyr module: `platforms/zephyr/run-native-sim.sh` builds the applications of the
+  module with Zephyr's CMake package (`share/zephyr-package`) for `native_sim/native/64`, with the
+  host compiler. Without a west workspace the module is passed in `ZEPHYR_MODULES`, so west is not
+  needed. The build needs `dtc` 1.7.2 (Debian `device-tree-compiler`) and the Python packages of
+  Zephyr's `scripts/requirements-base.txt` that the build imports: `pyelftools` 0.32, `PyYAML` 6.0.2,
+  `pykwalify` 1.8.0, `jsonschema` 4.19.2 and `packaging` 25.0, from Debian trixie in WSL and in CI.
 
 ## ESP-IDF
 

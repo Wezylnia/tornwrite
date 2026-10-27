@@ -1,0 +1,4 @@
+name: flashkv
+build:
+  cmake: .
+  kconfig: Kconfig

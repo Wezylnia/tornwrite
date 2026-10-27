@@ -1,0 +1,16 @@
+/* Two partitions in the second megabyte of the simulated flash of native_sim, after the board's
+ * own partitions: the store's, 16 pages of 4096 bytes, and one that ends in the middle of a page.
+ */
+&flash0 {
+	partitions {
+		flashkv_partition: partition@100000 {
+			label = "flashkv";
+			reg = <0x00100000 0x00010000>;
+		};
+
+		partial_partition: partition@110000 {
+			label = "partial";
+			reg = <0x00110000 0x00001800>;
+		};
+	};
+};

@@ -1,0 +1,15 @@
+# The options of the flashkv module.
+
+config FLASHKV
+	bool "flashkv storage engine"
+	depends on FLASH_MAP
+	help
+	  The flashkv storage engine, with a flash port over a flash area of
+	  Zephyr's flash map.
+
+config FLASHKV_PROGRAMS
+	bool "flashkv platform programs"
+	depends on FLASHKV
+	help
+	  The programs of platforms/programs, which every RTOS platform of the
+	  repository runs.
