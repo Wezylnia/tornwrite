@@ -170,6 +170,19 @@ receives the progress records of that seed; it writes no other record.
 measure_recovery_progress flashkv 4D2A7C91 ~/progress-runs/flashkv-4D2A7C91.jsonl > ~/progress-runs/flashkv-4D2A7C91.out
 ```
 
+The command `trace_recovery_progress` measures one record of that kind, for a library, a seed (decimal,
+or hexadecimal with `0x`), a cut position and a count of interrupted recoveries. It writes the record,
+and the flash operations of the measure's two replays as `flash_operation` records, through the
+library's operation observer: first the replay of the reference recovery, then the replay of the
+interrupted and the final recoveries. Each replay's device starts at operation index 1 with its
+formatting. The first replay ends with the reference recovery's `reference_work.operation_count`
+operations; the second ends with the final recovery's `final_work.operation_count` operations, and
+before them each interrupted recovery's `budget_operation_count` operations, the last one first.
+
+```bash
+trace_recovery_progress littlefs 0xB71D3E66 1 8 ~/progress-traces/record.jsonl ~/progress-traces/trace.jsonl > ~/progress-traces/out.txt
+```
+
 ## Analysis
 
 `analysis/run_analysis.py` writes the tables and the charts from the raw records. Each input is optional, and
