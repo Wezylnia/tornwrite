@@ -221,11 +221,15 @@ FKV_WARN_UNUSED_RESULT enum fkv_status fkv_transaction_commit(struct fkv_store *
  * store and TRANSACTION_STATE when no transaction is open. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_transaction_abort(struct fkv_store *store);
 
-/* An iteration over the live keys of a store, held in caller memory. It holds its bound and the
- * last key it returned, not a position in the store, so a write between two steps neither skips
- * nor repeats a key that stays live. The engine alone reads and writes its fields. */
+/* An iteration over the live keys of a store or over the keys of a snapshot, held in caller memory.
+ * It holds its bound and the last key it returned, not a position in the entries, so a write
+ * between two steps neither skips nor repeats a key that stays live. The engine alone reads and
+ * writes its fields. */
 struct fkv_iterator {
+    /* The store whose entries the iteration reads, or NULL for an iteration over a snapshot. */
     const struct fkv_store *store;
+    /* The entries that the iteration reads: those of the store or those of the snapshot. */
+    const struct fkv_entry_table *table;
     bool by_prefix;
     uint8_t bound_length;
     uint8_t bound[FKV_MAX_KEY_BYTES];
@@ -254,13 +258,33 @@ FKV_WARN_UNUSED_RESULT enum fkv_status
 fkv_iterator_begin_range(const struct fkv_store *store, const uint8_t *start, size_t start_length,
                          const uint8_t *end, size_t end_length, struct fkv_iterator *iterator);
 
+/* Starts an iteration over the keys of snapshot that begin with prefix, as
+ * fkv_iterator_begin_prefix does over a store. Returns INVALID_ARGUMENT for a NULL snapshot or
+ * iterator, a snapshot whose entry count is above FKV_MAX_KEYS, or a prefix that
+ * fkv_iterator_begin_prefix refuses; the iterator is then unchanged. The snapshot must outlive the
+ * iteration. */
+FKV_WARN_UNUSED_RESULT enum fkv_status
+fkv_snapshot_iterator_begin_prefix(const struct fkv_snapshot *snapshot, const uint8_t *prefix,
+                                   size_t prefix_length, struct fkv_iterator *iterator);
+
+/* Starts an iteration over the keys k of snapshot with start <= k < end, as
+ * fkv_iterator_begin_range does over a store. Returns INVALID_ARGUMENT for a NULL snapshot or
+ * iterator, a snapshot whose entry count is above FKV_MAX_KEYS, or a bound that
+ * fkv_iterator_begin_range refuses; the iterator is then unchanged. The snapshot must outlive the
+ * iteration. */
+FKV_WARN_UNUSED_RESULT enum fkv_status
+fkv_snapshot_iterator_begin_range(const struct fkv_snapshot *snapshot, const uint8_t *start,
+                                  size_t start_length, const uint8_t *end, size_t end_length,
+                                  struct fkv_iterator *iterator);
+
 /* Copies the first live key after the last one returned, or from the start when none was returned,
  * that lies within the bound, with its value, and advances past it. Sets key_length_out and
  * value_length_out. Returns NOT_FOUND, without advancing, when no such key is live; a later call
  * returns a key added since. Returns BUFFER_TOO_SMALL with both lengths set, copying nothing and
  * without advancing, when key_capacity or value_capacity is below the length. Returns
- * INVALID_ARGUMENT for a NULL iterator, length output or store of the iterator, or a NULL key or
- * value with a nonzero capacity, and NOT_OPEN when the store is closed. */
+ * INVALID_ARGUMENT for a NULL iterator or length output, an iterator that no begin function
+ * started, or a NULL key or value with a nonzero capacity, and NOT_OPEN when the store of the
+ * iterator is closed. A step over a snapshot takes no lock. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_iterator_next(struct fkv_iterator *iterator,
                                                          uint8_t *key, size_t key_capacity,
                                                          size_t *key_length_out, uint8_t *value,

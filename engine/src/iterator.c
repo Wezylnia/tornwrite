@@ -5,10 +5,10 @@
 #include "flashkv/flashkv.h"
 #include "store_lock.h"
 
-/* Iteration over the live keys in RAM. The iterator holds the key it starts from and whether that
- * key was returned already; each step finds the first entry at or after it, so a write between
- * two steps moves no position that the iterator holds. Each call holds the store's lock while it
- * reads the store. */
+/* Iteration over the live keys in RAM, or over the keys of a snapshot. The iterator holds the key
+ * it starts from and whether that key was returned already; each step finds the first entry at or
+ * after it, so a write between two steps moves no position that the iterator holds. Each call over
+ * a store holds the store's lock while it reads the store; a call over a snapshot takes no lock. */
 
 static enum fkv_status check_store(const struct fkv_store *store)
 {
@@ -24,13 +24,15 @@ static bool bound_is_valid(const uint8_t *bytes, size_t length_bytes)
     return length_bytes <= FKV_MAX_KEY_BYTES && (bytes != NULL || length_bytes == 0U);
 }
 
-/* Fills iterator so that its first step returns the first key at or after from that lies within
- * bound. */
+/* Fills iterator so that its first step returns the first key of table at or after from that lies
+ * within bound. store is the store of the table, or NULL for a snapshot. */
 static void start_iteration(struct fkv_iterator *iterator, const struct fkv_store *store,
-                            bool by_prefix, const uint8_t *from, size_t from_length,
-                            const uint8_t *bound, size_t bound_length)
+                            const struct fkv_entry_table *table, bool by_prefix,
+                            const uint8_t *from, size_t from_length, const uint8_t *bound,
+                            size_t bound_length)
 {
     iterator->store = store;
+    iterator->table = table;
     iterator->by_prefix = by_prefix;
     iterator->bound_length = (uint8_t)bound_length;
     if (bound_length > 0U) {
@@ -55,7 +57,8 @@ enum fkv_status fkv_iterator_begin_prefix(const struct fkv_store *store, const u
     status = check_store(store);
     store_lock_release(store);
     if (status == FKV_OK) {
-        start_iteration(iterator, store, true, prefix, prefix_length, prefix, prefix_length);
+        start_iteration(iterator, store, &store->table, true, prefix, prefix_length, prefix,
+                        prefix_length);
     }
     return status;
 }
@@ -74,9 +77,36 @@ enum fkv_status fkv_iterator_begin_range(const struct fkv_store *store, const ui
     status = check_store(store);
     store_lock_release(store);
     if (status == FKV_OK) {
-        start_iteration(iterator, store, false, start, start_length, end, end_length);
+        start_iteration(iterator, store, &store->table, false, start, start_length, end,
+                        end_length);
     }
     return status;
+}
+
+enum fkv_status fkv_snapshot_iterator_begin_prefix(const struct fkv_snapshot *snapshot,
+                                                   const uint8_t *prefix, size_t prefix_length,
+                                                   struct fkv_iterator *iterator)
+{
+    if (iterator == NULL || !bound_is_valid(prefix, prefix_length) ||
+        !entries_snapshot_is_valid(snapshot)) {
+        return FKV_INVALID_ARGUMENT;
+    }
+    start_iteration(iterator, NULL, &snapshot->table, true, prefix, prefix_length, prefix,
+                    prefix_length);
+    return FKV_OK;
+}
+
+enum fkv_status fkv_snapshot_iterator_begin_range(const struct fkv_snapshot *snapshot,
+                                                  const uint8_t *start, size_t start_length,
+                                                  const uint8_t *end, size_t end_length,
+                                                  struct fkv_iterator *iterator)
+{
+    if (iterator == NULL || !bound_is_valid(start, start_length) ||
+        !bound_is_valid(end, end_length) || !entries_snapshot_is_valid(snapshot)) {
+        return FKV_INVALID_ARGUMENT;
+    }
+    start_iteration(iterator, NULL, &snapshot->table, false, start, start_length, end, end_length);
+    return FKV_OK;
 }
 
 /* Reports whether entry lies within the bound: it begins with the prefix, or it sorts before the
@@ -96,18 +126,17 @@ static bool within_bound(const struct fkv_iterator *iterator, const struct fkv_e
 /* Returns the entry that the next step returns, or NULL when none lies within the bound. */
 static const struct fkv_entry *next_entry(const struct fkv_iterator *iterator)
 {
-    const struct fkv_store *store = iterator->store;
+    const struct fkv_entry_table *table = iterator->table;
     bool found = false;
-    size_t position = entries_find(&store->table, iterator->from, iterator->from_length, &found);
+    size_t position = entries_find(table, iterator->from, iterator->from_length, &found);
 
     if (found && iterator->after_from) {
         position += 1U;
     }
-    if (position == store->table.entry_count ||
-        !within_bound(iterator, &store->table.entries[position])) {
+    if (position == table->entry_count || !within_bound(iterator, &table->entries[position])) {
         return NULL;
     }
-    return &store->table.entries[position];
+    return &table->entries[position];
 }
 
 static enum fkv_status check_next_arguments(const struct fkv_iterator *iterator, const uint8_t *key,
@@ -119,21 +148,16 @@ static enum fkv_status check_next_arguments(const struct fkv_iterator *iterator,
         (key == NULL && key_capacity > 0U) || (value == NULL && value_capacity > 0U)) {
         return FKV_INVALID_ARGUMENT;
     }
-    return iterator->store == NULL ? FKV_INVALID_ARGUMENT : FKV_OK;
+    return iterator->table == NULL ? FKV_INVALID_ARGUMENT : FKV_OK;
 }
 
-/* The step of fkv_iterator_next, while the caller holds the store's lock. */
+/* The step of fkv_iterator_next over the entries of the iterator. */
 static enum fkv_status step(struct fkv_iterator *iterator, uint8_t *key, size_t key_capacity,
                             size_t *key_length_out, uint8_t *value, size_t value_capacity,
                             size_t *value_length_out)
 {
-    const struct fkv_entry *entry;
-    enum fkv_status status = check_store(iterator->store);
+    const struct fkv_entry *entry = next_entry(iterator);
 
-    if (status != FKV_OK) {
-        return status;
-    }
-    entry = next_entry(iterator);
     if (entry == NULL) {
         return FKV_NOT_FOUND;
     }
@@ -162,9 +186,16 @@ enum fkv_status fkv_iterator_next(struct fkv_iterator *iterator, uint8_t *key, s
     if (status != FKV_OK) {
         return status;
     }
+    if (iterator->store == NULL) {
+        return step(iterator, key, key_capacity, key_length_out, value, value_capacity,
+                    value_length_out);
+    }
     store_lock_acquire(iterator->store);
-    status =
-        step(iterator, key, key_capacity, key_length_out, value, value_capacity, value_length_out);
+    status = check_store(iterator->store);
+    if (status == FKV_OK) {
+        status = step(iterator, key, key_capacity, key_length_out, value, value_capacity,
+                      value_length_out);
+    }
     store_lock_release(iterator->store);
     return status;
 }

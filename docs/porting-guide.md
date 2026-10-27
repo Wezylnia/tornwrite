@@ -54,7 +54,8 @@ a context and the `acquire` and `release` functions of one mutual-exclusion lock
 holds the lock only while it changes the entries in RAM or its open flag, and never during a flash call, so
 a reader waits at most for the entry changes of one write. A reader holds it while it copies one value,
 takes one iterator step or copies the entries into a snapshot. A snapshot (`struct fkv_snapshot`, the size
-of `FKV_MAX_KEYS` entries) belongs to the task that took it: `fkv_snapshot_get` reads it without the
+of `FKV_MAX_KEYS` entries) belongs to the task that took it: `fkv_snapshot_get` and the iterator that
+`fkv_snapshot_iterator_begin_prefix` or `fkv_snapshot_iterator_begin_range` starts read it without the
 lock, and later writes leave it unchanged. The lock need not be recursive, and it must outlive the session.
 
 ## 2. Geometry

@@ -442,6 +442,31 @@ static void test_snapshot_take_holds_the_lock_once_and_its_get_takes_none(void)
     expect_lock_counts(0U);
 }
 
+/* An iteration over a snapshot of "k" = "1", its begin, the step that returns "k" and the step that
+ * finds the end, takes no lock. */
+static void test_snapshot_iteration_takes_no_lock(void)
+{
+    struct fkv_store store;
+    struct fkv_snapshot snapshot;
+    struct fkv_iterator iterator;
+    uint8_t key[1] = {0U};
+    uint8_t value[1] = {0U};
+    size_t key_length = 0U;
+    size_t value_length = 0U;
+
+    open_shared_store(&store);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_snapshot_take(&store, &snapshot));
+    clear_lock_counts();
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_snapshot_iterator_begin_prefix(&snapshot, NULL, 0U, &iterator));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_iterator_next(&iterator, key, sizeof(key), &key_length, value,
+                                                sizeof(value), &value_length));
+    TEST_ASSERT_EQUAL_HEX8(0x6BU, key[0]);
+    TEST_ASSERT_EQUAL_HEX8(0x31U, value[0]);
+    TEST_ASSERT_EQUAL(FKV_NOT_FOUND, fkv_iterator_next(&iterator, key, sizeof(key), &key_length,
+                                                       value, sizeof(value), &value_length));
+    expect_lock_counts(0U);
+}
+
 static void test_open_and_format_without_a_lock_call_no_lock_function(void)
 {
     struct fkv_store store = {0};
@@ -479,6 +504,7 @@ int main(void)
     RUN_TEST(test_put_whose_flash_calls_all_fail_closes_the_store_under_one_hold);
     RUN_TEST(test_iterator_begin_and_each_step_hold_the_lock_once);
     RUN_TEST(test_snapshot_take_holds_the_lock_once_and_its_get_takes_none);
+    RUN_TEST(test_snapshot_iteration_takes_no_lock);
     RUN_TEST(test_open_and_format_without_a_lock_call_no_lock_function);
     return UNITY_END();
 }

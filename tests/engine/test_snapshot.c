@@ -12,8 +12,8 @@
 #include "input_generator.h"
 
 /* Snapshots of the entries of a store. fkv_snapshot_take copies the entries, and later writes and
- * the close of the store leave the copy as it was. fkv_snapshot_get reads the copy as fkv_get reads
- * the store. Every status that the header documents for
+ * the close of the store leave the copy as it was. fkv_snapshot_get and the snapshot iterator read
+ * the copy as fkv_get and the iterator read the store. Every status that the header documents for
  * the snapshot functions is returned here; the lock that fkv_snapshot_take holds is counted in
  * test_shared_store.c. */
 
@@ -68,6 +68,35 @@ static void expect_snapshot_absent(const struct fkv_snapshot *snapshot, const ch
     TEST_ASSERT_EQUAL_size_t(99U, length);
 }
 
+static void expect_next_text(struct fkv_iterator *iterator, const char *key, const char *value)
+{
+    uint8_t read_key[FKV_MAX_KEY_BYTES] = {0U};
+    uint8_t read_value[FKV_MAX_VALUE_BYTES] = {0U};
+    size_t key_length = 0U;
+    size_t value_length = 0U;
+
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_iterator_next(iterator, read_key, sizeof(read_key), &key_length,
+                                                read_value, sizeof(read_value), &value_length));
+    TEST_ASSERT_EQUAL_size_t(strlen(key), key_length);
+    TEST_ASSERT_EQUAL_MEMORY(key, read_key, key_length);
+    TEST_ASSERT_EQUAL_size_t(strlen(value), value_length);
+    TEST_ASSERT_EQUAL_MEMORY(value, read_value, value_length);
+}
+
+static void expect_iteration_end(struct fkv_iterator *iterator)
+{
+    uint8_t read_key[FKV_MAX_KEY_BYTES] = {0U};
+    uint8_t read_value[FKV_MAX_VALUE_BYTES] = {0U};
+    size_t key_length = 0U;
+    size_t value_length = 0U;
+
+    TEST_ASSERT_EQUAL(FKV_NOT_FOUND,
+                      fkv_iterator_next(iterator, read_key, sizeof(read_key), &key_length,
+                                        read_value, sizeof(read_value), &value_length));
+    TEST_ASSERT_EQUAL_size_t(0U, key_length);
+    TEST_ASSERT_EQUAL_size_t(0U, value_length);
+}
+
 /* The take copies "a" = "1" and "b" = "2". The store then changes "a", deletes "b" and adds "c",
  * and the snapshot still holds the two values of the take and no "c". */
 static void test_snapshot_keeps_the_values_of_the_take_after_later_writes(void)
@@ -94,23 +123,30 @@ static void test_snapshot_stays_readable_after_the_store_closes(void)
 {
     struct fkv_store store;
     struct fkv_snapshot snapshot;
+    struct fkv_iterator iterator;
 
     create_store(&store);
     put_text(&store, "a", "1");
     TEST_ASSERT_EQUAL(FKV_OK, fkv_snapshot_take(&store, &snapshot));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
     expect_snapshot_text(&snapshot, "a", "1");
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_snapshot_iterator_begin_prefix(&snapshot, NULL, 0U, &iterator));
+    expect_next_text(&iterator, "a", "1");
+    expect_iteration_end(&iterator);
 }
 
 static void test_snapshot_of_an_empty_store_holds_no_key(void)
 {
     struct fkv_store store;
     struct fkv_snapshot snapshot;
+    struct fkv_iterator iterator;
 
     create_store(&store);
     memset(&snapshot, 0xA5, sizeof(snapshot));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_snapshot_take(&store, &snapshot));
     expect_snapshot_absent(&snapshot, "a");
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_snapshot_iterator_begin_prefix(&snapshot, NULL, 0U, &iterator));
+    expect_iteration_end(&iterator);
 }
 
 /* Fills the store with FKV_MAX_KEYS keys: key i is the one byte i and its value the one byte
@@ -143,6 +179,34 @@ static void test_snapshot_of_a_full_store_holds_every_key(void)
         TEST_ASSERT_EQUAL_size_t(1U, length);
         TEST_ASSERT_EQUAL_HEX8((uint8_t)(0x80U + index), value[0]);
     }
+}
+
+/* The iteration over the snapshot of a full store returns its FKV_MAX_KEYS keys in byte order,
+ * then the end. */
+static void test_snapshot_iterator_returns_every_key_of_a_full_store_in_order(void)
+{
+    struct fkv_store store;
+    struct fkv_snapshot snapshot;
+    struct fkv_iterator iterator;
+    uint8_t read_key[FKV_MAX_KEY_BYTES] = {0U};
+    uint8_t read_value[FKV_MAX_VALUE_BYTES] = {0U};
+    size_t key_length = 0U;
+    size_t value_length = 0U;
+
+    create_store(&store);
+    fill_store(&store);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_snapshot_take(&store, &snapshot));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_snapshot_iterator_begin_prefix(&snapshot, NULL, 0U, &iterator));
+    for (size_t index = 0U; index < FKV_MAX_KEYS; ++index) {
+        TEST_ASSERT_EQUAL(FKV_OK,
+                          fkv_iterator_next(&iterator, read_key, sizeof(read_key), &key_length,
+                                            read_value, sizeof(read_value), &value_length));
+        TEST_ASSERT_EQUAL_size_t(1U, key_length);
+        TEST_ASSERT_EQUAL_HEX8((uint8_t)index, read_key[0]);
+        TEST_ASSERT_EQUAL_size_t(1U, value_length);
+        TEST_ASSERT_EQUAL_HEX8((uint8_t)(0x80U + index), read_value[0]);
+    }
+    expect_iteration_end(&iterator);
 }
 
 /* A key of 1 byte holds an empty value, read with no value buffer, and a key of FKV_MAX_KEY_BYTES
@@ -242,14 +306,116 @@ test_snapshot_take_refuses_null_arguments_and_a_closed_store_and_leaves_the_snap
     TEST_ASSERT_EQUAL_MEMORY(&untouched, &snapshot, sizeof(snapshot));
 }
 
+/* The take holds "a", "ab", "b", "ba" and "c". The store then adds "bb" and deletes "ab". The
+ * prefix "b" of the snapshot returns "b" and "ba", and the range from "ab" to "c" returns "ab", "b"
+ * and "ba". */
+static void test_snapshot_iterator_walks_a_prefix_and_a_range_of_the_take(void)
+{
+    static const char *const keys[5] = {"a", "ab", "b", "ba", "c"};
+    struct fkv_store store;
+    struct fkv_snapshot snapshot;
+    struct fkv_iterator iterator;
+
+    create_store(&store);
+    for (size_t index = 0U; index < 5U; ++index) {
+        put_text(&store, keys[index], keys[index]);
+    }
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_snapshot_take(&store, &snapshot));
+    put_text(&store, "bb", "bb");
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_delete(&store, text_bytes("ab"), 2U));
+    TEST_ASSERT_EQUAL(
+        FKV_OK, fkv_snapshot_iterator_begin_prefix(&snapshot, text_bytes("b"), 1U, &iterator));
+    expect_next_text(&iterator, "b", "b");
+    expect_next_text(&iterator, "ba", "ba");
+    expect_iteration_end(&iterator);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_snapshot_iterator_begin_range(&snapshot, text_bytes("ab"), 2U,
+                                                                text_bytes("c"), 1U, &iterator));
+    expect_next_text(&iterator, "ab", "ab");
+    expect_next_text(&iterator, "b", "b");
+    expect_next_text(&iterator, "ba", "ba");
+    expect_iteration_end(&iterator);
+}
+
+/* A step whose key buffer is one byte short returns BUFFER_TOO_SMALL with both lengths and stays on
+ * "ab", which the next step returns. */
+static void test_snapshot_iterator_does_not_advance_when_a_buffer_is_too_small(void)
+{
+    uint8_t read_key[1] = {0U};
+    uint8_t read_value[FKV_MAX_VALUE_BYTES] = {0U};
+    struct fkv_store store;
+    struct fkv_snapshot snapshot;
+    struct fkv_iterator iterator;
+    size_t key_length = 0U;
+    size_t value_length = 0U;
+
+    create_store(&store);
+    put_text(&store, "ab", "xyz");
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_snapshot_take(&store, &snapshot));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_snapshot_iterator_begin_prefix(&snapshot, NULL, 0U, &iterator));
+    TEST_ASSERT_EQUAL(FKV_BUFFER_TOO_SMALL,
+                      fkv_iterator_next(&iterator, read_key, sizeof(read_key), &key_length,
+                                        read_value, sizeof(read_value), &value_length));
+    TEST_ASSERT_EQUAL_size_t(2U, key_length);
+    TEST_ASSERT_EQUAL_size_t(3U, value_length);
+    expect_next_text(&iterator, "ab", "xyz");
+    expect_iteration_end(&iterator);
+}
+
+static void expect_begin_refused(enum fkv_status status, const struct fkv_iterator *iterator,
+                                 const char *name)
+{
+    struct fkv_iterator untouched;
+
+    memset(&untouched, 0xA5, sizeof(untouched));
+    TEST_ASSERT_EQUAL_MESSAGE(FKV_INVALID_ARGUMENT, status, name);
+    TEST_ASSERT_EQUAL_MEMORY_MESSAGE(&untouched, iterator, sizeof(untouched), name);
+}
+
+static void test_snapshot_iterator_begin_refuses_invalid_arguments_and_leaves_the_iterator(void)
+{
+    static const uint8_t long_bound[FKV_MAX_KEY_BYTES + 1U] = {0x61U};
+    struct fkv_store store;
+    struct fkv_snapshot snapshot;
+    struct fkv_iterator iterator;
+
+    create_store(&store);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_snapshot_take(&store, &snapshot));
+    memset(&iterator, 0xA5, sizeof(iterator));
+    expect_begin_refused(fkv_snapshot_iterator_begin_prefix(NULL, NULL, 0U, &iterator), &iterator,
+                         "prefix, no snapshot");
+    expect_begin_refused(fkv_snapshot_iterator_begin_prefix(&snapshot, long_bound, 17U, &iterator),
+                         &iterator, "prefix of 17 bytes");
+    expect_begin_refused(fkv_snapshot_iterator_begin_prefix(&snapshot, NULL, 1U, &iterator),
+                         &iterator, "NULL prefix of 1 byte");
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT,
+                      fkv_snapshot_iterator_begin_prefix(&snapshot, NULL, 0U, NULL));
+    expect_begin_refused(fkv_snapshot_iterator_begin_range(NULL, NULL, 0U, NULL, 0U, &iterator),
+                         &iterator, "range, no snapshot");
+    expect_begin_refused(
+        fkv_snapshot_iterator_begin_range(&snapshot, long_bound, 17U, NULL, 0U, &iterator),
+        &iterator, "start of 17 bytes");
+    expect_begin_refused(
+        fkv_snapshot_iterator_begin_range(&snapshot, NULL, 0U, long_bound, 17U, &iterator),
+        &iterator, "end of 17 bytes");
+    expect_begin_refused(
+        fkv_snapshot_iterator_begin_range(&snapshot, NULL, 1U, NULL, 0U, &iterator), &iterator,
+        "NULL start of 1 byte");
+    expect_begin_refused(
+        fkv_snapshot_iterator_begin_range(&snapshot, NULL, 0U, NULL, 1U, &iterator), &iterator,
+        "NULL end of 1 byte");
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT,
+                      fkv_snapshot_iterator_begin_range(&snapshot, NULL, 0U, NULL, 0U, NULL));
+}
+
 /* The snapshot of a full store holds FKV_MAX_KEYS entries, and its get finds key 0x00 with value
- * 0x80. With an entry count of FKV_MAX_KEYS + 1, which no take writes, the get refuses the
- * snapshot and leaves the length as it was. */
+ * 0x80. With an entry count of FKV_MAX_KEYS + 1, which no take writes, the get and both begin
+ * functions refuse the snapshot and leave the length and the iterator as they were. */
 static void test_snapshot_with_an_entry_count_above_the_key_capacity_is_refused(void)
 {
     static const uint8_t key = 0x00U;
     struct fkv_store store;
     struct fkv_snapshot snapshot;
+    struct fkv_iterator iterator;
     uint8_t value[1] = {0U};
     size_t length = 99U;
 
@@ -264,6 +430,12 @@ static void test_snapshot_with_an_entry_count_above_the_key_capacity_is_refused(
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT,
                       fkv_snapshot_get(&snapshot, &key, 1U, value, sizeof(value), &length));
     TEST_ASSERT_EQUAL_size_t(99U, length);
+    memset(&iterator, 0xA5, sizeof(iterator));
+    expect_begin_refused(fkv_snapshot_iterator_begin_prefix(&snapshot, NULL, 0U, &iterator),
+                         &iterator, "prefix of an oversized snapshot");
+    expect_begin_refused(
+        fkv_snapshot_iterator_begin_range(&snapshot, NULL, 0U, NULL, 0U, &iterator), &iterator,
+        "range of an oversized snapshot");
 }
 
 static const uint64_t seeds[] = {UINT64_C(0x5A17), UINT64_C(0xC0FFEE), UINT64_C(0x7A6E)};
@@ -387,15 +559,33 @@ static bool write_generated(struct input_generator *generator, struct fkv_store 
     return false;
 }
 
-/* Gets each generated key from the snapshot and expects its value, or NOT_FOUND when the model
- * lacks it. */
+/* Walks the whole snapshot and expects the keys and values of the model, in order, then the end;
+ * then gets each generated key and expects its value, or NOT_FOUND when the model lacks it. */
 static void expect_snapshot_matches(const struct fkv_snapshot *snapshot, const struct model *model,
                                     const char *message)
 {
+    struct fkv_iterator iterator;
     uint8_t key[FKV_MAX_KEY_BYTES];
     uint8_t value[FKV_MAX_VALUE_BYTES];
+    size_t key_length = 0U;
     size_t value_length = 0U;
 
+    TEST_ASSERT_EQUAL_MESSAGE(
+        FKV_OK, fkv_snapshot_iterator_begin_prefix(snapshot, NULL, 0U, &iterator), message);
+    for (size_t position = 0U; position < model->count; ++position) {
+        TEST_ASSERT_EQUAL_MESSAGE(FKV_OK,
+                                  fkv_iterator_next(&iterator, key, sizeof(key), &key_length, value,
+                                                    sizeof(value), &value_length),
+                                  message);
+        TEST_ASSERT_EQUAL_size_t_MESSAGE(model->keys[position].length, key_length, message);
+        TEST_ASSERT_EQUAL_MEMORY_MESSAGE(model->keys[position].bytes, key, key_length, message);
+        TEST_ASSERT_EQUAL_size_t_MESSAGE(1U, value_length, message);
+        TEST_ASSERT_EQUAL_HEX8_MESSAGE(model->keys[position].value, value[0], message);
+    }
+    TEST_ASSERT_EQUAL_MESSAGE(FKV_NOT_FOUND,
+                              fkv_iterator_next(&iterator, key, sizeof(key), &key_length, value,
+                                                sizeof(value), &value_length),
+                              message);
     for (size_t index = 0U; index < GENERATED_KEY_COUNT; ++index) {
         size_t length = generated_key(index, key);
         size_t position = model_find(model, key, length);
@@ -494,10 +684,14 @@ int main(void)
     RUN_TEST(test_snapshot_stays_readable_after_the_store_closes);
     RUN_TEST(test_snapshot_of_an_empty_store_holds_no_key);
     RUN_TEST(test_snapshot_of_a_full_store_holds_every_key);
+    RUN_TEST(test_snapshot_iterator_returns_every_key_of_a_full_store_in_order);
     RUN_TEST(test_snapshot_get_reads_the_shortest_and_longest_keys_and_values);
     RUN_TEST(test_snapshot_get_with_a_capacity_below_the_value_length_returns_buffer_too_small);
     RUN_TEST(test_snapshot_get_refuses_invalid_arguments_and_leaves_the_length);
     RUN_TEST(test_snapshot_take_refuses_null_arguments_and_a_closed_store_and_leaves_the_snapshot);
+    RUN_TEST(test_snapshot_iterator_walks_a_prefix_and_a_range_of_the_take);
+    RUN_TEST(test_snapshot_iterator_does_not_advance_when_a_buffer_is_too_small);
+    RUN_TEST(test_snapshot_iterator_begin_refuses_invalid_arguments_and_leaves_the_iterator);
     RUN_TEST(test_snapshot_with_an_entry_count_above_the_key_capacity_is_refused);
     RUN_TEST(test_snapshot_matches_a_model_of_the_take_after_generated_writes);
     return UNITY_END();
