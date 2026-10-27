@@ -33,6 +33,11 @@ flash_durability_add_test(double_read.checker
 target_include_directories(test_double_read PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(double_read.record
     SOURCE harness/double_read/test_double_read_record.c LIBRARIES double_read)
+flash_durability_add_test(call_stack.capture
+    SOURCE harness/call_stack/test_call_stack.c LIBRARIES call_stack)
+add_executable(call_stack_probe harness/call_stack/call_stack_probe.c)
+target_link_libraries(call_stack_probe PRIVATE call_stack)
+flash_durability_enable_warnings(call_stack_probe)
 flash_durability_add_test(flashsim.end_of_life
     SOURCE harness/flashsim/test_end_of_life.c LIBRARIES flashsim)
 flash_durability_add_test(flashsim.end_of_life_interactions
@@ -394,3 +399,6 @@ add_test(NAME analysis.results_board
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_results_board.py)
 add_test(NAME analysis.run_analysis
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_run_analysis.py)
+add_test(NAME analysis.call_sites
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_call_sites.py
+            $<TARGET_FILE:call_stack_probe>)
