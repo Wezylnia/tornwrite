@@ -145,7 +145,7 @@ LastSnapIn(S) == MaxOf(S \cap SnapSeqs)
 (* ---------- the steps of the store ---------- *)
 
 Write ==
-    /\ ~crashed /\ ~pend /\ writes < MaxWrites /\ nextSeq - anchSeq <= W
+    /\ ~crashed /\ ~pend /\ writes < MaxWrites /\ (openSnap \/ nextSeq - anchSeq <= W)
     /\ LET n == nextSeq
            s == nextFree
            snap == (chainLen = 0) \/ (chainLen >= L) \/ unanch \/ openSnap
@@ -178,10 +178,10 @@ Write ==
              /\ UNCHANGED << an, act, used, anchSeq, chainLen, snapSeq, snapIdx, commitUnanch,
                              pend, openSnap, acked, rec, fb >>
 
-\* Appends the anchor (sq, si) at the next slot. A full active sector is switched first. With
-\* GuardSwitch, the switch erases the active sector in place when it holds no newest valid anchor,
+\* Appends the anchor (sq, si) of a snapshot at the next slot. A full active sector is switched first.
+\* With GuardSwitch, the switch erases the active sector in place when it holds no newest valid anchor,
 \* so the newest valid anchor is never erased. Without GuardSwitch the other sector is erased.
-AppendStep(sq, si, isSnap) ==
+AppendStep(sq, si) ==
     LET NeedSw == used >= A
         InPlace == NeedSw /\ GuardSwitch /\ ~NewestInAct
         Tact == IF NeedSw /\ ~InPlace THEN Other(act) ELSE act
@@ -189,16 +189,16 @@ AppendStep(sq, si, isSnap) ==
         erased == IF NeedSw THEN [an EXCEPT ![Tact] = [k \in SlotIdx |-> EmptySlot]] ELSE an
         done == [erased EXCEPT ![Tact][Tk] = [st |-> "V", seq |-> sq, idx |-> si]]
         torn == [erased EXCEPT ![Tact][Tk] = [st |-> "T", seq |-> 0, idx |-> 0]]
-        AckOK == isSnap /\ ~commitUnanch /\ ~AckNeedsAnchor /\ ~openSnap
+        AckOK == ~commitUnanch /\ ~AckNeedsAnchor /\ ~openSnap
     IN \/ \* the program returns OK and the slot reads valid
           /\ an' = done
           /\ act' = Tact
           /\ used' = Tk + 1
           /\ anchSeq' = sq
           /\ unanch' = FALSE
-          /\ acked' = IF isSnap THEN acked \cup {sq} ELSE acked
-          /\ pend' = IF isSnap THEN FALSE ELSE pend
-          /\ openSnap' = IF isSnap THEN FALSE ELSE openSnap
+          /\ acked' = acked \cup {sq}
+          /\ pend' = FALSE
+          /\ openSnap' = FALSE
           /\ crashed' = crashed
           /\ UNCHANGED << ds, nextSeq, nextFree, chainLen, snapSeq, snapIdx, commitUnanch,
                           writes, rec, fb >>
@@ -222,9 +222,9 @@ AppendStep(sq, si, isSnap) ==
           /\ used' = Tk + 1
           /\ anchSeq' = sq
           /\ unanch' = FALSE
-          /\ acked' = IF isSnap THEN acked \cup {sq} ELSE acked
-          /\ pend' = IF isSnap THEN FALSE ELSE pend
-          /\ openSnap' = IF isSnap THEN FALSE ELSE openSnap
+          /\ acked' = acked \cup {sq}
+          /\ pend' = FALSE
+          /\ openSnap' = FALSE
           /\ crashed' = crashed
           /\ UNCHANGED << ds, nextSeq, nextFree, chainLen, snapSeq, snapIdx, commitUnanch,
                           writes, rec, fb >>
@@ -234,20 +234,25 @@ AppendStep(sq, si, isSnap) ==
           /\ act' = Tact
           /\ used' = Tk + 1
           /\ unanch' = TRUE
-          /\ crashed' = IF isSnap /\ (commitUnanch \/ AckNeedsAnchor \/ openSnap) THEN TRUE
+          /\ crashed' = IF commitUnanch \/ AckNeedsAnchor \/ openSnap THEN TRUE
                         ELSE crashed
           /\ acked' = IF AckOK THEN acked \cup {sq} ELSE acked
-          /\ pend' = IF isSnap THEN FALSE ELSE pend
+          /\ pend' = FALSE
           /\ UNCHANGED << ds, anchSeq, nextSeq, nextFree, chainLen, snapSeq, snapIdx,
                           commitUnanch, openSnap, writes, rec, fb >>
 
-ReserveAnchor ==
-    /\ ~crashed /\ ~pend /\ nextSeq - anchSeq > W
-    /\ AppendStep(snapSeq, snapIdx, FALSE)
+\* A write that would number a sector more than W above the newest anchor closes the store with no
+\* flash step; the store must open. The snapshot of an open is numbered W + 1 above the newest anchor
+\* and does not check the span; its own anchor then becomes the newest.
+SpanClose ==
+    /\ ~crashed /\ ~pend /\ ~openSnap /\ nextSeq - anchSeq > W
+    /\ crashed' = TRUE
+    /\ UNCHANGED << ds, an, act, used, anchSeq, unanch, nextSeq, nextFree, chainLen, snapSeq,
+                    snapIdx, commitUnanch, pend, openSnap, acked, writes, rec, fb >>
 
 SnapAnchor ==
     /\ ~crashed /\ pend
-    /\ AppendStep(snapSeq, snapIdx, TRUE)
+    /\ AppendStep(snapSeq, snapIdx)
 
 \* An open reads both anchor sectors with the torn slots read as torn or as erased, takes the
 \* newest walk, numbers its sectors from the anchor, and then writes and anchors its own snapshot.
@@ -273,7 +278,7 @@ Open ==
            /\ fb' = r.fb
            /\ UNCHANGED << ds, an, writes, acked >>
 
-Next == Write \/ ReserveAnchor \/ SnapAnchor \/ Open
+Next == Write \/ SpanClose \/ SnapAnchor \/ Open
 
 Spec == Init /\ [][Next]_vars
 
