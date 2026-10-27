@@ -7,10 +7,12 @@
 #include <jsonl/jsonl.h>
 #include <workload/workload.h>
 
+#include "record_fields.h"
+
 /* The record schema version of docs/record-schema.md. */
 #define COMPARISON_RECORD_SCHEMA_VERSION 1U
 
-static enum comparison_status comparison_status_from_jsonl(enum jsonl_status status)
+enum comparison_status comparison_status_from_jsonl(enum jsonl_status status)
 {
     switch (status) {
     case JSONL_STATUS_OK:
@@ -27,9 +29,8 @@ static enum comparison_status comparison_status_from_jsonl(enum jsonl_status sta
     }
 }
 
-/* Reports whether the arguments that every record writer takes are usable. */
-static bool comparison_writer_arguments_valid(const FILE *stream, const char *library,
-                                              const struct comparison_config *config)
+bool comparison_writer_arguments_valid(const FILE *stream, const char *library,
+                                       const struct comparison_config *config)
 {
     return stream != NULL && library != NULL && config != NULL;
 }
@@ -52,9 +53,8 @@ static const char *comparison_step_name(enum comparison_step_kind kind)
 
 /* Puts the fields that every comparison record starts with: the schema version, the record type,
  * the library and the workload seed. */
-static enum jsonl_status comparison_put_header(struct jsonl_record *json, const char *record_type,
-                                               const char *library,
-                                               const struct comparison_config *config)
+enum jsonl_status comparison_put_header(struct jsonl_record *json, const char *record_type,
+                                        const char *library, const struct comparison_config *config)
 {
     enum jsonl_status status = jsonl_begin_object(json);
     if (status == JSONL_STATUS_OK) {
@@ -73,8 +73,8 @@ static enum jsonl_status comparison_put_header(struct jsonl_record *json, const 
 }
 
 /* Puts the five flash counters of `work`. */
-static enum jsonl_status comparison_put_flash_fields(struct jsonl_record *json,
-                                                     const struct comparison_flash_work *work)
+enum jsonl_status comparison_put_flash_fields(struct jsonl_record *json,
+                                              const struct comparison_flash_work *work)
 {
     enum jsonl_status status = jsonl_put_uint(json, "erase_count", work->erase_count);
     if (status == JSONL_STATUS_OK) {
@@ -147,8 +147,8 @@ static enum jsonl_status comparison_put_optional_uint(struct jsonl_record *json,
 
 /* Closes the top-level object of `json` and writes the finished record to `stream`. Maps the
  * builder status. */
-static enum comparison_status comparison_emit(FILE *stream, struct jsonl_record *json,
-                                              enum jsonl_status status)
+enum comparison_status comparison_emit(FILE *stream, struct jsonl_record *json,
+                                       enum jsonl_status status)
 {
     if (status == JSONL_STATUS_OK) {
         status = jsonl_end_object(json);

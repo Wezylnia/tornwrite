@@ -1,5 +1,7 @@
 /* The comparison records as JSON Lines. Each record is written from literal fields and compared as
- * a whole line with the line that docs/record-schema.md defines. */
+ * a whole line with the line that docs/record-schema.md defines.
+ * NO_MEMORY and COUNTER_OVERFLOW of the writers are not reached: they need a failed host
+ * allocation or a record text longer than SIZE_MAX bytes. */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -289,6 +291,110 @@ void test_flashkv_bound_record_of_an_operation_not_run_has_null_observed_work(vo
                 "\"observed_read_bytes\":null}\n");
 }
 
+/* Sets the seven fields of a work from consecutive values starting at `first`. */
+static void set_work(struct comparison_work *work, uint64_t first)
+{
+    work->operation_count = first;
+    work->flash.erase_count = first + 1U;
+    work->flash.program_count = first + 2U;
+    work->flash.program_bytes = first + 3U;
+    work->flash.read_count = first + 4U;
+    work->flash.read_bytes = first + 5U;
+    work->simulated_time_ns = first + 6U;
+}
+
+void test_progress_record_of_interrupted_recoveries_whose_probe_was_written(void)
+{
+    struct comparison_recovery_progress progress = {0};
+
+    progress.cut_position = 3U;
+    progress.step_index = 9U;
+    progress.cut_operation_index = 15U;
+    progress.interruption_count = 4U;
+    progress.budget_divisor = 2U;
+    progress.budget_operation_count = 11U;
+    progress.interrupted_count = 4U;
+    progress.mount_status = SCAN_STATUS_OK;
+    progress.probed = true;
+    progress.probe_status = KV_STATUS_OK;
+    set_work(&progress.reference_work, 20U);
+    set_work(&progress.interrupted_work, 40U);
+    set_work(&progress.final_work, 60U);
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_write_recovery_progress_record(
+                                                stream, "flashkv", &config, &progress));
+    expect_line("{\"schema_version\":1,\"record_type\":\"comparison_recovery_progress\","
+                "\"library\":\"flashkv\",\"workload_seed\":1234,\"cut_position\":3,"
+                "\"step_index\":9,\"cut_operation_index\":15,\"interruption_count\":4,"
+                "\"budget_divisor\":2,\"budget_operation_count\":11,\"interrupted_count\":4,"
+                "\"finished_within_budget\":false,\"mount_status\":0,\"probe_status\":0,"
+                "\"reference_work\":{\"operation_count\":20,\"erase_count\":21,"
+                "\"program_count\":22,\"program_bytes\":23,\"read_count\":24,\"read_bytes\":25,"
+                "\"simulated_time_ns\":26},"
+                "\"interrupted_work\":{\"operation_count\":40,\"erase_count\":41,"
+                "\"program_count\":42,\"program_bytes\":43,\"read_count\":44,\"read_bytes\":45,"
+                "\"simulated_time_ns\":46},"
+                "\"final_work\":{\"operation_count\":60,\"erase_count\":61,"
+                "\"program_count\":62,\"program_bytes\":63,\"read_count\":64,\"read_bytes\":65,"
+                "\"simulated_time_ns\":66}}\n");
+}
+
+void test_progress_record_of_a_recovery_within_the_budget_whose_mount_failed(void)
+{
+    struct comparison_recovery_progress progress = {0};
+
+    progress.cut_position = 16U;
+    progress.interruption_count = 2U;
+    progress.budget_divisor = 1U;
+    progress.budget_operation_count = 1U;
+    progress.interrupted_count = 1U;
+    progress.finished_within_budget = true;
+    progress.mount_status = SCAN_STATUS_IO_ERROR;
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_write_recovery_progress_record(
+                                                stream, "flashkv", &config, &progress));
+    expect_line("{\"schema_version\":1,\"record_type\":\"comparison_recovery_progress\","
+                "\"library\":\"flashkv\",\"workload_seed\":1234,\"cut_position\":16,"
+                "\"step_index\":0,\"cut_operation_index\":0,\"interruption_count\":2,"
+                "\"budget_divisor\":1,\"budget_operation_count\":1,\"interrupted_count\":1,"
+                "\"finished_within_budget\":true,\"mount_status\":-4,\"probe_status\":null,"
+                "\"reference_work\":{\"operation_count\":0,\"erase_count\":0,"
+                "\"program_count\":0,\"program_bytes\":0,\"read_count\":0,\"read_bytes\":0,"
+                "\"simulated_time_ns\":0},"
+                "\"interrupted_work\":{\"operation_count\":0,\"erase_count\":0,"
+                "\"program_count\":0,\"program_bytes\":0,\"read_count\":0,\"read_bytes\":0,"
+                "\"simulated_time_ns\":0},"
+                "\"final_work\":{\"operation_count\":0,\"erase_count\":0,"
+                "\"program_count\":0,\"program_bytes\":0,\"read_count\":0,\"read_bytes\":0,"
+                "\"simulated_time_ns\":0}}\n");
+}
+
+void test_progress_record_with_null_arguments_is_rejected_and_writes_nothing(void)
+{
+    struct comparison_recovery_progress progress = {0};
+
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT, comparison_write_recovery_progress_record(
+                                                              NULL, "flashkv", &config, &progress));
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT,
+                      comparison_write_recovery_progress_record(stream, NULL, &config, &progress));
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT, comparison_write_recovery_progress_record(
+                                                              stream, "flashkv", NULL, &progress));
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT,
+                      comparison_write_recovery_progress_record(stream, "flashkv", &config, NULL));
+    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
+    TEST_ASSERT_EQUAL_INT64(0, ftell(stream));
+}
+
+void test_progress_record_to_a_read_only_stream_fails_with_an_io_error(void)
+{
+    struct comparison_recovery_progress progress = {0};
+    FILE *read_only = fopen("/dev/null", "rb");
+
+    TEST_ASSERT_NOT_NULL_MESSAGE(read_only, "the read-only stream cannot be opened");
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_IO_ERROR, comparison_write_recovery_progress_record(
+                                                      read_only, "flashkv", &config, &progress));
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(read_only));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -303,5 +409,9 @@ int main(void)
     RUN_TEST(test_capacity_record_gives_the_stop_status_and_the_usable_bytes);
     RUN_TEST(test_flashkv_bound_record_gives_the_bound_and_the_observed_worst_work);
     RUN_TEST(test_flashkv_bound_record_of_an_operation_not_run_has_null_observed_work);
+    RUN_TEST(test_progress_record_of_interrupted_recoveries_whose_probe_was_written);
+    RUN_TEST(test_progress_record_of_a_recovery_within_the_budget_whose_mount_failed);
+    RUN_TEST(test_progress_record_with_null_arguments_is_rejected_and_writes_nothing);
+    RUN_TEST(test_progress_record_to_a_read_only_stream_fails_with_an_io_error);
     return UNITY_END();
 }

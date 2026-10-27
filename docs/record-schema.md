@@ -301,6 +301,47 @@ One `comparison_flashkv_bound` record per row of the flashkv bound, four per see
 
 Every field is required. Each observed field is the largest value of that field over the operations of the kind, so the fields may come from different operations.
 
+## Comparison recovery progress record
+
+One `comparison_recovery_progress` record per cut position and count of interrupted recoveries,
+written by `measure_recovery_progress`: positions 1 to 16 in order, and within each position the
+counts 1, 2, 4 and 8. A recovery is a mount after the device is reopened and, when the mount
+succeeds, the probe put.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `comparison_recovery_progress` | Record discriminator. |
+| `library` | string | Library name. |
+| `workload_seed` | unsigned 64-bit integer | Seed of the workload. |
+| `cut_position` | unsigned 64-bit integer | Cut position, from 1 to 16. |
+| `step_index` | unsigned 64-bit integer | Step of the run that the cut interrupts. |
+| `cut_operation_index` | unsigned 64-bit integer | One-based flash operation of the cut, counted after formatting. |
+| `interruption_count` | unsigned 64-bit integer | Recoveries to interrupt before the final one: 1, 2, 4 or 8. |
+| `budget_divisor` | unsigned 64-bit integer | Divisor of the reference recovery's flash operations that gives the budget: `2`. |
+| `budget_operation_count` | unsigned 64-bit integer | Flash operations after which each interrupted recovery is cut: the reference recovery's divided by `budget_divisor`, rounded up. |
+| `interrupted_count` | unsigned 64-bit integer | Recoveries that the power cut; fewer than `interruption_count` when one finished within the budget. |
+| `finished_within_budget` | boolean | Whether a recovery finished before its cut; that recovery is then the final one. |
+| `mount_status` | integer | Scan status of the final recovery's mount; `0` when it succeeded. |
+| `probe_status` | integer or `null` | Key-value status of the final recovery's probe put; `null` when its mount failed. |
+| `reference_work` | object | Work of a recovery of the same cut that nothing interrupts, with the fields below. |
+| `interrupted_work` | object | Summed work of the interrupted recoveries, with the fields below. |
+| `final_work` | object | Work of the final recovery, with the fields below. |
+
+Each work object holds:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `operation_count` | unsigned 64-bit integer | Flash operations. |
+| `erase_count` | unsigned 64-bit integer | Erases. |
+| `program_count` | unsigned 64-bit integer | Programs. |
+| `program_bytes` | unsigned 64-bit integer | Bytes programmed. |
+| `read_count` | unsigned 64-bit integer | Reads. |
+| `read_bytes` | unsigned 64-bit integer | Bytes read. |
+| `simulated_time_ns` | unsigned 64-bit integer | Simulated time. |
+
+Every field is required. The status codes are those of `enum kv_status` and `enum scan_status`.
+
 ## Footprint result record
 
 `scripts/footprint/footprint_record.py` writes one `footprint_result` record per library, as

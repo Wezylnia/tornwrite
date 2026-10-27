@@ -298,6 +298,14 @@ comparison_write_recovery_record(FILE *stream, const char *library,
                                  const struct comparison_config *config,
                                  const struct comparison_recovery *recovery);
 
+/* Writes one comparison_recovery_progress record, followed by LF, to `stream`. The probe status is
+ * null when the final recovery's mount failed. The status rules are those of
+ * comparison_write_step_record. */
+COMPARISON_WARN_UNUSED_RESULT enum comparison_status
+comparison_write_recovery_progress_record(FILE *stream, const char *library,
+                                          const struct comparison_config *config,
+                                          const struct comparison_recovery_progress *progress);
+
 /* Writes one comparison_wear record, followed by LF, to `stream`. The lifetime is null when no
  * sector was erased. The status rules are those of comparison_write_step_record. */
 COMPARISON_WARN_UNUSED_RESULT enum comparison_status
