@@ -102,7 +102,7 @@ static enum fkv_status read_slot(const struct fkv_store *store, size_t address_b
 static void discard_candidate(struct scan_context *context)
 {
     if (context->candidate_applied) {
-        entries_clear(context->store);
+        entries_clear(&context->store->table);
         context->candidate_applied = false;
     }
     context->pending_count = 0U;
@@ -140,10 +140,11 @@ static enum fkv_status queue_recovered_operation(struct scan_context *context,
 static enum fkv_status apply_put(struct fkv_store *store, const uint8_t *key, size_t key_length,
                                  const uint8_t *value, size_t value_length)
 {
-    if (!entries_contains(store, key, key_length) && store->entry_count == FKV_MAX_KEYS) {
+    if (!entries_contains(&store->table, key, key_length) &&
+        store->table.entry_count == FKV_MAX_KEYS) {
         return FKV_CAPACITY;
     }
-    entries_put(store, key, key_length, value, value_length);
+    entries_put(&store->table, key, key_length, value, value_length);
     return FKV_OK;
 }
 
@@ -151,7 +152,7 @@ static enum fkv_status apply_operation(struct fkv_store *store,
                                        const struct fkv_operation *operation)
 {
     if (operation->is_delete) {
-        entries_remove(store, operation->key, operation->key_length);
+        entries_remove(&store->table, operation->key, operation->key_length);
         return FKV_OK;
     }
     return apply_put(store, operation->key, operation->key_length, operation->value,

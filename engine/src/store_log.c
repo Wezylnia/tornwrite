@@ -214,8 +214,8 @@ static enum fkv_status write_snapshot_records(struct fkv_store *store, uint32_t 
 {
     enum fkv_status status = FKV_OK;
 
-    for (size_t index = 0U; status == FKV_OK && index < store->entry_count; ++index) {
-        const struct fkv_entry *entry = &store->entries[index];
+    for (size_t index = 0U; status == FKV_OK && index < store->table.entry_count; ++index) {
+        const struct fkv_entry *entry = &store->table.entries[index];
         struct fkv_record put = {.type = FKV_RECORD_PUT,
                                  .transaction = transaction,
                                  .key_length = entry->key_length,
@@ -226,7 +226,7 @@ static enum fkv_status write_snapshot_records(struct fkv_store *store, uint32_t 
         status = append_record(store, &put);
     }
     if (status == FKV_OK) {
-        status = append_commit(store, transaction, store->entry_count);
+        status = append_commit(store, transaction, store->table.entry_count);
     }
     return status;
 }

@@ -47,7 +47,7 @@ static enum fkv_status validate_port(const struct fkv_flash_port *port)
 static void reset_state(struct fkv_store *store)
 {
     store_set_open(store, false);
-    store->entry_count = 0U;
+    store->table.entry_count = 0U;
     store_log_clear_sector_marks(store);
     for (size_t sector = 0U; sector < FKV_MAX_SECTORS; ++sector) {
         store->sector_failed[sector] = false;
@@ -123,10 +123,7 @@ static enum fkv_status check_key_access(const struct fkv_store *store, const uin
     if (!store->open) {
         return FKV_NOT_OPEN;
     }
-    if (key == NULL || key_length == 0U || key_length > FKV_MAX_KEY_BYTES) {
-        return FKV_INVALID_ARGUMENT;
-    }
-    return FKV_OK;
+    return entries_key_is_valid(key, key_length) ? FKV_OK : FKV_INVALID_ARGUMENT;
 }
 
 /* Erases the anchor sectors first, so that a cut leaves no valid anchor and the open scans the data
@@ -212,8 +209,6 @@ static enum fkv_status get_entry(const struct fkv_store *store, const uint8_t *k
                                  size_t *length_out)
 {
     enum fkv_status status = check_key_access(store, key, key_length);
-    bool found = false;
-    size_t position;
 
     if (status != FKV_OK) {
         return status;
@@ -221,18 +216,7 @@ static enum fkv_status get_entry(const struct fkv_store *store, const uint8_t *k
     if (length_out == NULL || (value == NULL && capacity > 0U)) {
         return FKV_INVALID_ARGUMENT;
     }
-    position = entries_find(store, key, key_length, &found);
-    if (!found) {
-        return FKV_NOT_FOUND;
-    }
-    *length_out = store->entries[position].value_length;
-    if (capacity < *length_out) {
-        return FKV_BUFFER_TOO_SMALL;
-    }
-    if (*length_out > 0U) {
-        fkv_copy_bytes(value, store->entries[position].value, *length_out);
-    }
-    return FKV_OK;
+    return entries_get(&store->table, key, key_length, value, capacity, length_out);
 }
 
 enum fkv_status fkv_get(const struct fkv_store *store, const uint8_t *key, size_t key_length,
@@ -264,7 +248,8 @@ enum fkv_status fkv_put(struct fkv_store *store, const uint8_t *key, size_t key_
     if (value_length > FKV_MAX_VALUE_BYTES || (value == NULL && value_length > 0U)) {
         return FKV_INVALID_ARGUMENT;
     }
-    if (!entries_contains(store, key, key_length) && store->entry_count == FKV_MAX_KEYS) {
+    if (!entries_contains(&store->table, key, key_length) &&
+        store->table.entry_count == FKV_MAX_KEYS) {
         return FKV_CAPACITY;
     }
     operation = (struct fkv_record){.type = FKV_RECORD_PUT,
@@ -275,7 +260,7 @@ enum fkv_status fkv_put(struct fkv_store *store, const uint8_t *key, size_t key_
     status = store_log_write_transaction(store, &operation, 1U);
     if (status == FKV_OK) {
         store_lock_acquire(store);
-        entries_put(store, operation.key, operation.key_length, operation.value,
+        entries_put(&store->table, operation.key, operation.key_length, operation.value,
                     operation.value_length);
         store_lock_release(store);
     }
@@ -295,7 +280,7 @@ enum fkv_status fkv_delete(struct fkv_store *store, const uint8_t *key, size_t k
     if (store->transaction_open) {
         return FKV_TRANSACTION_STATE;
     }
-    position = entries_find(store, key, key_length, &found);
+    position = entries_find(&store->table, key, key_length, &found);
     if (!found) {
         return FKV_NOT_FOUND;
     }
@@ -304,7 +289,7 @@ enum fkv_status fkv_delete(struct fkv_store *store, const uint8_t *key, size_t k
     status = store_log_write_transaction(store, &operation, 1U);
     if (status == FKV_OK) {
         store_lock_acquire(store);
-        entries_remove_at(store, position);
+        entries_remove_at(&store->table, position);
         store_lock_release(store);
     }
     return status;
@@ -314,7 +299,7 @@ enum fkv_status fkv_delete(struct fkv_store *store, const uint8_t *key, size_t k
 static bool present_after(const struct fkv_store *store, size_t operations_before,
                           const uint8_t *key, size_t key_length)
 {
-    bool present = entries_contains(store, key, key_length);
+    bool present = entries_contains(&store->table, key, key_length);
 
     for (size_t index = 0U; index < operations_before; ++index) {
         const struct fkv_operation *operation = &store->operations[index];
@@ -345,7 +330,7 @@ static void queue_operation(struct fkv_store *store, bool is_delete, const uint8
  * because the operations are applied in the same order after the write. */
 static bool transaction_fits_key_limit(const struct fkv_store *store)
 {
-    size_t count = store->entry_count;
+    size_t count = store->table.entry_count;
 
     for (size_t index = 0U; index < store->operation_count; ++index) {
         const struct fkv_operation *operation = &store->operations[index];
@@ -461,11 +446,12 @@ enum fkv_status fkv_transaction_commit(struct fkv_store *store)
     store_lock_acquire(store);
     for (size_t index = 0U; index < store->operation_count; ++index) {
         if (store->operations[index].is_delete) {
-            entries_remove(store, store->operations[index].key,
+            entries_remove(&store->table, store->operations[index].key,
                            store->operations[index].key_length);
         } else {
-            entries_put(store, store->operations[index].key, store->operations[index].key_length,
-                        store->operations[index].value, store->operations[index].value_length);
+            entries_put(&store->table, store->operations[index].key,
+                        store->operations[index].key_length, store->operations[index].value,
+                        store->operations[index].value_length);
         }
     }
     store_lock_release(store);

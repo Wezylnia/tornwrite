@@ -98,15 +98,16 @@ static const struct fkv_entry *next_entry(const struct fkv_iterator *iterator)
 {
     const struct fkv_store *store = iterator->store;
     bool found = false;
-    size_t position = entries_find(store, iterator->from, iterator->from_length, &found);
+    size_t position = entries_find(&store->table, iterator->from, iterator->from_length, &found);
 
     if (found && iterator->after_from) {
         position += 1U;
     }
-    if (position == store->entry_count || !within_bound(iterator, &store->entries[position])) {
+    if (position == store->table.entry_count ||
+        !within_bound(iterator, &store->table.entries[position])) {
         return NULL;
     }
-    return &store->entries[position];
+    return &store->table.entries[position];
 }
 
 static enum fkv_status check_next_arguments(const struct fkv_iterator *iterator, const uint8_t *key,

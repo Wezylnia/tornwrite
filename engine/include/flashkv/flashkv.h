@@ -33,6 +33,12 @@ struct fkv_entry {
     uint8_t value[FKV_MAX_VALUE_BYTES];
 };
 
+/* The entries of a store, held in RAM sorted by key bytes, and their number. */
+struct fkv_entry_table {
+    size_t entry_count;
+    struct fkv_entry entries[FKV_MAX_KEYS];
+};
+
 /* An operation of the open transaction. Its key and value are copied when it is queued. */
 struct fkv_operation {
     bool is_delete;
@@ -49,8 +55,7 @@ struct fkv_store {
     /* The lock of fkv_open_shared, or a zero port for a store that has none. */
     struct fkv_lock_port lock;
     bool open;
-    size_t entry_count;
-    struct fkv_entry entries[FKV_MAX_KEYS];
+    struct fkv_entry_table table;
     bool sector_in_chain[FKV_MAX_SECTORS];
     bool sector_failed[FKV_MAX_SECTORS];
     size_t active_sector;
