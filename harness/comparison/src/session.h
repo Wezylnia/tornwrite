@@ -71,6 +71,11 @@ comparison_session_erase_counts(const struct comparison_session *session, uint64
 COMPARISON_WARN_UNUSED_RESULT enum comparison_status
 comparison_session_arm_clean_cut(struct comparison_session *session, uint64_t operation_index);
 
+/* Reopens the device after a power cut, which clears the interruption, without binding a new
+ * library instance. Returns INVALID_ARGUMENT when the device is not interrupted. */
+COMPARISON_WARN_UNUSED_RESULT enum comparison_status
+comparison_session_reopen(struct comparison_session *session);
+
 /* Writes whether the device is interrupted to `interrupted_out`. */
 COMPARISON_WARN_UNUSED_RESULT enum comparison_status
 comparison_session_interrupted(const struct comparison_session *session, bool *interrupted_out);

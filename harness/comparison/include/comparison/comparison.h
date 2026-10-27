@@ -235,6 +235,54 @@ comparison_measure_recovery(const struct comparison_config *config,
                             const struct comparison_run *run, uint32_t cut_position,
                             struct comparison_recovery *recovery_out);
 
+/* The largest count of interrupted recoveries that comparison_measure_recovery_progress accepts. */
+#define COMPARISON_PROGRESS_MAX_INTERRUPTIONS 64U
+
+/* The budget divisor of the progress records: each interrupted recovery may do half the flash
+ * operations of the reference recovery, rounded up. */
+#define COMPARISON_PROGRESS_BUDGET_DIVISOR 2U
+
+/* The recovery of one power cut after a count of interrupted recoveries. A recovery is a mount
+ * after the device is reopened and, when the mount succeeds, the probe write.
+ * `reference_work` is the work of a recovery of the cut that nothing interrupts, and
+ * `budget_operation_count` is its flash operations divided by `budget_divisor`, rounded up: the
+ * power is cut in each interrupted recovery after that many operations. `interrupted_count` is the
+ * number of recoveries that the power cut, at most `interruption_count`, and `interrupted_work`
+ * their summed work. `finished_within_budget` is set when a recovery finished before its cut; that
+ * recovery is then the final one. `final_work`, `mount_status`, `probed` and `probe_status`
+ * describe the final recovery, which runs without a cut. */
+struct comparison_recovery_progress {
+    uint32_t cut_position;
+    size_t step_index;
+    uint64_t cut_operation_index;
+    uint32_t interruption_count;
+    uint32_t budget_divisor;
+    struct comparison_work reference_work;
+    uint64_t budget_operation_count;
+    uint32_t interrupted_count;
+    struct comparison_work interrupted_work;
+    bool finished_within_budget;
+    struct comparison_work final_work;
+    enum scan_status mount_status;
+    bool probed;
+    enum kv_status probe_status;
+};
+
+/* Cuts the power where comparison_measure_recovery cuts it for `cut_position`, and measures the
+ * reference recovery on that flash. Then cuts the same put again on a new device and runs
+ * `interruption_count` recoveries, each cut after the budget of `budget_divisor`, then the final
+ * recovery, as comparison_recovery_progress describes. Writes the outcome to `progress_out`.
+ * Returns INVALID_ARGUMENT for NULL pointers, a run without steps, a position outside 1 to
+ * COMPARISON_CUT_POSITION_COUNT, a count above COMPARISON_PROGRESS_MAX_INTERRUPTIONS, or a zero
+ * divisor; COUNTER_OVERFLOW when the cut after a budget does not fit the flash operation counter;
+ * and the other statuses of comparison_measure_recovery. On INVALID_ARGUMENT and NO_CUT_STEP
+ * `progress_out` is unchanged; on the other failures it holds the position, the count, the divisor
+ * and the fields measured before the failure. */
+COMPARISON_WARN_UNUSED_RESULT enum comparison_status comparison_measure_recovery_progress(
+    const struct comparison_config *config, const struct comparison_library *library,
+    const struct comparison_run *run, uint32_t cut_position, uint32_t interruption_count,
+    uint32_t budget_divisor, struct comparison_recovery_progress *progress_out);
+
 /* Writes one comparison_step record, followed by LF, to `stream`. `step_index` is the position of
  * the step in its run. Returns INVALID_ARGUMENT for NULL pointers; NO_MEMORY, COUNTER_OVERFLOW, or
  * IO_ERROR when the record cannot be built or written. The caller owns and flushes the stream. */

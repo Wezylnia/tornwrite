@@ -232,11 +232,20 @@ enum comparison_status comparison_session_arm_clean_cut(struct comparison_sessio
 {
     const uint32_t not_started[1] = {COMPARISON_CUT_NOT_STARTED};
 
+    /* The device reads the driver only while it arms the cut, so the driver of an earlier cut is
+     * released here. */
+    choice_driver_destroy(session->cut_choices);
+    session->cut_choices = NULL;
     if (choice_create_replay(not_started, 1U, &session->cut_choices) != CHOICE_STATUS_OK) {
         return COMPARISON_STATUS_NO_MEMORY;
     }
     return comparison_status_from_fsim(
         fsim_device_arm_clean_cut(session->device, operation_index, session->cut_choices));
+}
+
+enum comparison_status comparison_session_reopen(struct comparison_session *session)
+{
+    return comparison_status_from_fsim(fsim_device_reopen(session->device));
 }
 
 enum comparison_status comparison_session_interrupted(const struct comparison_session *session,

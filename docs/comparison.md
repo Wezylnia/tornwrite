@@ -69,6 +69,23 @@ operation must answer with the status of the measured run. Then:
 `interrupted_operation_count` is the number of flash operations that the cut step completed before
 the cut: ceil(n / 2) - 1.
 
+### Recovery progress under repeated interruption
+
+The progress measure cuts the same put at each cut position and then asks whether a library keeps
+the progress of a recovery that the power interrupts. A recovery is one cold restart: the device
+is reopened, the library is mounted and, when the mount succeeds, the probe put is written.
+
+1. The reference recovery runs without interruption on the flash that the cut left. Its flash
+   operation count is W0, and the budget is ceil(W0 / 2).
+2. On a second replay of the same cut, k recoveries run one after another, and the power is cut in
+   each after the budget's operations. A recovery that finishes within the budget ends the sequence.
+3. The final recovery runs without interruption; its work is Wk.
+
+The counts k are 1, 2, 4 and 8, each on its own replay. Wk below W0 means that interrupted
+recoveries leave progress behind; Wk equal to W0 means that they leave none; Wk above W0 means
+that they make the next recovery longer. The erases of the interrupted and final recoveries, set
+against those of the reference, are the extra erases of the interruptions.
+
 ### Wear
 
 The erase count of each sector is read after formatting and after the run. The wear is the
