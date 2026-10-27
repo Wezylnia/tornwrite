@@ -21,6 +21,10 @@ add_executable(replay_exploration replay_exploration.c)
 target_link_libraries(replay_exploration PRIVATE scan_cli explore)
 flash_durability_enable_warnings(replay_exploration)
 
+add_executable(check_double_reads check_double_reads.c)
+target_link_libraries(check_double_reads PRIVATE scan_cli double_read_scan)
+flash_durability_enable_warnings(check_double_reads)
+
 add_executable(sample_cuts sample_cuts.c)
 target_link_libraries(sample_cuts PRIVATE scan_cli explore)
 flash_durability_enable_warnings(sample_cuts)

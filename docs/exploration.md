@@ -52,6 +52,29 @@ at a program operation, so `cut_triggered` is always `1`:
 cut_triggered=1 violation_rule=cut_partial_value details=... choices_exhausted=0
 ```
 
+## Checking double reads
+
+`check_double_reads` runs one deferred case once with the double-read checker on each of its flash
+operations, and writes one `double_read_event` record per event, as
+[`record-schema.md`](record-schema.md#double-read-event-record) defines it:
+
+```bash
+build/gcc/tools/check_double_reads littlefs 8x256-prog16 539365400 33 1 2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 events.jsonl
+```
+
+The arguments are those of `replay_exploration`, followed by the output file; the optional words
+`retry`, `preload` and `units` come after it. The records are written after the run, in the order of
+its events, with the choices that the run took, so `replay_exploration` replays a record's run from
+its `choice_sequence`. The tool prints the number of events of each kind and the outcome of the run
+on one line, and exits with status zero when the run and the output succeed, whatever its events:
+
+```text
+read_again_by_one_instance=5 read_again_by_a_later_instance=1 programmed_while_unsettled=0 programmed_without_a_read=0 violation_rule=none choices_exhausted=0
+```
+
+`analysis/call_sites.py` resolves the `call_stack` of a record to function names with the tool's
+executable.
+
 ## What an exploration covers
 
 - One case per program operation of the uninterrupted update, cut at that operation.

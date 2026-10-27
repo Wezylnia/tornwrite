@@ -405,3 +405,8 @@ add_test(NAME analysis.run_analysis
 add_test(NAME analysis.call_sites
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_call_sites.py
             $<TARGET_FILE:call_stack_probe>)
+
+# The double-read tool, run end to end, with the call sites of its records.
+add_test(NAME tools.check_double_reads
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_check_double_reads.py
+            $<TARGET_FILE:check_double_reads>)
