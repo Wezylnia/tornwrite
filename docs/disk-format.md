@@ -190,10 +190,11 @@ Anchors are appended to the active anchor sector. These rules govern them.
    is `W = min(2L + 2, D - 1)`. Before a write allocates a sector, when the next sequence number lies
    more than `W` above the sequence of the newest anchor, the engine appends an anchor that names the
    newest committed snapshot, or the initial anchor when no snapshot is committed since the format.
-   When the span is still exceeded, the write returns `FLASH_ERROR` before the sector is allocated.
+   When the anchor fails or the span is still exceeded, the write closes the store and returns
+   `FLASH_ERROR` before the sector is allocated.
    Every committed snapshot is anchored before it is acknowledged, so that anchor names the newest
    anchored snapshot again: a session uses at most `W` sequence numbers after its newest anchor, and
-   a write that needs more returns `FLASH_ERROR`. The snapshot of `open` does not check the span,
+   a write that needs more returns `FLASH_ERROR` and closes the store. The snapshot of `open` does not check the span,
    since its numbers start above it (recovery 7).
 
 ## Recovery (open)

@@ -13,8 +13,9 @@
 /* Every call below except fkv_format and fkv_open returns NOT_OPEN on a store that is not open. A
  * sector whose erase or program fails while the engine writes is marked failed for the rest of the
  * session, and the write is redone in another sector, after a compaction when a record failed. When
- * no sector is left, the call returns FLASH_ERROR and closes the store, so later calls return
- * NOT_OPEN until the store is opened again. A failing read during fkv_open, and a failing erase
+ * no sector is left, or when the failed sectors use up the sequence numbers within the span of the
+ * newest anchor, the call returns FLASH_ERROR and closes the store, so later calls return NOT_OPEN
+ * until the store is opened again. A failing read during fkv_open, and a failing erase
  * during fkv_format, return FLASH_ERROR.
  *
  * One task, the writer, calls the functions that change a store: fkv_format, fkv_open,

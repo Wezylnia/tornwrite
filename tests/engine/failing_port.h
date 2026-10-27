@@ -10,10 +10,11 @@
 /* A test port that forwards every call to an inner port. It counts the calls of reads, programs and
  * erases together in `calls`, and each kind of call with the bytes it asks for in `cost`, failed
  * calls included. It fails the call whose number, counted from one since the last reset, equals
- * fail_call_number, every call from fail_from_call_number on, and every erase or program of
- * failing_sector. A failed call is not forwarded, so the flash keeps the effect of the calls before
- * it. Zero numbers and FAILING_PORT_NO_SECTOR fail no call. Tests read `calls` and `cost` to learn
- * how much flash work an operation does. */
+ * fail_call_number, every call from fail_from_call_number on, every erase or program of
+ * failing_sector, and every program of a sector whose index is below programs_fail_below_sector. A
+ * failed call is not forwarded, so the flash keeps the effect of the calls before it. Zero numbers
+ * and FAILING_PORT_NO_SECTOR fail no call. Tests read `calls` and `cost` to learn how much flash
+ * work an operation does. */
 #define FAILING_PORT_NO_SECTOR SIZE_MAX
 
 struct failing_port_state {
@@ -23,6 +24,7 @@ struct failing_port_state {
     size_t fail_call_number;
     size_t fail_from_call_number;
     size_t failing_sector;
+    size_t programs_fail_below_sector;
 };
 
 /* Counts one call and tells whether that call fails by its number. */
@@ -52,7 +54,8 @@ static inline enum fkv_port_status failing_port_program(void *context, size_t ad
     state->cost.program_count += 1U;
     state->cost.program_bytes += length_bytes;
     const bool fails = failing_port_call_fails(state);
-    if (fails || address_bytes / state->inner.sector_size_bytes == state->failing_sector) {
+    const size_t sector = address_bytes / state->inner.sector_size_bytes;
+    if (fails || sector == state->failing_sector || sector < state->programs_fail_below_sector) {
         return FKV_PORT_ERROR;
     }
     return state->inner.program(state->inner.context, address_bytes, buffer, length_bytes);
@@ -89,6 +92,7 @@ static inline struct fkv_flash_port failing_port_wrap(struct failing_port_state 
     state->fail_call_number = 0U;
     state->fail_from_call_number = 0U;
     state->failing_sector = FAILING_PORT_NO_SECTOR;
+    state->programs_fail_below_sector = 0U;
     const struct fkv_flash_port port = {.context = state,
                                         .sector_size_bytes = inner->sector_size_bytes,
                                         .sector_count = inner->sector_count,

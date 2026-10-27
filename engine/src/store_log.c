@@ -103,8 +103,8 @@ static enum fkv_status no_sector_left(struct fkv_store *store)
 
 /* Appends an anchor when the next sequence number lies above the span of the newest anchor. The
  * anchor names the newest committed snapshot, or the initial anchor when the store has none, so the
- * walk from it reaches the snapshot. Returns FLASH_ERROR when the anchor fails or when the span is
- * still exceeded. */
+ * walk from it reaches the snapshot. When the anchor fails or the span is still exceeded, closes
+ * the store and returns FLASH_ERROR. */
 static enum fkv_status reserve_sequence(struct fkv_store *store)
 {
     const uint32_t span = (uint32_t)sector_allocation_sequence_span(&store->port);
@@ -119,10 +119,13 @@ static enum fkv_status reserve_sequence(struct fkv_store *store)
     } else {
         status = anchor_log_append(store, 0U, 0U);
     }
-    if (status != FKV_OK) {
-        return status;
+    if (status == FKV_OK && store->next_sequence - store->anchored_sequence > span) {
+        status = FKV_FLASH_ERROR;
     }
-    return store->next_sequence - store->anchored_sequence <= span ? FKV_OK : FKV_FLASH_ERROR;
+    if (status != FKV_OK) {
+        store_set_open(store, false);
+    }
+    return status;
 }
 
 /* Erases the next free data sector and writes its header. When reserves is set, the sequence
