@@ -11,7 +11,7 @@ repeat their rules.
 
 The engine reaches flash only through `struct fkv_flash_port` in
 [`engine/include/flashkv/flash_port.h`](../engine/include/flashkv/flash_port.h). The caller fills it and
-passes it to `fkv_format`, `fkv_open` and `fkv_worst_case_cost`. The store copies it.
+passes it to `fkv_format`, `fkv_open`, `fkv_open_shared` and `fkv_worst_case_cost`. The store copies it.
 
 | Field | Meaning |
 |---|---|
@@ -44,6 +44,16 @@ on the board.
 5. **Failures.** A failing `erase` or `program` returns `FKV_PORT_ERROR`. The engine then marks that sector
    failed for the rest of the session and writes the record in another sector. A port that reports success
    for a failed operation is not supported.
+
+### Readers in other tasks
+
+One task, the writer, calls every function that changes the store. Other tasks may call `fkv_get` and the
+iterator functions when the store is opened with `fkv_open_shared`, which takes a
+`struct fkv_lock_port` ([`engine/include/flashkv/lock_port.h`](../engine/include/flashkv/lock_port.h)):
+a context and the `acquire` and `release` functions of one mutual-exclusion lock of the RTOS. The engine
+holds the lock only while it changes the entries in RAM or its open flag, and never during a flash call, so
+a reader waits at most for the entry changes of one write. A reader holds it while it copies one value or
+takes one iterator step. The lock need not be recursive, and it must outlive the session.
 
 ## 2. Geometry
 

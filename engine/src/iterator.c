@@ -3,10 +3,12 @@
 #include "codec.h"
 #include "entries.h"
 #include "flashkv/flashkv.h"
+#include "store_lock.h"
 
 /* Iteration over the live keys in RAM. The iterator holds the key it starts from and whether that
  * key was returned already; each step finds the first entry at or after it, so a write between
- * two steps moves no position that the iterator holds. */
+ * two steps moves no position that the iterator holds. Each call holds the store's lock while it
+ * reads the store. */
 
 static enum fkv_status check_store(const struct fkv_store *store)
 {
@@ -46,10 +48,12 @@ enum fkv_status fkv_iterator_begin_prefix(const struct fkv_store *store, const u
 {
     enum fkv_status status;
 
-    if (iterator == NULL || !bound_is_valid(prefix, prefix_length)) {
+    if (iterator == NULL || !bound_is_valid(prefix, prefix_length) || store == NULL) {
         return FKV_INVALID_ARGUMENT;
     }
+    store_lock_acquire(store);
     status = check_store(store);
+    store_lock_release(store);
     if (status == FKV_OK) {
         start_iteration(iterator, store, true, prefix, prefix_length, prefix, prefix_length);
     }
@@ -63,10 +67,12 @@ enum fkv_status fkv_iterator_begin_range(const struct fkv_store *store, const ui
     enum fkv_status status;
 
     if (iterator == NULL || !bound_is_valid(start, start_length) ||
-        !bound_is_valid(end, end_length)) {
+        !bound_is_valid(end, end_length) || store == NULL) {
         return FKV_INVALID_ARGUMENT;
     }
+    store_lock_acquire(store);
     status = check_store(store);
+    store_lock_release(store);
     if (status == FKV_OK) {
         start_iteration(iterator, store, false, start, start_length, end, end_length);
     }
@@ -112,16 +118,16 @@ static enum fkv_status check_next_arguments(const struct fkv_iterator *iterator,
         (key == NULL && key_capacity > 0U) || (value == NULL && value_capacity > 0U)) {
         return FKV_INVALID_ARGUMENT;
     }
-    return check_store(iterator->store);
+    return iterator->store == NULL ? FKV_INVALID_ARGUMENT : FKV_OK;
 }
 
-enum fkv_status fkv_iterator_next(struct fkv_iterator *iterator, uint8_t *key, size_t key_capacity,
-                                  size_t *key_length_out, uint8_t *value, size_t value_capacity,
-                                  size_t *value_length_out)
+/* The step of fkv_iterator_next, while the caller holds the store's lock. */
+static enum fkv_status step(struct fkv_iterator *iterator, uint8_t *key, size_t key_capacity,
+                            size_t *key_length_out, uint8_t *value, size_t value_capacity,
+                            size_t *value_length_out)
 {
     const struct fkv_entry *entry;
-    enum fkv_status status = check_next_arguments(iterator, key, key_capacity, key_length_out,
-                                                  value, value_capacity, value_length_out);
+    enum fkv_status status = check_store(iterator->store);
 
     if (status != FKV_OK) {
         return status;
@@ -143,4 +149,21 @@ enum fkv_status fkv_iterator_next(struct fkv_iterator *iterator, uint8_t *key, s
     iterator->from_length = entry->key_length;
     iterator->after_from = true;
     return FKV_OK;
+}
+
+enum fkv_status fkv_iterator_next(struct fkv_iterator *iterator, uint8_t *key, size_t key_capacity,
+                                  size_t *key_length_out, uint8_t *value, size_t value_capacity,
+                                  size_t *value_length_out)
+{
+    enum fkv_status status = check_next_arguments(iterator, key, key_capacity, key_length_out,
+                                                  value, value_capacity, value_length_out);
+
+    if (status != FKV_OK) {
+        return status;
+    }
+    store_lock_acquire(iterator->store);
+    status =
+        step(iterator, key, key_capacity, key_length_out, value, value_capacity, value_length_out);
+    store_lock_release(iterator->store);
+    return status;
 }

@@ -10,6 +10,7 @@
 #include "recovery.h"
 #include "sector_allocation.h"
 #include "sector_table.h"
+#include "store_lock.h"
 #include "store_log.h"
 #include "worst_case_cost.h"
 
@@ -41,9 +42,11 @@ static enum fkv_status validate_port(const struct fkv_flash_port *port)
     return FKV_OK;
 }
 
+/* Marks the store closed under its lock first, so that a reader sees no entry while the rest of
+ * the state is reset. */
 static void reset_state(struct fkv_store *store)
 {
-    store->open = false;
+    store_set_open(store, false);
     store->entry_count = 0U;
     store_log_clear_sector_marks(store);
     for (size_t sector = 0U; sector < FKV_MAX_SECTORS; ++sector) {
@@ -69,14 +72,18 @@ static void reset_state(struct fkv_store *store)
     store->active_sequence = 0U;
 }
 
-/* Checks the port, copies it into the store, and resets the state. A refused port leaves the store
- * unchanged. */
-static enum fkv_status begin_store(struct fkv_store *store, const struct fkv_flash_port *port)
+/* Checks the port, copies it and the lock into the store, and resets the state. A NULL lock leaves
+ * the store without one. A refused port leaves the store unchanged. */
+static enum fkv_status begin_store(struct fkv_store *store, const struct fkv_flash_port *port,
+                                   const struct fkv_lock_port *lock)
 {
+    static const struct fkv_lock_port no_lock = {NULL, NULL, NULL};
+
     if (store == NULL || port == NULL || validate_port(port) != FKV_OK) {
         return FKV_INVALID_ARGUMENT;
     }
     store->port = *port;
+    store->lock = lock != NULL ? *lock : no_lock;
     reset_state(store);
     return FKV_OK;
 }
@@ -149,7 +156,7 @@ static enum fkv_status erase_for_format(struct fkv_store *store, const struct se
 enum fkv_status fkv_format(struct fkv_store *store, const struct fkv_flash_port *port)
 {
     struct sector_table table;
-    enum fkv_status status = begin_store(store, port);
+    enum fkv_status status = begin_store(store, port, NULL);
 
     if (status == FKV_OK) {
         status = sector_table_read(store, &table);
@@ -161,16 +168,17 @@ enum fkv_status fkv_format(struct fkv_store *store, const struct fkv_flash_port 
         status = anchor_log_append(store, 0U, 0U);
     }
     if (status == FKV_OK) {
-        store->open = true;
+        store_set_open(store, true);
     }
     return status;
 }
 
 /* Recovers the state, then writes and anchors a snapshot of it. The walk of the next open reaches
  * that snapshot from its own anchor. */
-enum fkv_status fkv_open(struct fkv_store *store, const struct fkv_flash_port *port)
+static enum fkv_status open_store(struct fkv_store *store, const struct fkv_flash_port *port,
+                                  const struct fkv_lock_port *lock)
 {
-    enum fkv_status status = begin_store(store, port);
+    enum fkv_status status = begin_store(store, port, lock);
 
     if (status == FKV_OK) {
         status = recovery_run(store);
@@ -179,13 +187,29 @@ enum fkv_status fkv_open(struct fkv_store *store, const struct fkv_flash_port *p
         status = store_log_write_snapshot(store);
     }
     if (status == FKV_OK) {
-        store->open = true;
+        store_set_open(store, true);
     }
     return status;
 }
 
-enum fkv_status fkv_get(const struct fkv_store *store, const uint8_t *key, size_t key_length,
-                        uint8_t *value, size_t capacity, size_t *length_out)
+enum fkv_status fkv_open(struct fkv_store *store, const struct fkv_flash_port *port)
+{
+    return open_store(store, port, NULL);
+}
+
+enum fkv_status fkv_open_shared(struct fkv_store *store, const struct fkv_flash_port *port,
+                                const struct fkv_lock_port *lock)
+{
+    if (lock == NULL || lock->acquire == NULL || lock->release == NULL) {
+        return FKV_INVALID_ARGUMENT;
+    }
+    return open_store(store, port, lock);
+}
+
+/* The get of fkv_get, while the caller holds the store's lock. */
+static enum fkv_status get_entry(const struct fkv_store *store, const uint8_t *key,
+                                 size_t key_length, uint8_t *value, size_t capacity,
+                                 size_t *length_out)
 {
     enum fkv_status status = check_key_access(store, key, key_length);
     bool found = false;
@@ -209,6 +233,20 @@ enum fkv_status fkv_get(const struct fkv_store *store, const uint8_t *key, size_
         fkv_copy_bytes(value, store->entries[position].value, *length_out);
     }
     return FKV_OK;
+}
+
+enum fkv_status fkv_get(const struct fkv_store *store, const uint8_t *key, size_t key_length,
+                        uint8_t *value, size_t capacity, size_t *length_out)
+{
+    enum fkv_status status;
+
+    if (store == NULL) {
+        return FKV_INVALID_ARGUMENT;
+    }
+    store_lock_acquire(store);
+    status = get_entry(store, key, key_length, value, capacity, length_out);
+    store_lock_release(store);
+    return status;
 }
 
 enum fkv_status fkv_put(struct fkv_store *store, const uint8_t *key, size_t key_length,
@@ -236,8 +274,10 @@ enum fkv_status fkv_put(struct fkv_store *store, const uint8_t *key, size_t key_
                                     .value = value};
     status = store_log_write_transaction(store, &operation, 1U);
     if (status == FKV_OK) {
+        store_lock_acquire(store);
         entries_put(store, operation.key, operation.key_length, operation.value,
                     operation.value_length);
+        store_lock_release(store);
     }
     return status;
 }
@@ -263,7 +303,9 @@ enum fkv_status fkv_delete(struct fkv_store *store, const uint8_t *key, size_t k
         .type = FKV_RECORD_DELETE, .key_length = (uint8_t)key_length, .key = key};
     status = store_log_write_transaction(store, &operation, 1U);
     if (status == FKV_OK) {
+        store_lock_acquire(store);
         entries_remove_at(store, position);
+        store_lock_release(store);
     }
     return status;
 }
@@ -416,6 +458,7 @@ enum fkv_status fkv_transaction_commit(struct fkv_store *store)
     if (status != FKV_OK) {
         return status;
     }
+    store_lock_acquire(store);
     for (size_t index = 0U; index < store->operation_count; ++index) {
         if (store->operations[index].is_delete) {
             entries_remove(store, store->operations[index].key,
@@ -425,6 +468,7 @@ enum fkv_status fkv_transaction_commit(struct fkv_store *store)
                         store->operations[index].value, store->operations[index].value_length);
         }
     }
+    store_lock_release(store);
     store->transaction_open = false;
     store->operation_count = 0U;
     return FKV_OK;
@@ -461,6 +505,6 @@ enum fkv_status fkv_close(struct fkv_store *store)
             return status;
         }
     }
-    store->open = false;
+    store_set_open(store, false);
     return FKV_OK;
 }

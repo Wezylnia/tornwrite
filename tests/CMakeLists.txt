@@ -283,6 +283,9 @@ target_include_directories(test_open_snapshot PRIVATE ${PROJECT_SOURCE_DIR}/engi
 flash_durability_add_test(engine.failing_port
     SOURCE engine/test_failing_port.c LIBRARIES flashkv_kv flashsim)
 target_include_directories(test_failing_port PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+flash_durability_add_test(engine.shared_store
+    SOURCE engine/test_shared_store.c LIBRARIES flashkv_kv flashsim)
+target_include_directories(test_shared_store PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 flash_durability_add_test(flashkv.port
     SOURCE adapters/flashkv/test_flashkv_port.c LIBRARIES flashkv_kv)
 flash_durability_add_test(flashkv.kv

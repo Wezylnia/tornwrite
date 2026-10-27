@@ -7,6 +7,7 @@
 #include "codec.h"
 #include "format.h"
 #include "sector_allocation.h"
+#include "store_lock.h"
 
 /* Program units are at most this long, so every slot buffer has a fixed size. */
 #define FKV_MAX_PROGRAM_UNIT_BYTES 32U
@@ -30,7 +31,7 @@ static enum fkv_status port_program(const struct fkv_store *store, size_t addres
 enum fkv_status store_log_erase_sector(struct fkv_store *store, size_t sector_index)
 {
     if (store->port.erase(store->port.context, sector_index) != FKV_PORT_OK) {
-        store->open = false;
+        store_set_open(store, false);
         return FKV_FLASH_ERROR;
     }
     return FKV_OK;
@@ -93,7 +94,7 @@ static enum fkv_status no_sector_left(struct fkv_store *store)
 {
     for (size_t sector = 0U; sector < sector_allocation_data_sector_count(&store->port); ++sector) {
         if (store->sector_failed[sector]) {
-            store->open = false;
+            store_set_open(store, false);
             return FKV_FLASH_ERROR;
         }
     }
@@ -260,7 +261,7 @@ static enum fkv_status write_snapshot(struct fkv_store *store, enum snapshot_pur
         }
     }
     if (records_failed) {
-        store->open = false;
+        store_set_open(store, false);
     }
     if (status != FKV_OK) {
         return status;
@@ -269,7 +270,7 @@ static enum fkv_status write_snapshot(struct fkv_store *store, enum snapshot_pur
                  ? anchor_log_append_after_scan(store, store->active_sequence, store->active_sector)
                  : anchor_log_append(store, store->active_sequence, store->active_sector);
     if (status != FKV_OK) {
-        store->open = false;
+        store_set_open(store, false);
         return status;
     }
     store_log_clear_sector_marks(store);
@@ -416,7 +417,7 @@ enum fkv_status store_log_write_transaction(struct fkv_store *store,
         status = write_transaction_once(store, operations, operation_count, true, &redo);
     }
     if (redo) {
-        store->open = false;
+        store_set_open(store, false);
     }
     return status;
 }
@@ -471,7 +472,7 @@ enum fkv_status store_log_write_seal(struct fkv_store *store)
         status = write_seal_once(store, true, &redo);
     }
     if (redo) {
-        store->open = false;
+        store_set_open(store, false);
     }
     return status;
 }

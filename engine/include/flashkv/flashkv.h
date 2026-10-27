@@ -7,6 +7,7 @@
 
 #include "flashkv/config.h"
 #include "flashkv/flash_port.h"
+#include "flashkv/lock_port.h"
 #include "flashkv/status.h"
 
 /* Every call below except fkv_format and fkv_open returns NOT_OPEN on a store that is not open. A
@@ -14,7 +15,14 @@
  * session, and the write is redone in another sector, after a compaction when a record failed. When
  * no sector is left, the call returns FLASH_ERROR and closes the store, so later calls return
  * NOT_OPEN until the store is opened again. A failing read during fkv_open, and a failing erase
- * during fkv_format, return FLASH_ERROR. */
+ * during fkv_format, return FLASH_ERROR.
+ *
+ * One task, the writer, calls the functions that change a store: fkv_format, fkv_open,
+ * fkv_open_shared, fkv_put, fkv_delete, the transaction functions and fkv_close. The engine does
+ * not detect a second writer. Other tasks may call fkv_get and the iterator functions on a store
+ * opened with fkv_open_shared while the writer works; on a store opened otherwise, only the writer
+ * calls them. A reader sees the entries before or after each acknowledged write, never a part of
+ * one. */
 
 /* A live key and its value, held in RAM. The store keeps its entries sorted by key bytes. */
 struct fkv_entry {
@@ -37,6 +45,8 @@ struct fkv_operation {
  * with zero bytes is closed. */
 struct fkv_store {
     struct fkv_flash_port port;
+    /* The lock of fkv_open_shared, or a zero port for a store that has none. */
+    struct fkv_lock_port lock;
     bool open;
     size_t entry_count;
     struct fkv_entry entries[FKV_MAX_KEYS];
@@ -111,6 +121,15 @@ FKV_WARN_UNUSED_RESULT enum fkv_status fkv_format(struct fkv_store *store,
  * FKV_MAX_KEYS keys; and leaves the store closed. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_open(struct fkv_store *store,
                                                 const struct fkv_flash_port *port);
+
+/* Opens the store as fkv_open does, for readers in other tasks. The store keeps a copy of lock and
+ * holds it only while it changes its entries or its open flag, never during a flash call; fkv_get
+ * and the iterator functions hold it while they read the entries. The lock must outlive the
+ * session. Returns INVALID_ARGUMENT, leaving the store unchanged, for a NULL lock or a lock
+ * without both functions; otherwise returns what fkv_open returns. */
+FKV_WARN_UNUSED_RESULT enum fkv_status fkv_open_shared(struct fkv_store *store,
+                                                       const struct fkv_flash_port *port,
+                                                       const struct fkv_lock_port *lock);
 
 /* Copies the value of key into value and sets length_out to its length. Returns INVALID_ARGUMENT
  * for a NULL store, key or length_out, a key_length outside 1 to FKV_MAX_KEY_BYTES, or a NULL value
