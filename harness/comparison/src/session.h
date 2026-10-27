@@ -18,11 +18,14 @@ struct comparison_counter {
     uint64_t operation_count;
 };
 
-/* One simulated device with one library instance bound to it. The config and the target are
- * borrowed and must outlive the session. */
+/* One simulated device with one library instance bound to it, and the library's observer. The
+ * config and the target are borrowed and must outlive the session, which must not move while it
+ * has a device: the device's observer holds its address. */
 struct comparison_session {
     const struct comparison_config *config;
     const struct scan_target *target;
+    comparison_operation_observer observer;
+    void *observer_context;
     struct fsim_device *device;
     struct choice_driver *choices;
     struct choice_driver *cut_choices;
@@ -30,11 +33,14 @@ struct comparison_session {
     struct comparison_counter counter;
 };
 
-/* Creates the device of `config` with its timing and binds `target` to it, without formatting
- * the flash. Clears `session_out` on failure. Returns INVALID_ARGUMENT for NULL pointers, and
- * NO_MEMORY or DEVICE_ERROR when the device or its driver cannot be created. */
+/* Creates the device of `config` with its timing and binds the target of `library` to it, without
+ * formatting the flash. Each flash operation of the device is counted and then passed to the
+ * library's observer, when it has one. Clears `session_out` on failure. Returns INVALID_ARGUMENT
+ * for NULL pointers, and NO_MEMORY or DEVICE_ERROR when the device or its driver cannot be
+ * created. */
 COMPARISON_WARN_UNUSED_RESULT enum comparison_status
-comparison_session_create(const struct comparison_config *config, const struct scan_target *target,
+comparison_session_create(const struct comparison_config *config,
+                          const struct comparison_library *library,
                           struct comparison_session *session_out);
 
 /* Releases the library instance, the device and the drivers. Accepts a session with no device. */

@@ -154,7 +154,7 @@ comparison_open_cut(const struct comparison_config *config,
                     const struct wl_operation *operations, size_t cut_step,
                     struct comparison_session *session, struct comparison_recovery *recovery_out)
 {
-    enum comparison_status status = comparison_session_create(config, library->target, session);
+    enum comparison_status status = comparison_session_create(config, library, session);
 
     if (status == COMPARISON_STATUS_OK) {
         status = comparison_session_format(session);

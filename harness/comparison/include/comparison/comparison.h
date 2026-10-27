@@ -7,6 +7,7 @@
 #include <stdio.h>
 
 #include <flashsim/flashsim.h>
+#include <flashsim/trace.h>
 #include <kvapi/kvapi.h>
 #include <scan/scan.h>
 
@@ -153,11 +154,25 @@ struct comparison_config {
 
 struct scan_target;
 
-/* A storage library under comparison: its scan target, and the number of keys that its design
- * holds, or zero when the design sets no limit. */
+/* Receives one flash operation of a device that a measure creates, after the measure has counted
+ * it: its one-based index on that device, its kind, its first byte and its length (an erase gives
+ * its sector), and the status that the device returned for it. Each device of a measure starts
+ * again at index 1, in the order in which the measure creates its devices. `context` is the
+ * library's observer context. */
+typedef void (*comparison_operation_observer)(void *context, uint64_t operation_index,
+                                              enum fsim_trace_operation operation,
+                                              uint64_t address_bytes, uint64_t length_bytes,
+                                              enum fsim_status status);
+
+/* A storage library under comparison: its scan target, the number of keys that its design holds,
+ * or zero when the design sets no limit, and an optional observer of the flash operations of
+ * every device that a measure creates for it, with the context passed to it. A NULL observer
+ * observes nothing; the observer does not change a measure's outcome. */
 struct comparison_library {
     const struct scan_target *target;
     uint32_t key_limit;
+    comparison_operation_observer observer;
+    void *observer_context;
 };
 
 /* The erase counts of the sectors over a workload: the number of sectors, the endurance of the

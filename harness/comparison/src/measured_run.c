@@ -312,7 +312,7 @@ enum comparison_status comparison_measure_run(const struct comparison_config *co
         status = comparison_allocate_steps(config, run_out);
     }
     if (status == COMPARISON_STATUS_OK) {
-        status = comparison_session_create(config, library->target, &session);
+        status = comparison_session_create(config, library, &session);
     }
     if (status == COMPARISON_STATUS_OK) {
         status = comparison_session_format(&session);

@@ -16,15 +16,17 @@
 /* The value of a clean-cut choice that leaves the cut operation unstarted. */
 #define COMPARISON_CUT_NOT_STARTED 0U
 
-/* Counts one completed flash operation. The observer reports the one-based index of each operation,
- * so the operation count equals the index of the last one. */
+/* Counts one completed flash operation of the session `context`, then passes it to the library's
+ * observer with the status that the device returned for it. The device reports the one-based index
+ * of each operation, so the operation count equals the index of the last one. */
 static void comparison_count_operation(void *context, uint64_t operation_index,
                                        enum fsim_trace_operation operation, uint64_t address_bytes,
                                        uint64_t length_bytes)
 {
-    struct comparison_counter *counter = context;
+    struct comparison_session *session = context;
+    struct comparison_counter *counter = &session->counter;
+    enum fsim_status status = FSIM_STATUS_OK;
 
-    (void)address_bytes;
     counter->operation_count = operation_index;
     switch (operation) {
     case FSIM_TRACE_OPERATION_READ:
@@ -41,6 +43,11 @@ static void comparison_count_operation(void *context, uint64_t operation_index,
     case FSIM_TRACE_OPERATION_INVALID:
     default:
         break;
+    }
+    if (session->observer != NULL &&
+        fsim_device_get_last_operation_status(session->device, &status) == FSIM_STATUS_OK) {
+        session->observer(session->observer_context, operation_index, operation, address_bytes,
+                          length_bytes, status);
     }
 }
 
@@ -85,17 +92,19 @@ static enum comparison_status comparison_session_bind(struct comparison_session 
 }
 
 enum comparison_status comparison_session_create(const struct comparison_config *config,
-                                                 const struct scan_target *target,
+                                                 const struct comparison_library *library,
                                                  struct comparison_session *session_out)
 {
     enum comparison_status status = COMPARISON_STATUS_OK;
 
-    if (config == NULL || target == NULL || session_out == NULL) {
+    if (config == NULL || library == NULL || library->target == NULL || session_out == NULL) {
         return COMPARISON_STATUS_INVALID_ARGUMENT;
     }
     memset(session_out, 0, sizeof(*session_out));
     session_out->config = config;
-    session_out->target = target;
+    session_out->target = library->target;
+    session_out->observer = library->observer;
+    session_out->observer_context = library->observer_context;
     status = comparison_status_from_fsim(
         fsim_device_create(&config->geometry, &config->profile, &session_out->device));
     if (status == COMPARISON_STATUS_OK) {
@@ -112,7 +121,7 @@ enum comparison_status comparison_session_create(const struct comparison_config 
     }
     if (status == COMPARISON_STATUS_OK) {
         status = comparison_status_from_fsim(fsim_device_set_operation_observer(
-            session_out->device, comparison_count_operation, &session_out->counter));
+            session_out->device, comparison_count_operation, session_out));
     }
     if (status != COMPARISON_STATUS_OK) {
         comparison_session_destroy(session_out);
