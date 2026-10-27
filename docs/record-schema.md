@@ -123,7 +123,7 @@ One event of the double-read checker on the bytes of the torn program of one def
 | `retry_interrupted_update` | boolean | Whether the run puts the interrupted update again after recovery. |
 | `preload_before_update` | boolean | Whether the run puts the filler key before the update. |
 | `choose_completed_units` | boolean | Whether the run's first choice is the number of units that the torn program completes. |
-| `choice_sequence` | array of unsigned 32-bit integers | Choices of the run, in call order. |
+| `choice_sequence` | array of unsigned 32-bit integers | Choices that the run took, in call order. |
 | `event` | string enum | `read_again_by_one_instance`, `read_again_by_a_later_instance`, `programmed_while_unsettled` or `programmed_without_a_read`. |
 | `operation_index` | unsigned 64-bit integer | One-based flash operation of the event. |
 | `instance` | unsigned 32-bit integer | One-based number of the library instance that made the operation: 1 formats the flash and runs the update until the cut, and each later cold mount takes the next number. |
@@ -141,7 +141,8 @@ the program. The events are:
 - `programmed_without_a_read`: a program covers a byte that no read has covered since the cut.
 
 An erase stops the watch of the bytes it covers. A program reports `programmed_while_unsettled`
-before `programmed_without_a_read` for the same byte.
+before `programmed_without_a_read` for the same byte. `double_read_scan` writes the records of a run
+after the run, in the order of its events.
 
 ## Double-read site record
 
