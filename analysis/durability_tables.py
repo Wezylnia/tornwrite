@@ -6,7 +6,6 @@ seed spread counts the violating records of each seed."""
 from collections import defaultdict
 
 import libraries
-import markdown
 import records
 import summary
 
@@ -147,8 +146,3 @@ def table_sections(all_records):
         ("Workload samples", WORKLOAD_HEADERS, workload_rows(by_family["workload"])),
         ("Violating records per seed", SEED_HEADERS, seed_spread_rows(counted)),
     ]
-
-
-def render(all_records):
-    """Returns the Markdown of the durability tables, computed from the records of the campaign families."""
-    return markdown.titled_tables(table_sections(all_records))

@@ -141,19 +141,6 @@ class BoundRowsTest(unittest.TestCase):
             comparison_tables.bound_rows(bounds)
 
 
-class RenderTest(unittest.TestCase):
-    def test_render_has_a_section_per_table_and_is_the_same_on_every_call(self):
-        all_records = [step(1, "put", 10), run(1, 1000, 4000, 6, 4000, 6291456),
-                       wear(1, 4), recovery(1, 100, 4, 40, 0)]
-        text = comparison_tables.render(all_records)
-        self.assertIn("## Latency per operation kind", text)
-        self.assertIn("## Recovery at the cut positions", text)
-        self.assertIn("## Lifetime and write amplification", text)
-        self.assertIn("## Capacity", text)
-        self.assertIn("## flashkv worst-case bound", text)
-        self.assertEqual(comparison_tables.render(all_records), text)
-
-
 class TableSectionsTest(unittest.TestCase):
     def test_sections_hold_the_title_headers_and_rows_of_each_table(self):
         # One seed holds one value of each measure, so each row repeats its value as the seed minimum,

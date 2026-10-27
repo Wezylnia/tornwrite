@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "analysis"))
 import comparison_tables  # noqa: E402
 import durability_tables  # noqa: E402
 import footprint_tables  # noqa: E402
+import markdown  # noqa: E402
 import run_analysis  # noqa: E402
 
 COMPARISON_CHARTS = ["charts/latency-p99-by-operation.tex", "charts/recovery-time-by-library.tex",
@@ -80,13 +81,14 @@ class RunAnalysisTest(unittest.TestCase):
         self.assertEqual(printed, ["comparison.md", "footprint.md", "durability.md", "board.html",
                                    *COMPARISON_CHARTS, "charts/footprint-sizes-by-library.tex",
                                    "charts/durability-scan-violations-by-library.tex"])
-        # Each table file holds the render of its own records; the renders are tested in their own modules.
+        # Each table file holds its own records' sections, rendered as the command line renders them; the
+        # sections are tested in their own modules.
         self.assertEqual((out / "comparison.md").read_text(encoding="utf-8"),
-                         comparison_tables.render(COMPARISON_RECORDS))
+                         markdown.titled_tables(comparison_tables.table_sections(COMPARISON_RECORDS)))
         self.assertEqual((out / "footprint.md").read_text(encoding="utf-8"),
-                         footprint_tables.render(FOOTPRINT_RECORDS))
+                         footprint_tables.render_sections(footprint_tables.table_sections(FOOTPRINT_RECORDS)))
         self.assertEqual((out / "durability.md").read_text(encoding="utf-8"),
-                         durability_tables.render(DURABILITY_RECORDS))
+                         markdown.titled_tables(durability_tables.table_sections(DURABILITY_RECORDS)))
         self.assertEqual(sorted(path.name for path in (out / "charts").iterdir()),
                          sorted(name.split("/")[1] for name in printed if name.startswith("charts/")))
 

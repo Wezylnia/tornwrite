@@ -6,7 +6,6 @@ operation that a library does not run is written as null."""
 from collections import defaultdict
 
 import libraries
-import markdown
 import records
 import summary
 
@@ -230,8 +229,3 @@ def table_sections(all_records):
         ("Capacity", CAPACITY_HEADERS, rows["capacity"]),
         ("flashkv worst-case bound", BOUND_HEADERS, rows["bound"]),
     ]
-
-
-def render(all_records):
-    """Returns the Markdown of the comparison tables, computed from the comparison records of every library."""
-    return markdown.titled_tables(table_sections(all_records))

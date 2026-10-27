@@ -51,8 +51,3 @@ def render_sections(sections):
     """Returns the Markdown of the sections: each table without a heading, since the footprint table is the
     whole file."""
     return "".join(markdown.table(headers, rows) for _, headers, rows in sections)
-
-
-def render(all_records):
-    """Returns the Markdown of the footprint table, computed from the footprint records."""
-    return render_sections(table_sections(all_records))
