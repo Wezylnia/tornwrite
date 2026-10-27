@@ -158,6 +158,22 @@ The flash work of each call is at most what `fkv_worst_case_cost` reports, whate
   `test_open_snapshot.c`: `test_open_walk_stops_at_the_span_of_its_anchor` and
   `test_open_walk_stops_after_the_largest_sequence_number`.
 
+### 11. Readers in other tasks
+
+On a store opened with `fkv_open_shared`, a reader task that calls `fkv_get`, the iterator functions
+or `fkv_snapshot_take` while the writer works sees the entries before or after each acknowledged
+write, never a part of one, and a closed store once a close or a failing write has closed it.
+
+- **Why.** The writer changes the entries and the open flag only while it holds the caller's lock. It
+  applies all the operations of a transaction under one hold, after their COMMIT is written, and makes
+  no flash call while it holds the lock. A reader holds the lock while it reads the entries, and a
+  snapshot is a copy taken under one hold.
+- **Tests.** `test_interleaved_readers.c`: a reader by gets, by an iteration and by a snapshot runs
+  before each flash call of a write and after each release of the lock, for a put into an empty, a
+  partly filled and a full store, a delete, a commit of `FKV_MAX_TRANSACTION_OPERATIONS` operations, a
+  put that compacts, a close and a put whose flash fails. `test_shared_store.c`: the holds of the lock
+  in each call. `test_snapshot.c`: a snapshot keeps the entries of its take after later writes.
+
 ## Worst-case cost
 
 `fkv_worst_case_cost` reports the most erases, program calls, program bytes, read calls and read
