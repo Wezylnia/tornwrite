@@ -116,6 +116,32 @@ in its working copy (line 1807). The header rewrite after the loop (lines 1921 a
 overwrites the error with OK. The next write into the span finds it free (`SPIFFS_ERR_INDEX_REF_FREE`),
 and the put of the new value returns `-5` (`KV_STATUS_IO_ERROR`).
 
+## Explored cuts
+
+The lazy exploration of seed `0x20261018` (16x4096-prog1, with the completed units chosen) reports
+three cases that `tests/regressions/spiffs/test_spiffs_explored_cuts.c` replays. Line numbers are those
+of `third_party/spiffs/src/spiffs_nucleus.c`.
+
+- **The size of a fresh index header.** `spiffs_object_create` writes a file's object index header
+  with the size left at `0xffffffff` (line 941). The first write of a slot record programs the whole
+  header page again, with the size and the span-0 entry (lines 1413 to 1424); in the update this is
+  operation 248. When the cut completes 8 bytes and byte 8 is programmed, the size reads
+  `0xffffff1a`. `spiffs_object_truncate` takes only `0xffffffff` and 0 as an empty file (line 1720),
+  so the truncating open of the retried put computes index span 52 for that size and does not find
+  its page (`SPIFFS_ERR_NOT_FOUND`, line 1788), and the put returns `-5` (`KV_STATUS_IO_ERROR`). With
+  byte 8 left unchanged, the size reads `0xffffffff`, and the retried put commits.
+- **The span-0 entry read by two mounts.** When the same cut completes 54 bytes, byte 54, the high
+  byte of the span-0 entry, is unstable. A read of `0x00` gives the entry `0x0004`, the page of the
+  new record; a read of `0xff` gives `0xff04`, which `spiffs_page_data_check` rejects (lines 14 to
+  16). A first mount that reads `0x00` returns the new value, and a second mount that reads `0xff`
+  returns the old one.
+- **The block magic read by two mounts.** With the preload and the retry, operation 5854 programs
+  the two-byte magic of block 1 at `0x010fc` after the block's erase (lines 249 to 253; the adapter
+  sets `SPIFFS_USE_MAGIC`). When the cut leaves the second byte unstable, a mount that reads it as
+  `0x04` takes the block as valid, and the retried put writes into it. A later mount that reads
+  `0xff` takes the block for one that a cut stopped during its erase (lines 372 to 375) and erases it
+  (lines 408 to 414), and the retried value is lost.
+
 ## Tests
 
 - `tests/adapters/spiffs/test_crc32c.c`: the check values of CRC32C and piecewise updates.
@@ -130,3 +156,7 @@ and the put of the new value returns `-5` (`KV_STATUS_IO_ERROR`).
 - `tests/regressions/spiffs/test_spiffs_recorded_cuts.c`: the recorded case of seed `0x20261029` with
   the retry and the preload, replayed with `scan_replay_case` and run by hand: the two bytes at the
   cut, the retried put, and a neighbour that completes 55 units, where the entry is whole.
+- `tests/regressions/spiffs/test_spiffs_explored_cuts.c`: the three explored cases above, replayed
+  with `scan_run_deferred_case`, each with every field of its outcome, beside a sequence of the same
+  cut that reports no violation: the size byte left unchanged, or every read of the unstable byte
+  giving 0.

@@ -126,6 +126,24 @@ Not covered by this document: a torn program at operation 176 gives the same rul
 seeds, and under one seed the second mount reads a different value than the first after a torn
 program at operation 178. Neither is classified here.
 
+## Explored cuts
+
+The lazy exploration of seed `0x20261018` with the preload (16x4096-prog1, with the completed units
+chosen) reports two cases that `tests/regressions/esp_idf_nvs/test_esp_idf_nvs_explored_cuts.c`
+replays. In both, the cut leaves bits of one byte unstable, and the first instance and the second
+mount read the byte differently. Line numbers are those of
+`third_party/esp-idf/components/nvs_flash/src/nvs_page.cpp`.
+
+- **Entry state.** Operation 9651 programs the entry state word of page 15 at `0x0f020`, which moves
+  entry 0 from EMPTY to WRITTEN, and the cut leaves bit 0 unstable. A mount that reads the entry as
+  WRITTEN returns the new value. A mount that reads it as EMPTY finds an entry header that is not
+  erased and marks the entry ERASED (lines 607 to 635), and the key reads as absent.
+- **Page header CRC.** With the retry, operation 9649 programs the 32-byte header of page 15, and the
+  cut leaves four bits of the last byte, the high byte of the header CRC, unstable. A mount that
+  reads the CRC as written uses the page, and the retried put writes into it. A mount that reads the
+  byte as `0xff` finds the CRC wrong and takes the page as corrupt (lines 69 and 70), and the key
+  reads as absent.
+
 ## Tests
 
 `tests/adapters/esp_idf_nvs/test_esp_partition.c`: the partition that the bind describes; the refusal
@@ -146,3 +164,7 @@ a new adapter on the same flash and across `reopen`; a second adapter while one 
 refused device; a full store; power cuts in a put, a get, a remove, a format and a mount; and three
 seeded workloads compared with the reference model after every step. The first workload, 10,000
 operations, makes NVS erase a sector, which the test asserts.
+
+`tests/regressions/esp_idf_nvs/test_esp_idf_nvs_explored_cuts.c`: the two explored cases above,
+replayed with `scan_run_deferred_case`, each with every field of its outcome, beside the sequence
+that differs from it in its last choice and reports no violation.
