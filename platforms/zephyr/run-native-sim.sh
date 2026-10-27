@@ -9,8 +9,9 @@
 # its pass line. The build uses Zephyr v4.4.2 of third_party/zephyr, the host compiler, dtc and the
 # Python packages of Zephyr's build (pyelftools, PyYAML, pykwalify, jsonschema, packaging); without a
 # west workspace, the module is passed in ZEPHYR_MODULES. The build goes to
-# build/zephyr-native-sim/<name>, inside the repository's ignored build tree, and the output of the
-# run to run.log there. The script exits 2 without its arguments or when a tool is missing.
+# build/zephyr-native-sim/<name>, inside the repository's ignored build tree, with the output of the
+# configure, the build and the run in configure.log, build.log and run.log there. The script exits 2
+# without its arguments or when a tool is missing.
 set -euo pipefail
 
 [ "$#" -eq 2 ] || {
@@ -33,17 +34,18 @@ cd "$(dirname "$0")/../.."
 readonly ROOT=$(pwd)
 readonly BUILD="build/zephyr-native-sim/${NAME}"
 readonly LOG="${BUILD}/run.log"
+mkdir -p "${BUILD}"
 
 ZEPHYR_BASE="${ROOT}/third_party/zephyr" ZEPHYR_TOOLCHAIN_VARIANT=host \
     cmake -G Ninja -B "${BUILD}" -S "${APPLICATION}" -DBOARD=native_sim/native/64 \
     -DZEPHYR_MODULES="${ROOT}/platforms/zephyr" -DPython3_EXECUTABLE="$(command -v python3)" \
-    >"${BUILD}.configure.log" 2>&1 || {
-    cat "${BUILD}.configure.log" >&2
+    >"${BUILD}/configure.log" 2>&1 || {
+    cat "${BUILD}/configure.log" >&2
     echo "${NAME} on native_sim: FAIL (configure)" >&2
     exit 1
 }
-ninja -C "${BUILD}" >"${BUILD}.build.log" 2>&1 || {
-    cat "${BUILD}.build.log" >&2
+ninja -C "${BUILD}" >"${BUILD}/build.log" 2>&1 || {
+    cat "${BUILD}/build.log" >&2
     echo "${NAME} on native_sim: FAIL (build)" >&2
     exit 1
 }

@@ -374,8 +374,12 @@ step_zephyr() {
     local status=0
     local application
     for application in "${ZEPHYR_APPLICATIONS[@]}"; do
-        bash platforms/zephyr/run-native-sim.sh "${application%%:*}" "${application##*:}" || status=1
-        tidy_zephyr_build "build/zephyr-native-sim/${application##*:}" || status=1
+        # The analysis reads the build's compilation database, so it runs only after a build.
+        if bash platforms/zephyr/run-native-sim.sh "${application%%:*}" "${application##*:}"; then
+            tidy_zephyr_build "build/zephyr-native-sim/${application##*:}" || status=1
+        else
+            status=1
+        fi
     done
     local files=()
     mapfile -t files < <(zephyr_sources)
