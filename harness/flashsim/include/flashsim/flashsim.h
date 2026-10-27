@@ -205,6 +205,31 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_load_image(const char *path
 FSIM_WARN_UNUSED_RESULT enum fsim_status
 fsim_device_resolve_at_first_read(struct fsim_device *device, uint32_t max_value_changes);
 
+/* The value that the reads of a byte last drew for its unstable bits in resolution at first read:
+ * none since the byte was last erased, all zeros, or all ones. */
+enum fsim_last_read { FSIM_LAST_READ_NONE = 0, FSIM_LAST_READ_ZERO = 1, FSIM_LAST_READ_ONE = 2 };
+
+/* The state of one byte of a device. */
+struct fsim_byte_state {
+    /* The stored bits. A read returns them, except for the unstable bits. */
+    uint8_t stored_value;
+    /* The bits for which each read draws a value. */
+    uint8_t unstable_mask;
+    /* The bits of an interrupted program whose state the first access of the byte draws, in
+     * resolution at first read. */
+    uint8_t deferred_mask;
+    enum fsim_last_read last_read;
+};
+
+/* Copies the state of the byte at `address_bytes` into `state_out`. The query is not an operation:
+ * it changes nothing, draws no choice, and no counter, clock, armed fault or observer sees it. It
+ * is allowed in any device state, an interrupted one included. Returns INVALID_ARGUMENT for NULL
+ * inputs and OUT_OF_RANGE for an address at or past the end of the device; `state_out` is
+ * unchanged on failure. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_device_get_byte_state(const struct fsim_device *device, size_t address_bytes,
+                           struct fsim_byte_state *state_out);
+
 /* Writes a 64-bit FNV-1a digest of the stored bytes, the unstable and deferred masks, the last read
  * values, the weak-sector flags, the value-change count, and the interrupted flag. Operation counts
  * and simulated time are not included. Returns INVALID_ARGUMENT for NULL inputs. */

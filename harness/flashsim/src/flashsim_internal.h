@@ -45,10 +45,6 @@ enum fsim_access_mode { FSIM_ACCESS_NORMAL = 0, FSIM_ACCESS_TORN = 1, FSIM_ACCES
 #define FSIM_ERASE_BIT_STATE_COUNT 3U
 /* The value of a weak sector's flag; a sector that is not weak has the flag 0. */
 #define FSIM_WEAK_SECTOR_FLAG 1U
-/* The last value that a read of a byte drew: none yet, zero, or one. A zeroed array holds none. */
-#define FSIM_LAST_READ_NONE 0U
-#define FSIM_LAST_READ_ZERO 1U
-#define FSIM_LAST_READ_ONE  2U
 
 struct fsim_device {
     struct fsim_geometry geometry;
@@ -79,7 +75,8 @@ struct fsim_device {
     uint32_t value_change_count;
     /* Deferred bits of each byte, pending until the byte is first accessed. */
     uint8_t *deferred_masks;
-    /* The last value that a read of each byte drew, encoded with the FSIM_LAST_READ values. */
+    /* The last value that a read of each byte drew, as an fsim_last_read value; a zeroed array
+     * holds FSIM_LAST_READ_NONE. */
     uint8_t *last_read_values;
     /* The status that the last counted operation returned: OK, POWER_CUT or OPERATION_FAILED. */
     enum fsim_status last_operation_status;

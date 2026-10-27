@@ -38,6 +38,8 @@ An adapter maps the operation-failed status as it maps any status other than OK,
 
 In this mode a read, program or torn erase that needs a draw while no driver is attached returns `FSIM_STATUS_CHOICE_ERROR` and changes nothing. The draws come from the driver attached with `fsim_device_set_choice_driver`.
 
+`fsim_device_get_byte_state` copies the state of one byte: its stored value, its unstable mask, its deferred mask and the value that its reads last drew for its unstable bits in resolution at first read (`FSIM_LAST_READ_NONE`, `FSIM_LAST_READ_ZERO` or `FSIM_LAST_READ_ONE`; none until a read draws one and after the byte's sector is erased). The query is not an operation: it changes nothing, draws no choice, and no counter, clock, armed fault or observer sees it, so a tool can watch the bytes of an interrupted program between the operations of a run. It is allowed on an interrupted device. It returns `FSIM_STATUS_INVALID_ARGUMENT` for NULL inputs and `FSIM_STATUS_OUT_OF_RANGE` for an address at or past the end of the device, and leaves its output unchanged on failure.
+
 `fsim_device_get_state_digest` writes a 64-bit FNV-1a digest of the state that later outcomes depend on: the stored bytes, the unstable and deferred masks, the last read values, the weak-sector flags, the value-change count and the interrupted flag. Operation counts and simulated time are left out. It returns `FSIM_STATUS_INVALID_ARGUMENT` for NULL inputs.
 
 ## Operation observer

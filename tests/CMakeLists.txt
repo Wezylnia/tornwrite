@@ -26,6 +26,8 @@ flash_durability_add_test(flashsim.trace_replay
 target_include_directories(test_trace_replay PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(flashsim.first_read_resolution
     SOURCE harness/flashsim/test_first_read_resolution.c LIBRARIES flashsim)
+flash_durability_add_test(flashsim.byte_state
+    SOURCE harness/flashsim/test_byte_state.c LIBRARIES flashsim)
 flash_durability_add_test(flashsim.end_of_life
     SOURCE harness/flashsim/test_end_of_life.c LIBRARIES flashsim)
 flash_durability_add_test(flashsim.end_of_life_interactions
