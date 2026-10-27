@@ -1,6 +1,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <scan/deferred_case.h>
+
 #include "scan_internal.h"
 
 /* Drops the adapter instance; the flash keeps its contents. */
@@ -31,6 +33,24 @@ void scan_case_destroy(struct scan_case *scan_case)
     memset(scan_case, 0, sizeof(*scan_case));
 }
 
+/* Reports a completed flash operation of the case's device to the case's watch, with the number of
+ * the instance last created. */
+static void scan_watch_operation(void *context, uint64_t operation_index,
+                                 enum fsim_trace_operation operation, uint64_t address_bytes,
+                                 uint64_t length_bytes)
+{
+    const struct scan_case *scan_case = context;
+    scan_case->watch->operation(scan_case->watch->context, scan_case->device, operation_index,
+                                operation, address_bytes, length_bytes, scan_case->instance_number);
+}
+
+/* Binds a new library instance to the case's device and gives it the next instance number. */
+static enum scan_status scan_create_instance(struct scan_case *scan_case)
+{
+    ++scan_case->instance_number;
+    return scan_case->target->create(scan_case->device, &scan_case->adapter);
+}
+
 enum scan_status scan_case_mount_empty(const struct scan_campaign *campaign,
                                        struct choice_driver *choices, struct scan_case *scan_case)
 {
@@ -51,7 +71,12 @@ enum scan_status scan_case_mount_empty(const struct scan_campaign *campaign,
     if (fsim_device_set_choice_driver(scan_case->device, choices) != FSIM_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
-    if (campaign->target->create(scan_case->device, &scan_case->adapter) != SCAN_STATUS_OK) {
+    if (scan_case->watch != NULL &&
+        fsim_device_set_operation_observer(scan_case->device, scan_watch_operation, scan_case) !=
+            FSIM_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    if (scan_create_instance(scan_case) != SCAN_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
     if (campaign->target->format_and_mount(scan_case->adapter) != SCAN_STATUS_OK) {
@@ -156,7 +181,7 @@ enum scan_status scan_create_adapter(struct scan_case *scan_case, struct choice_
     if (fsim_device_set_choice_driver(scan_case->device, choices) != FSIM_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
-    return scan_case->target->create(scan_case->device, &scan_case->adapter);
+    return scan_create_instance(scan_case);
 }
 
 /* Restarts the library after a power cut: the old instance is dropped, the flash is reopened, and a

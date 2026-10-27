@@ -6,6 +6,8 @@
 #include <stdint.h>
 
 #include <choice/choice.h>
+#include <flashsim/flashsim.h>
+#include <flashsim/trace.h>
 #include <scan/scan.h>
 #include <scan/target.h>
 
@@ -16,6 +18,18 @@
 struct scan_checkpoint {
     bool (*continue_case)(void *context, uint64_t flash_digest, const uint8_t *value,
                           size_t value_length, bool present);
+    void *context;
+};
+
+/* Observes each flash operation of a deferred run when the device completes it, from the format of
+ * the flash on. `instance` is the one-based number of the library instance last created in the
+ * run: 1 formats the flash and runs the update until the cut, and each later cold mount takes the
+ * next number. `device` is the run's device, which `operation` may read with
+ * fsim_device_get_byte_state but must not change. */
+struct scan_operation_watch {
+    void (*operation)(void *context, const struct fsim_device *device, uint64_t operation_index,
+                      enum fsim_trace_operation operation, uint64_t address_bytes,
+                      uint64_t length_bytes, uint32_t instance);
     void *context;
 };
 
@@ -66,12 +80,23 @@ scan_run_deferred_case(const struct scan_target *target, const struct scan_confi
                        struct scan_deferred_result *result_out);
 
 /* Like scan_run_deferred_case, with the preload plan `plan` given by the caller. `plan` is ignored
- * without a preload, and a plan that is not reached is refused with INVALID_ARGUMENT. */
+ * without a preload, and a plan that is not reached is refused with INVALID_ARGUMENT. It is
+ * scan_run_deferred_case_watched without a watch. */
 SCAN_WARN_UNUSED_RESULT enum scan_status
 scan_run_deferred_case_planned(const struct scan_target *target, const struct scan_config *config,
                                const struct scan_preload_plan *plan, uint64_t cut_operation_index,
                                uint32_t max_value_changes, struct choice_driver *choices,
                                const struct scan_checkpoint *checkpoint,
                                struct scan_deferred_result *result_out);
+
+/* Like scan_run_deferred_case_planned, with each flash operation of the run reported to `watch`.
+ * A NULL watch reports nothing; a watch without an operation function is refused with
+ * INVALID_ARGUMENT before any flash operation. The watch does not change the run: its result is
+ * the result of the same run without a watch. */
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_run_deferred_case_watched(
+    const struct scan_target *target, const struct scan_config *config,
+    const struct scan_preload_plan *plan, uint64_t cut_operation_index, uint32_t max_value_changes,
+    struct choice_driver *choices, const struct scan_checkpoint *checkpoint,
+    const struct scan_operation_watch *watch, struct scan_deferred_result *result_out);
 
 #endif

@@ -64,6 +64,7 @@ struct scan_update_trace {
 };
 
 struct scan_checkpoint;
+struct scan_operation_watch;
 
 /* One case of the one-key update. `key` is the workload key, the whole key universe of `before`
  * and `after`. `probe_key` is the key after it, which the workload never writes, and
@@ -90,6 +91,10 @@ struct scan_case {
      * run. */
     const struct scan_checkpoint *checkpoint;
     bool stopped;
+    /* The watch of a deferred run, or NULL, and the number of the library instance last created,
+     * from 1. */
+    const struct scan_operation_watch *watch;
+    uint32_t instance_number;
     /* Set when the checkpoint is called. `operations_at_checkpoint` is the device's operation count
      * at that call. */
     bool checkpoint_reached;

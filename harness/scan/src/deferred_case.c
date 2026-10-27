@@ -222,10 +222,23 @@ scan_run_deferred_case_planned(const struct scan_target *target, const struct sc
                                const struct scan_checkpoint *checkpoint,
                                struct scan_deferred_result *result_out)
 {
+    return scan_run_deferred_case_watched(target, config, plan, cut_operation_index,
+                                          max_value_changes, choices, checkpoint, NULL, result_out);
+}
+
+enum scan_status scan_run_deferred_case_watched(
+    const struct scan_target *target, const struct scan_config *config,
+    const struct scan_preload_plan *plan, uint64_t cut_operation_index, uint32_t max_value_changes,
+    struct choice_driver *choices, const struct scan_checkpoint *checkpoint,
+    const struct scan_operation_watch *watch, struct scan_deferred_result *result_out)
+{
     if (result_out == NULL || choices == NULL) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
     *result_out = (struct scan_deferred_result){0};
+    if (watch != NULL && watch->operation == NULL) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
     struct scan_campaign campaign = {0};
     enum scan_status status = scan_deferred_campaign(target, config, plan, &campaign);
     if (status != SCAN_STATUS_OK) {
@@ -253,6 +266,7 @@ scan_run_deferred_case_planned(const struct scan_target *target, const struct sc
     scan_case.resolve_at_first_read = true;
     scan_case.max_value_changes = max_value_changes;
     scan_case.checkpoint = checkpoint;
+    scan_case.watch = watch;
     status = scan_case_create(&campaign, config->workload_seed, choices, &scan_case);
     if (status == SCAN_STATUS_OK &&
         fsim_device_arm_torn_program(scan_case.device, cut_operation_index, torn_choices) !=
