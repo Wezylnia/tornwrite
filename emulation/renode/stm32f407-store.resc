@@ -2,9 +2,10 @@
 :description: The store-and-recover program of the FreeRTOS platform on the STM32F4 platform of Renode, with semihosting and USART2 written to a file.
 
 # The image to run, and the file that receives the bytes of USART2. The defaults are the files of
-# platforms/freertos/build-store-and-recover.sh in the build tree of the repository.
-$image?=@$ORIGIN/../../build/freertos-stm32f407/store-and-recover.elf
-$usart?=@$ORIGIN/../../build/freertos-stm32f407/usart2.txt
+# the store-and-recover program that platforms/freertos/build-program.sh builds in the build tree of
+# the repository.
+$image?=@$ORIGIN/../../build/freertos-stm32f407/store-and-recover/store-and-recover.elf
+$usart?=@$ORIGIN/../../build/freertos-stm32f407/store-and-recover/usart2.txt
 
 using sysbus
 mach create "stm32f407"

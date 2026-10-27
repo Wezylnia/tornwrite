@@ -5,8 +5,9 @@
 
 #include <flashkv/flash_port.h>
 
-/* The functions that each board of platforms/freertos/boards/ defines, and the board-independent
- * functions of platforms/freertos/src/. */
+/* The functions that each board of platforms/freertos/boards/ defines, the board-independent
+ * functions of platforms/freertos/src/, and the entry point that each program of
+ * platforms/freertos/programs/ defines. */
 
 /* The console of the board: a UART that the emulator shows to the host. */
 void console_init(void);
@@ -19,12 +20,7 @@ void semihosting_exit(uint32_t status);
  * program before the store is formatted. */
 struct fkv_flash_port board_flash_port(void);
 
-/* The task that formats the store, writes it, closes it, opens it again and checks every value. Its
- * stack is in words, and it runs at the given priority. */
-#define STORE_TASK_STACK_WORDS 2048U
-#define STORE_TASK_PRIORITY    2U
-void store_task(void *parameters);
-
+/* Starts the console, the tasks of the program and the scheduler. */
 int main(void);
 
 #endif /* FREERTOS_BOARD_H */

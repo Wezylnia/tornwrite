@@ -17,6 +17,9 @@
 
 #define KEY_COUNT   8U
 #define VALUE_BYTES 64U
+/* The stack of the store task, in words, and its priority. */
+#define STORE_TASK_STACK_WORDS 2048U
+#define STORE_TASK_PRIORITY    2U
 
 static struct fkv_store store;
 static struct fkv_store unsealed_store;
@@ -35,7 +38,7 @@ static void fill_value(uint8_t key, uint8_t round)
 
 static void fail(const char *step)
 {
-    console_put_string("store and recover: FAIL ");
+    console_put_string("store-and-recover: FAIL ");
     console_put_string(step);
     console_put_string("\n");
     semihosting_exit(1U);
@@ -138,14 +141,28 @@ static void run_store_and_recover(void)
     if (fkv_close(&unsealed_store) != FKV_OK) {
         fail("close");
     }
-    console_put_string("store and recover: PASS\n");
+    console_put_string("store-and-recover: PASS\n");
     semihosting_exit(0U);
 }
 
-void store_task(void *parameters)
+static void store_task(void *parameters)
 {
     (void)parameters;
     run_store_and_recover();
     for (;;) {
     }
+}
+
+/* Starts the console and the store task, then the scheduler. The scheduler does not return; if it
+ * does, the run ends as a failure. */
+int main(void)
+{
+    console_init();
+    if (xTaskCreate(store_task, "store", STORE_TASK_STACK_WORDS, NULL, STORE_TASK_PRIORITY, NULL) !=
+        pdPASS) {
+        fail("task");
+    }
+    vTaskStartScheduler();
+    fail("scheduler");
+    return 0;
 }

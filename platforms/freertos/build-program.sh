@@ -1,23 +1,26 @@
 #!/usr/bin/env bash
-# Builds the store-and-recover program of the FreeRTOS platform for one board, with the engine and
-# FreeRTOS, into build/freertos-<board>/store-and-recover.elf, and prints the path of that image.
+# Builds a program of the FreeRTOS platform for one board, with the engine and FreeRTOS, into
+# build/freertos-<board>/<program>/<program>.elf, and prints the path of that image.
 #
-# Usage: platforms/freertos/build-store-and-recover.sh BOARD
+# Usage: platforms/freertos/build-program.sh BOARD PROGRAM
 #
 # BOARD names a directory of platforms/freertos/boards: mps2-an385 (Cortex-M3) or stm32f407
-# (Cortex-M4). The program is linked with the board's linker script platforms/freertos/linker/
+# (Cortex-M4). PROGRAM names a directory of platforms/freertos/programs, whose sources are compiled
+# with the board-independent sources of platforms/freertos/src and the sources of the board. The
+# program is linked with the board's linker script platforms/freertos/linker/
 # <board>.ld. Both boards run the ARM_CM3 port of FreeRTOS: the program uses no floating point, so
 # the Cortex-M4 runs it with the FPU off. The engine and the platform are compiled with the warnings
 # of the project and -Werror. FreeRTOS is compiled with its own warnings and without -Werror, since
-# the kernel is not modified. The script exits 2 when the board is not known or the compiler is not
-# installed.
+# the kernel is not modified. The script exits 2 when the board or the program is not known or the
+# compiler is not installed.
 set -euo pipefail
 
-[ "$#" -eq 1 ] || {
-    echo "usage: build-store-and-recover.sh BOARD" >&2
+[ "$#" -eq 2 ] || {
+    echo "usage: build-program.sh BOARD PROGRAM" >&2
     exit 2
 }
 readonly BOARD_NAME=$1
+readonly PROGRAM_NAME=$2
 case "${BOARD_NAME}" in
     mps2-an385)
         readonly CPU=cortex-m3
@@ -26,17 +29,22 @@ case "${BOARD_NAME}" in
         readonly CPU=cortex-m4
         ;;
     *)
-        echo "build-store-and-recover.sh: board ${BOARD_NAME} is not known" >&2
+        echo "build-program.sh: board ${BOARD_NAME} is not known" >&2
         exit 2
         ;;
 esac
 command -v arm-none-eabi-gcc >/dev/null || {
-    echo "build-store-and-recover.sh: arm-none-eabi-gcc is not installed" >&2
+    echo "build-program.sh: arm-none-eabi-gcc is not installed" >&2
     exit 2
 }
 
 cd "$(dirname "$0")/../.."
-readonly BUILD="build/freertos-${BOARD_NAME}"
+readonly PROGRAM="platforms/freertos/programs/${PROGRAM_NAME}"
+[ -n "${PROGRAM_NAME}" ] && [ -d "${PROGRAM}" ] || {
+    echo "build-program.sh: program ${PROGRAM_NAME} is not known" >&2
+    exit 2
+}
+readonly BUILD="build/freertos-${BOARD_NAME}/${PROGRAM_NAME}"
 readonly BOARD="platforms/freertos/boards/${BOARD_NAME}"
 readonly KERNEL=third_party/FreeRTOS-Kernel
 readonly CPU_FLAGS=(-mcpu="${CPU}" -mthumb -mfloat-abi=soft -Os -std=c11 -ffunction-sections
@@ -60,7 +68,7 @@ compile() {
 }
 
 # memory.c implements the memory functions, so the compiler must not turn its loops into calls of them.
-for source in engine/src/*.c platforms/freertos/src/*.c "${BOARD}"/*.c; do
+for source in engine/src/*.c platforms/freertos/src/*.c "${PROGRAM}"/*.c "${BOARD}"/*.c; do
     extra=()
     if [ "$(basename "${source}")" = memory.c ]; then
         extra=(-fno-tree-loop-distribute-patterns -fno-builtin)
@@ -74,6 +82,6 @@ for source in "${KERNEL}"/tasks.c "${KERNEL}"/queue.c "${KERNEL}"/list.c "${KERN
 done
 
 arm-none-eabi-gcc "${CPU_FLAGS[@]}" -nostdlib -Wl,--gc-sections \
-    -T "platforms/freertos/linker/${BOARD_NAME}.ld" -o "${BUILD}/store-and-recover.elf" \
+    -T "platforms/freertos/linker/${BOARD_NAME}.ld" -o "${BUILD}/${PROGRAM_NAME}.elf" \
     "${objects[@]}" -lgcc
-echo "${BUILD}/store-and-recover.elf"
+echo "${BUILD}/${PROGRAM_NAME}.elf"

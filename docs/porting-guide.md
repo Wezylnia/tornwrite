@@ -137,7 +137,7 @@ and three files; the program itself does not change.
 | Path | Contents | Shared or per board |
 |---|---|---|
 | `src/startup.c` | Vector table and reset handler: copies `.data`, clears `.bss` and calls `main` | shared |
-| `src/main.c`, `src/store_recover.c` | Starts the scheduler and the store task; the program | shared |
+| `programs/store-and-recover/store_recover.c` | The program: its store task and `main`, which starts the task and the scheduler | shared |
 | `src/semihosting.c` | `semihosting_exit`: a `bkpt 0xAB` with an application exit or a run-time error reason | shared |
 | `src/memory.c` | The memory functions of the C library that the image needs | shared |
 | `include/board.h` | The interface that a board implements | shared |
@@ -163,11 +163,12 @@ and three files; the program itself does not change.
 5. **Write the linker script.** Start from `linker/mps2-an385.ld`. It defines the `FLASH` and `RAM` regions,
    the `.isr_vector` section with `KEEP`, and the symbols that `startup.c` uses: `stack_top`,
    `data_load_start`, `data_start`, `data_end`, `bss_start` and `bss_end`.
-6. **Add the board to the build script.** `platforms/freertos/build-store-and-recover.sh` maps each board
+6. **Add the board to the build script.** `platforms/freertos/build-program.sh` maps each board
    name to its CPU in a `case` statement, and it exits with status 2 for a name that is not in the `case`. It
    compiles every `.c` file of `boards/<board>/` and uses the `ARM_CM3` port of FreeRTOS for every board, with
    the floating point unit off (`-mfloat-abi=soft`). A Cortex-M4 board therefore uses the Cortex-M3 port.
-7. **Build and run.** `platforms/freertos/build-store-and-recover.sh <board>` prints the path of the image.
+7. **Build and run.** `platforms/freertos/build-program.sh <board> store-and-recover` prints the path of the
+   image.
    Run the image on an emulator with a script like the ones of section 7. On hardware, a debugger must handle
    the semihosting `bkpt` of the program's exit: without one, the `bkpt` raises a HardFault, and the default
    handler of the vector table loops.
@@ -210,7 +211,7 @@ board whose sources need other flags adds them to those two lists.
 Two scripts run the program on an emulator:
 
 - `emulation/qemu/run-freertos-store.sh` builds the mps2-an385 image and runs it under
-  `qemu-system-arm -M mps2-an385`. It passes when the console shows `store and recover: PASS` and QEMU exits
+  `qemu-system-arm -M mps2-an385`. It passes when the console shows `store-and-recover: PASS` and QEMU exits
   with status 0.
 - `emulation/renode/run-freertos-store.sh` builds the stm32f407 image and runs it under Renode 1.17.0 with
   [`stm32f407-store.resc`](../emulation/renode/stm32f407-store.resc). It needs `renode` on the `PATH`, or its

@@ -8,9 +8,9 @@
 # Usage: emulation/renode/run-freertos-store.sh
 #
 # RENODE names the Renode executable (default: renode). The script exits 2 when a tool is missing or
-# Renode is not version 1.17.0. The program is built by platforms/freertos/build-store-and-recover.sh
-# into build/freertos-stm32f407, inside the repository's ignored build tree; the bytes of USART2 are
-# kept there in usart2.txt and the output of Renode in renode.log.
+# Renode is not version 1.17.0. The program is built by platforms/freertos/build-program.sh into
+# build/freertos-stm32f407/store-and-recover, inside the repository's ignored build tree; the bytes of
+# USART2 are kept there in usart2.txt and the output of Renode in renode.log.
 set -euo pipefail
 
 readonly RENODE=${RENODE:-renode}
@@ -32,7 +32,7 @@ done
 }
 
 cd "$(dirname "$0")/../.."
-image=$(bash platforms/freertos/build-store-and-recover.sh stm32f407)
+image=$(bash platforms/freertos/build-program.sh stm32f407 store-and-recover)
 readonly BUILD="$(pwd)/$(dirname "${image}")"
 readonly USART="${BUILD}/usart2.txt"
 readonly LOG="${BUILD}/renode.log"
@@ -49,7 +49,7 @@ set -e
 cat "${USART}" 2>/dev/null || true
 # The monitor ends its lines with a carriage return.
 exit_reason=$(tr -d '\r' <"${LOG}" | grep -x '0x[0-9A-F]\{8\}' | tail -n 1 || true)
-if grep -q -x "store and recover: PASS" "${USART}" 2>/dev/null &&
+if grep -q -x "store-and-recover: PASS" "${USART}" 2>/dev/null &&
     [ "${exit_reason}" = "${APPLICATION_EXIT}" ] && [ "${status}" -eq 0 ]; then
     echo "store and recover on Renode stm32f407: PASS"
     exit 0

@@ -5,8 +5,9 @@
 #
 # Usage: emulation/qemu/run-freertos-store.sh
 #
-# The program is built by platforms/freertos/build-store-and-recover.sh into build/freertos-mps2-an385,
-# inside the repository's ignored build tree, and the output of QEMU is kept there in qemu.log.
+# The program is built by platforms/freertos/build-program.sh into
+# build/freertos-mps2-an385/store-and-recover, inside the repository's ignored build tree, and the
+# output of QEMU is kept there in qemu.log.
 set -euo pipefail
 
 for tool in arm-none-eabi-gcc qemu-system-arm; do
@@ -17,7 +18,7 @@ for tool in arm-none-eabi-gcc qemu-system-arm; do
 done
 
 cd "$(dirname "$0")/../.."
-image=$(bash platforms/freertos/build-store-and-recover.sh mps2-an385)
+image=$(bash platforms/freertos/build-program.sh mps2-an385 store-and-recover)
 readonly LOG="$(dirname "${image}")/qemu.log"
 
 set +e
@@ -26,7 +27,7 @@ timeout 60 qemu-system-arm -M mps2-an385 -cpu cortex-m3 -nographic \
 status=$?
 set -e
 cat "${LOG}"
-if grep -q "store and recover: PASS" "${LOG}" && [ "${status}" -eq 0 ]; then
+if grep -q -x "store-and-recover: PASS" "${LOG}" && [ "${status}" -eq 0 ]; then
     echo "store and recover on QEMU mps2-an385: PASS"
     exit 0
 fi
