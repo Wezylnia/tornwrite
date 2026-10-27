@@ -1,0 +1,32 @@
+#ifndef PLATFORM_PROGRAMS_STORE_RECOVER_H
+#define PLATFORM_PROGRAMS_STORE_RECOVER_H
+
+#include <stdint.h>
+
+#include <flashkv/flashkv.h>
+
+/* The store-and-recover program, which every RTOS platform runs on its flash. It writes eight keys,
+ * closes the store, opens it again and checks every value, then deletes one key, adds one, closes,
+ * opens again and checks the result. Then it deletes one key and adds one more without closing the
+ * store, and opens the flash with a second store, so the log of the flash is not sealed. The second
+ * store checks the result and closes. */
+
+#define STORE_RECOVER_VALUE_BYTES 64U
+
+/* The state of one run: the store, the second store that opens the unsealed flash, and the value
+ * buffers. The caller allocates it; on a board it lives in static memory. */
+struct store_recover {
+    struct fkv_store store;
+    struct fkv_store unsealed_store;
+    uint8_t value[STORE_RECOVER_VALUE_BYTES];
+    uint8_t read_value[STORE_RECOVER_VALUE_BYTES];
+};
+
+/* Runs the program on the flash behind port, which it erases first and which needs at least five
+ * sectors of 4096 bytes or a geometry that fkv_format accepts. It prints its result through print,
+ * in parts that make one line: "store-and-recover: PASS", or "store-and-recover: FAIL " and the
+ * name of the first step that failed. Returns 0 when every step passed and 1 otherwise. */
+uint32_t store_recover_run(struct store_recover *program, const struct fkv_flash_port *port,
+                           void (*print)(const char *text));
+
+#endif

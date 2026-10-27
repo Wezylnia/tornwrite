@@ -290,6 +290,11 @@ flash_durability_add_test(engine.snapshot
     SOURCE engine/test_snapshot.c LIBRARIES flashkv_kv flashsim)
 target_include_directories(test_snapshot PRIVATE ${PROJECT_SOURCE_DIR}/engine/src
     ${PROJECT_SOURCE_DIR}/tests)
+flash_durability_add_test(platforms.store_recover
+    SOURCE platforms/programs/test_store_recover.c
+    LIBRARIES platform_programs flashkv_kv flashsim)
+target_include_directories(test_store_recover PRIVATE ${PROJECT_SOURCE_DIR}/engine/src
+    ${PROJECT_SOURCE_DIR}/tests/engine)
 flash_durability_add_test(engine.interleaved_readers
     SOURCE engine/test_interleaved_readers.c LIBRARIES flashkv_kv flashsim)
 target_include_directories(test_interleaved_readers PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)

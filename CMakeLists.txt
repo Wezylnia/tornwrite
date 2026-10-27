@@ -18,6 +18,7 @@ add_subdirectory(engine)
 add_subdirectory(harness)
 add_subdirectory(adapters)
 add_subdirectory(tools)
+add_subdirectory(platforms/programs)
 
 if(BUILD_TESTING)
     include(cmake/testing.cmake)
