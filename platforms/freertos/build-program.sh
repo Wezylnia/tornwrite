@@ -51,7 +51,7 @@ readonly CPU_FLAGS=(-mcpu="${CPU}" -mthumb -mfloat-abi=soft -Os -std=c11 -ffunct
     -fdata-sections)
 readonly WARNING_FLAGS=(-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion
     -Wstrict-prototypes -Werror)
-readonly INCLUDES=(-Iplatforms/freertos/include -I"${BOARD}" -I"${KERNEL}/include"
+readonly INCLUDES=(-Iplatforms/freertos/include -Iplatforms/programs/include -I"${BOARD}" -I"${KERNEL}/include"
     -I"${KERNEL}/portable/GCC/ARM_CM3" -Iengine/include -Iengine/src)
 
 rm -rf "${BUILD}"
@@ -68,7 +68,8 @@ compile() {
 }
 
 # memory.c implements the memory functions, so the compiler must not turn its loops into calls of them.
-for source in engine/src/*.c platforms/freertos/src/*.c "${PROGRAM}"/*.c "${BOARD}"/*.c; do
+for source in engine/src/*.c platforms/programs/src/*.c platforms/freertos/src/*.c "${PROGRAM}"/*.c \
+    "${BOARD}"/*.c; do
     extra=()
     if [ "$(basename "${source}")" = memory.c ]; then
         extra=(-fno-tree-loop-distribute-patterns -fno-builtin)

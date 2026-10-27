@@ -139,7 +139,7 @@ three functions and three files; the programs themselves do not change.
 | Path | Contents | Shared or per board |
 |---|---|---|
 | `src/startup.c` | Vector table and reset handler: copies `.data`, clears `.bss` and calls `main` | shared |
-| `programs/store-and-recover/store_recover.c` | A program: its store task and `main`, which starts the task and the scheduler | shared |
+| `programs/store-and-recover/main.c` | A program: a task that runs `store_recover_run` of `platforms/programs` on the board's flash, and `main`, which starts the task and the scheduler | shared |
 | `programs/shared-store-tasks/shared_store_tasks.c` | A program: a sensor writer, a settings task that reads snapshots and a control task on one shared store, and `main` | shared |
 | `src/freertos_lock.c` | `freertos_lock_create`: the lock port of `fkv_open_shared`, a FreeRTOS mutex | shared |
 | `src/semihosting.c` | `semihosting_exit`: a `bkpt 0xAB` with an application exit or a run-time error reason | shared |
