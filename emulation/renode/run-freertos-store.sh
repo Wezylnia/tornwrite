@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
-# Builds the store-and-recover program for the STM32F407 board, with FreeRTOS, and runs it headless on
-# the STM32F4 platform of Renode (stm32f407-store.resc). The store writes through Renode's model of the
-# STM32F4 flash interface. The program prints its pass line on USART2 and ends with the semihosting
-# exit of an application exit (reason 0x20026) when every check of the store holds. This script exits
-# 0 only when both hold.
+# Builds a program of the FreeRTOS platform for the STM32F407 board, with FreeRTOS, and runs it
+# headless on the STM32F4 platform of Renode (stm32f407-store.resc). The store writes through Renode's
+# model of the STM32F4 flash interface. The program prints the line "<program>: PASS" on USART2 and
+# ends with the semihosting exit of an application exit (reason 0x20026) when every check of the store
+# holds. This script exits 0 only when both hold.
 #
-# Usage: emulation/renode/run-freertos-store.sh
+# Usage: emulation/renode/run-freertos-store.sh PROGRAM
 #
-# RENODE names the Renode executable (default: renode). The script exits 2 when a tool is missing or
-# Renode is not version 1.17.0. The program is built by platforms/freertos/build-program.sh into
-# build/freertos-stm32f407/store-and-recover, inside the repository's ignored build tree; the bytes of
-# USART2 are kept there in usart2.txt and the output of Renode in renode.log.
+# PROGRAM names a directory of platforms/freertos/programs. RENODE names the Renode executable
+# (default: renode). The script exits 2 without PROGRAM, when a tool is missing or when Renode is not
+# version 1.17.0. The program is built by platforms/freertos/build-program.sh into
+# build/freertos-stm32f407/<program>, inside the repository's ignored build tree; the bytes of USART2
+# are kept there in usart2.txt and the output of Renode in renode.log.
 set -euo pipefail
+
+[ "$#" -eq 1 ] || {
+    echo "usage: run-freertos-store.sh PROGRAM" >&2
+    exit 2
+}
+readonly PROGRAM=$1
 
 readonly RENODE=${RENODE:-renode}
 readonly RENODE_VERSION=1.17.0
@@ -32,7 +39,7 @@ done
 }
 
 cd "$(dirname "$0")/../.."
-image=$(bash platforms/freertos/build-program.sh stm32f407 store-and-recover)
+image=$(bash platforms/freertos/build-program.sh stm32f407 "${PROGRAM}")
 readonly BUILD="$(pwd)/$(dirname "${image}")"
 readonly USART="${BUILD}/usart2.txt"
 readonly LOG="${BUILD}/renode.log"
@@ -49,11 +56,11 @@ set -e
 cat "${USART}" 2>/dev/null || true
 # The monitor ends its lines with a carriage return.
 exit_reason=$(tr -d '\r' <"${LOG}" | grep -x '0x[0-9A-F]\{8\}' | tail -n 1 || true)
-if grep -q -x "store-and-recover: PASS" "${USART}" 2>/dev/null &&
+if grep -q -x "${PROGRAM}: PASS" "${USART}" 2>/dev/null &&
     [ "${exit_reason}" = "${APPLICATION_EXIT}" ] && [ "${status}" -eq 0 ]; then
-    echo "store and recover on Renode stm32f407: PASS"
+    echo "${PROGRAM} on Renode stm32f407: PASS"
     exit 0
 fi
-echo "store and recover on Renode stm32f407: FAIL (Renode status ${status}, exit reason" \
+echo "${PROGRAM} on Renode stm32f407: FAIL (Renode status ${status}, exit reason" \
     "${exit_reason:-none}; log ${LOG})" >&2
 exit 1

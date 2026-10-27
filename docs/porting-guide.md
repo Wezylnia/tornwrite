@@ -208,12 +208,12 @@ board whose sources need other flags adds them to those two lists.
 
 ## 7. Running and checking
 
-Two scripts run the program on an emulator:
+Two scripts run a program, named by their argument, on an emulator:
 
-- `emulation/qemu/run-freertos-store.sh` builds the mps2-an385 image and runs it under
-  `qemu-system-arm -M mps2-an385`. It passes when the console shows `store-and-recover: PASS` and QEMU exits
+- `emulation/qemu/run-freertos-store.sh <program>` builds the mps2-an385 image of the program and runs it
+  under `qemu-system-arm -M mps2-an385`. It passes when the console shows `<program>: PASS` and QEMU exits
   with status 0.
-- `emulation/renode/run-freertos-store.sh` builds the stm32f407 image and runs it under Renode 1.17.0 with
+- `emulation/renode/run-freertos-store.sh <program>` builds the stm32f407 image and runs it under Renode 1.17.0 with
   [`stm32f407-store.resc`](../emulation/renode/stm32f407-store.resc). It needs `renode` on the `PATH`, or its
   path in `RENODE`, and it rejects any other version. It passes when USART2 shows the pass line and the run
   ends with the application exit reason `0x00020026`.
