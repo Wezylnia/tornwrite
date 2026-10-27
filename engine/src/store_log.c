@@ -101,40 +101,29 @@ static enum fkv_status no_sector_left(struct fkv_store *store)
     return FKV_NO_SPACE;
 }
 
-/* Appends an anchor when the next sequence number lies above the span of the newest anchor. The
- * anchor names the newest committed snapshot, or the initial anchor when the store has none, so the
- * walk from it reaches the snapshot. When the anchor fails or the span is still exceeded, closes
- * the store and returns FLASH_ERROR. */
-static enum fkv_status reserve_sequence(struct fkv_store *store)
+/* Closes the store and returns FLASH_ERROR when the next sequence number lies more than the
+ * sequence span above the newest anchor, so that the walk from that anchor reaches every sector
+ * numbered after it. Every committed snapshot is anchored before it is acknowledged, so only
+ * sectors that failed in this session use the span up. */
+static enum fkv_status check_sequence_span(struct fkv_store *store)
 {
     const uint32_t span = (uint32_t)sector_allocation_sequence_span(&store->port);
-    enum fkv_status status = FKV_OK;
 
-    if (store->next_sequence <= store->anchored_sequence ||
-        store->next_sequence - store->anchored_sequence <= span) {
-        return FKV_OK;
-    }
-    if (store->snapshot_known) {
-        status = anchor_log_append(store, store->snapshot_sequence, store->snapshot_sector);
-    } else {
-        status = anchor_log_append(store, 0U, 0U);
-    }
-    if (status == FKV_OK && store->next_sequence - store->anchored_sequence > span) {
-        status = FKV_FLASH_ERROR;
-    }
-    if (status != FKV_OK) {
+    if (store->next_sequence > store->anchored_sequence &&
+        store->next_sequence - store->anchored_sequence > span) {
         store_set_open(store, false);
+        return FKV_FLASH_ERROR;
     }
-    return status;
+    return FKV_OK;
 }
 
-/* Erases the next free data sector and writes its header. When reserves is set, the sequence
- * reservation is checked first. A sector whose erase or header program fails is marked failed. A
+/* Erases the next free data sector and writes its header. When checks_span is set, the sequence
+ * span is checked first. A sector whose erase or header program fails is marked failed. A
  * snapshot moves on to the next free sector, since it starts a chain of its own. A chain sector
  * stops with FLASH_ERROR and sets chain_broken_out: the write is then redone as a snapshot, so that
  * the anchor walk never has to cross a failed sector to reach an acknowledged transaction. The
  * chain is not changed; the caller marks the sector once the write that needs it has begun. */
-static enum fkv_status allocate_sector(struct fkv_store *store, bool snapshot, bool reserves,
+static enum fkv_status allocate_sector(struct fkv_store *store, bool snapshot, bool checks_span,
                                        bool *chain_broken_out)
 {
     const size_t data_sectors = sector_allocation_data_sector_count(&store->port);
@@ -150,7 +139,7 @@ static enum fkv_status allocate_sector(struct fkv_store *store, bool snapshot, b
         if (store->next_sequence == FKV_NUMBER_EXHAUSTED) {
             return FKV_NO_SPACE;
         }
-        status = reserves ? reserve_sequence(store) : FKV_OK;
+        status = checks_span ? check_sequence_span(store) : FKV_OK;
         if (status != FKV_OK) {
             return status;
         }
@@ -241,10 +230,10 @@ enum snapshot_purpose { SNAPSHOT_OF_OPEN, SNAPSHOT_OF_WRITE };
  * written again in another one. The commit is then anchored, and the snapshot is acknowledged only
  * when its anchor reads back; the anchor of an open's snapshot is the first after the scan
  * (anchor_log_append_after_scan). When the anchor fails, the store is closed and FLASH_ERROR is
- * returned. Each sector of a write's snapshot first checks the sequence reservation. */
+ * returned. Each sector of a write's snapshot first checks the sequence span. */
 static enum fkv_status write_snapshot(struct fkv_store *store, enum snapshot_purpose purpose)
 {
-    const bool reserves = purpose == SNAPSHOT_OF_WRITE;
+    const bool checks_span = purpose == SNAPSHOT_OF_WRITE;
     const size_t data_sectors = sector_allocation_data_sector_count(&store->port);
     uint32_t transaction = store->next_transaction;
     enum fkv_status status = FKV_FLASH_ERROR;
@@ -253,7 +242,7 @@ static enum fkv_status write_snapshot(struct fkv_store *store, enum snapshot_pur
     for (size_t attempt = 0U; records_failed && attempt < data_sectors; ++attempt) {
         bool chain_broken = false;
 
-        status = allocate_sector(store, true, reserves, &chain_broken);
+        status = allocate_sector(store, true, checks_span, &chain_broken);
         records_failed = false;
         if (status == FKV_OK) {
             status = write_snapshot_records(store, transaction);
@@ -280,9 +269,6 @@ static enum fkv_status write_snapshot(struct fkv_store *store, enum snapshot_pur
     store->sector_in_chain[store->active_sector] = true;
     store->next_transaction = fkv_next_number(transaction);
     store->session_started = true;
-    store->snapshot_known = true;
-    store->snapshot_sector = store->active_sector;
-    store->snapshot_sequence = store->active_sequence;
     return FKV_OK;
 }
 
@@ -299,7 +285,7 @@ static bool transaction_numbers_remain(const struct fkv_store *store, uint32_t c
 }
 
 /* Writes the snapshot that an open makes of the recovered state. Its numbers start above the span
- * of the newest anchor, so its sectors do not check the sequence reservation: the anchor that the
+ * of the newest anchor, so its sectors do not check the sequence span: the anchor that the
  * snapshot's commit writes names it, and the walk of the next open starts there. When the sequence
  * or the transaction numbers are used up, writes nothing and returns OK: the session has then not
  * started, so every write of it returns NO_SPACE before any flash call and the flash stays as the

@@ -136,10 +136,9 @@ A write that meets a failing sector is either redone in other sectors and durabl
   the sequence span of the newest anchor does the same before it allocates another sector
   (anchors 4).
 - **Tests.** `test_failing_sectors.c`: every test, including
-  `test_redo_snapshot_whose_anchor_fails_after_a_failed_sector_is_not_acknowledged` and
-  `test_snapshot_whose_anchor_fails_closes_the_store_and_keeps_the_last_acknowledged_put`,
-  `test_write_whose_span_anchor_fails_closes_the_store_and_keeps_the_acknowledged_value` and
-  `test_write_whose_failed_headers_use_up_the_span_closes_the_store_and_keeps_the_acknowledged_value`.
+  `test_redo_snapshot_whose_anchor_fails_after_a_failed_sector_is_not_acknowledged`,
+  `test_snapshot_whose_anchor_fails_closes_the_store_and_keeps_the_last_acknowledged_put` and
+  `test_write_whose_failed_headers_use_up_the_span_closes_the_store_without_an_anchor`.
   `test_failing_port.c`: each operation failing at each of its flash calls.
 
 ### 10. Bounded work per call

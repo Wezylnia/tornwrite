@@ -300,43 +300,19 @@ static void expect_first_anchor_sector_slot(size_t slot, const uint8_t *expected
 }
 
 /* On sixteen sectors the span is 10, and the open's snapshot takes sector 1 with sequence 12 and
- * anchors it in slot 3 of the first anchor sector. Then every program fails, while erases and reads
- * succeed. The put's PUT in sector 1 fails (call 1) and marks sector 1 failed. The redo's snapshot
- * erases sectors 2 to 11 and fails at each header, calls 2 to 21, which uses up sequences 13 to 22.
- * Sequence 23 lies 11 above the anchored 12, so the next allocation first appends an anchor of the
- * open's snapshot to slot 4, and its program fails (call 22). The put returns FLASH_ERROR and
- * closes the store, slot 4 stays erased, and a reopen finds "abc". */
-static void
-test_write_whose_span_anchor_fails_closes_the_store_and_keeps_the_acknowledged_value(void)
-{
-    static const uint8_t erased[12] = {0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU,
-                                       0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU};
-    struct failing_port_state state = {0};
-    struct fkv_store store;
-    struct fkv_store reopened;
-
-    open_sealed_store(FIXTURE_SECTOR_COUNT, value_abc, sizeof(value_abc), &state, &store);
-    state.programs_fail_below_sector = FIXTURE_SECTOR_COUNT;
-    TEST_ASSERT_EQUAL(FKV_FLASH_ERROR,
-                      fkv_put(&store, key_k, sizeof(key_k), value_def, sizeof(value_def)));
-    TEST_ASSERT_EQUAL_UINT(22U, state.calls);
-    TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_close(&store));
-    expect_first_anchor_sector_slot(4U, erased);
-    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &reopened));
-    fixture_expect_value(&reopened, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
-}
-
-/* As above, but only the programs of the fourteen data sectors fail. The anchor that the allocation
- * of sequence 23 appends to slot 4 is programmed (call 22) and reads back (call 23): sequence 12,
- * sector 1, CRC32C 0x324B9E85. It names the open's snapshot again, so sequence 23 still lies 11
- * above the anchored 12, more than the span: the put returns FLASH_ERROR and closes the store, and
- * a reopen finds "abc". */
-static void
-test_write_whose_failed_headers_use_up_the_span_closes_the_store_and_keeps_the_acknowledged_value(
-    void)
+ * anchors it in slot 3 of the first anchor sector: sequence 12, sector 1, CRC32C 0x324B9E85. Then
+ * every program of the fourteen data sectors fails, while erases, reads and the programs of the
+ * anchor sectors succeed. The put's PUT in sector 1 fails (call 1) and marks sector 1 failed. The
+ * redo's snapshot erases sectors 2 to 11 and fails at each header, calls 2 to 21, which uses up
+ * sequences 13 to 22. Sequence 23 lies 11 above the anchored 12, more than the span, so the next
+ * allocation makes no flash call: the put returns FLASH_ERROR and closes the store, slot 4 stays
+ * erased, and a reopen finds "abc". */
+static void test_write_whose_failed_headers_use_up_the_span_closes_the_store_without_an_anchor(void)
 {
     static const uint8_t open_anchor[12] = {0x0CU, 0x00U, 0x00U, 0x00U, 0x01U, 0x00U,
                                             0x00U, 0x00U, 0x85U, 0x9EU, 0x4BU, 0x32U};
+    static const uint8_t erased[12] = {0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU,
+                                       0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU};
     struct failing_port_state state = {0};
     struct fkv_store store;
     struct fkv_store reopened;
@@ -345,10 +321,10 @@ test_write_whose_failed_headers_use_up_the_span_closes_the_store_and_keeps_the_a
     state.programs_fail_below_sector = FIXTURE_SECTOR_COUNT - 2U;
     TEST_ASSERT_EQUAL(FKV_FLASH_ERROR,
                       fkv_put(&store, key_k, sizeof(key_k), value_def, sizeof(value_def)));
-    TEST_ASSERT_EQUAL_UINT(23U, state.calls);
+    TEST_ASSERT_EQUAL_UINT(21U, state.calls);
     TEST_ASSERT_EQUAL(FKV_NOT_OPEN, fkv_close(&store));
     expect_first_anchor_sector_slot(3U, open_anchor);
-    expect_first_anchor_sector_slot(4U, open_anchor);
+    expect_first_anchor_sector_slot(4U, erased);
     TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &reopened));
     fixture_expect_value(&reopened, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
 }
@@ -363,8 +339,6 @@ int main(void)
     RUN_TEST(test_chain_sector_whose_header_fails_moves_the_seal_after_a_snapshot);
     RUN_TEST(test_redo_snapshot_whose_anchor_fails_after_a_failed_sector_is_not_acknowledged);
     RUN_TEST(test_snapshot_whose_anchor_fails_closes_the_store_and_keeps_the_last_acknowledged_put);
-    RUN_TEST(test_write_whose_span_anchor_fails_closes_the_store_and_keeps_the_acknowledged_value);
-    RUN_TEST(
-        test_write_whose_failed_headers_use_up_the_span_closes_the_store_and_keeps_the_acknowledged_value);
+    RUN_TEST(test_write_whose_failed_headers_use_up_the_span_closes_the_store_without_an_anchor);
     return UNITY_END();
 }

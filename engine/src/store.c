@@ -66,9 +66,6 @@ static void reset_state(struct fkv_store *store)
     store->anchor_slots_used = 0U;
     store->anchored_sequence = 0U;
     store->newest_anchor_in_active = false;
-    store->snapshot_known = false;
-    store->snapshot_sector = 0U;
-    store->snapshot_sequence = 0U;
     store->active_sequence = 0U;
 }
 

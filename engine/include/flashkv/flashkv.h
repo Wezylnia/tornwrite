@@ -70,14 +70,11 @@ struct fkv_store {
     bool transaction_open;
     size_t operation_count;
     struct fkv_operation operations[FKV_MAX_TRANSACTION_OPERATIONS];
-    /* The anchor log position, and the newest committed snapshot, which the next anchor names. */
+    /* The anchor log position and the sequence of the newest anchor. */
     size_t anchor_sector;
     size_t anchor_slots_used;
     uint32_t anchored_sequence;
     bool newest_anchor_in_active;
-    bool snapshot_known;
-    size_t snapshot_sector;
-    uint32_t snapshot_sequence;
 };
 
 /* The flash work of one engine call: erase calls, program calls and the bytes they program, and

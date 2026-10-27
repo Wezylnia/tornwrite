@@ -31,7 +31,7 @@ size_t sector_allocation_chain_limit(const struct fkv_flash_port *port);
 
 /* Returns the number of sequence numbers that a store may assign above the number of its newest
  * valid anchor: twice the chain limit plus 2, capped at the data sector count minus 1. A write that
- * would assign a number above that span appends an anchor first. */
+ * would assign a number above that span closes the store instead. */
 size_t sector_allocation_sequence_span(const struct fkv_flash_port *port);
 
 /* Returns the number of sectors in the live chain of store. */

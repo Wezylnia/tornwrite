@@ -29,7 +29,6 @@ struct scan_context {
     uint32_t largest_transaction;
     bool candidate_applied;
     bool found;
-    size_t start_sector;
 };
 
 /* How a sector is read. An undecided sector is a candidate starting sector: its puts are applied as
@@ -361,8 +360,7 @@ static enum fkv_status join_chain(struct scan_context *context, const struct cha
 }
 
 /* Recovers the live chain from the sectors of context->table: the newest acknowledged snapshot
- * starts it, and the sectors that follow it join it. Sets found and start_sector when a snapshot is
- * acknowledged. */
+ * starts it, and the sectors that follow it join it. Sets found when a snapshot is acknowledged. */
 static enum fkv_status recover_live_chain(struct scan_context *context)
 {
     struct chain_start start = {0U, false, false};
@@ -372,7 +370,6 @@ static enum fkv_status recover_live_chain(struct scan_context *context)
     if (!context->found) {
         return status;
     }
-    context->start_sector = context->table.order[start.position];
     return join_chain(context, &start);
 }
 
@@ -465,11 +462,6 @@ enum fkv_status recovery_run(struct fkv_store *store)
     if (status == FKV_OK && settled) {
         store->next_sequence = first_number_after(anchors.newest.sequence,
                                                   sector_allocation_sequence_span(&store->port));
-    }
-    if (status == FKV_OK && context.found) {
-        store->snapshot_known = true;
-        store->snapshot_sector = context.start_sector;
-        store->snapshot_sequence = context.table.headers[context.start_sector].sequence;
     }
     if (status == FKV_OK && context.table.valid_count > 0U) {
         store->next_transaction = fkv_next_number(context.largest_transaction);
