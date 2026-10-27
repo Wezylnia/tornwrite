@@ -129,10 +129,10 @@ static void put_key(struct fkv_store *store, size_t index, uint8_t fill)
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(store, key, sizeof(key), value, sizeof(value)));
 }
 
-/* A write programs 1 + 9 + 3 = 13 slots of 408 bytes and erases one sector; the two anchors of its
- * snapshot and of the reservation of that snapshot, of 12 bytes each, and the switch erase of an
- * anchor sector add 2 erases, 15 programs and 432 bytes. A close programs 1 + 9 + 1 = 11 slots of
- * 16 + 304 + 12 = 332 bytes, and its two anchors make 2 erases, 13 programs and 356 bytes. An open
+/* A write programs 1 + 9 + 3 = 13 slots of 408 bytes and erases one sector; with the anchor of its
+ * snapshot, of 12 bytes, and the switch erase of an anchor sector it makes 2 erases, 14 programs
+ * and 420 bytes. A close programs 1 + 9 + 1 = 11 slots of 16 + 304 + 12 = 332 bytes, and with its
+ * anchor makes 2 erases, 12 programs and 344 bytes. An open
  * programs 10 slots of 320 bytes and the anchor of its snapshot twice, the second time after the
  * switch that follows an anchor that does not read back: 3 erases, 12 programs and 344 bytes. With
  * a chain limit of 2 the span is min(2 * 2 + 2, D - 1): 6 on 14 data sectors of 4096 bytes and 5 on
@@ -148,14 +148,14 @@ static void test_worst_case_cost_follows_the_configured_capacities(void)
     const struct fkv_flash_port port = create_port(&state, 4096U, 16U);
     struct fkv_flash_port small_sectors = port;
     struct fkv_worst_case cost;
-    /* The write and the close append two anchors each, and read each back by a call of 12 bytes, so
-     * they read 2 calls and 24 bytes. The read-backs of the open's two anchor programs add 2 calls
+    /* The write and the close append one anchor each, and read it back by a call of 12 bytes, so
+     * they read 1 call and 12 bytes. The read-backs of the open's two anchor programs add 2 calls
      * and 24 bytes to the reads above: 682 + 9534 + 2 = 10218 calls and 8184 + 57344 + 24 = 65552
      * bytes, or 19752 calls and 122896 bytes on any content; on 512-byte sectors 84 + 1020 + 2 =
      * 1106 calls and 1008 + 6144 + 24 = 7176 bytes, or 1616 calls and 10248 bytes on any content.
      */
-    const struct fkv_operation_cost write = {2U, 15U, 432U, 2U, 24U};
-    const struct fkv_operation_cost close = {2U, 13U, 356U, 2U, 24U};
+    const struct fkv_operation_cost write = {2U, 14U, 420U, 1U, 12U};
+    const struct fkv_operation_cost close = {2U, 12U, 344U, 1U, 12U};
     const struct fkv_operation_cost open = {3U, 12U, 344U, 10218U, 65552U};
     const struct fkv_operation_cost open_any_content = {3U, 12U, 344U, 19752U, 122896U};
     const struct fkv_operation_cost small_open = {3U, 12U, 344U, 1106U, 7176U};
@@ -199,9 +199,9 @@ static void create_store_at_the_chain_limit(struct failing_port_state *state,
  * is at its limit of 2 sectors, so the commit compacts: it erases sector 2 and writes its header
  * with sequence 3, the 8 entries and their commit, then the 2 puts and their commit. The compaction
  * appends the anchor of its snapshot, so it programs 1 + 9 + 3 + 1 = 14 slots: 13 record slots and
- * the anchor. Its cost is 1 erase, 14 programs and 408 + 12 = 420 bytes, below the configured write
- * cost of 2 erases, 15 programs and 432 bytes, which also counts the anchor sector switch and the
- * reservation anchor. A reopen finds the transaction. */
+ * the anchor. Its cost is 1 erase, 14 programs and 408 + 12 = 420 bytes: the configured write cost
+ * of 2 erases, 14 programs and 420 bytes but for the erase of an anchor sector switch, which this
+ * write does not make. A reopen finds the transaction. */
 static void test_write_at_the_configured_chain_limit_compacts_and_costs_one_erase(void)
 {
     struct failing_port_state state = {0};

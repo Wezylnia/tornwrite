@@ -6,13 +6,11 @@
 
 /* A record slot is read with at most two calls: its record header, then the rest of the record. */
 #define FKV_READS_PER_SLOT 2U
-/* A write or a close appends at most two anchors: the reservation anchor before its snapshot and
- * the anchor of that snapshot. An open appends one, the anchor of its own snapshot, since its
- * numbers start above the span of the newest anchor. A call switches the active anchor sector at
- * most once for a full sector, which erases one anchor sector. An open whose anchor does not read
- * back also switches the anchor sector and appends that anchor once more. */
-#define FKV_ANCHORS_PER_WRITE 2U
-#define FKV_ANCHORS_PER_OPEN  1U
+/* A write, a close and an open each append one anchor, the anchor of their snapshot. A call
+ * switches the active anchor sector at most once for a full sector, which erases one anchor sector.
+ * An open whose anchor does not read back also switches the anchor sector and appends that anchor
+ * once more. */
+#define FKV_ANCHORS_PER_CALL  1U
 #define FKV_SWITCHES_PER_CALL 1U
 /* An open walks from the newest valid anchor and, when that walk reaches no acknowledged snapshot,
  * from the previous one. */
@@ -126,21 +124,21 @@ void worst_case_cost_compute(const struct fkv_flash_port *port, struct fkv_worst
     add_sectors(&sizes, reserve, &cost_out->write);
     add_transaction(&sizes, FKV_MAX_KEYS, &cost_out->write);
     add_transaction(&sizes, FKV_MAX_TRANSACTION_OPERATIONS, &cost_out->write);
-    add_anchors(&sizes, FKV_ANCHORS_PER_WRITE, &cost_out->write);
+    add_anchors(&sizes, FKV_ANCHORS_PER_CALL, &cost_out->write);
 
     cost_out->close = no_cost;
     add_sectors(&sizes, reserve, &cost_out->close);
     add_transaction(&sizes, FKV_MAX_KEYS, &cost_out->close);
     cost_out->close.program_count += 1U;
     cost_out->close.program_bytes += sizes.seal;
-    add_anchors(&sizes, FKV_ANCHORS_PER_WRITE, &cost_out->close);
+    add_anchors(&sizes, FKV_ANCHORS_PER_CALL, &cost_out->close);
 
     cost_out->open = no_cost;
     add_sectors(&sizes, 1U, &cost_out->open);
     add_transaction(&sizes, FKV_MAX_KEYS, &cost_out->open);
     add_anchor_reads(port, &sizes, &cost_out->open);
     add_walk_reads(port, &sizes, &cost_out->open);
-    add_anchors(&sizes, FKV_ANCHORS_PER_OPEN, &cost_out->open);
+    add_anchors(&sizes, FKV_ANCHORS_PER_CALL, &cost_out->open);
     add_read_back_switch(&sizes, &cost_out->open);
 
     cost_out->open_any_content = cost_out->open;

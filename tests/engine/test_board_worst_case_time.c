@@ -14,8 +14,8 @@
  * operation.
  *
  * The costs come from fkv_worst_case_cost for each board's geometry, with a sector of 4096 bytes. A
- * write makes 2 erases, its sector and the anchor switch, and 45 programs of 3752 bytes in all. A
- * close makes 2 erases and 37 programs of 3012 bytes. An open makes 3 erases and 36 programs of
+ * write makes 2 erases, its sector and the anchor switch, and 44 programs of 3740 bytes in all. A
+ * close makes 2 erases and 36 programs of 3000 bytes. An open makes 3 erases and 36 programs of
  * 3000 bytes: its snapshot, and the snapshot's anchor twice, the second time after the switch that
  * follows an anchor that does not read back. An open that finds a valid anchor reads the
  * 2 * 341 anchor slots of 12 bytes, 8184 bytes, two walks of 11 sectors of 4096 bytes, 90112 bytes,
@@ -23,26 +23,26 @@
  * reads the 62 data sectors, 253952 bytes: 352272 bytes.
  *
  * nRF52 (erase 85,000,000 ns per sector, program 10,250 ns per byte, read 0 ns per byte):
- * write: 2 * 85,000,000 + 3752 * 10,250 = 208,458,000 ns.
- * close: 2 * 85,000,000 + 3012 * 10,250 = 200,873,000 ns.
+ * write: 2 * 85,000,000 + 3740 * 10,250 = 208,335,000 ns.
+ * close: 2 * 85,000,000 + 3000 * 10,250 = 200,750,000 ns.
  * open:  3 * 85,000,000 + 3000 * 10,250 = 285,750,000 ns, on any content too.
  *
  * ESP32 (erase 400,000,000 ns per sector, program 11,719 ns per byte, read 160 ns per byte):
- * write: 2 * 400,000,000 + 3752 * 11,719 + 24 * 160 = 843,969,688 + 3,840 = 843,973,528 ns. The 24
- *        bytes are the read-backs of the two anchors that the write appends.
- * close: 2 * 400,000,000 + 3012 * 11,719 + 24 * 160 = 835,297,628 + 3,840 = 835,301,468 ns.
+ * write: 2 * 400,000,000 + 3740 * 11,719 + 12 * 160 = 843,829,060 + 1,920 = 843,830,980 ns. The 12
+ *        bytes are the read-back of the anchor that the write appends.
+ * close: 2 * 400,000,000 + 3000 * 11,719 + 12 * 160 = 835,157,000 + 1,920 = 835,158,920 ns.
  * open:  3 * 400,000,000 + 3000 * 11,719 + 98,320 * 160 = 1,235,157,000 + 15,731,200
  *        = 1,250,888,200 ns.
  * open on any content: 1,235,157,000 + 352,272 * 160 = 1,235,157,000 + 56,363,520
  *        = 1,291,520,520 ns.
  */
 #define STORE_SECTOR_COUNT 64U
-#define NRF52_WRITE_NS     208458000U
-#define NRF52_CLOSE_NS     200873000U
+#define NRF52_WRITE_NS     208335000U
+#define NRF52_CLOSE_NS     200750000U
 #define NRF52_OPEN_NS      285750000U
 #define NRF52_OPEN_ANY_NS  285750000U
-#define ESP32_WRITE_NS     843973528U
-#define ESP32_CLOSE_NS     835301468U
+#define ESP32_WRITE_NS     843830980U
+#define ESP32_CLOSE_NS     835158920U
 #define ESP32_OPEN_NS      1250888200U
 #define ESP32_OPEN_ANY_NS  1291520520U
 
