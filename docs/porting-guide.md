@@ -106,7 +106,9 @@ The RAM of `struct fkv_store` grows with `FKV_MAX_KEYS`, `FKV_MAX_KEY_BYTES`, `F
 capacities through the formulas of the protocol document. The footprint check (section 7) measures the small configuration of
 `scripts/engine-footprint.sh --small-capacities`: 8 keys of up to 8 bytes, values of up to 16 bytes,
 transactions of up to 2 operations and a chain limit of 2. Both boards of this repository use the default
-values.
+values. Each reader task that takes snapshots also allocates a `struct fkv_snapshot`, `FKV_MAX_KEYS` entries
+and their count: 2692 bytes with the default values and 228 bytes in the small configuration, as the line
+`snapshot_bytes` of `scripts/engine-footprint.sh` reports.
 
 ## 4. Latency budget
 

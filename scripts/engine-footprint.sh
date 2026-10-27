@@ -2,7 +2,9 @@
 # Builds the flashkv engine for a Cortex-M3 with arm-none-eabi-gcc -Os and measures its footprint
 # against its targets: the ROM of the engine's text and data at most 16 KiB,
 # and the RAM of sizeof(struct fkv_store) plus the deepest stack of the public calls at most 6 KiB.
-# It also reports whether any function recurses (the no-recursion rule).
+# It also reports whether any function recurses (the no-recursion rule),
+# and the size of struct fkv_snapshot, which each reader task that takes snapshots allocates beside
+# the store; that size has no target.
 #
 # Usage: scripts/engine-footprint.sh [build directory]
 #        scripts/engine-footprint.sh --small-capacities
@@ -60,15 +62,23 @@ for source in engine/src/*.c; do
         -c "${source}" -o "${ENGINE_BUILD}/${name}.o" || die "${source} does not build"
 done
 
-# The size of the store that the caller allocates: a probe array of its size, read from its symbol.
-printf '#include <flashkv/flashkv.h>\nchar fkv_store_probe[sizeof(struct fkv_store)] __attribute__((used));\n' \
-    >"${SUPPORT_BUILD}/store_probe.c"
-arm-none-eabi-gcc "${CROSS_FLAGS[@]}" -std=c11 -Iengine/include "${CAPACITY_FLAGS[@]}" \
-    -c "${SUPPORT_BUILD}/store_probe.c" \
-    -o "${SUPPORT_BUILD}/store_probe.o"
-readonly STORE_HEX=$(arm-none-eabi-nm -S "${SUPPORT_BUILD}/store_probe.o" |
-    awk '$4 == "fkv_store_probe" { print $2 }')
-readonly STORE_BYTES=$((16#${STORE_HEX}))
+# Prints the size of a type that the caller allocates: a probe array of its size, read from its
+# symbol. The arguments are the type and the name of the probe.
+size_of() {
+    local type=$1
+    local probe=$2
+    local hex
+    printf '#include <flashkv/flashkv.h>\nchar %s[sizeof(%s)] __attribute__((used));\n' \
+        "${probe}" "${type}" >"${SUPPORT_BUILD}/${probe}.c"
+    arm-none-eabi-gcc "${CROSS_FLAGS[@]}" -std=c11 -Iengine/include "${CAPACITY_FLAGS[@]}" \
+        -c "${SUPPORT_BUILD}/${probe}.c" -o "${SUPPORT_BUILD}/${probe}.o"
+    hex=$(arm-none-eabi-nm -S "${SUPPORT_BUILD}/${probe}.o" |
+        awk -v probe="${probe}" '$4 == probe { print $2 }')
+    [ -n "${hex}" ] || die "no size of ${type}"
+    echo $((16#${hex}))
+}
+readonly STORE_BYTES=$(size_of "struct fkv_store" fkv_store_probe)
+readonly SNAPSHOT_BYTES=$(size_of "struct fkv_snapshot" fkv_snapshot_probe)
 
 # Memory functions for the link. The engine calls them, and the call graph does not follow them.
 cat >"${SUPPORT_BUILD}/memory_functions.c" <<'EOF'
@@ -152,6 +162,7 @@ readonly RAM_BYTES=$((STORE_BYTES + DEEPEST_STACK_BYTES))
 
 echo "rom_bytes ${ROM_BYTES} target ${TARGET_ROM_BYTES}"
 echo "store_bytes ${STORE_BYTES}"
+echo "snapshot_bytes ${SNAPSHOT_BYTES}"
 echo "deepest_entry ${DEEPEST_ENTRY} stack_bytes ${DEEPEST_STACK_BYTES}"
 echo "ram_bytes ${RAM_BYTES} target ${TARGET_RAM_BYTES}"
 echo "largest_frame ${LARGEST_FRAME}"
