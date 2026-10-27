@@ -19,7 +19,7 @@
 #define configMAX_TASK_NAME_LEN          (12U)
 #define configUSE_16_BIT_TICKS           0
 #define configIDLE_SHOULD_YIELD          1
-#define configUSE_MUTEXES                0
+#define configUSE_MUTEXES                1
 #define configUSE_COUNTING_SEMAPHORES    0
 #define configCHECK_FOR_STACK_OVERFLOW   0
 #define configSUPPORT_STATIC_ALLOCATION  0

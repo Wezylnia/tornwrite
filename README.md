@@ -29,8 +29,8 @@ adapters/           one directory per storage library, binding it to flashsim an
   zephyr_nvs/
   zms/
 tools/              command-line programs built on the harness: scan and exploration runs, their replays, trace replay and choice shrinking
-platforms/          RTOS ports of the engine: the FreeRTOS store-and-recover program and its boards
-emulation/          QEMU and Renode scripts that run the FreeRTOS program and its power-cut campaign
+platforms/          RTOS ports of the engine: the FreeRTOS programs and their boards
+emulation/          QEMU and Renode scripts that run the FreeRTOS programs and the power-cut campaign
 analysis/           Python readers of the result records: the comparison tables and pgfplots charts
 tests/              Unity tests; the tree mirrors the source tree
 formal/             TLA+ model of the anchor protocol, and the script that checks it with TLC
@@ -78,8 +78,8 @@ scripts/check.sh format build    # selected steps
 | `cppcheck` | `cppcheck` reports nothing for production sources |
 | `misra` | the MISRA C:2012 addon of `cppcheck` reports nothing for the engine beyond the deviations in [misra-deviations.md](docs/misra-deviations.md) |
 | `coverage` | every test passes in one run with the sanitizers on; `choice`, `explore`, `flashsim`, `jsonl`, `oracle`, `refmodel`, `shrink` and `engine` each keep at least 90% line coverage; `engine` keeps at least 80% branch coverage |
-| `qemu` | the store-and-recover program on FreeRTOS passes on the ARM MPS2 AN385 board of QEMU |
-| `renode` | the store-and-recover program on FreeRTOS passes on the STM32F407 board of Renode 1.17.0, through its model of the STM32F4 flash interface ([run-freertos-store.sh](emulation/renode/run-freertos-store.sh)) |
+| `qemu` | the store-and-recover and shared-store-tasks programs on FreeRTOS pass on the ARM MPS2 AN385 board of QEMU |
+| `renode` | the store-and-recover and shared-store-tasks programs on FreeRTOS pass on the STM32F407 board of Renode 1.17.0, through its model of the STM32F4 flash interface ([run-freertos-store.sh](emulation/renode/run-freertos-store.sh)) |
 | `powercut` | three seeded power cuts of the workload on QEMU each recover the state of the last acknowledged operation or of the one in progress ([run-power-cut.sh](emulation/qemu/run-power-cut.sh)) |
 
 Additional tools: clang-format, clang-tidy, cppcheck, gcovr and Renode 1.17.0 (`renode` on the

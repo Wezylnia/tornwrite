@@ -131,13 +131,15 @@ most one write cost to that call (protocol derivation 5).
 
 ## 5. The FreeRTOS platform layer
 
-The store-and-recover program runs on every board of `platforms/freertos`. A board supplies three functions
-and three files; the program itself does not change.
+The programs of `platforms/freertos/programs` run on every board of `platforms/freertos`. A board supplies
+three functions and three files; the programs themselves do not change.
 
 | Path | Contents | Shared or per board |
 |---|---|---|
 | `src/startup.c` | Vector table and reset handler: copies `.data`, clears `.bss` and calls `main` | shared |
-| `programs/store-and-recover/store_recover.c` | The program: its store task and `main`, which starts the task and the scheduler | shared |
+| `programs/store-and-recover/store_recover.c` | A program: its store task and `main`, which starts the task and the scheduler | shared |
+| `programs/shared-store-tasks/shared_store_tasks.c` | A program: a sensor writer, a settings task that reads snapshots and a control task on one shared store, and `main` | shared |
+| `src/freertos_lock.c` | `freertos_lock_create`: the lock port of `fkv_open_shared`, a FreeRTOS mutex | shared |
 | `src/semihosting.c` | `semihosting_exit`: a `bkpt 0xAB` with an application exit or a run-time error reason | shared |
 | `src/memory.c` | The memory functions of the C library that the image needs | shared |
 | `include/board.h` | The interface that a board implements | shared |
@@ -156,7 +158,8 @@ and three files; the program itself does not change.
    for the transmit buffer before each byte.
 3. **Write the flash port.** `board_flash_port` returns the port of step 1 with the three functions. The
    erase of the port must make a sector read `0xFF` (section 1).
-4. **Write `FreeRTOSConfig.h`.** Set `configCPU_CLOCK_HZ`, the tick rate, the heap size and `configPRIO_BITS`.
+4. **Write `FreeRTOSConfig.h`.** Set `configCPU_CLOCK_HZ`, the tick rate, the heap size and `configPRIO_BITS`,
+   and `configUSE_MUTEXES` to 1 for the lock port.
    With `n` priority bits, the kernel interrupt priority is `((1 << n) - 1) << (8 - n)`, the lowest priority,
    and the highest priority that may call the kernel from an interrupt is `5 << (8 - n)`. The two boards give
    240 and 80 with 4 bits, and 224 and 160 with 3 bits.
@@ -222,8 +225,8 @@ Two scripts run a program, named by their argument, on an emulator:
 
 | Step | What it checks |
 |---|---|
-| `qemu` | The program passes on QEMU |
-| `renode` | The program passes on Renode |
+| `qemu` | Both programs pass on QEMU |
+| `renode` | Both programs pass on Renode |
 | `powercut` | Three seeded power cuts on QEMU each recover the state of the last acknowledged operation or of the one in progress |
 | `footprint` | The engine, compiled for Cortex-M3 with `-Os`, stays within 16384 bytes of ROM and 6144 bytes of RAM, and no function recurses ([engine-footprint.sh](../scripts/engine-footprint.sh)) |
 | `misra` | The engine sources pass the MISRA C:2012 addon of cppcheck, except for rules 8.7, 12.1 and 15.5 ([misra-deviations.md](misra-deviations.md)) |

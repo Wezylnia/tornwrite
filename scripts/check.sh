@@ -17,11 +17,11 @@
 #             recurses (scripts/engine-footprint.sh)
 #   library_footprint  the static ROM, static RAM and stack of each of the seven libraries are measured,
 #             and no library function recurses (scripts/library-footprint.sh)
-#   qemu     the store-and-recover program on FreeRTOS passes on the ARM MPS2 AN385 board of QEMU
-#             (emulation/qemu/run-freertos-store.sh store-and-recover)
-#   renode    the store-and-recover program on FreeRTOS passes on the STM32F407 board of Renode
-#             1.17.0, through its model of the STM32F4 flash interface
-#             (emulation/renode/run-freertos-store.sh store-and-recover)
+#   qemu     the store-and-recover and shared-store-tasks programs on FreeRTOS pass on the ARM MPS2
+#             AN385 board of QEMU (emulation/qemu/run-freertos-store.sh)
+#   renode    the store-and-recover and shared-store-tasks programs on FreeRTOS pass on the STM32F407
+#             board of Renode 1.17.0, through its model of the STM32F4 flash interface
+#             (emulation/renode/run-freertos-store.sh)
 #   powercut  three seeded power cuts of the workload on QEMU each recover the state of the last
 #             acknowledged operation or of the one in progress (emulation/qemu/run-power-cut.sh)
 #
@@ -325,11 +325,13 @@ step_library_footprint() {
 }
 
 step_qemu() {
-    bash emulation/qemu/run-freertos-store.sh store-and-recover
+    bash emulation/qemu/run-freertos-store.sh store-and-recover &&
+        bash emulation/qemu/run-freertos-store.sh shared-store-tasks
 }
 
 step_renode() {
-    bash emulation/renode/run-freertos-store.sh store-and-recover
+    bash emulation/renode/run-freertos-store.sh store-and-recover &&
+        bash emulation/renode/run-freertos-store.sh shared-store-tasks
 }
 
 step_powercut() {

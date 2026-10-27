@@ -1,9 +1,11 @@
 #ifndef FREERTOS_BOARD_H
 #define FREERTOS_BOARD_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <flashkv/flash_port.h>
+#include <flashkv/lock_port.h>
 
 /* The functions that each board of platforms/freertos/boards/ defines, the board-independent
  * functions of platforms/freertos/src/, and the entry point that each program of
@@ -19,6 +21,12 @@ void semihosting_exit(uint32_t status);
 /* The flash port of the board, which the store uses as its flash. Its sectors are erased by the
  * program before the store is formatted. */
 struct fkv_flash_port board_flash_port(void);
+
+/* Creates a FreeRTOS mutex and fills lock_out with a lock port that takes and gives it, for
+ * fkv_open_shared. The mutex raises the priority of the task that holds it while a task of higher
+ * priority waits for it. Returns false, leaving lock_out unchanged, when the FreeRTOS heap has no
+ * room for the mutex. */
+bool freertos_lock_create(struct fkv_lock_port *lock_out);
 
 /* Starts the console, the tasks of the program and the scheduler. */
 int main(void);
