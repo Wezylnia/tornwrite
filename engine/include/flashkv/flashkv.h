@@ -20,10 +20,11 @@
  *
  * One task, the writer, calls the functions that change a store: fkv_format, fkv_open,
  * fkv_open_shared, fkv_put, fkv_delete, the transaction functions and fkv_close. The engine does
- * not detect a second writer. Other tasks may call fkv_get and the iterator functions on a store
- * opened with fkv_open_shared while the writer works; on a store opened otherwise, only the writer
- * calls them. A reader sees the entries before or after each acknowledged write, never a part of
- * one. */
+ * not detect a second writer. Other tasks may call fkv_get, fkv_snapshot_take and the iterator
+ * functions on a store opened with fkv_open_shared while the writer works; on a store opened
+ * otherwise, only the writer calls them. A reader sees the entries before or after each
+ * acknowledged write, never a part of one. A snapshot belongs to the task that took it, which reads
+ * it without the store's lock. */
 
 /* A live key and its value, held in RAM. The store keeps its entries sorted by key bytes. */
 struct fkv_entry {
@@ -129,10 +130,10 @@ FKV_WARN_UNUSED_RESULT enum fkv_status fkv_open(struct fkv_store *store,
                                                 const struct fkv_flash_port *port);
 
 /* Opens the store as fkv_open does, for readers in other tasks. The store keeps a copy of lock and
- * holds it only while it changes its entries or its open flag, never during a flash call; fkv_get
- * and the iterator functions hold it while they read the entries. The lock must outlive the
- * session. Returns INVALID_ARGUMENT, leaving the store unchanged, for a NULL lock or a lock
- * without both functions; otherwise returns what fkv_open returns. */
+ * holds it only while it changes its entries or its open flag, never during a flash call; fkv_get,
+ * fkv_snapshot_take and the iterator functions hold it while they read the entries. The lock must
+ * outlive the session. Returns INVALID_ARGUMENT, leaving the store unchanged, for a NULL lock or a
+ * lock without both functions; otherwise returns what fkv_open returns. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_open_shared(struct fkv_store *store,
                                                        const struct fkv_flash_port *port,
                                                        const struct fkv_lock_port *lock);
@@ -144,6 +145,31 @@ FKV_WARN_UNUSED_RESULT enum fkv_status fkv_open_shared(struct fkv_store *store,
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_get(const struct fkv_store *store, const uint8_t *key,
                                                size_t key_length, uint8_t *value, size_t capacity,
                                                size_t *length_out);
+
+/* A copy of the entries of a store, which fkv_snapshot_take fills. The caller allocates it; the
+ * engine alone reads and writes its fields. It holds up to FKV_MAX_KEYS entries, so its size is
+ * fixed at compile time, and later writes and the close of the store leave it unchanged. A snapshot
+ * filled with zero bytes holds no key. */
+struct fkv_snapshot {
+    struct fkv_entry_table table;
+};
+
+/* Copies the entries of store into snapshot_out while it holds the store's lock, so that the copy
+ * holds the entries before or after each acknowledged write. Returns INVALID_ARGUMENT for a NULL
+ * argument and NOT_OPEN for a closed store; snapshot_out is then unchanged. */
+FKV_WARN_UNUSED_RESULT enum fkv_status fkv_snapshot_take(const struct fkv_store *store,
+                                                         struct fkv_snapshot *snapshot_out);
+
+/* Copies the value of key in snapshot into value and sets length_out to its length, as fkv_get
+ * does in a store; it takes no lock. Returns INVALID_ARGUMENT for a NULL snapshot, key or
+ * length_out, a key_length outside 1 to FKV_MAX_KEY_BYTES, a NULL value with a nonzero capacity, or
+ * a snapshot whose entry count is above FKV_MAX_KEYS, and NOT_FOUND when the snapshot lacks the
+ * key; length_out is then unchanged. Returns BUFFER_TOO_SMALL with length_out set, copying nothing,
+ * when capacity is below the value length. */
+FKV_WARN_UNUSED_RESULT enum fkv_status fkv_snapshot_get(const struct fkv_snapshot *snapshot,
+                                                        const uint8_t *key, size_t key_length,
+                                                        uint8_t *value, size_t capacity,
+                                                        size_t *length_out);
 
 /* Stores value under key as one transaction. When the transaction needs a sector and the chain is
  * at its limit, the put first compacts the chain into a snapshot sector. Returns INVALID_ARGUMENT

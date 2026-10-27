@@ -58,6 +58,19 @@ enum fkv_status entries_get(const struct fkv_entry_table *table, const uint8_t *
     return FKV_OK;
 }
 
+bool entries_snapshot_is_valid(const struct fkv_snapshot *snapshot)
+{
+    return snapshot != NULL && snapshot->table.entry_count <= FKV_MAX_KEYS;
+}
+
+void entries_copy(struct fkv_entry_table *target, const struct fkv_entry_table *source)
+{
+    for (size_t index = 0U; index < source->entry_count; ++index) {
+        target->entries[index] = source->entries[index];
+    }
+    target->entry_count = source->entry_count;
+}
+
 bool entries_contains(const struct fkv_entry_table *table, const uint8_t *key, size_t key_length)
 {
     for (size_t position = 0U; position < table->entry_count; ++position) {

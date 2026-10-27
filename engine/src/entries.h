@@ -30,6 +30,12 @@ bool entries_key_is_valid(const uint8_t *key, size_t key_length);
 enum fkv_status entries_get(const struct fkv_entry_table *table, const uint8_t *key,
                             size_t key_length, uint8_t *value, size_t capacity, size_t *length_out);
 
+/* Reports whether snapshot is not NULL and its entry count is at most FKV_MAX_KEYS. */
+bool entries_snapshot_is_valid(const struct fkv_snapshot *snapshot);
+
+/* Copies the entries of source into target. */
+void entries_copy(struct fkv_entry_table *target, const struct fkv_entry_table *source);
+
 /* Reports whether key is among the entries. */
 bool entries_contains(const struct fkv_entry_table *table, const uint8_t *key, size_t key_length);
 

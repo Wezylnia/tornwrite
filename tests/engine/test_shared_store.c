@@ -422,6 +422,26 @@ static void test_iterator_begin_and_each_step_hold_the_lock_once(void)
 }
 
 /* fkv_open and fkv_format open a store without a lock, whatever lock the store had before. */
+/* fkv_snapshot_take copies the entries under one hold of the lock, and a get from the snapshot
+ * takes no lock. */
+static void test_snapshot_take_holds_the_lock_once_and_its_get_takes_none(void)
+{
+    struct fkv_store store;
+    struct fkv_snapshot snapshot;
+    uint8_t value[1] = {0U};
+    size_t value_length = 0U;
+
+    open_shared_store(&store);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_snapshot_take(&store, &snapshot));
+    expect_lock_counts(1U);
+    clear_lock_counts();
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_snapshot_get(&snapshot, text_bytes("k"), 1U, value, sizeof(value),
+                                               &value_length));
+    TEST_ASSERT_EQUAL_size_t(1U, value_length);
+    TEST_ASSERT_EQUAL_HEX8(0x31U, value[0]);
+    expect_lock_counts(0U);
+}
+
 static void test_open_and_format_without_a_lock_call_no_lock_function(void)
 {
     struct fkv_store store = {0};
@@ -458,6 +478,7 @@ int main(void)
     RUN_TEST(test_delete_removes_the_key_under_one_hold);
     RUN_TEST(test_put_whose_flash_calls_all_fail_closes_the_store_under_one_hold);
     RUN_TEST(test_iterator_begin_and_each_step_hold_the_lock_once);
+    RUN_TEST(test_snapshot_take_holds_the_lock_once_and_its_get_takes_none);
     RUN_TEST(test_open_and_format_without_a_lock_call_no_lock_function);
     return UNITY_END();
 }
