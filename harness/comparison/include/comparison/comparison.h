@@ -400,4 +400,14 @@ COMPARISON_WARN_UNUSED_RESULT enum comparison_status comparison_write_seed_recor
     FILE *stream, const char *library_name, const struct comparison_library *library,
     const struct comparison_config *config, const struct fkv_flash_port *port);
 
+/* Writes the recovery progress records of one seed of the comparison to `stream`: it measures the
+ * run, then for each cut position, in order, the progress after 1, 2, 4 and 8 interrupted
+ * recoveries, one comparison_recovery_progress record each. Every record names `library_name`.
+ * Returns INVALID_ARGUMENT for NULL pointers, and otherwise the statuses of comparison_measure_run,
+ * comparison_measure_recovery_progress and the record writer. */
+COMPARISON_WARN_UNUSED_RESULT enum comparison_status
+comparison_write_progress_records(FILE *stream, const char *library_name,
+                                  const struct comparison_library *library,
+                                  const struct comparison_config *config);
+
 #endif

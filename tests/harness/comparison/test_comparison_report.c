@@ -1,6 +1,9 @@
 /* The records of one seed of the standard workload, written by comparison_write_seed_records.
  * Writing the records twice gives identical bytes, and each kind of record appears as many times as
- * the run has steps, cut positions and flashkv bound rows. */
+ * the run has steps, cut positions and flashkv bound rows. The progress records of one seed,
+ * written by comparison_write_progress_records, equal the records of each cut position with 1, 2,
+ * 4 and 8 interrupted recoveries and the budget divisor two, measured one at a time and written in
+ * that order. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -22,8 +25,13 @@
  * of 50 below 2000. */
 #define TEST_STEP_COUNT 2039U
 
+/* The counts of interrupted recoveries within each cut position, and the records per seed. */
+#define TEST_PROGRESS_COUNTS_PER_POSITION 4U
+#define TEST_PROGRESS_RECORD_COUNT        64U
+
 static struct comparison_config config;
 static struct comparison_library library;
+static struct comparison_run run;
 static struct fsim_device *device;
 static struct fkv_flash_port port;
 static FILE *first;
@@ -34,6 +42,7 @@ static char second_bytes[TEST_OUTPUT_CAPACITY + 1U];
 void setUp(void)
 {
     memset(&config, 0, sizeof(config));
+    memset(&run, 0, sizeof(run));
     library.target = flashkv_scan_target();
     library.key_limit = 32U;
     device = NULL;
@@ -47,6 +56,7 @@ void setUp(void)
 
 void tearDown(void)
 {
+    comparison_run_destroy(&run);
     if (device != NULL) {
         fsim_device_destroy(device);
         device = NULL;
@@ -168,6 +178,52 @@ void test_null_arguments_are_rejected(void)
                       comparison_standard_config(NULL, TEST_SEED));
 }
 
+/* Writes to `stream` the progress record of each cut position with 1, 2, 4 and 8 interrupted
+ * recoveries and the budget divisor two, measured one at a time on the measured run. */
+static void write_each_progress_record(FILE *stream)
+{
+    static const uint32_t counts[TEST_PROGRESS_COUNTS_PER_POSITION] = {1U, 2U, 4U, 8U};
+    struct comparison_recovery_progress progress;
+
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_measure_run(&config, &library, &run));
+    for (uint32_t position = 1U; position <= COMPARISON_CUT_POSITION_COUNT; ++position) {
+        for (size_t index = 0U; index < TEST_PROGRESS_COUNTS_PER_POSITION; ++index) {
+            TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
+                              comparison_measure_recovery_progress(
+                                  &config, &library, &run, position, counts[index], 2U, &progress));
+            TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_write_recovery_progress_record(
+                                                        stream, "flashkv", &config, &progress));
+        }
+    }
+}
+
+void test_progress_records_are_each_cut_position_with_1_2_4_and_8_interruptions_in_order(void)
+{
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
+                      comparison_write_progress_records(first, "flashkv", &library, &config));
+    write_each_progress_record(second);
+    read_all(first, first_bytes);
+    read_all(second, second_bytes);
+    TEST_ASSERT_EQUAL_STRING(second_bytes, first_bytes);
+    TEST_ASSERT_EQUAL_UINT64(
+        TEST_PROGRESS_RECORD_COUNT,
+        count_occurrences(first_bytes, "\"record_type\":\"comparison_recovery_progress\""));
+}
+
+void test_progress_records_with_null_arguments_are_rejected(void)
+{
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT,
+                      comparison_write_progress_records(NULL, "flashkv", &library, &config));
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT,
+                      comparison_write_progress_records(first, NULL, &library, &config));
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT,
+                      comparison_write_progress_records(first, "flashkv", NULL, &config));
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT,
+                      comparison_write_progress_records(first, "flashkv", &library, NULL));
+    TEST_ASSERT_EQUAL_INT(0, fflush(first));
+    TEST_ASSERT_EQUAL_INT64(0, ftell(first));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -176,5 +232,7 @@ int main(void)
     RUN_TEST(test_library_without_a_bound_writes_no_bound_records);
     RUN_TEST(test_standard_config_is_the_comparison_flash_and_workload);
     RUN_TEST(test_null_arguments_are_rejected);
+    RUN_TEST(test_progress_records_are_each_cut_position_with_1_2_4_and_8_interruptions_in_order);
+    RUN_TEST(test_progress_records_with_null_arguments_are_rejected);
     return UNITY_END();
 }

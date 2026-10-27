@@ -147,6 +147,7 @@ run:
 | `comparison_wear` | once per seed | the sector erase counts and the lifetime estimate |
 | `comparison_flashkv_bound` | four times per seed, for flashkv only | one row of the bound |
 | `comparison_capacity` | once per library | the capacity measure |
+| `comparison_recovery_progress` | 64 times per seed: each cut position with 1, 2, 4 and 8 interrupted recoveries | the reference, interrupted and final recoveries |
 
 Field names and types are in [record-schema.md](record-schema.md).
 
@@ -160,6 +161,13 @@ its output to a file of its own. The raw records of a campaign stay outside the 
 ```bash
 run_comparison flashkv 4D2A7C91 ~/comparison-runs/flashkv-4D2A7C91.jsonl > ~/comparison-runs/flashkv-4D2A7C91.out
 run_comparison flashkv capacity ~/comparison-runs/flashkv-capacity.jsonl > ~/comparison-runs/flashkv-capacity.out
+```
+
+The command `measure_recovery_progress` takes a library, a seed and the path of the file that
+receives the progress records of that seed; it writes no other record.
+
+```bash
+measure_recovery_progress flashkv 4D2A7C91 ~/progress-runs/flashkv-4D2A7C91.jsonl > ~/progress-runs/flashkv-4D2A7C91.out
 ```
 
 ## Analysis

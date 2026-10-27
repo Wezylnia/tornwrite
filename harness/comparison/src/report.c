@@ -142,3 +142,49 @@ enum comparison_status comparison_write_seed_records(FILE *stream, const char *l
     comparison_run_destroy(&run);
     return status;
 }
+
+/* The counts of interrupted recoveries that the progress records measure at each cut position. */
+static const uint32_t comparison_progress_counts[] = {1U, 2U, 4U, 8U};
+
+/* Measures and writes the progress records of one cut position, one per count. */
+static enum comparison_status comparison_write_position_progress(
+    FILE *stream, const char *library_name, const struct comparison_library *library,
+    const struct comparison_config *config, const struct comparison_run *run, uint32_t position)
+{
+    enum comparison_status status = COMPARISON_STATUS_OK;
+    const size_t count_total =
+        sizeof(comparison_progress_counts) / sizeof(comparison_progress_counts[0]);
+
+    for (size_t index = 0U; status == COMPARISON_STATUS_OK && index < count_total; ++index) {
+        struct comparison_recovery_progress progress = {0};
+
+        status = comparison_measure_recovery_progress(
+            config, library, run, position, comparison_progress_counts[index],
+            COMPARISON_PROGRESS_BUDGET_DIVISOR, &progress);
+        if (status == COMPARISON_STATUS_OK) {
+            status =
+                comparison_write_recovery_progress_record(stream, library_name, config, &progress);
+        }
+    }
+    return status;
+}
+
+enum comparison_status comparison_write_progress_records(FILE *stream, const char *library_name,
+                                                         const struct comparison_library *library,
+                                                         const struct comparison_config *config)
+{
+    struct comparison_run run = {0};
+    enum comparison_status status = COMPARISON_STATUS_INVALID_ARGUMENT;
+
+    if (stream == NULL || library_name == NULL || library == NULL || config == NULL) {
+        return status;
+    }
+    status = comparison_measure_run(config, library, &run);
+    for (uint32_t position = 1U;
+         status == COMPARISON_STATUS_OK && position <= COMPARISON_CUT_POSITION_COUNT; ++position) {
+        status = comparison_write_position_progress(stream, library_name, library, config, &run,
+                                                    position);
+    }
+    comparison_run_destroy(&run);
+    return status;
+}
