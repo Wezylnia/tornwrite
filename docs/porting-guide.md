@@ -182,6 +182,21 @@ The static analysis reads every source under `platforms/` with the include paths
 the `mps2-an385` configuration (`PLATFORM_TIDY_FLAGS` and `PLATFORM_CPPCHECK_FLAGS` in `scripts/check.sh`). A
 board whose sources need other flags adds them to those two lists.
 
+### The Zephyr module
+
+`platforms/zephyr` is a Zephyr module; an application adds it to `ZEPHYR_MODULES`, or to its west
+manifest, and sets `CONFIG_FLASHKV`, which needs `CONFIG_FLASH_MAP`. The application opens a flash area
+and gives it to `flashkv_zephyr_port_from_area` ([`flash_area_port.h`](../platforms/zephyr/include/flashkv_zephyr/flash_area_port.h)):
+
+- each erase page of the area is one sector of the store, and the write block of its device is the
+  program unit, so section 2 applies to the area's page size, page count and write block;
+- the area must be a whole number of pages of one size, or the function returns
+  `FLASHKV_ZEPHYR_UNSUPPORTED_GEOMETRY`;
+- the port's context, a `struct flashkv_zephyr_port`, and the open area must outlive the store.
+
+`apps/store-and-recover` adds a partition of 16 pages of 4096 bytes to the simulated flash of
+`native_sim` in its devicetree overlay and runs the store-and-recover program there.
+
 ## 6. Worked examples
 
 ### mps2-an385 (QEMU, Cortex-M3)
@@ -223,12 +238,17 @@ Two scripts run a program, named by their argument, on an emulator:
   path in `RENODE`, and it rejects any other version. It passes when USART2 shows the pass line and the run
   ends with the application exit reason `0x00020026`.
 
+`platforms/zephyr/run-native-sim.sh <application> <name>` builds a Zephyr application for
+`native_sim/native/64` with the module and runs it; it passes when the output shows `<name>: PASS` and
+the process exits with status 0.
+
 `scripts/check.sh` runs these steps, which concern a port:
 
 | Step | What it checks |
 |---|---|
 | `qemu` | Both programs pass on QEMU |
 | `renode` | Both programs pass on Renode |
+| `zephyr` | The tests of the flash area port and the store-and-recover program pass on `native_sim`, and clang-tidy and cppcheck report nothing in the Zephyr sources |
 | `powercut` | Three seeded power cuts on QEMU each recover the state of the last acknowledged operation or of the one in progress |
 | `footprint` | The engine, compiled for Cortex-M3 with `-Os`, stays within 16384 bytes of ROM and 6144 bytes of RAM, and no function recurses ([engine-footprint.sh](../scripts/engine-footprint.sh)) |
 | `misra` | The engine sources pass the MISRA C:2012 addon of cppcheck, except for rules 8.7, 12.1 and 15.5 ([misra-deviations.md](misra-deviations.md)) |

@@ -22,13 +22,17 @@
 #   renode    the store-and-recover and shared-store-tasks programs on FreeRTOS pass on the STM32F407
 #             board of Renode 1.17.0, through its model of the STM32F4 flash interface
 #             (emulation/renode/run-freertos-store.sh)
+#   zephyr    the tests of the flash area port and the store-and-recover program pass on the
+#             native_sim board of Zephyr (platforms/zephyr/run-native-sim.sh), and clang-tidy and
+#             cppcheck report nothing in the sources that build only in a Zephyr application
 #   powercut  three seeded power cuts of the workload on QEMU each recover the state of the last
 #             acknowledged operation or of the one in progress (emulation/qemu/run-power-cut.sh)
 #
 # The quick mode (`check.sh quick`) runs format, tidy, cppcheck and assertions on the files that
 # differ from HEAD, and on the new files. It fixes the format of those files in place first, and
 # builds nothing. Header files take part in the format step only; tidy and cppcheck read the .c
-# files that include them.
+# files that include them. The sources that build only in a Zephyr application need its build, so
+# the zephyr step analyses them, and the quick mode formats them only.
 #
 # Every named step runs, even after one fails. Each step prints its duration, and the run ends with
 # "=== failed: <steps>" and exit status 1 when any step failed, or "=== passed: <steps>" otherwise.
@@ -37,7 +41,7 @@ set -uo pipefail
 readonly SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.."
 
-readonly ALL_STEPS=(format build tidy cppcheck misra assertions coverage footprint library_footprint qemu renode powercut)
+readonly ALL_STEPS=(format build tidy cppcheck misra assertions coverage footprint library_footprint qemu renode zephyr powercut)
 readonly QUICK_STEPS=(format tidy cppcheck assertions)
 readonly BUILD_PRESETS=(gcc clang gcc-sanitizers clang-sanitizers)
 readonly ANALYSIS_PRESET=clang
@@ -93,11 +97,17 @@ production_sources() {
         grep -v '^\./emulation/' | grep -v -E '^\./scripts/footprint/flashsim_shim\.c$' || true
 }
 
-# Prints the C sources of the bare-metal programs: the FreeRTOS platform and the power-cut programs,
-# except the host plugin, which plugin_source prints.
+# Prints the C sources of the bare-metal programs: the FreeRTOS platform, the programs that every
+# platform runs and the power-cut programs, except the host plugin, which plugin_source prints.
 platform_sources() {
     project_files | grep '\.c$' | grep -E '^\./(platforms|emulation/qemu/power-cut)/' |
-        grep -v "^\./${PLUGIN_SOURCE}\$" || true
+        grep -v '^\./platforms/zephyr/' | grep -v "^\./${PLUGIN_SOURCE}\$" || true
+}
+
+# Prints every C source that builds only in a Zephyr application: the Zephyr module and its tests.
+zephyr_sources() {
+    project_files_all | grep '\.c$' | grep -E '^\./(platforms/zephyr|tests/platforms/zephyr)/' ||
+        true
 }
 
 # Prints the source of the host plugin when it is among the project files.
@@ -117,9 +127,9 @@ plugin_include_flags() {
         done
 }
 
-# Prints the test C sources.
+# Prints the test C sources of the host build.
 test_sources() {
-    project_files | grep '\.c$' | grep '^\./tests/' || true
+    project_files | grep '\.c$' | grep '^\./tests/' | grep -v '^\./tests/platforms/zephyr/' || true
 }
 
 # Writes the changed and new project files of a quick run to CHANGED_FILES_LIST: the files that
@@ -335,6 +345,45 @@ step_renode() {
         bash emulation/renode/run-freertos-store.sh shared-store-tasks
 }
 
+# The Zephyr applications, each as its directory and the name in its pass line.
+readonly ZEPHYR_APPLICATIONS=(tests/platforms/zephyr/flash_area_port:flash-area-port
+    platforms/zephyr/apps/store-and-recover:store-and-recover)
+
+# Runs clang-tidy over the Zephyr sources that the application built in "$1" compiles. It reads a copy
+# of the build's compilation database without the GCC options that clang refuses, with the headers of
+# Zephyr and of the build as system headers (scripts/clang-compile-commands.py).
+tidy_zephyr_build() {
+    local build=$1
+    local root
+    root=$(pwd)
+    python3 scripts/clang-compile-commands.py "${build}" "${build}/clang" \
+        "${root}/third_party/zephyr" "${root}/build" || return 1
+    local files=()
+    local source
+    while IFS= read -r source; do
+        if grep -q "\"${root}/${source#./}\"" "${build}/clang/compile_commands.json"; then
+            files+=("${source#./}")
+        fi
+    done < <(zephyr_sources)
+    [ "${#files[@]}" -eq 0 ] ||
+        clang-tidy --quiet -p "${build}/clang" --header-filter="^${root}/(engine|platforms|tests)/" \
+            "${files[@]}" 2> >(grep -v 'warnings generated' >&2)
+}
+
+step_zephyr() {
+    local status=0
+    local application
+    for application in "${ZEPHYR_APPLICATIONS[@]}"; do
+        bash platforms/zephyr/run-native-sim.sh "${application%%:*}" "${application##*:}" || status=1
+        tidy_zephyr_build "build/zephyr-native-sim/${application##*:}" || status=1
+    done
+    local files=()
+    mapfile -t files < <(zephyr_sources)
+    cppcheck --std=c11 -I engine/include -I platforms/programs/include -I platforms/zephyr/include \
+        --library=tests/unity.cfg "${CPPCHECK_OPTIONS[@]}" "${files[@]}" || status=1
+    return "${status}"
+}
+
 step_powercut() {
     bash emulation/qemu/run-power-cut.sh 1 2 3
 }
@@ -368,7 +417,7 @@ main() {
     local step
     for step in "${steps[@]}"; do
         case "${step}" in
-        format | build | tidy | cppcheck | misra | assertions | coverage | footprint | library_footprint | qemu | renode | powercut) ;;
+        format | build | tidy | cppcheck | misra | assertions | coverage | footprint | library_footprint | qemu | renode | zephyr | powercut) ;;
         *)
             echo "unknown step: ${step} (expected one of: ${ALL_STEPS[*]} or quick)" >&2
             exit 2
