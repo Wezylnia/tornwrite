@@ -2,6 +2,7 @@
 #define COMPARISON_RECORD_FIELDS_H
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 
 #include <comparison/comparison.h>
@@ -24,6 +25,11 @@ comparison_put_header(struct jsonl_record *json, const char *record_type, const 
 /* Puts the five flash counters of `work`: erases, programs, program bytes, reads and read bytes. */
 COMPARISON_WARN_UNUSED_RESULT enum jsonl_status
 comparison_put_flash_fields(struct jsonl_record *json, const struct comparison_flash_work *work);
+
+/* Puts `key` with the value `value`, or null when `computed` is not OK. */
+COMPARISON_WARN_UNUSED_RESULT enum jsonl_status
+comparison_put_optional_uint(struct jsonl_record *json, const char *key,
+                             enum comparison_status computed, uint64_t value);
 
 /* Ends the record object when `status` is OK, writes the record as one line to `stream`, and maps
  * the outcome to a comparison status. */
