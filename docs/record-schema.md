@@ -58,7 +58,7 @@ Every field is required. `operation_count` is the sum of `read_count`, `program_
 | `violation_rule` | string or `null` | Violated oracle rule, or `null` when no violation occurs. |
 | `details` | string | Short explanation of the observed outcome. |
 
-Every field is required. A successful run uses an empty `choice_sequence` only when the selected model makes no choices. Timestamps, machine-local paths, and plan-tracking fields are not part of schema v1.
+Every field is required. A campaign run with the word `pre-programming-nor` writes the same fields, and the record does not name its profile, so `replay_scan` and `shrink_choices` take that word to reproduce it. A successful run uses an empty `choice_sequence` only when the selected model makes no choices. Timestamps, machine-local paths, and plan-tracking fields are not part of schema v1.
 
 `shrink_choices` writes one record of this type for the shortened case, with the shortened `choice_sequence` and the `violation_rule` and `details` of the replay of that sequence; its `record_type` follows the words `retry` and `preload` as a campaign's does.
 

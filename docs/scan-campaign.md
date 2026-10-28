@@ -135,6 +135,22 @@ prints `preload_not_reached=1`. The records of a preloaded campaign have the rec
 record. The count `k` is not stored in a record: a replay with the word `preload` finds it again. The
 LittleFS update in `8x256-prog16` already erases a sector, so its count is 0.
 
+## Pre-programming erase
+
+The optional word `pre-programming-nor` runs the campaign on the pre-programming NOR profile
+(`fsim_profile_pre_programming_nor`). Its bit rules and its geometry are those of the generic profile,
+and its erase starts with a pre-program step, so a torn erase draws a phase first: pre-program, erase or
+recovery, as [`fault-model.md`](fault-model.md#faults) describes.
+
+```sh
+build/gcc/tools/run_scan littlefs 8x256-prog16 results.jsonl 0x20261018 pre-programming-nor
+```
+
+The word can come with `retry` or `preload`, in any order, each at most once. A campaign without the word
+has the generic profile. Its records do not name the profile, so `replay_scan` and `shrink_choices` take
+the same word to reproduce a record of this campaign. The exploration and sampling tools do not take the
+word; they keep the generic profile.
+
 ## Running one torn program with a driver
 
 `scan_run_torn_program_case` runs the torn-program case at one program operation of the update, with the
@@ -207,8 +223,8 @@ build/gcc/tools/replay_scan littlefs 16x4096-prog1 0x20261018 weak_sector 49 @ch
 
 The arguments are the library, the geometry, the seed, the fault model (`clean_cut`, `torn_program`,
 `torn_erase` or `weak_sector`), the cut index, and the record's `choice_sequence` as comma-separated
-values (empty for none), and the optional words `retry` and `preload` for a record of a retry or a
-preloaded campaign. A sequence
+values (empty for none), and the optional words `retry`, `preload` and `pre-programming-nor` for a record
+of a retry, preloaded or pre-programming campaign. A sequence
 too long to type, such as the 2,400 choices of the torn erase at
 cut 105 of the LittleFS scan in `8x256-prog16`, is passed as `@` followed by the path of a file that
 holds it. The cut index is the record's `cut_operation_index`, which counts from the start of the
@@ -296,7 +312,8 @@ case to `<file>`, as `flash_operation` records in the order they ran, besides it
 build/gcc/tools/replay_scan flashdb 16x4096-prog1 0x20261018 torn_program 156 0,2,0,1,1,0,0 trace case-trace.jsonl
 ```
 
-The words `retry`, `preload` and `trace <file>` may come in any order, each at most once. The trace
+The words `retry`, `preload`, `pre-programming-nor` and `trace <file>` may come in any order, each at most
+once. The trace
 holds the operations of the case's own flash device from its first operation to the end of the case,
 and not those of the devices that measure the update before it. The operation that a power cut
 interrupted has the result `-10`; see [`record-schema.md`](record-schema.md#flash-operation-record).
@@ -323,7 +340,7 @@ sector, or the device refuses an operation; its diagnostic names the number of t
 ## Shortening a choice sequence
 
 The `shrink_choices` executable takes the arguments of `replay_scan`, without the word `trace`, for a
-case that violates a rule:
+case that violates a rule. Its optional words are `retry`, `preload` and `pre-programming-nor`:
 
 ```sh
 build/gcc/tools/shrink_choices flashdb 16x4096-prog1 0x20261018 torn_program 156 0,2,0,1,1,0,0

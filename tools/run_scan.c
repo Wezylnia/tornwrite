@@ -24,18 +24,32 @@ static bool print_summary(const struct scan_summary *summary)
     return first_line >= 0 && second_line >= 0 && not_reached_line >= 0;
 }
 
+/* Reads the optional words of the campaign from index 5. Returns false, after a diagnostic, for a
+ * word that the tool does not take and for a repeated word. */
+static bool read_campaign_words(int argc, char **argv, bool *retry_out, bool *preload_out,
+                                bool *pre_programming_out)
+{
+    if (!scan_cli_parse_campaign_options(5, argc, argv, retry_out, preload_out,
+                                         pre_programming_out)) {
+        scan_cli_diagnose("Invalid optional word: expected retry, preload or pre-programming-nor, "
+                          "each at most once\n");
+        return false;
+    }
+    return true;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 5) {
         scan_cli_diagnose("Usage: %s <library> <geometry> <output.jsonl> <seed> "
-                          "[retry] [preload]\n",
+                          "[retry] [preload] [pre-programming-nor]\n",
                           argv[0]);
         return EXIT_FAILURE;
     }
     bool retry = false;
     bool preload = false;
-    if (!scan_cli_parse_options(5, argc, argv, &retry, &preload, NULL)) {
-        scan_cli_diagnose("Invalid optional word: expected retry or preload, each at most once\n");
+    bool pre_programming = false;
+    if (!read_campaign_words(argc, argv, &retry, &preload, &pre_programming)) {
         return EXIT_FAILURE;
     }
 
@@ -58,6 +72,7 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
     const struct scan_config config = {.flash_geometry = *geometry,
+                                       .erase_starts_with_pre_program = pre_programming,
                                        .workload_seed = seed,
                                        .retry_interrupted_update = retry,
                                        .preload_before_update = preload};

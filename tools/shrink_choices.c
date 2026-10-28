@@ -111,14 +111,16 @@ int main(int argc, char **argv)
         scan_cli_diagnose("Usage: %s <library> <geometry> <seed> "
                           "<clean_cut|torn_program|torn_erase|weak_sector> <cut index> "
                           "<choices, comma-separated, empty for none, or @file holding them> "
-                          "[retry] [preload]\n",
+                          "[retry] [preload] [pre-programming-nor]\n",
                           argv[0]);
         return EXIT_FAILURE;
     }
     bool retry = false;
     bool preload = false;
-    if (!scan_cli_parse_options(7, argc, argv, &retry, &preload, NULL)) {
-        scan_cli_diagnose("Invalid optional word: expected retry or preload, each at most once\n");
+    bool pre_programming = false;
+    if (!scan_cli_parse_campaign_options(7, argc, argv, &retry, &preload, &pre_programming)) {
+        scan_cli_diagnose("Invalid optional word: expected retry, preload or pre-programming-nor, "
+                          "each at most once\n");
         return EXIT_FAILURE;
     }
     struct scan_cli_replay_request request = {0};
@@ -127,6 +129,7 @@ int main(int argc, char **argv)
     }
     request.config.retry_interrupted_update = retry;
     request.config.preload_before_update = preload;
+    request.config.erase_starts_with_pre_program = pre_programming;
     const bool written = shorten_case(&request, retry, preload);
     free(request.choices);
     return written ? EXIT_SUCCESS : EXIT_FAILURE;
