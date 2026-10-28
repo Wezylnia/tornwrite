@@ -21,6 +21,38 @@ enum fsim_status fsim_device_resolve_at_first_read(struct fsim_device *device,
     return FSIM_STATUS_OK;
 }
 
+/* Stores the unstable bits of a byte at the value opposite to the one that its last read drew,
+ * then clears its unstable mask and its last read value. */
+static void fsim_settle_byte(struct fsim_device *device, size_t byte_index)
+{
+    const uint8_t unstable_mask = device->unstable_masks[byte_index];
+    if (device->last_read_values[byte_index] == FSIM_LAST_READ_ZERO) {
+        device->storage[byte_index] |= unstable_mask;
+    } else {
+        device->storage[byte_index] &= (uint8_t)~unstable_mask;
+    }
+    device->unstable_masks[byte_index] = 0U;
+    device->last_read_values[byte_index] = (uint8_t)FSIM_LAST_READ_NONE;
+}
+
+enum fsim_status fsim_device_settle_read_unstable_bytes(struct fsim_device *device,
+                                                        size_t *settled_count_out)
+{
+    if (device == NULL || settled_count_out == NULL) {
+        return FSIM_STATUS_INVALID_ARGUMENT;
+    }
+
+    size_t settled_count = 0U;
+    for (size_t byte_index = 0U; byte_index < device->size_bytes; ++byte_index) {
+        if (device->last_read_values[byte_index] != FSIM_LAST_READ_NONE) {
+            fsim_settle_byte(device, byte_index);
+            ++settled_count;
+        }
+    }
+    *settled_count_out = settled_count;
+    return FSIM_STATUS_OK;
+}
+
 bool fsim_address_in_weak_sector(const struct fsim_device *device, size_t address_bytes)
 {
     return device->weak_sectors[address_bytes / device->geometry.sector_size_bytes] != 0U;

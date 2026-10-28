@@ -241,6 +241,19 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status
 fsim_device_get_byte_state(const struct fsim_device *device, size_t address_bytes,
                            struct fsim_byte_state *state_out);
 
+/* Settles each byte that has unstable bits and a last read value, in resolution at first read: its
+ * unstable bits take the value opposite to the one that its last read drew, stop being unstable,
+ * and the byte's last read value is cleared, so every later read of the byte returns the settled
+ * value without a draw. A byte whose unstable bits no read has covered, a byte without unstable
+ * bits, and the deferred bits of a settled byte keep their state. On a device that does not
+ * resolve at first read no byte has a last read value, so none is settled. Stores the number of
+ * settled bytes in `*settled_count_out`. The call is not an operation: no counter, clock, armed
+ * fault or observer sees it, it draws no choice, and it leaves the value-change count as it is. It
+ * is allowed in any device state, an interrupted one included. Returns INVALID_ARGUMENT for NULL
+ * inputs, and `*settled_count_out` is unchanged on failure. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_device_settle_read_unstable_bytes(struct fsim_device *device, size_t *settled_count_out);
+
 /* Writes a 64-bit FNV-1a digest of the stored bytes, the unstable and deferred masks, the last read
  * values, the weak-sector flags, the value-change count, and the interrupted flag. Operation counts
  * and simulated time are not included. Returns INVALID_ARGUMENT for NULL inputs. */

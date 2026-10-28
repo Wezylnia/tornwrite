@@ -68,8 +68,11 @@ Not modelled: the nRF52 limit of two writes per word before an erase, which belo
 | Read of an unstable byte | Each read draws one value, `0` or `1`, shared by all unstable bits of the byte. A value that differs from the byte's last value is a value change. Once the device has `max_value_changes` value changes, a byte with a last value keeps that value without a draw. A byte read for the first time draws. |
 | Complete erase | Clears the deferred bits and the last values of the sector without a draw. |
 | Torn erase | Resolves the deferred bytes of the sector first, then applies the torn erase as above. A completed torn erase clears the last values of the sector. |
+| Settling | A step of a driver, not an operation. Each byte with a last value stores its unstable bits at the value opposite to it, a last value `0` setting them and a last value `1` clearing them, then loses its unstable mask and its last value, and is counted. The value-change count, the deferred bits and the bytes with no last value are left as they are. |
 
 A byte's state draw comes before its value draw, and bytes are handled in increasing address order. A request that fails on a draw leaves the stored bytes, the masks, the last values and the value-change count unchanged. The deferred bits of a generic NOR byte are the bits that are one before the program and zero in its requested value, so the target of a deferred byte is its stored value with the deferred bits cleared; the state digest does not store it separately.
+
+The settling is a step that a driver takes, not a rule of the chip: the measurements and the field report above show reads that differ from one another, and none says at which value a bit settles or after how many reads. A driver calls it after recovery, to try the value that the reads of the recovery did not see.
 
 Limits: a byte with mixed patterns is not reached; with `max_value_changes` 0, each unstable byte keeps the value of its first read for the whole run; and `fsim_device_save_image` refuses the device, because the image format does not hold the deferred bits.
 
