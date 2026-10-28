@@ -36,6 +36,17 @@ static const struct scan_config erase_config = {
     .workload_seed = UINT64_C(0x20261018),
 };
 
+/* The same LittleFS layout and seed, with the pre-programming switch: the erases of its update
+ * draw a phase first. */
+static const struct scan_config pre_erase_config = {
+    .flash_geometry = {.sector_size_bytes = 256U,
+                       .sector_count = 8U,
+                       .read_unit_bytes = 16U,
+                       .program_unit_bytes = 16U},
+    .erase_starts_with_pre_program = true,
+    .workload_seed = UINT64_C(0x20261018),
+};
+
 /* Returns the whole output of the LittleFS campaign of `config` as a NUL-terminated string that the
  * caller frees. */
 static char *campaign_output(const struct scan_config *config)
@@ -314,9 +325,59 @@ static void test_replay_past_the_last_operation_reports_no_cut(void)
     TEST_ASSERT_FALSE(result.choices_exhausted);
 }
 
+/* The switched campaign's record at cut 105 holds one draw, the recovery phase 2, which draws no
+ * bit state and leaves the sector erased. Replayed with the switch, the erase is the recorded one
+ * and the recovered state matches a complete update. Replayed without it, the generic rule draws a
+ * bit state from the same sequence: the first bit reads the value 2 as unstable, the second bit has
+ * no value, the erase fails with CHOICE_ERROR, and the update returns IO_ERROR with no power cut.
+ */
+static void test_replayed_pre_programming_torn_erase_needs_its_switch(void)
+{
+    char *output = campaign_output(&pre_erase_config);
+    size_t choice_count = 0U;
+    uint32_t *choices = record_choices(
+        output, ERASE_CONFIG_RECORD_START("105") "\"torn_erase\",\"choice_sequence\":[",
+        &choice_count);
+    struct scan_replay_result switched = {0};
+    struct scan_replay_result generic = {0};
+    const enum scan_status switched_status =
+        scan_replay_case(littlefs_scan_target(), &pre_erase_config, SCAN_FAULT_TORN_ERASE, 105U,
+                         choices, choice_count, &switched);
+    const enum scan_status generic_status =
+        scan_replay_case(littlefs_scan_target(), &erase_config, SCAN_FAULT_TORN_ERASE, 105U,
+                         choices, choice_count, &generic);
+    free(choices);
+    free(output);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, switched_status);
+    TEST_ASSERT_TRUE(switched.cut_triggered);
+    TEST_ASSERT_NULL(switched.violation_rule);
+    TEST_ASSERT_EQUAL_STRING("recovered state matches a complete update state", switched.details);
+    TEST_ASSERT_FALSE(switched.choices_exhausted);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_IO_ERROR, generic_status);
+}
+
+/* The whole record of the torn erase at cut 105 in the switched campaign. Its choice sequence holds
+ * the phase draw alone, 2, which is the recovery phase: that phase draws no bit state. */
+static void test_pre_programming_campaign_writes_the_phase_as_the_torn_erase_draw(void)
+{
+    static const char expected_record[] =
+        "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"littlefs\","
+        "\"workload_seed\":539365400,\"cut_operation_index\":105,\"fault_model\":\"torn_erase\","
+        "\"choice_sequence\":[2],\"violation_rule\":null,"
+        "\"details\":\"recovered state matches a complete update state\"}";
+    char *output = campaign_output(&pre_erase_config);
+    const char *found = strstr(output, expected_record);
+    TEST_ASSERT_NOT_NULL(found);
+    TEST_ASSERT_NULL(strstr(found + 1, expected_record));
+    TEST_ASSERT_EQUAL_CHAR('\n', found[strlen(expected_record)]);
+    free(output);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_pre_programming_campaign_writes_the_phase_as_the_torn_erase_draw);
+    RUN_TEST(test_replayed_pre_programming_torn_erase_needs_its_switch);
     RUN_TEST(test_replayed_clean_cut_reproduces_the_recorded_outcome);
     RUN_TEST(test_replay_reports_a_sequence_that_runs_out);
     RUN_TEST(test_replay_refuses_invalid_arguments);
