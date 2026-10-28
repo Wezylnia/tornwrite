@@ -302,6 +302,9 @@ target_include_directories(test_configured_capacities PRIVATE ${PROJECT_SOURCE_D
 flash_durability_add_test(engine.recovery
     SOURCE engine/test_recovery.c LIBRARIES flashkv_kv flashsim)
 target_include_directories(test_recovery PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+flash_durability_add_test(engine.stored_bit_flip
+    SOURCE engine/test_stored_bit_flip.c LIBRARIES flashkv_kv flashsim flash_image_bit_flip)
+target_include_directories(test_stored_bit_flip PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 flash_durability_add_test(engine.number_range
     SOURCE engine/test_number_range.c LIBRARIES flashkv_kv flashsim)
 target_include_directories(test_number_range PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
