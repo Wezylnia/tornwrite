@@ -345,6 +345,19 @@ static enum kv_status lfs_kv_reopen(void *context)
     return KV_STATUS_OK;
 }
 
+/* lfs_fs_gc restores consistency, compacts the metadata pairs that pass the library's threshold
+ * and fills the allocator's lookahead; it changes no key or value. */
+static enum kv_status lfs_kv_collect(void *context)
+{
+    struct lfs_kv *adapter = context;
+    if (adapter == NULL || !adapter->mounted) {
+        return KV_STATUS_INVALID_ARGUMENT;
+    }
+    return lfs_kv_map_error(lfs_fs_gc(&adapter->filesystem));
+}
+
+static const struct kv_maintenance lfs_kv_maintenance = {.collect = lfs_kv_collect};
+
 struct kv_store lfs_kv_as_store(struct lfs_kv *adapter)
 {
     const struct kv_store store = {.context = adapter,
@@ -352,6 +365,7 @@ struct kv_store lfs_kv_as_store(struct lfs_kv *adapter)
                                    .get = lfs_kv_get,
                                    .remove = lfs_kv_remove,
                                    .sync = lfs_kv_sync,
-                                   .reopen = lfs_kv_reopen};
+                                   .reopen = lfs_kv_reopen,
+                                   .maintenance = &lfs_kv_maintenance};
     return store;
 }

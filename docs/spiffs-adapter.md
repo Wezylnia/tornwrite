@@ -45,6 +45,7 @@ The only call that passes no file system is `SPIFFS_probe_fs`, which the adapter
 | `remove` | Deletes the older slot, then the current one; `NOT_FOUND` when neither slot is valid. |
 | `sync` | Returns OK. Each file is closed after its write, so nothing is pending. |
 | `reopen` | Unmounts, reopens the flash if a power cut interrupted it, and mounts the file system again. |
+| `maintenance.collect` | `SPIFFS_gc_quick` with no free page allowed: it scans the blocks in order and erases the first block whose entries are all deleted, one block per call, and moves no page. `SPIFFS_ERR_NO_DELETED_BLOCKS`, the answer when no block qualifies, is OK, because a collection that finds nothing to reclaim has failed at nothing. The library's `SPIFFS_gc` is not used: it makes room for a given number of bytes and returns at once when there is room. The store has no transaction or snapshot members. |
 
 Slot files are named `/` followed by the lowercase hexadecimal form of the key, then `.a` or `.b`.
 A key of 1 to 16 bytes gives a name of at most 35 characters, within the library's 40-character name
@@ -157,6 +158,8 @@ of `third_party/spiffs/src/spiffs_nucleus.c`.
 
 ## Tests
 
+- `tests/adapters/spiffs/test_spiffs_collect.c`: the collection: nothing erased on a fresh store, one
+  block erased per call in block order, the cut that returns `IO_ERROR`, and the NULL adapter.
 - `tests/adapters/spiffs/test_crc32c.c`: the check values of CRC32C and piecewise updates.
 - `tests/adapters/spiffs/test_spiffs_kv.c`: round trips, reopen, deletes, mounting an existing image,
   mounting an unformatted device, two adapters on two devices at the same time, geometry and key

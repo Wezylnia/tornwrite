@@ -182,6 +182,19 @@ static enum kv_status zms_kv_reopen(void *context)
     return zms_kv_mount(adapter) == ZMS_KV_STATUS_OK ? KV_STATUS_OK : KV_STATUS_IO_ERROR;
 }
 
+/* zms_sector_use_next closes the active sector, moves to the next one and collects the sector after
+ * it: a sector switch that collects. It erases on every call, so it wears the flash. */
+static enum kv_status zms_kv_collect(void *context)
+{
+    struct zms_kv *adapter = context;
+    if (adapter == NULL) {
+        return KV_STATUS_INVALID_ARGUMENT;
+    }
+    return zms_sector_use_next(&adapter->fs) == 0 ? KV_STATUS_OK : KV_STATUS_IO_ERROR;
+}
+
+static const struct kv_maintenance zms_kv_maintenance = {.collect = zms_kv_collect};
+
 struct kv_store zms_kv_as_store(struct zms_kv *adapter)
 {
     return (struct kv_store){
@@ -191,5 +204,6 @@ struct kv_store zms_kv_as_store(struct zms_kv *adapter)
         .remove = zms_kv_remove,
         .sync = zms_kv_sync,
         .reopen = zms_kv_reopen,
+        .maintenance = &zms_kv_maintenance,
     };
 }

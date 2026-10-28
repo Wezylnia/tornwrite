@@ -483,6 +483,22 @@ static enum kv_status spiffs_kv_reopen(void *context)
                                                                  : KV_STATUS_IO_ERROR;
 }
 
+/* SPIFFS_gc_quick with no free page allowed erases the first block whose entries are all deleted.
+ * It returns SPIFFS_ERR_NO_DELETED_BLOCKS when no block qualifies, which is a collection that found
+ * nothing to reclaim and not a failure. */
+static enum kv_status spiffs_kv_collect(void *context)
+{
+    struct spiffs_kv *adapter = context;
+    if (adapter == NULL || !adapter->mounted) {
+        return KV_STATUS_INVALID_ARGUMENT;
+    }
+    const s32_t result = SPIFFS_gc_quick(&adapter->filesystem, 0U);
+    return result == SPIFFS_OK || result == SPIFFS_ERR_NO_DELETED_BLOCKS ? KV_STATUS_OK
+                                                                         : KV_STATUS_IO_ERROR;
+}
+
+static const struct kv_maintenance spiffs_kv_maintenance = {.collect = spiffs_kv_collect};
+
 struct kv_store spiffs_kv_as_store(struct spiffs_kv *adapter)
 {
     const struct kv_store store = {.context = adapter,
@@ -490,6 +506,7 @@ struct kv_store spiffs_kv_as_store(struct spiffs_kv *adapter)
                                    .get = spiffs_kv_get,
                                    .remove = spiffs_kv_remove,
                                    .sync = spiffs_kv_sync,
-                                   .reopen = spiffs_kv_reopen};
+                                   .reopen = spiffs_kv_reopen,
+                                   .maintenance = &spiffs_kv_maintenance};
     return store;
 }

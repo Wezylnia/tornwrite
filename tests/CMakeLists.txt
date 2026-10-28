@@ -196,6 +196,15 @@ flash_durability_add_test(littlefs.kv
     SOURCE adapters/littlefs/test_littlefs_kv.c
     LIBRARIES littlefs_kv workload refmodel oracle flashsim)
 target_include_directories(test_littlefs_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters)
+flash_durability_add_test(littlefs.collect
+    SOURCE adapters/littlefs/test_littlefs_collect.c
+    LIBRARIES littlefs_kv flashsim choice)
+flash_durability_add_test(spiffs.collect
+    SOURCE adapters/spiffs/test_spiffs_collect.c
+    LIBRARIES spiffs_kv flashsim choice)
+flash_durability_add_test(zms.collect
+    SOURCE adapters/zms/test_zms_collect.c
+    LIBRARIES zms_kv flashsim choice)
 flash_durability_add_test_parts(flashdb.kv PARTS 4
     SOURCE adapters/flashdb/test_flashdb_kv.c
     LIBRARIES flashdb_kv workload refmodel oracle flashsim)

@@ -56,11 +56,16 @@ of another length, and the id `0xFFFFFFFF` that ZMS reserves for its own header 
 | `remove` | `zms_get_data_length`, then `zms_delete`. ZMS deletes an absent id without an error, so the length check gives `NOT_FOUND` first. |
 | `sync` | Returns OK: ZMS writes each entry before its call returns. |
 | `reopen` | Clears a power cut on the device and mounts ZMS again. |
+| `maintenance.collect` | `zms_sector_use_next`: a sector switch that collects. It closes the active sector (a junk entry in every unused entry slot, then the close entry), activates the next sector, and collects the sector after that: a closed sector has its live entries copied into the new active sector, and the collected sector is erased with a fresh empty entry. A sector that was never used is erased when it becomes active. The call erases on every call, so it wears the flash; the library's own warning says so. A failure is `IO_ERROR`. The store has no transaction or snapshot members. |
 
 Every store callback returns `INVALID_ARGUMENT` for a NULL adapter. The adapter and its flash driver
 keep no global state.
 
 ## Tests
+
+`tests/adapters/zms/test_zms_collect.c`: the collection: the sectors erased by the first three calls,
+the call that copies the live key out of the first sector and the wrap to it, the cut that returns
+`IO_ERROR`, and the NULL adapter.
 
 `tests/adapters/zms/test_zms_kv.c`: format, put, get and remove round trips; an overwrite; a get that
 does not fit; the NULL adapter; the empty value; the key and value limits, including the reserved id;

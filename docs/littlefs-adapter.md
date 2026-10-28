@@ -30,6 +30,16 @@ the same flash image again. An optional caller-owned choice driver, attached to 
 with `fsim_device_set_choice_driver`, supplies decisions for writes to weak sectors and observations
 of unstable bits. The driver must remain valid while attached to the device.
 
+## Collection
+
+The store's maintenance table has one member, `collect`, which calls `lfs_fs_gc`. The library
+restores consistency (the pending move or orphan work of an interrupted commit), compacts each
+metadata pair that is not erased or whose commits reach past its threshold, and fills the allocator's
+lookahead. The adapter leaves `compact_thresh` at zero, so the threshold is the library's default of
+`block_size - block_size / 8` bytes. A compaction erases the block of the pair that is not active and
+writes the live content there; a store below the threshold changes no byte. The collection changes no
+key or value. It has no transaction or snapshot members.
+
 ## Scan target
 
 `littlefs_scan_target` (in `adapters/littlefs/src/scan_target.c`) names the target `littlefs`. It
@@ -53,6 +63,9 @@ nothing: `lfs_dir_getslice` returns `LFS_ERR_NOENT` (line 783).
 
 ## Tests
 
+`tests/adapters/littlefs/test_littlefs_collect.c` checks the collection: no byte changes on a fresh
+store or below the threshold, the single erase and the 122-byte compacted root block past it, the
+cut that returns `IO_ERROR`, and the NULL adapter.
 `tests/adapters/littlefs/test_littlefs_kv.c` checks format and mount, CRUD across remount, buffer
 preservation on errors, key-length limits, geometry mismatch, weak-sector choices, and 10,000 seeded
 operations against the reference model. `tests/harness/scan/test_scan.c` checks the scan campaign's
