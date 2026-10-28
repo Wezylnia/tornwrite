@@ -114,6 +114,9 @@ A module directory has the same shape everywhere:
 - A scan target is the module `<library>_scan_target` in `adapters/<library>/src/scan_target.c`.
 - `tests/input_generator.h` is the SplitMix64 generator of the generated-input tests. Those tests
   draw their inputs from it and never from `choice` or `workload`.
+- `tests/flash_image/flash_image_bit_flip.h` is a test tool that inverts one stored bit of a
+  flashsim device through an image round trip. It is not a fault model: `docs/fault-model.md` lists
+  the modelled faults.
 - `docs/` holds one specification per interface, format or rule set.
 - `formal/` holds the TLA+ specifications, one per protocol, and `formal/run-model-check.sh`, which
   runs TLC on a specification with the constants given on its command line. Nothing in the build or

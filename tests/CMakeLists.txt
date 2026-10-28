@@ -1,6 +1,13 @@
 # Unit and bounded-scan tests. The directory tree mirrors the source tree.
 flash_durability_add_test(input_generator.core SOURCE input_generator/test_input_generator.c)
 target_include_directories(test_input_generator PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+# The bit-flip tool is a test tool that other tests link. It is not a fault model.
+add_library(flash_image_bit_flip STATIC flash_image/flash_image_bit_flip.c)
+target_include_directories(flash_image_bit_flip PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/flash_image)
+target_link_libraries(flash_image_bit_flip PUBLIC flashsim)
+flash_durability_enable_warnings(flash_image_bit_flip)
+flash_durability_add_test(flash_image.bit_flip
+    SOURCE flash_image/test_bit_flip.c LIBRARIES flash_image_bit_flip flashsim)
 flash_durability_add_test(jsonl.record SOURCE harness/jsonl/test_jsonl_record.c LIBRARIES jsonl)
 target_include_directories(test_jsonl_record PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(choice.core SOURCE harness/choice/test_choice.c LIBRARIES choice)
