@@ -417,3 +417,6 @@ add_test(NAME analysis.call_sites
 add_test(NAME tools.check_double_reads
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_check_double_reads.py
             $<TARGET_FILE:check_double_reads>)
+add_test(NAME tools.explore_double_reads
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_explore_double_reads.py
+            $<TARGET_FILE:explore_double_reads>)

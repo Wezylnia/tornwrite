@@ -72,8 +72,27 @@ on one line, and exits with status zero when the run and the output succeed, wha
 read_again_by_one_instance=5 read_again_by_a_later_instance=1 programmed_while_unsettled=0 programmed_without_a_read=0 violation_rule=none choices_exhausted=0
 ```
 
-`analysis/call_sites.py` resolves the `call_stack` of a record to function names with the tool's
-executable.
+`explore_double_reads` takes the arguments of `run_exploration` and explores every program operation
+of the update in the same way, with the double-read checker on each run, pruned runs included. For each
+case it writes the `explore_result` record, then one `double_read_site` record per site of the case, as
+[`record-schema.md`](record-schema.md#double-read-site-record) defines it: the events of one kind with
+one call stack over the runs of the case, in the order of their first event, with the choices of the
+site's first run:
+
+```bash
+build/gcc/tools/explore_double_reads littlefs 16x4096-prog1 sites.jsonl 0x20261018 0 4096 on
+```
+
+It prints the summary line of `run_exploration`, followed by the number of sites and the events of each
+kind, and exits with status zero when the exploration and the output succeed, whatever its events and
+violations:
+
+```text
+records=3 runs=12 pruned_runs=0 violating_runs=0 sites=13 read_again_by_one_instance=20 read_again_by_a_later_instance=6 programmed_while_unsettled=0 programmed_without_a_read=0
+```
+
+`analysis/call_sites.py` resolves the `call_stack` of a record to function names with the executable
+that wrote it.
 
 ## What an exploration covers
 

@@ -133,7 +133,7 @@ A module directory has the same shape everywhere:
 | Test file | `test_<topic>.c` | `test_torn_ops.c` |
 | Test function | `test_<unit>_<expected_behavior>` | `test_program_cannot_set_bits_from_zero_to_one` |
 | CTest name | `<module>.<topic>` | `flashsim.torn_ops` |
-| Tool | verb and object | `run_scan`, `replay_scan`, `run_exploration`, `replay_exploration`, `sample_cuts`, `sample_workload_cuts`, `replay_trace`, `shrink_choices`, `run_comparison`, `measure_recovery_progress`, `trace_recovery_progress`, `measure_heap`, `check_double_reads` |
+| Tool | verb and object | `run_scan`, `replay_scan`, `run_exploration`, `replay_exploration`, `sample_cuts`, `sample_workload_cuts`, `replay_trace`, `shrink_choices`, `run_comparison`, `measure_recovery_progress`, `trace_recovery_progress`, `measure_heap`, `check_double_reads`, `explore_double_reads` |
 
 Module prefixes: `jsonl_`, `choice_`, `fsim_`, `kv_`, `ref_`, `wl_`, `oracle_`, `scan_`, `explore_`,
 `shrink_`, `lfs_kv_`,
