@@ -114,7 +114,7 @@ static struct scan_update_trace measure_update_after(uint32_t filler_put_count)
                                            .geometry = flashdb_layout,
                                            .filler_put_count = filler_put_count,
                                            .preload_before_update = true};
-    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U};
+    struct scan_update_trace trace = {0};
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_measure_update(&campaign, UINT64_C(0x20261018), &trace));
     return trace;
