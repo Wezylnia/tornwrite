@@ -26,9 +26,13 @@ static const char *scan_fault_model_name(enum scan_fault_model fault_model)
     return NULL;
 }
 
-/* Returns the record type of a case. The preload and the retry each add a word to the base name. */
-static const char *scan_record_type_name(bool retry, bool preload)
+/* Returns the record type of a case. The preload and the retry each add a word to the base name,
+ * and the resident keys add their word to the preload. */
+static const char *scan_record_type_name(bool retry, bool preload, bool resident_keys)
 {
+    if (resident_keys) {
+        return retry ? "scan_resident_preload_retry_result" : "scan_resident_preload_result";
+    }
     if (preload) {
         return retry ? "scan_preload_retry_result" : "scan_preload_result";
     }
@@ -39,7 +43,8 @@ static bool scan_record_is_valid(const struct scan_record *record)
 {
     return record != NULL && record->library != NULL && record->details != NULL &&
            record->cut_operation_index > 0U && scan_fault_model_name(record->fault_model) != NULL &&
-           (record->choice_count == 0U || record->choice_sequence != NULL);
+           (record->choice_count == 0U || record->choice_sequence != NULL) &&
+           (!record->resident_keys || record->preload);
 }
 
 enum scan_status scan_status_from_jsonl(enum jsonl_status status)
@@ -96,7 +101,7 @@ static enum jsonl_status scan_build_record(struct jsonl_record *json,
     }
     if (status == JSONL_STATUS_OK) {
         status = jsonl_put_string(json, "record_type",
-                                  scan_record_type_name(record->retry, record->preload));
+                                  scan_record_type_name(record->retry, record->preload, record->resident_keys));
     }
     if (status == JSONL_STATUS_OK) {
         status = jsonl_put_string(json, "library", record->library);

@@ -346,6 +346,94 @@ static void test_preload_retry_record_names_both_the_preload_and_the_retry(void)
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
+/* A record of a preloaded campaign with resident keys carries the record type
+ * scan_resident_preload_result. */
+static void test_resident_preload_record_has_its_own_record_type(void)
+{
+    static const uint32_t choices[] = {1U};
+    static const char expected[] =
+        "{\"schema_version\":1,\"record_type\":\"scan_resident_preload_result\","
+        "\"library\":\"littlefs\","
+        "\"workload_seed\":7,\"cut_operation_index\":3,\"fault_model\":\"clean_cut\","
+        "\"choice_sequence\":[1],\"violation_rule\":null,\"details\":\"pass\"}\n";
+    const struct scan_record record = {
+        .library = "littlefs",
+        .workload_seed = 7U,
+        .cut_operation_index = 3U,
+        .fault_model = SCAN_FAULT_CLEAN_CUT,
+        .choice_sequence = choices,
+        .choice_count = 1U,
+        .violation_rule = NULL,
+        .details = "pass",
+        .preload = true,
+        .resident_keys = true,
+    };
+    FILE *stream = tmpfile();
+    if (stream == NULL) {
+        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
+    }
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_record_write(stream, &record));
+    expect_stream_text(stream, expected);
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* A record of a preloaded retry campaign with resident keys carries the record type
+ * scan_resident_preload_retry_result. */
+static void test_resident_preload_retry_record_names_the_residents_and_the_retry(void)
+{
+    static const uint32_t choices[] = {1U};
+    static const char expected[] =
+        "{\"schema_version\":1,\"record_type\":\"scan_resident_preload_retry_result\","
+        "\"library\":\"littlefs\","
+        "\"workload_seed\":7,\"cut_operation_index\":3,\"fault_model\":\"clean_cut\","
+        "\"choice_sequence\":[1],\"violation_rule\":null,\"details\":\"pass\"}\n";
+    const struct scan_record record = {
+        .library = "littlefs",
+        .workload_seed = 7U,
+        .cut_operation_index = 3U,
+        .fault_model = SCAN_FAULT_CLEAN_CUT,
+        .choice_sequence = choices,
+        .choice_count = 1U,
+        .violation_rule = NULL,
+        .details = "pass",
+        .retry = true,
+        .preload = true,
+        .resident_keys = true,
+    };
+    FILE *stream = tmpfile();
+    if (stream == NULL) {
+        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
+    }
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_record_write(stream, &record));
+    expect_stream_text(stream, expected);
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* Resident keys exist only in a preloaded campaign: a record with resident keys and no preload is
+ * refused, and it writes no bytes. */
+static void test_resident_record_without_preload_is_refused_and_writes_nothing(void)
+{
+    static const uint32_t choices[] = {1U};
+    const struct scan_record record = {
+        .library = "littlefs",
+        .workload_seed = 7U,
+        .cut_operation_index = 3U,
+        .fault_model = SCAN_FAULT_CLEAN_CUT,
+        .choice_sequence = choices,
+        .choice_count = 1U,
+        .violation_rule = NULL,
+        .details = "pass",
+        .resident_keys = true,
+    };
+    FILE *stream = tmpfile();
+    if (stream == NULL) {
+        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
+    }
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT, scan_record_write(stream, &record));
+    expect_stream_text(stream, "");
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -362,5 +450,8 @@ int main(void)
     RUN_TEST(test_retry_record_has_the_fields_of_a_result_under_its_own_type);
     RUN_TEST(test_preload_record_has_the_fields_of_a_result_under_its_own_type);
     RUN_TEST(test_preload_retry_record_names_both_the_preload_and_the_retry);
+    RUN_TEST(test_resident_preload_record_has_its_own_record_type);
+    RUN_TEST(test_resident_preload_retry_record_names_the_residents_and_the_retry);
+    RUN_TEST(test_resident_record_without_preload_is_refused_and_writes_nothing);
     return UNITY_END();
 }

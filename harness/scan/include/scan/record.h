@@ -35,6 +35,10 @@ struct scan_record {
     /* True for a case of a preloaded campaign, which writes the record type scan_preload_result,
      * or scan_preload_retry_result with `retry`. */
     bool preload;
+    /* True for a case of a preloaded campaign with resident keys, which writes the record types
+     * scan_resident_preload_result, or scan_resident_preload_retry_result with `retry`. Requires
+     * `preload`. */
+    bool resident_keys;
 };
 
 /* Writes one scan record, of the record type that its `retry` and `preload` flags name, as a JSON
