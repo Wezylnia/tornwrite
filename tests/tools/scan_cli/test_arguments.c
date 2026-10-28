@@ -879,6 +879,78 @@ static void test_pre_programming_word_is_refused_when_repeated_or_untaken(void)
     TEST_ASSERT_FALSE(scan_cli_parse_options(5, 6, untaken, &retry, &preload, NULL));
 }
 
+/* The resident word is read with the preload, and it sets the resident output. */
+static void test_resident_word_with_the_preload_sets_the_resident_output(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "preload", "resident-keys"};
+    bool retry = true;
+    bool preload = false;
+    bool pre_programming = true;
+    bool resident = false;
+
+    TEST_ASSERT_TRUE(scan_cli_parse_resident_campaign_options(5, 7, words, &retry, &preload,
+                                                              &pre_programming, &resident));
+    TEST_ASSERT_FALSE(retry);
+    TEST_ASSERT_TRUE(preload);
+    TEST_ASSERT_FALSE(pre_programming);
+    TEST_ASSERT_TRUE(resident);
+}
+
+/* The resident word alone is refused: resident keys exist only in a preloaded campaign. */
+static void test_resident_word_alone_is_refused(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "resident-keys"};
+    bool retry = false;
+    bool preload = false;
+    bool pre_programming = false;
+    bool resident = false;
+
+    TEST_ASSERT_FALSE(scan_cli_parse_resident_campaign_options(5, 6, words, &retry, &preload,
+                                                               &pre_programming, &resident));
+}
+
+/* A tool without the resident word refuses it, even with the preload. */
+static void test_resident_word_is_refused_by_a_tool_without_it(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "preload", "resident-keys"};
+    bool retry = false;
+    bool preload = false;
+    bool pre_programming = false;
+
+    TEST_ASSERT_FALSE(
+        scan_cli_parse_campaign_options(5, 7, words, &retry, &preload, &pre_programming));
+}
+
+/* The resident word is given at most once. */
+static void test_repeated_resident_word_is_refused(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "preload", "resident-keys", "resident-keys"};
+    bool retry = false;
+    bool preload = false;
+    bool pre_programming = false;
+    bool resident = false;
+
+    TEST_ASSERT_FALSE(scan_cli_parse_resident_campaign_options(5, 8, words, &retry, &preload,
+                                                               &pre_programming, &resident));
+}
+
+/* The traced resident words read the trace pair and the resident word together. */
+static void test_traced_resident_word_reads_with_the_trace_pair(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "trace", "trace.txt", "preload", "resident-keys"};
+    bool retry = false;
+    bool preload = false;
+    bool pre_programming = false;
+    bool resident = false;
+    const char *trace_path = NULL;
+
+    TEST_ASSERT_TRUE(scan_cli_parse_resident_traced_campaign_options(
+        5, 9, words, &retry, &preload, &trace_path, &pre_programming, &resident));
+    TEST_ASSERT_TRUE(preload);
+    TEST_ASSERT_TRUE(resident);
+    TEST_ASSERT_EQUAL_STRING("trace.txt", trace_path);
+}
+
 /* The traced campaign words read the trace pair and the pre-programming word together. */
 static void test_traced_campaign_word_reads_the_trace_pair_and_the_word(void)
 {
@@ -903,6 +975,11 @@ static void run_campaign_word_tests(void)
     RUN_TEST(test_campaign_options_without_the_word_write_false);
     RUN_TEST(test_campaign_word_combines_with_retry_and_preload_in_any_order);
     RUN_TEST(test_pre_programming_word_is_refused_when_repeated_or_untaken);
+    RUN_TEST(test_resident_word_with_the_preload_sets_the_resident_output);
+    RUN_TEST(test_resident_word_alone_is_refused);
+    RUN_TEST(test_resident_word_is_refused_by_a_tool_without_it);
+    RUN_TEST(test_repeated_resident_word_is_refused);
+    RUN_TEST(test_traced_resident_word_reads_with_the_trace_pair);
     RUN_TEST(test_traced_campaign_word_reads_the_trace_pair_and_the_word);
 }
 

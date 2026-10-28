@@ -84,6 +84,24 @@ bool scan_cli_parse_traced_campaign_options(int first, int argc, char **argv, bo
                                             bool *preload_out, const char **trace_path_out,
                                             bool *pre_programming_out);
 
+/* Parses the optional words of a tool that runs a scan campaign with resident keys: the words of
+ * scan_cli_parse_campaign_options and the word "resident-keys", which the word "preload" must
+ * accompany. Sets the outputs only on success, and returns false, leaving them unchanged, for a
+ * resident word without the preload, for a repeated resident word, and for the refusals of
+ * scan_cli_parse_campaign_options. */
+bool scan_cli_parse_resident_campaign_options(int first, int argc, char **argv, bool *retry_out,
+                                              bool *preload_out, bool *pre_programming_out,
+                                              bool *resident_out);
+
+/* Parses the optional words of a tool that replays a scan case with resident keys and writes a
+ * trace: the words of scan_cli_parse_resident_campaign_options and the pair "trace <path>". The
+ * refusals are those of scan_cli_parse_resident_campaign_options. */
+bool scan_cli_parse_resident_traced_campaign_options(int first, int argc, char **argv,
+                                                     bool *retry_out, bool *preload_out,
+                                                     const char **trace_path_out,
+                                                     bool *pre_programming_out,
+                                                     bool *resident_out);
+
 /* The case that a replay tool runs, read from its command line. */
 struct scan_cli_replay_request {
     const struct scan_target *target;

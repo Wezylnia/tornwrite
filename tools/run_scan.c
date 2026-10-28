@@ -27,12 +27,12 @@ static bool print_summary(const struct scan_summary *summary)
 /* Reads the optional words of the campaign from index 5. Returns false, after a diagnostic, for a
  * word that the tool does not take and for a repeated word. */
 static bool read_campaign_words(int argc, char **argv, bool *retry_out, bool *preload_out,
-                                bool *pre_programming_out)
+                                bool *pre_programming_out, bool *resident_out)
 {
-    if (!scan_cli_parse_campaign_options(5, argc, argv, retry_out, preload_out,
-                                         pre_programming_out)) {
-        scan_cli_diagnose("Invalid optional word: expected retry, preload or pre-programming-nor, "
-                          "each at most once\n");
+    if (!scan_cli_parse_resident_campaign_options(5, argc, argv, retry_out, preload_out,
+                                                  pre_programming_out, resident_out)) {
+        scan_cli_diagnose("Invalid optional word: expected retry, preload, pre-programming-nor or "
+                          "resident-keys (which needs preload), each at most once\n");
         return false;
     }
     return true;
@@ -42,14 +42,15 @@ int main(int argc, char **argv)
 {
     if (argc < 5) {
         scan_cli_diagnose("Usage: %s <library> <geometry> <output.jsonl> <seed> "
-                          "[retry] [preload] [pre-programming-nor]\n",
+                          "[retry] [preload] [pre-programming-nor] [resident-keys]\n",
                           argv[0]);
         return EXIT_FAILURE;
     }
     bool retry = false;
     bool preload = false;
     bool pre_programming = false;
-    if (!read_campaign_words(argc, argv, &retry, &preload, &pre_programming)) {
+    bool resident = false;
+    if (!read_campaign_words(argc, argv, &retry, &preload, &pre_programming, &resident)) {
         return EXIT_FAILURE;
     }
 
@@ -75,7 +76,8 @@ int main(int argc, char **argv)
                                        .erase_starts_with_pre_program = pre_programming,
                                        .workload_seed = seed,
                                        .retry_interrupted_update = retry,
-                                       .preload_before_update = preload};
+                                       .preload_before_update = preload,
+                                       .resident_keys = resident};
     struct scan_summary summary = {0};
     const enum scan_status status = scan_run_campaign(target, &config, output, &summary);
     const int flush_status = fflush(output);

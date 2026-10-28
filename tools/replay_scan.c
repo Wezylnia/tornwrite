@@ -61,16 +61,18 @@ int main(int argc, char **argv)
         scan_cli_diagnose("Usage: %s <library> <geometry> <seed> "
                           "<clean_cut|torn_program|torn_erase|weak_sector> <cut index> "
                           "<choices, comma-separated, empty for none, or @file holding them> "
-                          "[retry] [preload] [pre-programming-nor] [trace <file>]\n",
+                          "[retry] [preload] [pre-programming-nor] [resident-keys] [trace <file>]\n",
                           argv[0]);
         return EXIT_FAILURE;
     }
     bool retry = false;
     bool preload = false;
     bool pre_programming = false;
+    bool resident = false;
     const char *trace_path = NULL;
-    if (!scan_cli_parse_traced_campaign_options(7, argc, argv, &retry, &preload, &trace_path,
-                                                &pre_programming)) {
+    if (!scan_cli_parse_resident_traced_campaign_options(7, argc, argv, &retry, &preload,
+                                                         &trace_path, &pre_programming,
+                                                         &resident)) {
         scan_cli_diagnose("Invalid optional word: expected retry, preload, pre-programming-nor or "
                           "trace <file>, each at most once\n");
         return EXIT_FAILURE;
@@ -81,6 +83,7 @@ int main(int argc, char **argv)
     }
     request.config.retry_interrupted_update = retry;
     request.config.preload_before_update = preload;
+    request.config.resident_keys = resident;
     request.config.erase_starts_with_pre_program = pre_programming;
     struct scan_replay_result result = {0};
     const enum scan_status status = replay_case(&request, trace_path, &result);

@@ -4461,6 +4461,81 @@ static void test_retry_preload_campaign_finds_no_violation(void)
     expect_summary(&expected, &summary);
 }
 
+/* Checks the number-th operation of the trace, counted from 1, against its kind, address and
+ * length. */
+static void expect_trace_operation(const struct scan_update_trace *trace, size_t number,
+                                   enum fsim_trace_operation kind, uint64_t address_bytes,
+                                   uint64_t length_bytes)
+{
+    const struct scan_update_operation *operation = &trace->operations[number - 1U];
+    TEST_ASSERT_EQUAL_INT(kind, operation->kind);
+    TEST_ASSERT_EQUAL_UINT64(address_bytes, operation->address_bytes);
+    TEST_ASSERT_EQUAL_UINT64(length_bytes, operation->length_bytes);
+}
+
+/* Plans the preload of seed 0x20261018 on the flash layout with resident keys, and measures the
+ * update after the planned filler puts. The caller frees the operations of the trace. */
+static struct scan_update_trace measure_resident_update(uint32_t *filler_put_count_out)
+{
+    struct scan_config config = {.flash_geometry = nvs_layout,
+                                 .workload_seed = UINT64_C(0x20261018),
+                                 .preload_before_update = true,
+                                 .resident_keys = true};
+    struct scan_preload_plan plan = {false, 0U};
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_plan_preload(esp_idf_nvs_scan_target(), &config, &plan));
+    TEST_ASSERT_TRUE(plan.reached);
+    *filler_put_count_out = plan.filler_put_count;
+    const struct scan_campaign campaign = {.target = esp_idf_nvs_scan_target(),
+                                           .geometry = nvs_layout,
+                                           .filler_put_count = plan.filler_put_count,
+                                           .preload_before_update = true,
+                                           .resident_keys = true};
+    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U, false};
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_measure_update(&campaign, UINT64_C(0x20261018), &trace));
+    return trace;
+}
+
+/* With resident keys the plan of seed 0x20261018 is reached with 613 filler puts, where the plain
+ * preload needs 628: the first erase of the update then lies in a sector that holds a resident. */
+static void test_resident_preload_plan_is_reached_with_613_filler_puts(void)
+{
+    uint32_t filler_put_count = 0U;
+    struct scan_update_trace trace = measure_resident_update(&filler_put_count);
+
+    TEST_ASSERT_EQUAL_UINT32(613U, filler_put_count);
+    TEST_ASSERT_TRUE(trace.first_erase_resident);
+    free(trace.operations);
+}
+
+/* The victim of the first reclaim of the resident update is page 1, at byte 4096, and it holds
+ * three residents. Operation 9 is the FREEING write of page 1. Operation 10 writes the header of
+ * page 15, the new page. Operations 11 to 19 copy the three residents of page 1 into page 15: each
+ * copy reads one entry of page 1 and programs it into page 15, and the bitmap word of page 15 at
+ * byte 61472 follows each copy. Operation 20 erases page 1, after the copies. */
+static void test_resident_reclaim_copies_its_residents_before_erasing_its_victim(void)
+{
+    uint32_t filler_put_count = 0U;
+    struct scan_update_trace trace = measure_resident_update(&filler_put_count);
+
+    TEST_ASSERT_EQUAL_UINT64(9503U, trace.base_operation_count);
+    TEST_ASSERT_EQUAL_size_t(28U, trace.count);
+    expect_trace_operation(&trace, 9U, FSIM_TRACE_OPERATION_PROGRAM, 4096U, 4U);
+    expect_trace_operation(&trace, 10U, FSIM_TRACE_OPERATION_PROGRAM, 61440U, 32U);
+    expect_trace_operation(&trace, 11U, FSIM_TRACE_OPERATION_READ, 4288U, 32U);
+    expect_trace_operation(&trace, 12U, FSIM_TRACE_OPERATION_PROGRAM, 61504U, 32U);
+    expect_trace_operation(&trace, 13U, FSIM_TRACE_OPERATION_PROGRAM, 61472U, 4U);
+    expect_trace_operation(&trace, 14U, FSIM_TRACE_OPERATION_READ, 4320U, 32U);
+    expect_trace_operation(&trace, 15U, FSIM_TRACE_OPERATION_PROGRAM, 61536U, 32U);
+    expect_trace_operation(&trace, 16U, FSIM_TRACE_OPERATION_PROGRAM, 61472U, 4U);
+    expect_trace_operation(&trace, 17U, FSIM_TRACE_OPERATION_READ, 4352U, 32U);
+    expect_trace_operation(&trace, 18U, FSIM_TRACE_OPERATION_PROGRAM, 61568U, 32U);
+    expect_trace_operation(&trace, 19U, FSIM_TRACE_OPERATION_PROGRAM, 61472U, 4U);
+    expect_trace_operation(&trace, 20U, FSIM_TRACE_OPERATION_ERASE, 4096U, 4096U);
+    free(trace.operations);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -4472,5 +4547,7 @@ int main(void)
     RUN_TEST(test_preload_plan_erases_first_after_628_filler_puts);
     RUN_TEST(test_preload_campaign_finds_only_the_weak_sector_stress_case);
     RUN_TEST(test_retry_preload_campaign_finds_no_violation);
+    RUN_TEST(test_resident_preload_plan_is_reached_with_613_filler_puts);
+    RUN_TEST(test_resident_reclaim_copies_its_residents_before_erasing_its_victim);
     return UNITY_END();
 }

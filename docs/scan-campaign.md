@@ -142,6 +142,31 @@ prints `preload_not_reached=1`. The records of a preloaded campaign have the rec
 record. The count `k` is not stored in a record: a replay with the word `preload` finds it again. The
 LittleFS update in `8x256-prog16` already erases a sector, so its count is 0.
 
+## Resident keys
+
+The optional word `resident-keys` puts resident keys into the preload. It needs the word `preload`:
+alone, or with a tool that does not take it, it is refused with a usage error. It may come with `retry`.
+
+A resident key is a key whose value no update rewrites. Its id is the workload key's id plus 3 and then
+one per resident put. Filler puts run as in the section above, and each filler put is then checked:
+
+- The filler put is observed through the flash observer of the device, from its first program.
+- When that first program starts a sector that is not marked, one resident is put into that sector. The
+  resident's first program must lie in the same sector; otherwise the put is refused.
+- A sector is marked when a resident is put into it. The mark is cleared when the sector is erased, so a
+  marked sector that is erased takes a new resident at its next filler put.
+
+The count `k` of filler puts is the smallest one for which the first erase of the uninterrupted update
+lies in a sector that is marked when the update begins. A plan that is not reached by a count of 4096 is
+reported as `preload_not_reached=1`. A store that refuses a resident put ends the search for that
+configuration as not reached, with the same report. This is the case of a key-table limit, such as the
+32 keys of flashkv.
+
+The records of a campaign with resident keys have the record types `scan_resident_preload_result`, or
+`scan_resident_preload_retry_result` with `retry`, and the fields of a `scan_result` record. The plain
+`preload` records are unchanged. `replay_scan` takes the word too, and so does `run_scan`; the other tools
+refuse it.
+
 ## Pre-programming erase
 
 The optional word `pre-programming-nor` runs the campaign on the pre-programming NOR profile
