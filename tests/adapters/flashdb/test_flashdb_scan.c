@@ -156,8 +156,9 @@ static void test_flashdb_preload_update_erases_no_sector_after_1243_filler_puts(
 }
 
 /* After 1244 filler puts the update erases sector 0 once, at operation 5110 of its trace (counted
- * from 0). FlashDB's garbage collection moves the live records out of a sector and formats it
- * (fdb_kvdb.c:1136 calls format_sector, which erases at fdb_kvdb.c:776). It runs when at most
+ * from 0). The index 5110 is read from that trace, not derived by hand. FlashDB's garbage
+ * collection moves the live records out of a sector and formats it (fdb_kvdb.c:1136 calls
+ * format_sector, which erases at fdb_kvdb.c:776). It runs when at most
  * FDB_GC_EMPTY_SEC_THRESHOLD empty sectors remain (fdb_kvdb.c:48, 1165). */
 static void test_flashdb_preload_update_erases_sector_0_once_after_1244_filler_puts(void)
 {
