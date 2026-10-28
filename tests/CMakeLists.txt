@@ -124,6 +124,8 @@ target_include_directories(test_deferred_case PRIVATE ${PROJECT_SOURCE_DIR}/harn
 flash_durability_add_test(scan.deferred_case_settling
     SOURCE harness/scan/test_deferred_case_settling.c
     LIBRARIES scan littlefs_scan_target flashdb_scan_target)
+flash_durability_add_test(scan.degradation_case
+    SOURCE harness/scan/test_degradation_case.c LIBRARIES scan littlefs_scan_target)
 flash_durability_add_test(scan.deferred_case_watch
     SOURCE harness/scan/test_deferred_case_watch.c LIBRARIES scan littlefs_scan_target)
 flash_durability_add_test(scan.preload

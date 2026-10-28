@@ -144,6 +144,32 @@ the campaign seeds it, reproduces the campaign's outcome. The samples of
 [`sample_cuts`](exploration.md#sampling-the-cuts-of-an-exploration) use the seeds of the workload seed
 plus the offset plus `i << 32`, so their first sample is the campaign's case.
 
+## Running one degradation case
+
+`scan_run_degradation_case` runs the deferred torn-program case at one program operation of the update, with
+no value change allowed and with the settling of the checkpoint on. Every deferred byte of the interrupted
+unit is unstable, and every read of an unstable byte before the checkpoint observes one value: 0 in run A and
+1 in run B. At the checkpoint, every byte that a read observed settles at the opposite value
+([`flash-interface.md`](flash-interface.md)): run A sets the unstable bits of those bytes and run B clears
+them, and the second cold mount and the write probe check the flash that the settling leaves. The result is
+that of a deferred run, with the number of settled bytes in `settled_byte_count`.
+
+The number of completed units comes from the random driver seeded with the workload seed plus the cut's
+offset, as in the eager campaign, so a configuration that chooses it is refused. The device has the generic
+profile, which has no endurance, and the run arms no torn erase, so no end-of-life draw and no weak-sector
+draw occurs.
+
+The run applies the rules of the deferred case, in this order:
+
+1. Cut atomicity on the recovered state of the first instance. With the retry switch, the retried update and
+   the committed state after it come next.
+2. The settling, at the checkpoint, only when the first checks pass: a run whose first check fails ends there
+   with `settled_byte_count` 0.
+3. The second cold mount (`mount_divergence`) on the settled flash.
+4. The write probe (`ghost_value`, `recovery_not_writable`).
+
+The deleted-key rule is not applied, for the reason that the table above gives.
+
 ## Replaying one case
 
 The `replay_scan` executable runs one case alone, from a record's fields:
