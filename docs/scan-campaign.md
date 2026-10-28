@@ -167,6 +167,18 @@ The records of a campaign with resident keys have the record types `scan_residen
 `preload` records are unchanged. `replay_scan` takes the word too, and so does `run_scan`; the other tools
 refuse it.
 
+Filler put count of the plan for 16 sectors of 4096 bytes and seed 0x20261018, for each target. Each count is the one that the plan search finds within the bound of 4096 filler puts; every target reaches its plan within the bound, in both modes.
+
+| Target | Plain preload | Resident keys |
+| --- | ---: | ---: |
+| `esp_idf_nvs` | 628 | 613 |
+| `flashdb` | 1244 | 1229 |
+| `flashkv` | 83 | 1152 |
+| `littlefs` | 26 | 52 |
+| `spiffs` | 89 | 77 |
+| `zephyr_nvs` | 168 | 2519 |
+| `zms` | 125 | 1874 |
+
 ## Pre-programming erase
 
 The optional word `pre-programming-nor` runs the campaign on the pre-programming NOR profile
