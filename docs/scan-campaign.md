@@ -148,10 +148,10 @@ plus the offset plus `i << 32`, so their first sample is the campaign's case.
 
 `scan_run_degradation_case` runs the deferred torn-program case at one program operation of the update, with
 no value change allowed and with the settling of the checkpoint on. Every deferred byte of the interrupted
-unit is unstable, and every read of an unstable byte before the checkpoint observes one value: 0 in run A and
-1 in run B. At the checkpoint, every byte that a read observed settles at the opposite value
-([`flash-interface.md`](flash-interface.md)): run A sets the unstable bits of those bytes and run B clears
-them, and the second cold mount and the write probe check the flash that the settling leaves. The result is
+unit is unstable, and every read of an unstable byte before the checkpoint observes one value, the read value
+0 or 1. At the checkpoint, every byte that a read observed settles at the opposite value
+([`flash-interface.md`](flash-interface.md)): with the read value 0 the settling sets the unstable bits of
+those bytes, and with 1 it clears them. The second cold mount and the write probe check the flash that the settling leaves. The result is
 that of a deferred run, with the number of settled bytes in `settled_byte_count`.
 
 The number of completed units comes from the random driver seeded with the workload seed plus the cut's

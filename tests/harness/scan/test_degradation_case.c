@@ -89,11 +89,11 @@ static void expect_cleared(const struct scan_deferred_result *result)
 /* A result that every field of a refused run must overwrite. */
 #define FILLED_RESULT {"rule", "details", true, true, 77U, 88U, 99U}
 
-/* The first program: 13 settled bytes. After 1 unit, run A leaves the bits of those bytes set
- * (erased) and run B leaves them cleared (programmed). The first state check and the second cold
- * mount recover the same state, so neither run violates a rule; the 31 operations after the
- * checkpoint are 25 reads, 4 programs and 2 erases. */
-static void test_run_a_of_the_first_program_settles_the_bytes_that_it_read_as_zero(void)
+/* The first program: 13 settled bytes. After 1 unit, the read value 0 leaves the bits of those
+ * bytes set (erased) and the read value 1 leaves them cleared (programmed). The first state check
+ * and the second cold mount recover the same state, so neither run violates a rule; the 31
+ * operations after the checkpoint are 25 reads, 4 programs and 2 erases. */
+static void test_first_program_read_as_zero_settles_thirteen_bytes_and_passes(void)
 {
     struct scan_deferred_result result = FILLED_RESULT;
 
@@ -101,7 +101,7 @@ static void test_run_a_of_the_first_program_settles_the_bytes_that_it_read_as_ze
     expect_result(&result, NULL, PASS_DETAILS, 1U, 31U, 13U);
 }
 
-static void test_run_b_of_the_first_program_settles_the_bytes_that_it_read_as_one(void)
+static void test_first_program_read_as_one_settles_thirteen_bytes_and_passes(void)
 {
     struct scan_deferred_result result = FILLED_RESULT;
 
@@ -111,22 +111,22 @@ static void test_run_b_of_the_first_program_settles_the_bytes_that_it_read_as_on
 
 /* The second program: 4 completed units and 16 settled bytes, in both runs; the 34 operations after
  * the checkpoint are 28 reads, 4 programs and 2 erases. */
-static void test_runs_a_and_b_of_the_second_program_complete_four_units_and_settle_sixteen(void)
+static void test_second_program_read_either_way_completes_four_units_and_settles_sixteen(void)
 {
-    struct scan_deferred_result run_a = FILLED_RESULT;
-    struct scan_deferred_result run_b = FILLED_RESULT;
+    struct scan_deferred_result read_zero = FILLED_RESULT;
+    struct scan_deferred_result read_one = FILLED_RESULT;
 
-    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, run_littlefs(SECOND_PROGRAM, 0U, &run_a));
-    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, run_littlefs(SECOND_PROGRAM, 1U, &run_b));
-    expect_result(&run_a, NULL, PASS_DETAILS, 4U, 34U, 16U);
-    expect_result(&run_b, NULL, PASS_DETAILS, 4U, 34U, 16U);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, run_littlefs(SECOND_PROGRAM, 0U, &read_zero));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, run_littlefs(SECOND_PROGRAM, 1U, &read_one));
+    expect_result(&read_zero, NULL, PASS_DETAILS, 4U, 34U, 16U);
+    expect_result(&read_one, NULL, PASS_DETAILS, 4U, 34U, 16U);
 }
 
 /* The third program completes no unit and settles 15 bytes. The runs differ in the bytes that the
- * second cold mount finds in the interrupted unit: erased in run A, programmed in run B. Neither
- * violates a rule, and the library does 326 operations after the checkpoint in run A (319 reads, 5
- * programs, 2 erases) and 165 in run B (157 reads, 5 programs, 3 erases). */
-static void test_run_a_of_the_third_program_leaves_erased_bytes_and_takes_326_operations(void)
+ * second cold mount finds in the interrupted unit: erased with the read value 0, programmed with 1.
+ * Neither violates a rule, and the library does 326 operations after the checkpoint with the read
+ * value 0 (319 reads, 5 programs, 2 erases) and 165 with 1 (157 reads, 5 programs, 3 erases). */
+static void test_third_program_read_as_zero_takes_326_operations_after_the_checkpoint(void)
 {
     struct scan_deferred_result result = FILLED_RESULT;
 
@@ -134,7 +134,7 @@ static void test_run_a_of_the_third_program_leaves_erased_bytes_and_takes_326_op
     expect_result(&result, NULL, PASS_DETAILS, 0U, 326U, 15U);
 }
 
-static void test_run_b_of_the_third_program_leaves_programmed_bytes_and_takes_165_operations(void)
+static void test_third_program_read_as_one_takes_165_operations_after_the_checkpoint(void)
 {
     struct scan_deferred_result result = FILLED_RESULT;
 
@@ -232,11 +232,11 @@ static void test_run_refuses_null_arguments(void)
 int main(void)
 {
     UNITY_BEGIN();
-    RUN_TEST(test_run_a_of_the_first_program_settles_the_bytes_that_it_read_as_zero);
-    RUN_TEST(test_run_b_of_the_first_program_settles_the_bytes_that_it_read_as_one);
-    RUN_TEST(test_runs_a_and_b_of_the_second_program_complete_four_units_and_settle_sixteen);
-    RUN_TEST(test_run_a_of_the_third_program_leaves_erased_bytes_and_takes_326_operations);
-    RUN_TEST(test_run_b_of_the_third_program_leaves_programmed_bytes_and_takes_165_operations);
+    RUN_TEST(test_first_program_read_as_zero_settles_thirteen_bytes_and_passes);
+    RUN_TEST(test_first_program_read_as_one_settles_thirteen_bytes_and_passes);
+    RUN_TEST(test_second_program_read_either_way_completes_four_units_and_settles_sixteen);
+    RUN_TEST(test_third_program_read_as_zero_takes_326_operations_after_the_checkpoint);
+    RUN_TEST(test_third_program_read_as_one_takes_165_operations_after_the_checkpoint);
     RUN_TEST(test_a_run_repeats_its_outcome_exactly);
     RUN_TEST(test_run_refuses_a_read_value_past_one_and_clears_the_result);
     RUN_TEST(test_run_refuses_a_configuration_that_chooses_the_completed_units);

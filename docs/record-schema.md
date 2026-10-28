@@ -179,7 +179,7 @@ value, and the checkpoint settles the read unstable bytes, as
 | `library` | string | Adapter identifier, such as `littlefs`. |
 | `workload_seed` | unsigned 64-bit integer | Seed used to generate the workload. |
 | `cut_operation_index` | unsigned 64-bit integer | One-based flash operation where the torn program is cut. |
-| `read_value` | unsigned 32-bit integer, `0` or `1` | The value that every read of an unstable byte observes before the checkpoint: `0` in run A and `1` in run B. |
+| `read_value` | unsigned 32-bit integer, `0` or `1` | The value that every read of an unstable byte observes before the checkpoint. |
 | `retry_interrupted_update` | boolean | Whether the run puts the interrupted update again after recovery. |
 | `preload_before_update` | boolean | Whether the run puts the filler key before the update. |
 | `completed_unit_count` | unsigned 64-bit integer | Units that the interrupted program completed. |
@@ -191,7 +191,7 @@ value, and the checkpoint settles the read unstable bytes, as
 Every field is required. The run takes no choice from a caller's driver and holds no time, so the record
 holds no choice sequence: the same library, geometry, seed, switches, cut and read value give the same
 record. A campaign writes one record for each run, in the order of the program operations of the update,
-run A before run B.
+the read value 0 before the read value 1.
 
 ## Sample result record
 

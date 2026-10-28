@@ -58,8 +58,8 @@ static void test_run_without_a_violation_is_written_as_one_line_in_field_order(v
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
-/* Run B with both switches on and a violation: the rule and the details are written as given, and
- * the switches as true. */
+/* The read value 1 with both switches on and a violation: the rule and the details are written as
+ * given, and the switches as true. */
 static void test_violating_run_carries_its_rule_details_and_both_switches(void)
 {
     const struct scan_deferred_result result = {.violation_rule = "mount_divergence",

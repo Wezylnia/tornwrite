@@ -104,14 +104,15 @@ static void test_campaign_writes_the_two_runs_of_each_program_operation_in_order
  * and an erase clears the unstable masks and the last read values of its sector, so a run settles
  * no byte when the erases that the first instance makes after the cut (the operation watch's erases
  * by instance 2) include the sector of the interrupted unit:
- * - cut 33, run B: the erases are of sectors 0 and 1 (addresses 0 and 256), and the unit, bytes 496
- *   to 511, is in sector 1: 0 settled bytes;
+ * - cut 33, read value 1: the erases are of sectors 0 and 1 (addresses 0 and 256), and the unit,
+ * bytes 496 to 511, is in sector 1: 0 settled bytes;
  * - cut 193: the erase is of sector 0, and the unit, bytes 64 to 79, is in sector 0: 0;
- * - cut 33, run A: the erase is of sector 0 alone: the 13 bytes settle;
+ * - cut 33, read value 0: the erase is of sector 0 alone: the 13 bytes settle;
  * - cut 216: the erase is of sector 1, and the unit, bytes 144 to 159, is in sector 0: 15.
- * The runs B of cuts 193 and 216 give the counts of their runs A. The operations after the
- * checkpoint are those of the second cold mount and the write probe, which the watch reports for
- * the third instance: 171 reads, 4 programs and 1 erase, 176 in all; 172, 4 and 1, 177 in all. */
+ * With the read value 1, cuts 193 and 216 give the counts of the read value 0. The operations after
+ * the checkpoint are those of the second cold mount and the write probe, which the watch reports
+ * for the third instance: 171 reads, 4 programs and 1 erase, 176 in all; 172, 4 and 1, 177 in all.
+ */
 static void test_campaign_with_the_retry_writes_the_retry_details_and_its_switch(void)
 {
     static char text[STREAM_CAPACITY];

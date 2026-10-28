@@ -16,8 +16,7 @@ struct scan_degradation_record {
     const char *library;
     uint64_t workload_seed;
     uint64_t cut_operation_index;
-    /* The value that every read of an unstable byte observes before the checkpoint: 0 in run A and
-     * 1 in run B. */
+    /* The value that every read of an unstable byte observes before the checkpoint, 0 or 1. */
     uint32_t read_value;
     bool retry_interrupted_update;
     bool preload_before_update;

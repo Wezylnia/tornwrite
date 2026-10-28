@@ -7,8 +7,8 @@
 #include <scan/scan.h>
 #include <scan/target.h>
 
-/* The values that every read of an unstable byte observes in a degradation run: run A reads 0 and
- * run B reads 1. */
+/* The number of read values of a degradation run: every read of an unstable byte observes 0 in one
+ * run and 1 in the other. */
 #define SCAN_DEGRADATION_READ_VALUE_COUNT 2U
 
 /* Runs the degradation case at the program operation `cut_operation_index`: the deferred case, with
@@ -22,9 +22,10 @@
  *
  * At the checkpoint, after the first instance has passed its state check and before the second cold
  * mount, every byte that a read observed settles at the opposite of `read_value`
- * (fsim_device_settle_read_unstable_bytes): run A leaves the bits of an unstable byte set and run B
- * leaves them cleared. The second cold mount and the write probe then check the state as in every
- * deferred run. A run whose first state check fails ends there with `settled_byte_count` 0.
+ * (fsim_device_settle_read_unstable_bytes): the read value 0 leaves the bits of an unstable byte
+ * set, and the read value 1 leaves them cleared. The second cold mount and the write probe then
+ * check the state as in every deferred run. A run whose first state check fails ends there with
+ * `settled_byte_count` 0.
  *
  * The device has the generic profile, which has no endurance, so no draw of an end-of-life outcome
  * occurs, and the run arms no torn erase and marks no sector weak, so no weak-sector draw occurs.
