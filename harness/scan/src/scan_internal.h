@@ -34,10 +34,9 @@ enum {
 
 /* The torn-erase choice that leaves a bit unchanged, in the numbering of `docs/fault-model.md`. */
 #define SCAN_ERASE_BIT_UNCHANGED 1U
-/* The phase draw of a torn erase of a profile with a pre-program erase, and the bit draw that keeps
- * a bit at its old value in that phase, in the numbering of `docs/fault-model.md`. */
-#define SCAN_ERASE_PHASE_PRE_PROGRAM 0U
-#define SCAN_PRE_PROGRAM_BIT_KEPT    0U
+/* The phase draw of a torn erase of a profile with a pre-program erase that erases the sector, in the
+ * numbering of `docs/fault-model.md`. The bit draws of that phase read each bit's own value. */
+#define SCAN_ERASE_PHASE_ERASE 1U
 
 /* One campaign: the library under test, the flash geometry it runs on, and its preload. The filler
  * puts precede each case's update; `preload_before_update` names the preloaded record types. */
@@ -225,6 +224,11 @@ scan_nested_recovery_case(const struct scan_campaign *campaign, FILE *stream, ui
  * allocation size, does not fit in size_t. */
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_sector_bit_count(const struct fsim_geometry *geometry,
                                                                size_t *count_out);
+/* weak_sector.c: the draws that keep every bit of a sector in a torn erase of a profile with a
+ * pre-program erase. `draws_out` holds 8 * sector_size_bytes + 1 values: the erase phase, then one
+ * value per bit, which is the bit's stored value. */
+void scan_erase_phase_weak_draws(const uint8_t *stored_bytes, size_t sector_size_bytes,
+                                 uint32_t *draws_out);
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_weak_sector_case(const struct scan_campaign *campaign,
                                                                FILE *stream, uint64_t seed,
                                                                struct scan_summary *summary);

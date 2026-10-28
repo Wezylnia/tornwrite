@@ -27,9 +27,12 @@ zero. Every interrupted update restarts the library cold: the adapter instance i
 is reopened, and a new instance mounts the image. Nothing from the interrupted instance is reused, and
 the scanner does not call the store's `reopen` operation.
 
-The weak-sector case marks every sector weak with a torn erase that leaves every bit unchanged, so a
-new instance mounts the image the library wrote. The marking draws from a driver of its own, and the
-record does not hold those choices. From the mount on, weak programs and unstable reads draw from a
+The weak-sector case marks every sector weak with a torn erase that leaves every bit as it is, so a
+new instance mounts the image the library wrote. A profile without a pre-program erase draws one
+unchanged bit state per bit. The pre-programming profile draws the erase phase, then one value per
+bit that reads the bit's own stored value, so a 0 bit reads 0 and a 1 bit reads 1 (`docs/fault-model.md`,
+row "Torn erase by phase"). The marking draws from a driver of its own, and the record does not hold
+those choices. From the mount on, weak programs and unstable reads draw from a
 random driver seeded with the workload seed, so a weak program can leave each bit old, programmed or
 unstable. The case then runs one update.
 
@@ -230,8 +233,8 @@ cut 105 of the LittleFS scan in `8x256-prog16`, is passed as `@` followed by the
 holds it. The cut index is the record's `cut_operation_index`, which counts from the start of the
 flash. A torn erase finds its sector from the measured update, as the campaign does, and is refused
 at an index whose operation is not an erase. A weak-sector case marks every sector weak with its own
-unchanged-bit choices, which are not part of the sequence, and its index must be the operation where
-its update starts.
+choices, which are not part of the sequence, and its index must be the operation where its update
+starts.
 
 The output has one line: whether the cut happened (always 0 for a weak-sector case, which has no
 cut), the violated rule or `none`, the details, and `choices_exhausted`. That last field is 1 when the

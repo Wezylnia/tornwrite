@@ -49,29 +49,83 @@ static enum scan_status scan_mark_sector_weak(struct scan_case *scan_case, size_
     return status;
 }
 
-/* Every bit keeps its value, so the library mounts the image it wrote, on sectors that are all
- * weak. The generic profile's erase draws one state per bit. A profile with a pre-program erase
- * draws its phase first, and the pre-program phase keeps each bit's value in the draw that follows
- * the phase, so its draws are the phase and one keep per bit. */
-static enum scan_status scan_mark_all_sectors_weak(struct scan_case *scan_case, size_t bit_count)
+/* Writes the draws of a torn erase that keeps every bit of a sector, for a profile with a pre-program
+ * erase: the erase phase, then one draw per bit, least-significant bit first in increasing byte
+ * order. The erase phase reads each bit's own value, so a 0 bit draws 0 and a 1 bit draws 1. */
+void scan_erase_phase_weak_draws(const uint8_t *stored_bytes, size_t sector_size_bytes,
+                                 uint32_t *draws_out)
 {
-    const bool pre_program = scan_case->erase_starts_with_pre_program;
-    const size_t draw_count = pre_program ? bit_count + 1U : bit_count;
-    const uint32_t keep_value = pre_program ? SCAN_PRE_PROGRAM_BIT_KEPT : SCAN_ERASE_BIT_UNCHANGED;
+    draws_out[0] = SCAN_ERASE_PHASE_ERASE;
+    for (size_t byte_index = 0U; byte_index < sector_size_bytes; ++byte_index) {
+        for (size_t bit_index = 0U; bit_index < SCAN_BITS_PER_BYTE; ++bit_index) {
+            draws_out[1U + byte_index * SCAN_BITS_PER_BYTE + bit_index] =
+                (uint32_t)((stored_bytes[byte_index] >> bit_index) & 1U);
+        }
+    }
+}
+
+/* Reads the stored bytes of one sector, from the first byte at `sector_offset`. */
+static enum scan_status scan_read_sector_bytes(const struct fsim_device *device,
+                                               size_t sector_offset, size_t sector_size_bytes,
+                                               uint8_t *bytes_out)
+{
+    for (size_t index = 0U; index < sector_size_bytes; ++index) {
+        struct fsim_byte_state state = {0U, 0U, 0U, FSIM_LAST_READ_NONE};
+        if (fsim_device_get_byte_state(device, sector_offset + index, &state) != FSIM_STATUS_OK) {
+            return SCAN_STATUS_DEVICE_ERROR;
+        }
+        bytes_out[index] = state.stored_value;
+    }
+    return SCAN_STATUS_OK;
+}
+
+/* Marks every sector weak with a torn erase that keeps its bits, for a profile with a pre-program
+ * erase. The draws of each sector come from its stored bits, so the erase keeps them. */
+static enum scan_status scan_mark_all_sectors_weak_by_erase_phase(struct scan_case *scan_case)
+{
+    const size_t sector_size = scan_case->geometry.sector_size_bytes;
+    const size_t draw_count = sector_size * SCAN_BITS_PER_BYTE + 1U;
+    uint8_t *stored_bytes = malloc(sector_size);
     uint32_t *draws = malloc(draw_count * sizeof(*draws));
-    if (draws == NULL) {
+    if (stored_bytes == NULL || draws == NULL) {
+        free(draws);
+        free(stored_bytes);
         return SCAN_STATUS_NO_MEMORY;
-    }
-    for (size_t index = 0U; index < draw_count; ++index) {
-        draws[index] = keep_value;
-    }
-    if (pre_program) {
-        draws[0] = SCAN_ERASE_PHASE_PRE_PROGRAM;
     }
     enum scan_status status = SCAN_STATUS_OK;
     for (size_t sector = 0U; sector < scan_case->geometry.sector_count && status == SCAN_STATUS_OK;
          ++sector) {
-        status = scan_mark_sector_weak(scan_case, sector, draws, draw_count);
+        status = scan_read_sector_bytes(scan_case->device, sector * sector_size, sector_size,
+                                        stored_bytes);
+        if (status == SCAN_STATUS_OK) {
+            scan_erase_phase_weak_draws(stored_bytes, sector_size, draws);
+            status = scan_mark_sector_weak(scan_case, sector, draws, draw_count);
+        }
+    }
+    free(draws);
+    free(stored_bytes);
+    return status;
+}
+
+/* Every bit keeps its value, so the library mounts the image it wrote, on sectors that are all
+ * weak. The generic profile's erase draws one state per bit, each keeping its value. A profile with
+ * a pre-program erase draws the erase phase and one value per bit. */
+static enum scan_status scan_mark_all_sectors_weak(struct scan_case *scan_case, size_t bit_count)
+{
+    if (scan_case->erase_starts_with_pre_program) {
+        return scan_mark_all_sectors_weak_by_erase_phase(scan_case);
+    }
+    uint32_t *draws = malloc(bit_count * sizeof(*draws));
+    if (draws == NULL) {
+        return SCAN_STATUS_NO_MEMORY;
+    }
+    for (size_t index = 0U; index < bit_count; ++index) {
+        draws[index] = SCAN_ERASE_BIT_UNCHANGED;
+    }
+    enum scan_status status = SCAN_STATUS_OK;
+    for (size_t sector = 0U; sector < scan_case->geometry.sector_count && status == SCAN_STATUS_OK;
+         ++sector) {
+        status = scan_mark_sector_weak(scan_case, sector, draws, bit_count);
     }
     free(draws);
     return status;
