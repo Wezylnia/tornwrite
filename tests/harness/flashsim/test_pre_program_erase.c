@@ -114,7 +114,6 @@ static void test_pre_program_phase_keeps_or_programs_each_bit(void)
 
     assert_draws(choices, states, bounds, 9U);
     assert_byte_state(device, 0U, 0xA0U, 0x00U);
-    assert_sector_is_weak(device);
     choice_driver_destroy(choices);
     fsim_device_destroy(device);
 }
@@ -227,7 +226,6 @@ static void test_pre_program_erase_applies_bits_in_byte_order(void)
     assert_draws(choices, states, bounds, 17U);
     assert_byte_state(device, 0U, 0xA0U, 0x00U);
     assert_byte_state(device, 1U, 0x14U, 0x00U);
-    assert_sector_is_weak(device);
     choice_driver_destroy(choices);
     fsim_device_destroy(device);
 }
@@ -306,6 +304,81 @@ static void test_failed_erase_of_worn_sector_applies_the_pre_program_phase(void)
     fsim_device_destroy(device);
 }
 
+/* Phase 0 leaves the sector not weak. The draws of the keeps-or-programs test leave 0xA0, and with
+ * no driver attached a program of zeroes succeeds, so the byte reads 0x00. */
+static void test_pre_program_phase_leaves_the_sector_not_weak(void)
+{
+    const uint32_t states[9] = {0U, 1U, 0U, 1U, 1U, 0U, 0U, 1U, 0U};
+    const uint8_t zero = 0x00U;
+    uint8_t actual = 0xFFU;
+    struct choice_driver *choices = create_replay(states, 9U);
+    struct fsim_device *device = create_programmed_device(&one_byte_geometry, initial_bytes);
+
+    run_torn_erase(device, choices);
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(device, 0U, &zero, 1U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(device, 0U, &actual, 1U));
+    TEST_ASSERT_EQUAL_UINT8(0x00U, actual);
+    choice_driver_destroy(choices);
+    fsim_device_destroy(device);
+}
+
+/* A phase-0 cut keeps the weak mark of an earlier cut. The recovery phase leaves the sector at 0xFF
+ * and weak. A torn erase in phase 0 with every draw 0 keeps 0xFF, and a program of zeroes is still
+ * refused with no driver attached. */
+static void test_phase_zero_keeps_an_earlier_weak_mark(void)
+{
+    const uint32_t recovery_states[1] = {2U};
+    const uint32_t states[9] = {0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U};
+    const uint32_t bounds[9] = {3U, 2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U};
+    struct choice_driver *recovery_choices = create_replay(recovery_states, 1U);
+    struct choice_driver *choices = create_replay(states, 9U);
+    struct fsim_device *device = create_programmed_device(&one_byte_geometry, initial_bytes);
+
+    run_torn_erase(device, recovery_choices);
+    run_torn_erase(device, choices);
+
+    assert_draws(choices, states, bounds, 9U);
+    assert_byte_state(device, 0U, 0xFFU, 0x00U);
+    assert_sector_is_weak(device);
+    choice_driver_destroy(choices);
+    choice_driver_destroy(recovery_choices);
+    fsim_device_destroy(device);
+}
+
+/* The failed erase of a worn sector marks it weak in phase 0 too. A program of zeroes over its 0xB2
+ * draws the end-of-life outcome 0, which lets the program run, and then one weak draw for each 1 bit
+ * that becomes 0: bits 1, 4, 5 and 7. The draws 0 (unchanged), 1 (programmed), 2 (unstable) and 1
+ * store 0x22 and leave the unstable mask at 0x20. */
+static void test_failed_erase_of_worn_sector_marks_it_weak_in_phase_zero(void)
+{
+    const uint32_t erase_states[10] = {1U, 0U, 1U, 0U, 1U, 1U, 0U, 0U, 1U, 0U};
+    const uint32_t program_states[5] = {0U, 0U, 1U, 2U, 1U};
+    const uint32_t program_bounds[5] = {2U, 3U, 3U, 3U, 3U};
+    const uint8_t zero = 0x00U;
+    struct fsim_profile profile = fsim_profile_pre_programming_nor;
+    struct choice_driver *erase_choices = create_replay(erase_states, 10U);
+    struct choice_driver *program_choices = create_replay(program_states, 5U);
+    struct fsim_device *device = NULL;
+
+    profile.endurance_erases = 1U;
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(&one_byte_geometry, &profile, &device));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_erase_sector(device, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(device, erase_choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OPERATION_FAILED, fsim_erase_sector(device, 0U));
+    assert_byte_state(device, 0U, 0xB2U, 0x00U);
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(device, program_choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(device, 0U, &zero, 1U));
+
+    assert_draws(program_choices, program_states, program_bounds, 5U);
+    assert_byte_state(device, 0U, 0x22U, 0x20U);
+    choice_driver_destroy(program_choices);
+    choice_driver_destroy(erase_choices);
+    fsim_device_destroy(device);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -317,5 +390,8 @@ int main(void)
     RUN_TEST(test_pre_program_erase_applies_bits_in_byte_order);
     RUN_TEST(test_pre_program_erase_resolves_deferred_bytes_before_its_phase);
     RUN_TEST(test_failed_erase_of_worn_sector_applies_the_pre_program_phase);
+    RUN_TEST(test_pre_program_phase_leaves_the_sector_not_weak);
+    RUN_TEST(test_phase_zero_keeps_an_earlier_weak_mark);
+    RUN_TEST(test_failed_erase_of_worn_sector_marks_it_weak_in_phase_zero);
     return UNITY_END();
 }

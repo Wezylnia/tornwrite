@@ -120,16 +120,20 @@ static enum fsim_status fsim_select_sector_bits(uint8_t *planned_bytes, uint8_t 
 
 /* Plans the states of a torn erase of a profile with a pre-program erase: a phase draw, then the
  * per-bit draws of the pre-program or the erase phase. The recovery phase sets every bit to 1 and
- * draws no bit state. The planned bytes and masks hold the sector before the erase. */
+ * draws no bit state. The planned bytes and masks hold the sector before the erase. `marks_weak_out`
+ * is false for the pre-program phase, which leaves the weak mark of the sector as it was, and true
+ * for the other phases. */
 static enum fsim_status fsim_plan_pre_program_erase(uint8_t *planned_bytes, uint8_t *planned_masks,
                                                     size_t sector_size_bytes,
-                                                    struct choice_driver *choices)
+                                                    struct choice_driver *choices,
+                                                    bool *marks_weak_out)
 {
     uint32_t phase = 0U;
     const enum fsim_status status = fsim_pick_value(choices, FSIM_ERASE_PHASE_COUNT, &phase);
     if (status != FSIM_STATUS_OK) {
         return status;
     }
+    *marks_weak_out = phase != FSIM_ERASE_PHASE_PRE_PROGRAM;
     if (phase == FSIM_ERASE_PHASE_PRE_PROGRAM) {
         return fsim_select_sector_bits(planned_bytes, planned_masks, sector_size_bytes,
                                        FSIM_TORN_BIT_PRE_PROGRAM, choices);
@@ -147,25 +151,28 @@ static enum fsim_status fsim_plan_pre_program_erase(uint8_t *planned_bytes, uint
 }
 
 /* Plans the states of a torn erase of a sector: the phase rule for a profile with a pre-program
- * erase, and the three-state rule for any other profile. */
+ * erase, and the three-state rule for any other profile. `marks_weak_out` says whether the erase
+ * marks the sector weak, as fsim_plan_pre_program_erase describes. */
 static enum fsim_status fsim_plan_torn_erase(const struct fsim_profile *profile,
                                              uint8_t *planned_bytes, uint8_t *planned_masks,
                                              size_t sector_size_bytes,
-                                             struct choice_driver *choices)
+                                             struct choice_driver *choices, bool *marks_weak_out)
 {
     if (profile->erase_starts_with_pre_program) {
         return fsim_plan_pre_program_erase(planned_bytes, planned_masks, sector_size_bytes,
-                                           choices);
+                                           choices, marks_weak_out);
     }
+    *marks_weak_out = true;
     return fsim_select_sector_bits(planned_bytes, planned_masks, sector_size_bytes,
                                    FSIM_TORN_BIT_THREE_STATE, choices);
 }
 
-/* Applies the states of a torn erase to a sector and marks it weak. The states follow the phase
- * rule for a profile with a pre-program erase, and the three-state rule otherwise. The device
- * changes only when every draw succeeds. */
+/* Applies the states of a torn erase to a sector. The states follow the phase rule for a profile
+ * with a pre-program erase, and the three-state rule otherwise. The sector is marked weak when the
+ * plan marks it, or in every phase when `failed` says the erase failed. The device changes only when
+ * every draw succeeds. */
 static enum fsim_status fsim_apply_torn_erase(struct fsim_device *device, size_t sector_index,
-                                              struct choice_driver *partial_choices)
+                                              struct choice_driver *partial_choices, bool failed)
 {
     const size_t sector_size = device->geometry.sector_size_bytes;
     const size_t sector_offset = sector_index * sector_size;
@@ -179,26 +186,31 @@ static enum fsim_status fsim_apply_torn_erase(struct fsim_device *device, size_t
 
     memcpy(planned_bytes, &device->storage[sector_offset], sector_size);
     memcpy(planned_masks, &device->unstable_masks[sector_offset], sector_size);
+    bool marks_weak = true;
     const enum fsim_status status = fsim_plan_torn_erase(
-        &device->profile, planned_bytes, planned_masks, sector_size, partial_choices);
+        &device->profile, planned_bytes, planned_masks, sector_size, partial_choices, &marks_weak);
     if (status == FSIM_STATUS_OK) {
         memcpy(&device->storage[sector_offset], planned_bytes, sector_size);
         memcpy(&device->unstable_masks[sector_offset], planned_masks, sector_size);
-        device->weak_sectors[sector_index] = FSIM_WEAK_SECTOR_FLAG;
+        if (failed || marks_weak) {
+            device->weak_sectors[sector_index] = FSIM_WEAK_SECTOR_FLAG;
+        }
     }
     free(planned_masks);
     free(planned_bytes);
     return status;
 }
 
-/* Applies a torn erase of one sector. In resolution mode, the deferred bytes of the sector resolve
- * first. A failed erase restores them, and a completed erase forgets the last read values. */
+/* Applies a torn erase of one sector, as fsim_apply_torn_erase describes for `failed`. In resolution
+ * mode, the deferred bytes of the sector resolve first. A failed erase restores them, and a completed
+ * erase forgets the last read values. */
 static enum fsim_status fsim_apply_torn_erase_resolving(struct fsim_device *device,
                                                         size_t sector_index,
-                                                        struct choice_driver *partial_choices)
+                                                        struct choice_driver *partial_choices,
+                                                        bool failed)
 {
     if (!device->resolve_at_first_read) {
-        return fsim_apply_torn_erase(device, sector_index, partial_choices);
+        return fsim_apply_torn_erase(device, sector_index, partial_choices, failed);
     }
 
     const size_t sector_size = device->geometry.sector_size_bytes;
@@ -210,7 +222,7 @@ static enum fsim_status fsim_apply_torn_erase_resolving(struct fsim_device *devi
     }
     status = fsim_resolve_deferred_range(device, sector_offset, sector_size, device->choices);
     if (status == FSIM_STATUS_OK) {
-        status = fsim_apply_torn_erase(device, sector_index, partial_choices);
+        status = fsim_apply_torn_erase(device, sector_index, partial_choices, failed);
     }
     if (status == FSIM_STATUS_OK) {
         fsim_clear_resolution_range(device, sector_offset, sector_size);
@@ -232,14 +244,14 @@ static enum fsim_status fsim_apply_erase_state(struct fsim_device *device, size_
             return FSIM_STATUS_INVALID_ARGUMENT;
         }
         const enum fsim_status status =
-            fsim_apply_torn_erase_resolving(device, sector_index, device->torn_choices);
+            fsim_apply_torn_erase_resolving(device, sector_index, device->torn_choices, false);
         if (status == FSIM_STATUS_CHOICE_ERROR) {
             fsim_clear_torn_fault(device);
         }
         return status;
     }
     if (mode == FSIM_ACCESS_FAILED) {
-        return fsim_apply_torn_erase_resolving(device, sector_index, device->choices);
+        return fsim_apply_torn_erase_resolving(device, sector_index, device->choices, true);
     }
 
     device->profile.erase_bytes(&device->storage[sector_offset], device->geometry.sector_size_bytes,
