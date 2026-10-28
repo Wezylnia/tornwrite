@@ -31,4 +31,23 @@ struct scan_degradation_record {
 SCAN_WARN_UNUSED_RESULT enum scan_status
 scan_degradation_record_write(FILE *stream, const struct scan_degradation_record *record);
 
+/* The totals of a degradation campaign. `violation_count` is the number of runs that violated an
+ * oracle rule. `preload_not_reached` is set when the plan of a preloaded campaign is not reached;
+ * the campaign then writes no records. */
+struct scan_degradation_summary {
+    uint64_t record_count;
+    uint64_t violation_count;
+    bool preload_not_reached;
+};
+
+/* Runs the degradation case of every program operation of the update of `config`, in order, with
+ * the read values 0 and 1, and writes one degradation_result record for each run to `stream`. The
+ * caller owns and flushes the stream. Stores the totals in `summary_out`, also when it fails
+ * after some records. Returns INVALID_ARGUMENT for NULL arguments, for a geometry the target does
+ * not support, and for a configuration that chooses the completed units; NO_MEMORY, DEVICE_ERROR,
+ * IO_ERROR, or COUNTER_OVERFLOW when a run or a write fails. */
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_run_degradation_campaign(const struct scan_target *target, const struct scan_config *config,
+                              FILE *stream, struct scan_degradation_summary *summary_out);
+
 #endif

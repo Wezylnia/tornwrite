@@ -170,6 +170,13 @@ The run applies the rules of the deferred case, in this order:
 
 The deleted-key rule is not applied, for the reason that the table above gives.
 
+`scan_run_degradation_campaign` runs the case at every program operation of the update, in order, with the
+read value 0 and then 1, and writes one `degradation_result` record for each run, as
+[`record-schema.md`](record-schema.md#degradation-result-record) defines it. Its summary holds the number of
+records and the number of runs that violated a rule. With the preload on, the update is the one that follows
+the filler puts of the plan, and with the retry on, each run applies the retry's checks, as the second item
+above says. The campaign refuses a configuration that chooses the completed units.
+
 ## Replaying one case
 
 The `replay_scan` executable runs one case alone, from a record's fields:

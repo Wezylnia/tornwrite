@@ -128,6 +128,8 @@ flash_durability_add_test(scan.degradation_case
     SOURCE harness/scan/test_degradation_case.c LIBRARIES scan littlefs_scan_target)
 flash_durability_add_test(scan.degradation_record
     SOURCE harness/scan/test_degradation_record.c LIBRARIES scan)
+flash_durability_add_test(scan.degradation_campaign
+    SOURCE harness/scan/test_degradation_campaign.c LIBRARIES scan littlefs_scan_target)
 flash_durability_add_test(scan.deferred_case_watch
     SOURCE harness/scan/test_deferred_case_watch.c LIBRARIES scan littlefs_scan_target)
 flash_durability_add_test(scan.preload
