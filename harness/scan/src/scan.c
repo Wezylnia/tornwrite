@@ -95,6 +95,7 @@ static enum scan_status scan_prepare_campaign(const struct scan_target *target,
     *campaign_out = (struct scan_campaign){
         .target = target,
         .geometry = config->flash_geometry,
+        .erase_starts_with_pre_program = config->erase_starts_with_pre_program,
         .retry_interrupted_update = config->retry_interrupted_update,
         .filler_put_count = plan.filler_put_count,
         .preload_before_update = config->preload_before_update,

@@ -40,6 +40,8 @@ enum {
 struct scan_campaign {
     const struct scan_target *target;
     struct fsim_geometry geometry;
+    /* The profile of the devices, as scan_config gives it. */
+    bool erase_starts_with_pre_program;
     bool retry_interrupted_update;
     uint32_t filler_put_count;
     bool preload_before_update;

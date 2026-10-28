@@ -57,8 +57,11 @@ enum scan_status scan_case_mount_empty(const struct scan_campaign *campaign,
     scan_case->target = campaign->target;
     scan_case->geometry = campaign->geometry;
     scan_case->retry_interrupted_update = campaign->retry_interrupted_update;
+    const struct fsim_profile *profile = campaign->erase_starts_with_pre_program
+                                             ? &fsim_profile_pre_programming_nor
+                                             : &fsim_profile_generic_nor;
     const enum fsim_status fsim_status =
-        fsim_device_create(&campaign->geometry, &fsim_profile_generic_nor, &scan_case->device);
+        fsim_device_create(&campaign->geometry, profile, &scan_case->device);
     if (fsim_status != FSIM_STATUS_OK) {
         return fsim_status == FSIM_STATUS_NO_MEMORY ? SCAN_STATUS_NO_MEMORY
                                                     : SCAN_STATUS_DEVICE_ERROR;

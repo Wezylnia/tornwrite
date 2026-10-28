@@ -107,6 +107,7 @@ static enum scan_status scan_prepare_request(struct sample_request *request)
     request->campaign = (struct scan_campaign){
         .target = request->target,
         .geometry = request->config->flash_geometry,
+        .erase_starts_with_pre_program = request->config->erase_starts_with_pre_program,
         .retry_interrupted_update = request->config->retry_interrupted_update,
         .filler_put_count = request->plan.filler_put_count,
         .preload_before_update = request->config->preload_before_update,

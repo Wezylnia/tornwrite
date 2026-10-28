@@ -26,6 +26,7 @@ static enum scan_status scan_update_erases_after(const struct scan_target *targe
     const struct scan_campaign campaign = {
         .target = target,
         .geometry = config->flash_geometry,
+        .erase_starts_with_pre_program = config->erase_starts_with_pre_program,
         .filler_put_count = filler_put_count,
         .preload_before_update = true,
     };

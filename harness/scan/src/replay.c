@@ -155,6 +155,7 @@ scan_replay_case(const struct scan_target *target, const struct scan_config *con
     const struct scan_campaign campaign = {
         .target = target,
         .geometry = config->flash_geometry,
+        .erase_starts_with_pre_program = config->erase_starts_with_pre_program,
         .retry_interrupted_update = config->retry_interrupted_update,
         .filler_put_count = plan.filler_put_count,
         .preload_before_update = config->preload_before_update,
@@ -236,6 +237,7 @@ scan_run_torn_program_case(const struct scan_target *target, const struct scan_c
     const struct scan_campaign campaign = {
         .target = target,
         .geometry = config->flash_geometry,
+        .erase_starts_with_pre_program = config->erase_starts_with_pre_program,
         .retry_interrupted_update = config->retry_interrupted_update,
         .filler_put_count = plan.filler_put_count,
         .preload_before_update = config->preload_before_update,

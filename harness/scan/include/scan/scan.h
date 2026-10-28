@@ -32,6 +32,9 @@ struct scan_target;
 /* One campaign's flash and workload. The flash geometry must be one the target supports. */
 struct scan_config {
     struct fsim_geometry flash_geometry;
+    /* When true, the devices of the campaign have the profile fsim_profile_pre_programming_nor,
+     * whose erase starts with a pre-program step. When false, they have the generic NOR profile. */
+    bool erase_starts_with_pre_program;
     uint64_t workload_seed;
     /* When true, an interrupted update is put again after recovery, and the campaign writes
      * scan_retry_result records. The weak-sector and nested recovery cases do not run. */

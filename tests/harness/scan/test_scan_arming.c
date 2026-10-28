@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include <choice/choice.h>
 #include <flashsim/flashsim.h>
 #include <flashsim/trace.h>
 #include <littlefs_kv/scan_target.h>
@@ -82,6 +83,66 @@ static void test_campaign_arms_torn_faults_only_on_matching_operations(void)
     TEST_ASSERT_EQUAL_UINT64(counts.erases, summary.torn_erase_cases);
 }
 
+/* Arms a torn erase of sector 0 at the next operation of `device`, with `choices` as its driver,
+ * and returns the status of the erase. */
+static enum fsim_status erase_sector_zero_torn(struct fsim_device *device,
+                                               struct choice_driver *choices)
+{
+    struct fsim_stats stats = {0U, 0U};
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(device, &stats));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_arm_torn_erase(
+                                              device, stats.operation_count + 1U, 0U, choices));
+    return fsim_erase_sector(device, 0U);
+}
+
+/* The campaign's switch reaches the devices of its cases. The first draw of the torn erase is the
+ * recovery phase of the pre-programming profile, which draws no bit state: the erase returns the
+ * power cut, and the byte at 0 holds 0xFF with no unstable bit. The same draw starts the per-bit
+ * draws of the generic profile, and the sequence has no second value, so its erase returns
+ * CHOICE_ERROR. */
+static void test_campaign_switch_reaches_the_devices_of_its_cases(void)
+{
+    const uint32_t recovery_phase[1] = {2U};
+    const struct scan_config config = {
+        .flash_geometry = {.sector_size_bytes = 256U,
+                           .sector_count = 8U,
+                           .read_unit_bytes = 16U,
+                           .program_unit_bytes = 16U},
+        .workload_seed = UINT64_C(0x20261018),
+    };
+    const struct scan_campaign pre_campaign = {.target = littlefs_scan_target(),
+                                               .geometry = config.flash_geometry,
+                                               .erase_starts_with_pre_program = true};
+    const struct scan_campaign generic_campaign = {.target = littlefs_scan_target(),
+                                                   .geometry = config.flash_geometry};
+    struct scan_case pre_case = {0};
+    struct scan_case generic_case = {0};
+    struct choice_driver *pre_choices = NULL;
+    struct choice_driver *generic_choices = NULL;
+    struct fsim_byte_state state = {0U, 0U, 0U, FSIM_LAST_READ_NONE};
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(recovery_phase, 1U, &pre_choices));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_replay(recovery_phase, 1U, &generic_choices));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_case_create(&pre_campaign, config.workload_seed, NULL, &pre_case));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_case_create(&generic_campaign, config.workload_seed,
+                                                           NULL, &generic_case));
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_POWER_CUT,
+                          erase_sector_zero_torn(pre_case.device, pre_choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(pre_case.device));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_byte_state(pre_case.device, 0U, &state));
+    TEST_ASSERT_EQUAL_UINT8(0xFFU, state.stored_value);
+    TEST_ASSERT_EQUAL_UINT8(0x00U, state.unstable_mask);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_CHOICE_ERROR,
+                          erase_sector_zero_torn(generic_case.device, generic_choices));
+
+    scan_case_destroy(&generic_case);
+    scan_case_destroy(&pre_case);
+    choice_driver_destroy(generic_choices);
+    choice_driver_destroy(pre_choices);
+}
+
 /* Each operation of the update gets a clean cut in both phases, and none is skipped. The clean-cut
  * case count is therefore twice the operation count of the measured update. */
 static void test_campaign_cuts_each_update_operation_in_both_phases(void)
@@ -112,5 +173,6 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_campaign_arms_torn_faults_only_on_matching_operations);
     RUN_TEST(test_campaign_cuts_each_update_operation_in_both_phases);
+    RUN_TEST(test_campaign_switch_reaches_the_devices_of_its_cases);
     return UNITY_END();
 }
