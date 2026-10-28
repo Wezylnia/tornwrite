@@ -18,6 +18,7 @@ struct choice_driver {
     size_t replay_count;
     size_t replay_index;
     bool replay_exhausted;
+    bool replay_rejected;
     uint32_t *recorded_values;
     uint32_t *recorded_bounds;
     size_t recorded_count;
@@ -169,7 +170,11 @@ choice_next_table_value(struct choice_driver *driver, uint32_t upper_bound, uint
         return CHOICE_STATUS_EXHAUSTED;
     }
     *value_out = driver->replay_values[upper_bound - 1U];
-    return *value_out < upper_bound ? CHOICE_STATUS_OK : CHOICE_STATUS_VALUE_OUT_OF_RANGE;
+    if (*value_out < upper_bound) {
+        return CHOICE_STATUS_OK;
+    }
+    driver->replay_rejected = true;
+    return CHOICE_STATUS_VALUE_OUT_OF_RANGE;
 }
 
 /* Produces the value of a sequence driver. A replay driver is exhausted after its last value; a
@@ -190,7 +195,11 @@ choice_next_sequence_value(struct choice_driver *driver, uint32_t upper_bound, u
         return CHOICE_STATUS_OK;
     }
     *value_out = driver->replay_values[driver->replay_index];
-    return *value_out < upper_bound ? CHOICE_STATUS_OK : CHOICE_STATUS_VALUE_OUT_OF_RANGE;
+    if (*value_out < upper_bound) {
+        return CHOICE_STATUS_OK;
+    }
+    driver->replay_rejected = true;
+    return CHOICE_STATUS_VALUE_OUT_OF_RANGE;
 }
 
 CHOICE_WARN_UNUSED_RESULT enum choice_status choice_pick(struct choice_driver *driver,
@@ -268,6 +277,11 @@ CHOICE_WARN_UNUSED_RESULT enum choice_status choice_get_bounds(const struct choi
     *bounds_out = driver->recorded_bounds;
     *bound_count_out = driver->recorded_count;
     return CHOICE_STATUS_OK;
+}
+
+bool choice_replay_rejected(const struct choice_driver *driver)
+{
+    return driver != NULL && driver->replay_rejected;
 }
 
 bool choice_replay_exhausted(const struct choice_driver *driver)

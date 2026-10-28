@@ -167,6 +167,7 @@ scan_replay_case(const struct scan_target *target, const struct scan_config *con
             : scan_replay_cut(&campaign, config->workload_seed, fault_model, cut_operation_index,
                               driver, result_out);
     result_out->choices_exhausted = choice_replay_exhausted(driver);
+    result_out->choice_rejected = choice_replay_rejected(driver);
     choice_driver_destroy(driver);
     return status;
 }
@@ -213,6 +214,7 @@ scan_run_torn_program_at(const struct scan_campaign *campaign, uint64_t seed,
     }
     scan_case_destroy(&scan_case);
     result_out->choices_exhausted = choice_replay_exhausted(choices);
+    result_out->choice_rejected = choice_replay_rejected(choices);
     return status;
 }
 

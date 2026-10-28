@@ -183,6 +183,41 @@ static void test_shrink_removes_the_trailing_draws_that_the_case_never_reads(voi
     TEST_ASSERT_EQUAL_UINT64(11U, replay_count);
 }
 
+/* The value 2 is the first draw of this torn program: the number of completed program units, a pick
+ * whose bound is the unit count of the interrupted program, which is 2 for this case. The driver
+ * refuses a value that is not below its bound and does not consume it, so the replay stops there
+ * with an error status. The refusal is not an outcome of the case: the callback reports no rule,
+ * and choices that are not exhausted, with status OK. */
+static void test_replay_reports_no_rule_for_a_value_refused_by_its_pick(void)
+{
+    static const uint32_t choices[7] = {2U, 2U, 0U, 1U, 1U, 0U, 0U};
+    struct shrink_scan_case scan_case = torn_program_case();
+    struct shrink_outcome outcome = {RULE, true};
+
+    TEST_ASSERT_EQUAL_INT(SHRINK_STATUS_OK,
+                          shrink_replay_scan_case(&scan_case, choices, 7U, &outcome));
+    TEST_ASSERT_NULL(outcome.violation_rule);
+    TEST_ASSERT_FALSE(outcome.choices_exhausted);
+}
+
+/* The sequence of the test above is the first replay of a shrink. Its refused value makes that
+ * replay fail to reproduce the rule, so the shrink stops at once with NOT_REPRODUCED and shortens
+ * nothing. */
+static void test_shrink_of_a_sequence_refused_by_its_first_pick_does_not_reproduce_the_rule(void)
+{
+    static const uint32_t choices[7] = {2U, 2U, 0U, 1U, 1U, 0U, 0U};
+    struct shrink_scan_case scan_case = torn_program_case();
+    uint32_t shortened[7] = {0U};
+    size_t shortened_count = 99U;
+    uint64_t replay_count = 99U;
+
+    TEST_ASSERT_EQUAL_INT(SHRINK_STATUS_NOT_REPRODUCED,
+                          shrink_choice_sequence(shrink_replay_scan_case, &scan_case, RULE, choices,
+                                                 7U, shortened, &shortened_count, &replay_count));
+    TEST_ASSERT_EQUAL_UINT(0U, shortened_count);
+    TEST_ASSERT_EQUAL_UINT64(1U, replay_count);
+}
+
 /* The sequence 0,0,0,1,1,0,0 recovers completely, so it does not reproduce the rule. */
 static void test_shrink_refuses_a_sequence_of_the_case_that_does_not_violate_the_rule(void)
 {
@@ -228,5 +263,7 @@ int main(void)
     RUN_TEST(test_shrink_removes_the_trailing_draws_that_the_case_never_reads);
     RUN_TEST(test_shrink_refuses_a_sequence_of_the_case_that_does_not_violate_the_rule);
     RUN_TEST(test_shrink_of_a_case_that_cannot_run_returns_the_replay_error);
+    RUN_TEST(test_replay_reports_no_rule_for_a_value_refused_by_its_pick);
+    RUN_TEST(test_shrink_of_a_sequence_refused_by_its_first_pick_does_not_reproduce_the_rule);
     return UNITY_END();
 }

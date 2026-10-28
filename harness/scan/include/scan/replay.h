@@ -14,12 +14,16 @@ struct scan_target;
 /* The outcome of one replayed case. `violation_rule` is NULL when the recovered state passed. Both
  * strings are static. `cut_triggered` is false for a weak-sector case, which has no cut.
  * `choices_exhausted` is true when the case asked for a choice after the last value of the
- * sequence, so the replay is not the recorded case; it is set even when the replay fails. */
+ * sequence, so the replay is not the recorded case; it is set even when the replay fails.
+ * `choice_rejected` is true when a value of the sequence is not below the bound of the choice it
+ * answers, so the replay stopped there without consuming it. It is set even when the replay fails.
+ */
 struct scan_replay_result {
     bool cut_triggered;
     const char *violation_rule;
     const char *details;
     bool choices_exhausted;
+    bool choice_rejected;
 };
 
 /* Runs one campaign case alone: the update of `config->workload_seed` under `fault_model`, at the

@@ -70,9 +70,11 @@ struct shrink_scan_case {
 /* A shrink_replay_function that replays the scan case that `context`, a `struct shrink_scan_case`,
  * describes with scan_replay_case. A replay whose choices ran out reports `choices_exhausted`
  * whatever status the library gave, because a sequence that is too short is an outcome of
- * shrinking. Returns REPLAY_ERROR when the case cannot run for another reason, such as an invalid
- * argument or a cut index that the update does not reach, and INVALID_ARGUMENT for a NULL `context`
- * or `outcome_out`. */
+ * shrinking. A replay that stopped at a value that is not below the bound of its choice reports no
+ * rule and `choices_exhausted` false, with status OK, because the candidate does not reproduce the
+ * rule. Returns REPLAY_ERROR for any other failure to run, such as an invalid argument or a cut
+ * index that the update does not reach, and INVALID_ARGUMENT for a NULL `context` or `outcome_out`.
+ */
 SHRINK_WARN_UNUSED_RESULT enum shrink_status
 shrink_replay_scan_case(void *context, const uint32_t *choices, size_t choice_count,
                         struct shrink_outcome *outcome_out);

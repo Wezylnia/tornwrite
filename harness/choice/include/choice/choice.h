@@ -80,6 +80,12 @@ CHOICE_WARN_UNUSED_RESULT enum choice_status choice_get_bounds(const struct choi
  * false. Returns false for NULL. */
 bool choice_replay_exhausted(const struct choice_driver *driver);
 
+/* Returns true when a sequence driver refused a value that is not below the bound of its pick. The
+ * refused value is not consumed, and the request returned VALUE_OUT_OF_RANGE. A refusal is not an
+ * exhaustion: choice_replay_exhausted reports only requests past the last value. Returns false for
+ * NULL and for drivers that refused no value. */
+bool choice_replay_rejected(const struct choice_driver *driver);
+
 /* Releases a driver and all owned sequences. Accepts NULL. */
 void choice_driver_destroy(struct choice_driver *driver);
 

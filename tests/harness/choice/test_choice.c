@@ -491,6 +491,30 @@ static void expect_recorded_sequence_replays(uint64_t seed)
     choice_driver_destroy(random_driver);
 }
 
+/* A replay driver refuses a value that is not below its pick's bound and does not consume it. The
+ * refusal is reported by choice_replay_rejected, apart from exhaustion, because the driver was not
+ * asked for a value after its last one. A driver whose picks all fit reports no refusal. */
+static void test_replay_driver_reports_a_refused_value_apart_from_exhaustion(void)
+{
+    static const uint32_t refused[1] = {2U};
+    static const uint32_t fitting[1] = {1U};
+    struct choice_driver *driver = NULL;
+    uint32_t value = 0U;
+
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(refused, 1U, &driver));
+    TEST_ASSERT_FALSE(choice_replay_rejected(driver));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_VALUE_OUT_OF_RANGE, choice_pick(driver, 2U, &value));
+    TEST_ASSERT_TRUE(choice_replay_rejected(driver));
+    TEST_ASSERT_FALSE(choice_replay_exhausted(driver));
+    choice_driver_destroy(driver);
+
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(fitting, 1U, &driver));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_pick(driver, 2U, &value));
+    TEST_ASSERT_FALSE(choice_replay_rejected(driver));
+    choice_driver_destroy(driver);
+    TEST_ASSERT_FALSE(choice_replay_rejected(NULL));
+}
+
 static void test_random_picks_stay_below_their_bounds_for_three_seeds(void)
 {
     expect_random_picks_stay_below_their_bounds(UINT64_C(0x20261018));
@@ -512,6 +536,7 @@ int main(void)
     RUN_TEST(test_random_drivers_with_same_seed_and_bounds_match);
     RUN_TEST(test_replay_returns_recorded_values_in_order_and_then_exhausts);
     RUN_TEST(test_out_of_range_replay_value_is_not_consumed);
+    RUN_TEST(test_replay_driver_reports_a_refused_value_apart_from_exhaustion);
     RUN_TEST(test_invalid_requests_do_not_record_or_change_outputs);
     RUN_TEST(test_replay_rejects_sequence_size_overflow_before_copying);
     RUN_TEST(test_replay_reports_a_request_past_its_last_value);

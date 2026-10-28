@@ -349,7 +349,9 @@ build/gcc/tools/shrink_choices flashdb 16x4096-prog1 0x20261018 torn_program 156
 
 It replays the case once to learn its rule, and then shortens the sequence, replay by replay: each draw
 that is not 0, in order, is set to 0 and stays 0 while the replay still reports the same rule and its
-choices do not run out; then trailing draws are removed while that still holds. The number of replays
+choices do not run out. A value that the driver refuses, one not below the bound of its choice, does not
+reproduce the rule either, so that draw keeps its value. Then trailing draws are removed while that
+still holds. The number of replays
 is at most twice the length of the sequence plus one, and the same case always gives the same
 sequence. The process writes the [`scan_result` record](record-schema.md#scan-result-record) of the
 shortened case to standard output, and a line on standard error that gives the two lengths and the
