@@ -7,7 +7,8 @@
 enum choice_driver_mode {
     CHOICE_DRIVER_MODE_RANDOM,
     CHOICE_DRIVER_MODE_REPLAY,
-    CHOICE_DRIVER_MODE_PREFIX
+    CHOICE_DRIVER_MODE_PREFIX,
+    CHOICE_DRIVER_MODE_BY_BOUND
 };
 
 struct choice_driver {
@@ -145,9 +146,30 @@ choice_create_replay(const uint32_t *values, size_t value_count, struct choice_d
 }
 
 CHOICE_WARN_UNUSED_RESULT enum choice_status
+choice_create_by_bound(const uint32_t *values, size_t value_count,
+                       struct choice_driver **driver_out)
+{
+    return choice_create_sequence(values, value_count, CHOICE_DRIVER_MODE_BY_BOUND, driver_out);
+}
+
+CHOICE_WARN_UNUSED_RESULT enum choice_status
 choice_create_prefix(const uint32_t *values, size_t value_count, struct choice_driver **driver_out)
 {
     return choice_create_sequence(values, value_count, CHOICE_DRIVER_MODE_PREFIX, driver_out);
+}
+
+/* Produces the value of a bound-table driver: the entry `upper_bound - 1`, which no pick consumes.
+ * A bound past the table marks the driver exhausted and returns EXHAUSTED. Returns
+ * VALUE_OUT_OF_RANGE for an entry that is not below the bound. */
+static CHOICE_WARN_UNUSED_RESULT enum choice_status
+choice_next_table_value(struct choice_driver *driver, uint32_t upper_bound, uint32_t *value_out)
+{
+    if (upper_bound > driver->replay_count) {
+        driver->replay_exhausted = true;
+        return CHOICE_STATUS_EXHAUSTED;
+    }
+    *value_out = driver->replay_values[upper_bound - 1U];
+    return *value_out < upper_bound ? CHOICE_STATUS_OK : CHOICE_STATUS_VALUE_OUT_OF_RANGE;
 }
 
 /* Produces the value of a sequence driver. A replay driver is exhausted after its last value; a
@@ -156,6 +178,9 @@ choice_create_prefix(const uint32_t *values, size_t value_count, struct choice_d
 static CHOICE_WARN_UNUSED_RESULT enum choice_status
 choice_next_sequence_value(struct choice_driver *driver, uint32_t upper_bound, uint32_t *value_out)
 {
+    if (driver->mode == CHOICE_DRIVER_MODE_BY_BOUND) {
+        return choice_next_table_value(driver, upper_bound, value_out);
+    }
     if (driver->replay_index >= driver->replay_count) {
         if (driver->mode == CHOICE_DRIVER_MODE_REPLAY) {
             driver->replay_exhausted = true;

@@ -42,6 +42,18 @@ choice_create_replay(const uint32_t *values, size_t value_count, struct choice_d
 CHOICE_WARN_UNUSED_RESULT enum choice_status
 choice_create_prefix(const uint32_t *values, size_t value_count, struct choice_driver **driver_out);
 
+/* Creates a bound-table driver that copies `values`. It answers a pick by its bound, not by its
+ * position: `values[i]` answers every pick whose bound is i + 1, and no pick consumes an entry. A
+ * pick whose bound lies past the table is refused with EXHAUSTED, which also marks the driver for
+ * choice_replay_exhausted, and a pick whose entry is not below its bound is refused with
+ * VALUE_OUT_OF_RANGE. An empty table refuses every pick. A NULL table is valid only when
+ * `value_count` is zero. The caller owns the returned driver and destroys it with
+ * `choice_driver_destroy`; clears `driver_out` on failure. Returns INVALID_ARGUMENT,
+ * COUNTER_OVERFLOW, or NO_MEMORY when creation fails. */
+CHOICE_WARN_UNUSED_RESULT enum choice_status
+choice_create_by_bound(const uint32_t *values, size_t value_count,
+                       struct choice_driver **driver_out);
+
 /* Returns a recorded value in [0, upper_bound), appending it to the driver's recorded sequence.
  * Requires a nonzero bound and non-NULL output. Returns INVALID_ARGUMENT, EXHAUSTED,
  * VALUE_OUT_OF_RANGE, NO_MEMORY, or COUNTER_OVERFLOW; failures preserve output and recorded state.
@@ -62,9 +74,10 @@ CHOICE_WARN_UNUSED_RESULT enum choice_status choice_get_bounds(const struct choi
                                                                const uint32_t **bounds_out,
                                                                size_t *bound_count_out);
 
-/* Returns true when a replay driver was asked for a value after its last one. Random drivers,
- * prefix drivers, and replay drivers whose requests all fit their sequence, return false. Returns
- * false for NULL. */
+/* Returns true when a replay driver was asked for a value after its last one, or a bound-table
+ * driver for a bound past its table. Random drivers, prefix drivers, replay drivers whose requests
+ * all fit their sequence, and bound-table drivers whose bounds all lie in their table, return
+ * false. Returns false for NULL. */
 bool choice_replay_exhausted(const struct choice_driver *driver);
 
 /* Releases a driver and all owned sequences. Accepts NULL. */

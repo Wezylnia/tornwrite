@@ -12,6 +12,9 @@ flash_durability_add_test(jsonl.record SOURCE harness/jsonl/test_jsonl_record.c 
 target_include_directories(test_jsonl_record PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(choice.core SOURCE harness/choice/test_choice.c LIBRARIES choice)
 target_include_directories(test_choice PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+flash_durability_add_test(choice.by_bound
+    SOURCE harness/choice/test_choice_by_bound.c LIBRARIES choice)
+target_include_directories(test_choice_by_bound PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 
 flash_durability_add_test(flashsim.core
     SOURCE harness/flashsim/test_flashsim_core.c LIBRARIES flashsim)
