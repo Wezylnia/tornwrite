@@ -719,6 +719,166 @@ static void test_cut_atomicity_accepts_only_the_old_or_new_state_for_three_seeds
     }
 }
 
+static const uint8_t second_key[] = {0x22U};
+static const uint8_t second_value_old[] = {0x01U, 0x02U};
+static const uint8_t second_value_new[] = {0x03U, 0x04U};
+
+/* Fills `before` with the two keys at their old values and `after` with both at their new ones,
+ * the states on either side of a transaction that changes both. */
+static void fill_group_models(struct ref_model *before, struct ref_model *after)
+{
+    TEST_ASSERT_EQUAL(REF_STATUS_OK,
+                      ref_model_put(before, key, sizeof(key), value_old, sizeof(value_old)));
+    TEST_ASSERT_EQUAL(REF_STATUS_OK, ref_model_put(before, second_key, sizeof(second_key),
+                                                   second_value_old, sizeof(second_value_old)));
+    TEST_ASSERT_EQUAL(REF_STATUS_OK,
+                      ref_model_put(after, key, sizeof(key), value_new, sizeof(value_new)));
+    TEST_ASSERT_EQUAL(REF_STATUS_OK, ref_model_put(after, second_key, sizeof(second_key),
+                                                   second_value_new, sizeof(second_value_new)));
+}
+
+static void set_group_store(struct ref_model *observed, const uint8_t *first_value,
+                            size_t first_length, const uint8_t *second_value, size_t second_length)
+{
+    TEST_ASSERT_EQUAL(REF_STATUS_OK,
+                      ref_model_put(observed, key, sizeof(key), first_value, first_length));
+    TEST_ASSERT_EQUAL(REF_STATUS_OK, ref_model_put(observed, second_key, sizeof(second_key),
+                                                   second_value, second_length));
+}
+
+/* The store holds both keys at their old values, then both at their new ones: each complete state
+ * is accepted. */
+static void test_group_atomicity_accepts_the_complete_before_or_after_state(void)
+{
+    struct ref_model *before = create_model();
+    struct ref_model *after = create_model();
+    struct ref_model *observed = create_model();
+    const struct kv_store store = ref_model_as_store(observed);
+    struct oracle_result result = {ORACLE_RULE_GHOST_VALUE, KV_STATUS_IO_ERROR};
+
+    fill_group_models(before, after);
+    set_group_store(observed, value_old, sizeof(value_old), second_value_old,
+                    sizeof(second_value_old));
+    TEST_ASSERT_EQUAL(ORACLE_STATUS_OK,
+                      oracle_check_group_atomicity(&store, before, after, &result));
+    TEST_ASSERT_EQUAL(ORACLE_RULE_NONE, result.rule);
+    TEST_ASSERT_EQUAL(KV_STATUS_OK, result.store_status);
+    set_group_store(observed, value_new, sizeof(value_new), second_value_new,
+                    sizeof(second_value_new));
+    TEST_ASSERT_EQUAL(ORACLE_STATUS_OK,
+                      oracle_check_group_atomicity(&store, before, after, &result));
+    TEST_ASSERT_EQUAL(ORACLE_RULE_NONE, result.rule);
+    TEST_ASSERT_EQUAL(KV_STATUS_OK, result.store_status);
+    ref_model_destroy(before);
+    ref_model_destroy(after);
+    ref_model_destroy(observed);
+}
+
+/* One key at its new value and the other at its old one is neither complete state, in either
+ * order. */
+static void test_group_atomicity_reports_a_part_of_the_group(void)
+{
+    struct ref_model *before = create_model();
+    struct ref_model *after = create_model();
+    struct ref_model *observed = create_model();
+    const struct kv_store store = ref_model_as_store(observed);
+    struct oracle_result result;
+
+    fill_group_models(before, after);
+    set_group_store(observed, value_new, sizeof(value_new), second_value_old,
+                    sizeof(second_value_old));
+    TEST_ASSERT_EQUAL(ORACLE_STATUS_VIOLATION,
+                      oracle_check_group_atomicity(&store, before, after, &result));
+    TEST_ASSERT_EQUAL(ORACLE_RULE_TRANSACTION_PARTIAL, result.rule);
+    set_group_store(observed, value_old, sizeof(value_old), second_value_new,
+                    sizeof(second_value_new));
+    TEST_ASSERT_EQUAL(ORACLE_STATUS_VIOLATION,
+                      oracle_check_group_atomicity(&store, before, after, &result));
+    TEST_ASSERT_EQUAL(ORACLE_RULE_TRANSACTION_PARTIAL, result.rule);
+    ref_model_destroy(before);
+    ref_model_destroy(after);
+    ref_model_destroy(observed);
+}
+
+/* A store that lost one key of the group, or that holds a key that neither state holds, matches
+ * neither complete state. */
+static void test_group_atomicity_reports_a_lost_key_and_a_ghost_key(void)
+{
+    struct ref_model *before = create_model();
+    struct ref_model *after = create_model();
+    struct ref_model *observed = create_model();
+    const struct kv_store store = ref_model_as_store(observed);
+    struct oracle_result result;
+    static const uint8_t ghost_key[] = {0x33U};
+
+    fill_group_models(before, after);
+    TEST_ASSERT_EQUAL(REF_STATUS_OK, ref_model_track_key(before, ghost_key, sizeof(ghost_key)));
+    TEST_ASSERT_EQUAL(REF_STATUS_OK, ref_model_track_key(after, ghost_key, sizeof(ghost_key)));
+    TEST_ASSERT_EQUAL(REF_STATUS_OK,
+                      ref_model_put(observed, key, sizeof(key), value_new, sizeof(value_new)));
+    TEST_ASSERT_EQUAL(ORACLE_STATUS_VIOLATION,
+                      oracle_check_group_atomicity(&store, before, after, &result));
+    TEST_ASSERT_EQUAL(ORACLE_RULE_TRANSACTION_PARTIAL, result.rule);
+    set_group_store(observed, value_new, sizeof(value_new), second_value_new,
+                    sizeof(second_value_new));
+    TEST_ASSERT_EQUAL(REF_STATUS_OK, ref_model_put(observed, ghost_key, sizeof(ghost_key),
+                                                   value_old, sizeof(value_old)));
+    TEST_ASSERT_EQUAL(ORACLE_STATUS_VIOLATION,
+                      oracle_check_group_atomicity(&store, before, after, &result));
+    TEST_ASSERT_EQUAL(ORACLE_RULE_TRANSACTION_PARTIAL, result.rule);
+    ref_model_destroy(before);
+    ref_model_destroy(after);
+    ref_model_destroy(observed);
+}
+
+/* The store holds the after state, so the first comparison, with the before state, fails and the
+ * second succeeds; the result must not keep the rule or the status of the first. */
+static void test_group_atomicity_clears_the_rule_when_the_after_state_matches(void)
+{
+    struct ref_model *before = create_model();
+    struct ref_model *after = create_model();
+    struct ref_model *observed = create_model();
+    const struct kv_store store = ref_model_as_store(observed);
+    struct oracle_result result = {ORACLE_RULE_GHOST_VALUE, KV_STATUS_IO_ERROR};
+
+    fill_group_models(before, after);
+    set_group_store(observed, value_new, sizeof(value_new), second_value_new,
+                    sizeof(second_value_new));
+    TEST_ASSERT_EQUAL(ORACLE_STATUS_OK,
+                      oracle_check_group_atomicity(&store, before, after, &result));
+    TEST_ASSERT_EQUAL(ORACLE_RULE_NONE, result.rule);
+    TEST_ASSERT_EQUAL(KV_STATUS_OK, result.store_status);
+    ref_model_destroy(before);
+    ref_model_destroy(after);
+    ref_model_destroy(observed);
+}
+
+/* A missing store, model or result is refused; a store whose read fails is a store error that
+ * carries its status. */
+static void test_group_atomicity_refuses_missing_inputs_and_reports_store_errors(void)
+{
+    struct ref_model *model = create_model();
+    const struct kv_store empty_store = {0};
+    const struct kv_store valid_store = ref_model_as_store(model);
+    const struct kv_store invalid_store = ref_model_as_store(NULL);
+    struct oracle_result result;
+
+    TEST_ASSERT_EQUAL(REF_STATUS_OK,
+                      ref_model_put(model, key, sizeof(key), value_old, sizeof(value_old)));
+    TEST_ASSERT_EQUAL(ORACLE_STATUS_INVALID_ARGUMENT,
+                      oracle_check_group_atomicity(&empty_store, model, model, &result));
+    TEST_ASSERT_EQUAL(ORACLE_STATUS_INVALID_ARGUMENT,
+                      oracle_check_group_atomicity(&valid_store, NULL, model, &result));
+    TEST_ASSERT_EQUAL(ORACLE_STATUS_INVALID_ARGUMENT,
+                      oracle_check_group_atomicity(&valid_store, model, NULL, &result));
+    TEST_ASSERT_EQUAL(ORACLE_STATUS_INVALID_ARGUMENT,
+                      oracle_check_group_atomicity(&valid_store, model, model, NULL));
+    TEST_ASSERT_EQUAL(ORACLE_STATUS_STORE_ERROR,
+                      oracle_check_group_atomicity(&invalid_store, model, model, &result));
+    TEST_ASSERT_EQUAL(KV_STATUS_INVALID_ARGUMENT, result.store_status);
+    ref_model_destroy(model);
+}
+
 /* The names that the scan and maintenance records write for each rule. */
 static void test_rule_names_are_the_lower_case_names_that_records_write(void)
 {
@@ -731,6 +891,8 @@ static void test_rule_names_are_the_lower_case_names_that_records_write(void)
     TEST_ASSERT_EQUAL_STRING("recovery_not_writable",
                              oracle_rule_name(ORACLE_RULE_RECOVERY_NOT_WRITABLE));
     TEST_ASSERT_EQUAL_STRING("mount_divergence", oracle_rule_name(ORACLE_RULE_MOUNT_DIVERGENCE));
+    TEST_ASSERT_EQUAL_STRING("transaction_partial",
+                             oracle_rule_name(ORACLE_RULE_TRANSACTION_PARTIAL));
 }
 
 /* No rule has no name, and a value that is no rule has none either. */
@@ -738,7 +900,7 @@ static void test_none_and_an_unknown_value_have_no_rule_name(void)
 {
     TEST_ASSERT_NULL(oracle_rule_name(ORACLE_RULE_NONE));
     /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) */
-    TEST_ASSERT_NULL(oracle_rule_name((enum oracle_rule)(ORACLE_RULE_MOUNT_DIVERGENCE + 1)));
+    TEST_ASSERT_NULL(oracle_rule_name((enum oracle_rule)(ORACLE_RULE_TRANSACTION_PARTIAL + 1)));
 }
 
 int main(void)
@@ -771,5 +933,10 @@ int main(void)
     RUN_TEST(test_write_probe_reports_a_present_probe_key_as_a_ghost_value);
     RUN_TEST(test_write_probe_reports_the_status_of_a_failed_first_read);
     RUN_TEST(test_cut_atomicity_accepts_only_the_old_or_new_state_for_three_seeds);
+    RUN_TEST(test_group_atomicity_accepts_the_complete_before_or_after_state);
+    RUN_TEST(test_group_atomicity_reports_a_part_of_the_group);
+    RUN_TEST(test_group_atomicity_reports_a_lost_key_and_a_ghost_key);
+    RUN_TEST(test_group_atomicity_clears_the_rule_when_the_after_state_matches);
+    RUN_TEST(test_group_atomicity_refuses_missing_inputs_and_reports_store_errors);
     return UNITY_END();
 }

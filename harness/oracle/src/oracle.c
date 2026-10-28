@@ -18,6 +18,8 @@ const char *oracle_rule_name(enum oracle_rule rule)
         return "recovery_not_writable";
     case ORACLE_RULE_MOUNT_DIVERGENCE:
         return "mount_divergence";
+    case ORACLE_RULE_TRANSACTION_PARTIAL:
+        return "transaction_partial";
     case ORACLE_RULE_NONE:
     default:
         return NULL;
@@ -242,6 +244,26 @@ oracle_check_cut_atomicity(const struct kv_store *store, const struct ref_model 
         return status;
     }
     status = oracle_compare_model(store, after, ORACLE_RULE_CUT_PARTIAL_VALUE, result_out);
+    if (status == ORACLE_STATUS_OK) {
+        oracle_set_result(result_out, ORACLE_RULE_NONE, KV_STATUS_OK);
+    }
+    return status;
+}
+
+ORACLE_WARN_UNUSED_RESULT enum oracle_status
+oracle_check_group_atomicity(const struct kv_store *store, const struct ref_model *before,
+                             const struct ref_model *after, struct oracle_result *result_out)
+{
+    if (!oracle_store_has_read(store) || before == NULL || after == NULL || result_out == NULL) {
+        return ORACLE_STATUS_INVALID_ARGUMENT;
+    }
+    oracle_set_result(result_out, ORACLE_RULE_NONE, KV_STATUS_OK);
+    enum oracle_status status =
+        oracle_compare_model(store, before, ORACLE_RULE_TRANSACTION_PARTIAL, result_out);
+    if (status != ORACLE_STATUS_VIOLATION) {
+        return status;
+    }
+    status = oracle_compare_model(store, after, ORACLE_RULE_TRANSACTION_PARTIAL, result_out);
     if (status == ORACLE_STATUS_OK) {
         oracle_set_result(result_out, ORACLE_RULE_NONE, KV_STATUS_OK);
     }

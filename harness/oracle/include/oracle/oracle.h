@@ -28,7 +28,8 @@ enum oracle_rule {
     ORACLE_RULE_CUT_PARTIAL_VALUE = 3,
     ORACLE_RULE_DELETED_KEY_RESURRECTED = 4,
     ORACLE_RULE_RECOVERY_NOT_WRITABLE = 5,
-    ORACLE_RULE_MOUNT_DIVERGENCE = 6
+    ORACLE_RULE_MOUNT_DIVERGENCE = 6,
+    ORACLE_RULE_TRANSACTION_PARTIAL = 7
 };
 
 struct oracle_result {
@@ -56,6 +57,14 @@ ORACLE_WARN_UNUSED_RESULT enum oracle_status
 oracle_check_cut_atomicity(const struct kv_store *store, const struct ref_model *before,
                            const struct ref_model *after, const uint8_t *key,
                            size_t key_length_bytes, struct oracle_result *result_out);
+
+/* Accepts exactly the complete `before` or `after` state after one interrupted group of changes,
+ * such as the commit of a transaction, compared as by oracle_check_committed_state. The models
+ * track the same keys and may differ at any of them. Returns VIOLATION with TRANSACTION_PARTIAL,
+ * STORE_ERROR, NO_MEMORY, or INVALID_ARGUMENT. On OK the rule is NONE and the store status OK. */
+ORACLE_WARN_UNUSED_RESULT enum oracle_status
+oracle_check_group_atomicity(const struct kv_store *store, const struct ref_model *before,
+                             const struct ref_model *after, struct oracle_result *result_out);
 
 /* Checks that a key never written by the workload has no value. Returns VIOLATION with GHOST_VALUE,
  * STORE_ERROR, or INVALID_ARGUMENT. */
