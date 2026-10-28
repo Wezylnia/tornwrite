@@ -14,11 +14,16 @@
 /* Observes a deferred run at its state checkpoint, after the first instance has been destroyed and
  * before the second cold mount, and only when the first state check passes. `continue_case`
  * receives the flash digest and the value that the first instance returned for the workload key;
- * `value` holds `value_length` bytes when `present` is true. Returning false stops the run. */
+ * `value` holds `value_length` bytes when `present` is true. Returning false stops the run. When
+ * `settle_read_unstable_bytes` is true, the run first settles the read unstable bytes of its
+ * device, as fsim_device_settle_read_unstable_bytes does, so that the digest that `continue_case`
+ * receives is the digest of the settled flash and the second cold mount reads the settled bytes.
+ * The settling does not wait for the answer of `continue_case`: a run that it stops has settled. */
 struct scan_checkpoint {
     bool (*continue_case)(void *context, uint64_t flash_digest, const uint8_t *value,
                           size_t value_length, bool present);
     void *context;
+    bool settle_read_unstable_bytes;
 };
 
 /* Observes each flash operation of a deferred run when the device completes it, from the format of
@@ -37,7 +42,9 @@ struct scan_operation_watch {
  * when the run stopped at a checkpoint or exhausted its choices; `violation_rule` is NULL when the
  * run found no violation. `completed_unit_count` is the number of units that the interrupted
  * program completed, and 0 when no torn program ran. `operations_after_checkpoint` is the number of
- * flash operations after the checkpoint call, and 0 when the run made no checkpoint call. */
+ * flash operations after the checkpoint call, and 0 when the run made no checkpoint call.
+ * `settled_byte_count` is the number of bytes that the settling of the checkpoint settled, and 0
+ * when the checkpoint does not settle and when the run made no checkpoint call. */
 struct scan_deferred_result {
     const char *violation_rule;
     const char *details;
@@ -45,6 +52,7 @@ struct scan_deferred_result {
     bool choices_exhausted;
     uint64_t completed_unit_count;
     uint64_t operations_after_checkpoint;
+    uint64_t settled_byte_count;
 };
 
 /* Stores in `*indices_out` the one-based operation indices of the program operations of the

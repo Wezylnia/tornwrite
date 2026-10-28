@@ -99,6 +99,8 @@ struct scan_case {
      * at that call. */
     bool checkpoint_reached;
     uint64_t operations_at_checkpoint;
+    /* The number of bytes that the settling of the checkpoint settled. */
+    uint64_t settled_byte_count;
     /* Copied from the campaign: an interrupted update is put again after recovery. */
     bool retry_interrupted_update;
     /* The number of live keys at which the library refused a put of a new key in a measured run, or

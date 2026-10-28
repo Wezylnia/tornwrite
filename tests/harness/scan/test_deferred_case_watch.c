@@ -234,7 +234,7 @@ static void test_watched_run_refuses_a_watch_without_a_function_and_a_non_progra
     const struct scan_operation_watch empty = {.operation = NULL, .context = &record};
     const struct scan_operation_watch watch = {.operation = record_operation, .context = &record};
     const struct scan_preload_plan plan = {true, 0U};
-    struct scan_deferred_result result = {"rule", "details", true, true, 7U, 7U};
+    struct scan_deferred_result result = {"rule", "details", true, true, 7U, 7U, 7U};
     struct choice_driver *choices = NULL;
 
     memset(&record, 0, sizeof(record));
@@ -246,6 +246,7 @@ static void test_watched_run_refuses_a_watch_without_a_function_and_a_non_progra
     TEST_ASSERT_NULL(result.violation_rule);
     TEST_ASSERT_FALSE(result.stopped);
     TEST_ASSERT_EQUAL_UINT64(0U, result.completed_unit_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, result.settled_byte_count);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
                           scan_run_deferred_case_watched(littlefs_scan_target(), &deferred_config,
                                                          &plan, 105U, 0U, choices, NULL, &watch,

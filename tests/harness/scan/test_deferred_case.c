@@ -128,7 +128,7 @@ static void test_a_clean_run_reports_no_violation(void)
     uint64_t *indices = NULL;
     size_t count = 0U;
     struct choice_driver *choices = NULL;
-    struct scan_deferred_result result = {NULL, NULL, true, true, 0U, 0U};
+    struct scan_deferred_result result = {NULL, NULL, true, true, 0U, 0U, 0U};
 
     TEST_ASSERT_EQUAL_INT(
         SCAN_STATUS_OK,
@@ -407,7 +407,7 @@ static void test_chosen_completed_units_refuse_a_count_one_past_the_largest(void
 {
     struct scan_config config = deferred_config;
     config.choose_completed_units = true;
-    struct scan_deferred_result result = {"rule", "details", true, true, 77U, 88U};
+    struct scan_deferred_result result = {"rule", "details", true, true, 77U, 88U, 0U};
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
                           run_with_first_choice(&config, 9U, &result));

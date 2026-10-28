@@ -184,6 +184,7 @@ static enum scan_status scan_evaluate_deferred_case(struct scan_case *scan_case,
     result_out->stopped = scan_case->stopped;
     result_out->choices_exhausted = choice_replay_exhausted(choices);
     result_out->completed_unit_count = scan_completed_units(torn_choices);
+    result_out->settled_byte_count = scan_case->settled_byte_count;
     if (!result_out->stopped && !result_out->choices_exhausted) {
         result_out->violation_rule = outcome.rule;
         result_out->details = outcome.details;

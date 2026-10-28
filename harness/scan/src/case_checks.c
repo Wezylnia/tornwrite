@@ -148,8 +148,25 @@ static enum scan_status scan_mark_checkpoint(struct scan_case *scan_case)
     return SCAN_STATUS_OK;
 }
 
-/* Destroys the first instance. A deferred run then lets its checkpoint stop the case before the
- * second cold mount; otherwise the second mount and its comparison run as usual. */
+/* Settles the read unstable bytes of the device when the checkpoint asks for it, and counts them.
+ */
+static enum scan_status scan_settle_at_checkpoint(struct scan_case *scan_case)
+{
+    if (!scan_case->checkpoint->settle_read_unstable_bytes) {
+        return SCAN_STATUS_OK;
+    }
+    size_t settled_count = 0U;
+    if (fsim_device_settle_read_unstable_bytes(scan_case->device, &settled_count) !=
+        FSIM_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    scan_case->settled_byte_count = settled_count;
+    return SCAN_STATUS_OK;
+}
+
+/* Destroys the first instance. A deferred run then settles the unstable bytes that its checkpoint
+ * asks to settle and lets the checkpoint stop the case before the second cold mount; otherwise the
+ * second mount and its comparison run as usual. */
 static enum scan_status scan_continue_after_copy(struct scan_case *scan_case,
                                                  struct choice_driver *choices,
                                                  struct ref_model *copy, const char **rule_out,
@@ -159,6 +176,9 @@ static enum scan_status scan_continue_after_copy(struct scan_case *scan_case,
     bool continue_case = true;
     if (scan_case->checkpoint != NULL) {
         enum scan_status status = scan_mark_checkpoint(scan_case);
+        if (status == SCAN_STATUS_OK) {
+            status = scan_settle_at_checkpoint(scan_case);
+        }
         if (status == SCAN_STATUS_OK) {
             status = scan_call_checkpoint(scan_case, copy, &continue_case);
         }
