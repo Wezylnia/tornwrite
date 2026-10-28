@@ -117,10 +117,10 @@ The key limit is 32 for flashkv, which takes it from the engine's `FKV_MAX_KEYS`
 libraries, which declare none. flashkv refuses its 33rd key with the capacity status of the engine,
 which the adapter maps to NO_SPACE.
 
-SPIFFS stops at 103 keys with `NO_SPACE`. The record write of the 104th key returns
+SPIFFS stops at 104 keys with `NO_SPACE`. The record write of the 105th key returns
 `SPIFFS_ERR_FULL`, which the adapter maps to `NO_SPACE`; the mapping is described in
 [spiffs-adapter.md](spiffs-adapter.md#replacement-and-power-cuts). Each key is one SPIFFS file, which
-takes an object index page and a data page, so 103 keys take 206 of the 256 logical pages of this
+takes an object index page and a data page, so 104 keys take 208 of the 256 logical pages of this
 geometry. The other pages hold SPIFFS's own bookkeeping, such as the lookup pages of each block,
 and the free space that it keeps for garbage collection.
 

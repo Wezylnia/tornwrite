@@ -18,6 +18,10 @@ the erase block of 4096 bytes and the logical page of 256 bytes. It also defines
 types the library expects, turns caching off so each write reaches the flash before the call returns,
 and enables the magic word check, so a device without a file system is refused at mount. The
 garbage-collection copy buffer is 64 bytes: a copy step of zero bytes never finishes a page copy.
+The garbage-collection weights are the library's defaults: 5 for a deleted page, -1 for a used page
+and 50 for erase age (`third_party/spiffs/src/default/spiffs_config.h`). ESP-IDF's SPIFFS component
+uses the same values. Collection cleans the block with the highest score (`spiffs_gc.c`), so it
+prefers blocks with many deleted pages, few used pages and an old erase.
 
 ## Device binding
 

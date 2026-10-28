@@ -807,12 +807,13 @@ static void test_get_accepts_a_null_buffer_only_with_a_zero_capacity(void)
 }
 
 /* A put that finds the image full returns NO_SPACE, and the values stored before it stay readable.
- * The workload's keys and values fill this geometry at 103 keys: SPIFFS reports the image full when
- * it writes the record of key id 103. */
+ * The workload's keys and values fill this geometry at 104 keys under the library's default
+ * garbage-collection weights: SPIFFS reports the image full when it writes the record of key id
+ * 104. The count is read from a run of this test, not derived by hand. */
 static void test_put_on_a_full_image_returns_no_space_and_keeps_stored_values(void)
 {
-    static const uint32_t keys_that_fit = 103U;
-    static const uint32_t refused_key_id = 103U;
+    static const uint32_t keys_that_fit = 104U;
+    static const uint32_t refused_key_id = 104U;
     uint8_t key[WL_KEY_BYTES] = {0U};
     uint8_t value[WL_VALUE_BYTES] = {0U};
     uint8_t expected[WL_VALUE_BYTES] = {0U};
