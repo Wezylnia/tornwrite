@@ -1,22 +1,23 @@
 /* The oracle rules that degradation runs report, on libraries whose runs violate them. Each library
  * runs on 16 sectors of 4096 bytes, read and programmed one byte at a time, with the workload seed
- * 0x20261018, so the interrupted unit of a torn program is one byte. The operations after the
- * checkpoint are those that the operation watch of the deferred run reports for the third library
- * instance: the second cold mount and the write probe.
+ * 0x20261018 unless a test names another, so the interrupted unit of a torn program is one byte.
+ * The operations after the checkpoint are those that the operation watch of the deferred run
+ * reports for the third library instance: the second cold mount and the write probe.
  *
  * A run without the settling uses the driver of the degradation case, entry 2 for the bound 3 and
  * the read value for the bound 2, with a checkpoint that does not settle; it is the same run with
  * the settling left out.
  *
- * Rules that no run of these configurations violates: cut atomicity on the first recovered state,
- * which the deferred case checks as test_deferred_case_settling.c shows with FlashDB cut 156, and
- * ghost_value, which the write probe checks beside recovery_not_writable. Statuses that no test
- * returns are those of test_degradation_case.c: NO_MEMORY and DEVICE_ERROR. */
+ * The rule that no degradation run of the seven libraries on this geometry violates, with the seeds
+ * 0x20261018 to 0x20261020 and each workload: ghost_value, which the write probe checks beside
+ * recovery_not_writable. Statuses that no test returns are those of
+ * test_degradation_case.c: NO_MEMORY and DEVICE_ERROR. */
 
 #include <stdbool.h>
 #include <stdint.h>
 
 #include <choice/choice.h>
+#include <esp_idf_nvs_kv/scan_target.h>
 #include <flashdb_kv/scan_target.h>
 #include <scan/degradation_case.h>
 #include <scan/scan.h>
@@ -38,6 +39,7 @@ static const struct scan_preload_plan no_preload_plan = {true, 0U};
 #define DIVERGENCE_DETAILS    "second cold mount differs from the first"
 #define NOT_WRITABLE_DETAILS  "store could not write, read back and remove the probe key"
 #define RETRY_MISSING_DETAILS "retried update does not hold the new value"
+#define PARTIAL_DETAILS       "recovered state is neither complete update state"
 
 void setUp(void)
 {
@@ -159,9 +161,30 @@ static void test_zephyr_nvs_cut_810_with_the_retry_fails_its_retry_check_before_
     expect_result(&result, "confirmed_write_missing", RETRY_MISSING_DETAILS, 9U, 0U, 0U);
 }
 
+/* ESP-IDF NVS with the seed 0x20261019: cut 176 completes 2 units, and with either read value the
+ * first instance recovers a state that is neither complete update state. The run ends at its
+ * first check, so it settles no byte and makes no operation after the checkpoint. */
+static void test_esp_idf_nvs_cut_176_fails_cut_atomicity_with_either_read_value(void)
+{
+    struct scan_config seed_config = byte_config;
+    struct scan_deferred_result read_zero = {0};
+    struct scan_deferred_result read_one = {0};
+
+    seed_config.workload_seed = UINT64_C(0x20261019);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_run_degradation_case(esp_idf_nvs_scan_target(), &seed_config,
+                                                    &no_preload_plan, 176U, 0U, &read_zero));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_run_degradation_case(esp_idf_nvs_scan_target(), &seed_config,
+                                                    &no_preload_plan, 176U, 1U, &read_one));
+    expect_result(&read_zero, "cut_partial_value", PARTIAL_DETAILS, 2U, 0U, 0U);
+    expect_result(&read_one, "cut_partial_value", PARTIAL_DETAILS, 2U, 0U, 0U);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_esp_idf_nvs_cut_176_fails_cut_atomicity_with_either_read_value);
     RUN_TEST(test_flashdb_cut_163_read_as_zero_diverges_at_the_second_cold_mount);
     RUN_TEST(test_flashdb_cut_163_read_as_zero_without_the_settling_passes);
     RUN_TEST(test_flashdb_cut_163_read_as_one_passes);

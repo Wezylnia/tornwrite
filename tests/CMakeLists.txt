@@ -128,7 +128,8 @@ flash_durability_add_test(scan.degradation_case
     SOURCE harness/scan/test_degradation_case.c LIBRARIES scan littlefs_scan_target)
 flash_durability_add_test(scan.degradation_case_rules
     SOURCE harness/scan/test_degradation_case_rules.c
-    LIBRARIES scan choice flashdb_scan_target zms_scan_target zephyr_nvs_scan_target)
+    LIBRARIES scan choice esp_idf_nvs_scan_target flashdb_scan_target zms_scan_target
+              zephyr_nvs_scan_target)
 flash_durability_add_test(scan.degradation_record
     SOURCE harness/scan/test_degradation_record.c LIBRARIES scan)
 flash_durability_add_test(scan.degradation_campaign

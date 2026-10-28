@@ -170,11 +170,11 @@ The run applies the rules of the deferred case, in this order:
 
 The deleted-key rule is not applied, for the reason that the table above gives.
 
-`tests/harness/scan/test_degradation_case_rules.c` shows a run that reports each of `mount_divergence`, a
-FlashDB run whose divergence comes from the settling, `recovery_not_writable` and, with the retry,
-`confirmed_write_missing`. No run of its configurations violates cut atomicity or `ghost_value`. A deferred
-run that violates cut atomicity is FlashDB cut 156 of `tests/harness/scan/test_deferred_case_settling.c`;
-no test shows a deferred run that reports `ghost_value`.
+`tests/harness/scan/test_degradation_case_rules.c` shows a run that reports each of `cut_partial_value`,
+`mount_divergence`, with a FlashDB run whose divergence comes from the settling, `recovery_not_writable`
+and, with the retry, `confirmed_write_missing`. No degradation run of the seven libraries on
+`16x4096-prog1`, with the seeds `0x20261018` to `0x20261020` and each workload, reports `ghost_value`, and no
+test shows a deferred run that reports it.
 
 `scan_run_degradation_campaign` runs the case at every program operation of the update, in order, with the
 read value 0 and then 1, and writes one `degradation_result` record for each run, as
