@@ -367,6 +367,9 @@ flash_durability_add_test(flashkv.kv
     LIBRARIES flashkv_kv workload refmodel oracle flashsim choice)
 target_include_directories(test_flashkv_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters
     ${PROJECT_SOURCE_DIR}/tests/engine ${PROJECT_SOURCE_DIR}/engine/src)
+flash_durability_add_test(flashkv.maintenance
+    SOURCE adapters/flashkv/test_flashkv_maintenance.c
+    LIBRARIES flashkv_kv flashsim choice)
 flash_durability_add_test(flashkv.scan
     SOURCE adapters/flashkv/test_flashkv_scan.c
     LIBRARIES flashkv_scan_target)

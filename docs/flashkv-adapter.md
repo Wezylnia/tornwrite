@@ -25,6 +25,9 @@ heap once, at `flashkv_kv_create`; the engine itself allocates nothing.
 | `remove` | `fkv_delete`; `NOT_FOUND` for an absent key. |
 | `sync` | Returns OK at once: every engine write completes before its call returns. |
 | `reopen` | Clears a power cut on the device, then `fkv_open` without `fkv_close`. |
+| `maintenance.collect` | Absent (NULL): the engine has no explicit collection, because its compaction runs inside a write. |
+| `maintenance.transaction_begin`, `transaction_put`, `transaction_remove`, `transaction_commit`, `transaction_abort` | `fkv_transaction_begin`, `fkv_transaction_put`, `fkv_transaction_delete`, `fkv_transaction_commit` and `fkv_transaction_abort`. Nothing is written before the commit, whose flash work is one operation per queued operation and one for the commit record; an abort writes nothing. A call in the wrong transaction state is `INVALID_ARGUMENT`; an operation that the transaction cannot hold (`FKV_MAX_TRANSACTION_OPERATIONS`) and a commit that would take the store beyond `FKV_MAX_KEYS` are `NO_SPACE`, and after the commit the transaction stays open. A value of zero length is `INVALID_ARGUMENT`. |
+| `maintenance.snapshot_take`, `snapshot_get` | `fkv_snapshot_take` into the one snapshot that the adapter holds, which replaces the previous one and costs no flash operation, and `fkv_snapshot_get` on it, with the length set only on success. An adapter that holds none answers as for an empty store. `reopen`, `flashkv_kv_mount` and `flashkv_kv_format` discard the snapshot. |
 
 Engine results map to the common statuses as follows: `FKV_CAPACITY` (a key beyond `FKV_MAX_KEYS`)
 and `FKV_NO_SPACE` are `NO_SPACE`; `FKV_FLASH_ERROR`, and `FKV_NOT_OPEN` for a store that a flash
@@ -55,6 +58,10 @@ power cut the scanner destroys the adapter, which writes nothing, and mounts the
   `reopen` every 1,000 compared with the reference model after every step and with the erases of
   each sector, the same operations in one session that compacts, and the `NO_SPACE` of a reopen on a
   chain over every sector.
+- `tests/adapters/flashkv/test_flashkv_maintenance.c`: the maintenance table (transactions with
+  cancellation, and snapshots): the commit's flash work, the abort that writes nothing, the wrong
+  transaction states, the argument checks, the operation and key limits, a commit that a power cut
+  stops, the snapshot's content at its take, and its discard by `reopen`, `mount` and `format`.
 - `tests/adapters/flashkv/test_flashkv_scan.c`: the target name and geometry, and the campaign for
   seed `0x20261018`, whose 8 records it compares whole. It reports no violation: in the weak-sector
   stress row the anchor of the open's snapshot does not read back in the weak first anchor sector,

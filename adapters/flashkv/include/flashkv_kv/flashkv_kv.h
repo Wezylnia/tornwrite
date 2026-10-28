@@ -31,7 +31,14 @@ void flashkv_kv_destroy(struct flashkv_kv *adapter);
  * operation and a store left closed by one are IO_ERROR. `sync` returns at once, because every
  * engine write completes before its call returns. `reopen` clears a power cut on the device and
  * opens the store again without closing it. The returned store does not own the adapter. Over a
- * NULL adapter every callback returns INVALID_ARGUMENT. */
+ * NULL adapter every callback returns INVALID_ARGUMENT.
+ *
+ * The store's maintenance table maps the engine's transactions and snapshots and has no collect,
+ * because the engine compacts inside a write. A transaction call in the wrong state is
+ * INVALID_ARGUMENT, and an operation that the transaction cannot hold, or a commit that would take
+ * the store beyond its key limit, is NO_SPACE; after that commit the transaction stays open. The
+ * adapter holds one snapshot, a copy of the engine's entries, which `reopen`, `flashkv_kv_mount`
+ * and `flashkv_kv_format` discard. */
 struct kv_store flashkv_kv_as_store(struct flashkv_kv *adapter);
 
 #endif
