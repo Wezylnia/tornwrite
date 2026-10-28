@@ -91,8 +91,16 @@ violations:
 records=3 runs=12 pruned_runs=0 violating_runs=0 sites=13 read_again_by_one_instance=20 read_again_by_a_later_instance=6 programmed_while_unsettled=0 programmed_without_a_read=0
 ```
 
-`analysis/call_sites.py` resolves the `call_stack` of a record to function names with the executable
-that wrote it.
+`analysis/double_read_sites.py <executable> <records>...` prints the events of `double_read_event` and
+`double_read_site` records as a Markdown table with the columns Library, Event, Site, Events, Runs and
+Cases. It resolves each call stack with `analysis/call_sites.py`, which runs `addr2line -f -C` on the
+executable that wrote the records, so C++ names come out demangled, with their parameter lists. The site
+of an event is the first function of the library's logic above its flash layer: the stack is read outward
+from the innermost function of the layer, past the layer functions that follow it, and the next function
+is the site. The script lists the layer of each library with the part of the library's source it comes
+from. A site record adds its event and run counts, and an event record adds one event and its run. A case
+is a cut of one exploration, named by its seed, its cut, its value-change bound and its switches. Event
+records and site records of the same runs are not given together, or their events count twice.
 
 ## What an exploration covers
 
