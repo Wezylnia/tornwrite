@@ -379,6 +379,10 @@ target_include_directories(test_flashkv_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/a
 flash_durability_add_test(flashkv.maintenance
     SOURCE adapters/flashkv/test_flashkv_maintenance.c
     LIBRARIES flashkv_kv flashsim choice)
+flash_durability_add_test(maintenance.run
+    SOURCE harness/maintenance/test_maintenance_run.c
+    LIBRARIES maintenance flashkv_scan_target flashkv_kv littlefs_scan_target littlefs_kv
+              flashdb_scan_target flashdb_kv)
 flash_durability_add_test(flashkv.scan
     SOURCE adapters/flashkv/test_flashkv_scan.c
     LIBRARIES flashkv_scan_target)
