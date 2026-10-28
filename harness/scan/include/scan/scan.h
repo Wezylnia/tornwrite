@@ -19,7 +19,10 @@ enum scan_status {
     SCAN_STATUS_NO_MEMORY = -2,
     SCAN_STATUS_DEVICE_ERROR = -3,
     SCAN_STATUS_IO_ERROR = -4,
-    SCAN_STATUS_COUNTER_OVERFLOW = -5
+    SCAN_STATUS_COUNTER_OVERFLOW = -5,
+    /* A resident put of a preloaded campaign was refused or did not land in the sector of its filler
+     * put. The plan of the configuration is then not reached. */
+    SCAN_STATUS_NOT_PLACED = -6
 };
 
 struct scan_target;
@@ -42,6 +45,10 @@ struct scan_config {
     /* When true, filler puts precede the update, as scan_plan_preload finds them, and the campaign
      * writes scan_preload_result records. */
     bool preload_before_update;
+    /* When true with preload_before_update, each preloaded case also puts resident keys, which its
+     * update never rewrites, so that the sectors the update erases hold live items. The campaign
+     * writes scan_resident_preload_result records. Without the preload the switch is refused. */
+    bool resident_keys;
     /* When true, a deferred case draws the number of units that its interrupted program completes
      * from its own choice driver, as the first choice of the run. When false, a random driver
      * seeded with the workload seed plus the cut's offset draws it, as in the eager campaign. Only

@@ -42,6 +42,21 @@ size_t scan_operation_sector(const struct scan_campaign *campaign,
     return (size_t)(operation->address_bytes / (uint64_t)campaign->geometry.sector_size_bytes);
 }
 
+/* Returns true when the first erase of the update, in `trace`, lies in a sector that the residency
+ * of `scan_case` marks. The marks are those of the case when its update begins. */
+static bool scan_first_erase_resident(const struct scan_campaign *campaign,
+                                      const struct scan_case *scan_case,
+                                      const struct scan_update_trace *trace)
+{
+    for (size_t index = 0U; index < trace->count; ++index) {
+        if (trace->operations[index].kind == FSIM_TRACE_OPERATION_ERASE) {
+            return scan_residency_is_marked(
+                &scan_case->residency, scan_operation_sector(campaign, &trace->operations[index]));
+        }
+    }
+    return false;
+}
+
 enum scan_status scan_measure_update(const struct scan_campaign *campaign, uint64_t seed,
                                      struct scan_update_trace *trace_out)
 {
@@ -52,6 +67,7 @@ enum scan_status scan_measure_update(const struct scan_campaign *campaign, uint6
         return status;
     }
     trace_out->base_operation_count = scan_case.base_operation_count;
+    trace_out->first_erase_resident = false;
     if (fsim_device_set_operation_observer(scan_case.device, scan_record_update_operation,
                                            trace_out) != FSIM_STATUS_OK) {
         scan_case_destroy(&scan_case);
@@ -63,6 +79,10 @@ enum scan_status scan_measure_update(const struct scan_campaign *campaign, uint6
     }
     if (status == SCAN_STATUS_OK && trace_out->count == 0U) {
         status = SCAN_STATUS_DEVICE_ERROR;
+    }
+    if (status == SCAN_STATUS_OK && campaign->resident_keys) {
+        trace_out->first_erase_resident =
+            scan_first_erase_resident(campaign, &scan_case, trace_out);
     }
     scan_case_destroy(&scan_case);
     return status;
@@ -99,6 +119,7 @@ static enum scan_status scan_prepare_campaign(const struct scan_target *target,
         .retry_interrupted_update = config->retry_interrupted_update,
         .filler_put_count = plan.filler_put_count,
         .preload_before_update = config->preload_before_update,
+        .resident_keys = config->resident_keys,
     };
     return SCAN_STATUS_OK;
 }

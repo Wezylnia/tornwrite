@@ -64,14 +64,14 @@ static void measure_update(struct scan_update_trace *trace)
 {
     const struct scan_campaign campaign = {.target = littlefs_scan_target(),
                                            .geometry = deferred_config.flash_geometry};
-    *trace = (struct scan_update_trace){NULL, 0U, 0U, false, 0U};
+    *trace = (struct scan_update_trace){NULL, 0U, 0U, false, 0U, false};
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_measure_update(&campaign, deferred_config.workload_seed, trace));
 }
 
 static void test_lists_the_program_operations_in_update_order(void)
 {
-    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U};
+    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U, false};
     uint64_t *indices = NULL;
     size_t count = 0U;
     size_t expected_count = 0U;
@@ -104,7 +104,7 @@ static void test_lists_the_program_operations_in_update_order(void)
 /* Operation 105 is the update's erase, and 218 is the first operation after the update. */
 static void test_rejects_an_index_that_is_not_a_program_operation(void)
 {
-    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U};
+    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U, false};
     struct scan_deferred_result result = {0};
     struct choice_driver *choices = NULL;
 

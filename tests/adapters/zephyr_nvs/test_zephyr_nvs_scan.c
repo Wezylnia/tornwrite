@@ -250,7 +250,7 @@ static struct scan_update_trace measure_update_after(uint32_t filler_put_count)
                                            .geometry = preload_config.flash_geometry,
                                            .filler_put_count = filler_put_count,
                                            .preload_before_update = true};
-    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U};
+    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U, false};
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_measure_update(&campaign, preload_config.workload_seed, &trace));
     return trace;

@@ -18,6 +18,8 @@
 #include <scan/target.h>
 #include <workload/workload.h>
 
+#include "residency.h"
+
 /* Shared by the campaign (scan.c), the case lifecycle (case.c), the checks of a case's state
  * (case_checks.c), the fault cases (fault_cases.c) and the weak-sector case (weak_sector.c). */
 
@@ -27,6 +29,7 @@ enum {
     SCAN_VALUE_OLD_GENERATION = 1,
     SCAN_VALUE_NEW_GENERATION = 2,
     SCAN_PROBE_VALUE_GENERATION = 1,
+    SCAN_RESIDENT_VALUE_GENERATION = 1,
     SCAN_KEY_CAPACITY = 2,
     SCAN_BITS_PER_BYTE = 8,
     SCAN_INITIAL_TRACE_CAPACITY = 64
@@ -48,6 +51,7 @@ struct scan_campaign {
     bool retry_interrupted_update;
     uint32_t filler_put_count;
     bool preload_before_update;
+    bool resident_keys;
 };
 
 /* One flash operation of the uninterrupted update, in completion order, with the bytes it reads,
@@ -67,6 +71,9 @@ struct scan_update_trace {
     size_t capacity;
     bool growth_failed;
     uint64_t base_operation_count;
+    /* Set by scan_measure_update with resident keys: the first erase of the update lies in a sector
+     * that holds a resident when the update begins. */
+    bool first_erase_resident;
 };
 
 struct scan_checkpoint;
@@ -115,6 +122,9 @@ struct scan_case {
      * 0. A recovered store that holds that many keys of the case's models may refuse the write
      * probe's new key with NO_SPACE. */
     size_t full_key_count;
+    /* The residency marks of a case with resident keys, and the number of residents put so far. */
+    struct scan_residency residency;
+    uint32_t resident_count;
 };
 
 /* scan.c: the measured update. scan_measure_update runs the update once without a fault and

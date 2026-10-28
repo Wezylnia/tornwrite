@@ -54,7 +54,8 @@ enum scan_status scan_write_record(const struct scan_campaign *campaign, FILE *s
                                        .violation_rule = violation_rule,
                                        .details = details,
                                        .retry = campaign->retry_interrupted_update,
-                                       .preload = campaign->preload_before_update};
+                                       .preload = campaign->preload_before_update,
+                                       .resident_keys = campaign->resident_keys};
     const enum scan_status write_status = scan_record_write(stream, &record);
     if (write_status != SCAN_STATUS_OK) {
         return write_status;

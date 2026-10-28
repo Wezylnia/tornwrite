@@ -75,6 +75,18 @@ static void test_plan_of_littlefs_needs_no_filler_puts_because_its_update_erases
     TEST_ASSERT_EQUAL_UINT32(0U, plan.filler_put_count);
 }
 
+/* Resident keys exist only in a preloaded campaign, so a plan that asks for them without the
+ * preload is refused. */
+static void test_plan_refuses_resident_keys_without_the_preload(void)
+{
+    struct scan_config config = littlefs_config;
+    struct scan_preload_plan plan = {false, 0U};
+    config.resident_keys = true;
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          scan_plan_preload(littlefs_scan_target(), &config, &plan));
+}
+
 /* The plan refuses null arguments and writes nothing for them. */
 static void test_plan_refuses_null_arguments(void)
 {
@@ -195,6 +207,7 @@ int main(void)
     RUN_TEST(test_clean_cut_after_filler_puts_passes_the_mount_comparison);
     RUN_TEST(test_plan_without_the_preload_is_reached_with_no_filler_puts);
     RUN_TEST(test_plan_of_littlefs_needs_no_filler_puts_because_its_update_erases);
+    RUN_TEST(test_plan_refuses_resident_keys_without_the_preload);
     RUN_TEST(test_plan_refuses_null_arguments);
     RUN_TEST(test_plan_refuses_a_geometry_the_target_rejects_when_preloaded);
     RUN_TEST(test_preload_without_filler_puts_runs_the_same_cases);

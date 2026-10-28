@@ -99,7 +99,7 @@ enum scan_status scan_list_program_targets_planned(const struct scan_target *tar
     if (status != SCAN_STATUS_OK) {
         return status;
     }
-    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U};
+    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U, false};
     status = scan_measure_update(&campaign, config->workload_seed, &trace);
     const size_t program_count = status == SCAN_STATUS_OK ? scan_count_programs(&trace) : 0U;
     if (status == SCAN_STATUS_OK && program_count > 0U) {
@@ -245,7 +245,7 @@ enum scan_status scan_run_deferred_case_watched(
     if (status != SCAN_STATUS_OK) {
         return status;
     }
-    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U};
+    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U, false};
     status = scan_measure_update(&campaign, config->workload_seed, &trace);
     const uint64_t offset =
         status == SCAN_STATUS_OK ? scan_program_offset(&trace, cut_operation_index) : 0U;

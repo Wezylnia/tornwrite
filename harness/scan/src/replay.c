@@ -159,6 +159,7 @@ scan_replay_case(const struct scan_target *target, const struct scan_config *con
         .retry_interrupted_update = config->retry_interrupted_update,
         .filler_put_count = plan.filler_put_count,
         .preload_before_update = config->preload_before_update,
+        .resident_keys = config->resident_keys,
     };
     const enum scan_status status =
         fault_model == SCAN_FAULT_WEAK_SECTOR
@@ -176,7 +177,7 @@ SCAN_WARN_UNUSED_RESULT enum scan_status
 scan_torn_program_offset(const struct scan_campaign *campaign, uint64_t seed,
                          uint64_t cut_operation_index, uint64_t *offset_out)
 {
-    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U};
+    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U, false};
     enum scan_status status = scan_measure_update(campaign, seed, &trace);
     if (status == SCAN_STATUS_OK) {
         const struct scan_update_operation *operation =
@@ -243,6 +244,7 @@ scan_run_torn_program_case(const struct scan_target *target, const struct scan_c
         .retry_interrupted_update = config->retry_interrupted_update,
         .filler_put_count = plan.filler_put_count,
         .preload_before_update = config->preload_before_update,
+        .resident_keys = config->resident_keys,
     };
     uint64_t offset = 0U;
     status =
