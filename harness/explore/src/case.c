@@ -12,13 +12,15 @@
 
 /* What the checkpoint of each run records: the state set, whether pruning is on, whether the
  * current run was pruned, the driver of the current run, the choices before the checkpoint of the
- * last run that reached a new state, and the first failure of the set. */
+ * last run that reached a new state, the first failure of the set, and the watch that observes the
+ * runs, or NULL when nothing observes them. */
 struct explore_walk {
     struct explore_state_set *states;
     const struct choice_driver *driver;
     bool prune_states;
     bool pruned;
     const struct scan_preload_plan *plan;
+    const struct explore_run_watch *watch;
     uint32_t *passed_choices;
     size_t passed_count;
     enum scan_status status;
@@ -171,8 +173,53 @@ static enum scan_status explore_successor(const struct choice_driver *driver, ui
     return SCAN_STATUS_OK;
 }
 
-/* Runs the case once with a prefix driver of `prefix`, accounts for the run, and computes the
- * successor sequence. */
+/* Tells whether `watch` is absent or sets every function that the walk calls. */
+static bool explore_watch_is_complete(const struct explore_run_watch *watch)
+{
+    return watch == NULL ||
+           (watch->begin_run != NULL && watch->operation != NULL && watch->end_run != NULL);
+}
+
+/* Calls `begin_run` of the walk's watch with the number of the run that starts. */
+static enum scan_status explore_begin_run(const struct explore_walk *walk, uint64_t run_number)
+{
+    if (walk->watch == NULL) {
+        return SCAN_STATUS_OK;
+    }
+    return walk->watch->begin_run(walk->watch->context, run_number);
+}
+
+/* Calls `end_run` of the walk's watch with the number of the run that ended and the choices that
+ * `driver` recorded for it. */
+static enum scan_status explore_end_run(const struct explore_walk *walk, uint64_t run_number,
+                                        const struct choice_driver *driver)
+{
+    if (walk->watch == NULL) {
+        return SCAN_STATUS_OK;
+    }
+    const uint32_t *choices = NULL;
+    size_t choice_count = 0U;
+    if (choice_get_recorded(driver, &choices, &choice_count) != CHOICE_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    return walk->watch->end_run(walk->watch->context, run_number, choices, choice_count);
+}
+
+/* Stores in `storage` the scan operation watch that reports the flash operations of a run to the
+ * walk's watch, and returns it. Returns NULL when the walk has no watch. */
+static const struct scan_operation_watch *
+explore_operation_watch(const struct explore_walk *walk, struct scan_operation_watch *storage)
+{
+    if (walk->watch == NULL) {
+        return NULL;
+    }
+    storage->operation = walk->watch->operation;
+    storage->context = walk->watch->context;
+    return storage;
+}
+
+/* Runs the case once with a prefix driver of `prefix`. The run is reported to the walk's watch
+ * before and after it, the run is accounted for, and the successor sequence is computed. */
 static enum scan_status
 explore_run_sequence(const struct scan_target *target, const struct scan_config *config,
                      uint64_t cut_operation_index, const struct explore_limits *limits,
@@ -186,12 +233,16 @@ explore_run_sequence(const struct scan_target *target, const struct scan_config 
     }
     const struct scan_checkpoint checkpoint = {.continue_case = explore_checkpoint,
                                                .context = walk};
+    struct scan_operation_watch operation_watch = {0};
     walk->driver = driver;
     walk->pruned = false;
     struct scan_deferred_result run = {0};
-    enum scan_status status =
-        scan_run_deferred_case_planned(target, config, walk->plan, cut_operation_index,
-                                       limits->max_value_changes, driver, &checkpoint, &run);
+    enum scan_status status = explore_begin_run(walk, result->run_count + 1U);
+    if (status == SCAN_STATUS_OK) {
+        status = scan_run_deferred_case_watched(
+            target, config, walk->plan, cut_operation_index, limits->max_value_changes, driver,
+            &checkpoint, explore_operation_watch(walk, &operation_watch), &run);
+    }
     if (status == SCAN_STATUS_OK && walk->status != SCAN_STATUS_OK) {
         status = walk->status;
     }
@@ -199,9 +250,46 @@ explore_run_sequence(const struct scan_target *target, const struct scan_config 
         status = explore_account_run(result, walk, &run, driver);
     }
     if (status == SCAN_STATUS_OK) {
+        status = explore_end_run(walk, result->run_count, driver);
+    }
+    if (status == SCAN_STATUS_OK) {
         status = explore_successor(driver, next_out, next_count_out, done_out);
     }
     choice_driver_destroy(driver);
+    return status;
+}
+
+/* Runs the sequences of the walk in depth-first order until the walk is done, reaches the run limit
+ * or fails. Marks `result_out` complete when the walk is done. */
+static enum scan_status
+explore_walk_sequences(const struct scan_target *target, const struct scan_config *config,
+                       uint64_t cut_operation_index, const struct explore_limits *limits,
+                       struct explore_walk *walk, struct explore_case_result *result_out)
+{
+    uint32_t *prefix = NULL;
+    size_t prefix_count = 0U;
+    enum scan_status status = SCAN_STATUS_OK;
+    while (status == SCAN_STATUS_OK) {
+        uint32_t *next = NULL;
+        size_t next_count = 0U;
+        bool done = false;
+        status = explore_run_sequence(target, config, cut_operation_index, limits, walk, prefix,
+                                      prefix_count, result_out, &next, &next_count, &done);
+        free(prefix);
+        prefix = next;
+        prefix_count = next_count;
+        if (status != SCAN_STATUS_OK) {
+            break;
+        }
+        if (done) {
+            result_out->complete = true;
+            break;
+        }
+        if (result_out->run_count >= limits->max_runs_per_case) {
+            break;
+        }
+    }
+    free(prefix);
     return status;
 }
 
@@ -228,58 +316,39 @@ enum scan_status explore_case(const struct scan_target *target, const struct sca
     if (plan_status != SCAN_STATUS_OK) {
         return plan_status;
     }
-    return explore_case_planned(target, config, &plan, cut_operation_index, limits, result_out);
+    return explore_case_watched(target, config, &plan, cut_operation_index, limits, NULL,
+                                result_out);
 }
 
 enum scan_status
-explore_case_planned(const struct scan_target *target, const struct scan_config *config,
+explore_case_watched(const struct scan_target *target, const struct scan_config *config,
                      const struct scan_preload_plan *plan, uint64_t cut_operation_index,
-                     const struct explore_limits *limits, struct explore_case_result *result_out)
+                     const struct explore_limits *limits, const struct explore_run_watch *watch,
+                     struct explore_case_result *result_out)
 {
     if (result_out == NULL) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
     *result_out = (struct explore_case_result){0};
     if (target == NULL || config == NULL || plan == NULL || limits == NULL ||
-        limits->max_runs_per_case == 0U || !plan->reached) {
+        limits->max_runs_per_case == 0U || !plan->reached || !explore_watch_is_complete(watch)) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
 
-    struct explore_state_set *states = NULL;
-    enum scan_status status = explore_state_set_create(&states);
-    struct explore_walk walk = {.states = states,
-                                .prune_states = limits->prune_states,
+    struct explore_walk walk = {.prune_states = limits->prune_states,
                                 .plan = plan,
+                                .watch = watch,
                                 .status = SCAN_STATUS_OK};
-    uint32_t *prefix = NULL;
-    size_t prefix_count = 0U;
-    while (status == SCAN_STATUS_OK) {
-        uint32_t *next = NULL;
-        size_t next_count = 0U;
-        bool done = false;
-        status = explore_run_sequence(target, config, cut_operation_index, limits, &walk, prefix,
-                                      prefix_count, result_out, &next, &next_count, &done);
-        free(prefix);
-        prefix = next;
-        prefix_count = next_count;
-        if (status != SCAN_STATUS_OK) {
-            break;
-        }
-        if (done) {
-            result_out->complete = true;
-            break;
-        }
-        if (result_out->run_count >= limits->max_runs_per_case) {
-            break;
-        }
-    }
-
+    enum scan_status status = explore_state_set_create(&walk.states);
     if (status == SCAN_STATUS_OK) {
-        result_out->state_count = explore_state_set_count(states);
+        status =
+            explore_walk_sequences(target, config, cut_operation_index, limits, &walk, result_out);
     }
-    free(prefix);
+    if (status == SCAN_STATUS_OK) {
+        result_out->state_count = explore_state_set_count(walk.states);
+    }
     free(walk.passed_choices);
-    explore_state_set_destroy(states);
+    explore_state_set_destroy(walk.states);
     if (status != SCAN_STATUS_OK) {
         explore_case_result_destroy(result_out);
         *result_out = (struct explore_case_result){0};

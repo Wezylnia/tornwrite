@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include <flashsim/trace.h>
 #include <scan/scan.h>
 #include <scan/target.h>
 
@@ -45,6 +46,22 @@ struct explore_case_result {
     size_t violation_choice_count;
 };
 
+/* Observes the runs of an exploration. Before each run, `begin_run` receives the run's one-based
+ * number; `operation` receives each flash operation of that run, as the operation watch of a
+ * deferred run reports it; after the run, `end_run` receives the run's number and the choices that
+ * the run took, which live only for the call. A pruned run is a run; a run that fails gets no
+ * `end_run` call. A status other than OK from
+ * `begin_run` or `end_run` stops the exploration with that status. */
+struct explore_run_watch {
+    enum scan_status (*begin_run)(void *context, uint64_t run_number);
+    void (*operation)(void *context, const struct fsim_device *device, uint64_t operation_index,
+                      enum fsim_trace_operation operation, uint64_t address_bytes,
+                      uint64_t length_bytes, uint32_t instance);
+    enum scan_status (*end_run)(void *context, uint64_t run_number, const uint32_t *choices,
+                                size_t choice_count);
+    void *context;
+};
+
 /* The totals of a campaign over all its cases. */
 struct explore_summary {
     uint64_t record_count;
@@ -81,13 +98,18 @@ EXPLORE_WARN_UNUSED_RESULT enum scan_status explore_case(const struct scan_targe
                                                          struct explore_case_result *result_out);
 
 /* Explores like explore_case, with the preload plan `plan` of `config`, which scan_plan_preload
- * gives. A caller that explores many cases finds the plan once and passes it to each. `plan` is
- * ignored without a preload. Returns INVALID_ARGUMENT for NULL arguments, for a zero run limit, for
- * an index that is not a program operation of the update, and for a plan that is not reached. */
+ * gives, and reports each run to `watch` as struct explore_run_watch describes; a NULL `watch`
+ * reports nothing. A caller that explores many cases finds the plan once and passes it to each.
+ * `plan` is ignored without a preload. Returns INVALID_ARGUMENT for NULL arguments, for a zero run
+ * limit, for a plan that is not reached and for a watch with a NULL function, before any run; for
+ * an index that is not a program operation of the update, in the first run; NO_MEMORY or
+ * DEVICE_ERROR when a run fails; and the status of `begin_run` or `end_run` when that status is not
+ * OK. On any failure the result is cleared. */
 EXPLORE_WARN_UNUSED_RESULT enum scan_status
-explore_case_planned(const struct scan_target *target, const struct scan_config *config,
+explore_case_watched(const struct scan_target *target, const struct scan_config *config,
                      const struct scan_preload_plan *plan, uint64_t cut_operation_index,
-                     const struct explore_limits *limits, struct explore_case_result *result_out);
+                     const struct explore_limits *limits, const struct explore_run_watch *watch,
+                     struct explore_case_result *result_out);
 
 /* Releases the choices of a case result. Accepts a result whose choices are NULL. */
 void explore_case_result_destroy(struct explore_case_result *result);

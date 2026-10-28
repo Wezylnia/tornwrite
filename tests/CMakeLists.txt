@@ -123,6 +123,8 @@ target_include_directories(test_explore_state_set PRIVATE ${PROJECT_SOURCE_DIR}/
 target_include_directories(test_explore_state_set PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(explore.case
     SOURCE harness/explore/test_explore_case.c LIBRARIES explore flashdb_scan_target littlefs_scan_target zephyr_nvs_scan_target)
+flash_durability_add_test(explore.watch
+    SOURCE harness/explore/test_explore_watch.c LIBRARIES explore flashdb_scan_target littlefs_scan_target)
 flash_durability_add_test(explore.record
     SOURCE harness/explore/test_explore_record.c LIBRARIES explore)
 flash_durability_add_test(explore.result_line

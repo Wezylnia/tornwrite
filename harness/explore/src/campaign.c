@@ -28,7 +28,7 @@ static enum scan_status explore_write_case(const struct scan_target *target,
 {
     struct explore_case_result result = {0};
     enum scan_status status =
-        explore_case_planned(target, config, plan, cut_operation_index, limits, &result);
+        explore_case_watched(target, config, plan, cut_operation_index, limits, NULL, &result);
     if (status == SCAN_STATUS_OK) {
         const struct explore_record record = {
             .library = target->name,
