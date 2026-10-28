@@ -38,6 +38,9 @@ flash_durability_add_test(call_stack.capture
 flash_durability_add_test(double_read_scan.run
     SOURCE harness/double_read_scan/test_double_read_scan.c
     LIBRARIES double_read_scan littlefs_scan_target)
+flash_durability_add_test(double_read_scan.campaign
+    SOURCE harness/double_read_scan/test_double_read_campaign.c
+    LIBRARIES double_read_scan littlefs_scan_target)
 add_executable(call_stack_probe harness/call_stack/call_stack_probe.c)
 target_link_libraries(call_stack_probe PRIVATE call_stack)
 flash_durability_enable_warnings(call_stack_probe)
