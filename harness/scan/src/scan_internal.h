@@ -34,6 +34,10 @@ enum {
 
 /* The torn-erase choice that leaves a bit unchanged, in the numbering of `docs/fault-model.md`. */
 #define SCAN_ERASE_BIT_UNCHANGED 1U
+/* The phase draw of a torn erase of a profile with a pre-program erase, and the bit draw that keeps
+ * a bit at its old value in that phase, in the numbering of `docs/fault-model.md`. */
+#define SCAN_ERASE_PHASE_PRE_PROGRAM 0U
+#define SCAN_PRE_PROGRAM_BIT_KEPT    0U
 
 /* One campaign: the library under test, the flash geometry it runs on, and its preload. The filler
  * puts precede each case's update; `preload_before_update` names the preloaded record types. */
@@ -106,6 +110,8 @@ struct scan_case {
     uint64_t settled_byte_count;
     /* Copied from the campaign: an interrupted update is put again after recovery. */
     bool retry_interrupted_update;
+    /* Copied from the campaign: the erase of the device starts with a pre-program step. */
+    bool erase_starts_with_pre_program;
     /* The number of live keys at which the library refused a put of a new key in a measured run, or
      * 0. A recovered store that holds that many keys of the case's models may refuse the write
      * probe's new key with NO_SPACE. */

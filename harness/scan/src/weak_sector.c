@@ -27,13 +27,13 @@ enum scan_status scan_sector_bit_count(const struct fsim_geometry *geometry, siz
     return SCAN_STATUS_OK;
 }
 
-/* Marks one sector weak with a torn erase whose choices come from `unchanged`, one per bit of the
- * sector. The marking driver is the erase's own, so the record does not hold its choices. */
+/* Marks one sector weak with a torn erase whose choices come from `draws`, the draws of that erase.
+ * The marking driver is the erase's own, so the record does not hold its choices. */
 static enum scan_status scan_mark_sector_weak(struct scan_case *scan_case, size_t sector,
-                                              const uint32_t *unchanged, size_t bit_count)
+                                              const uint32_t *draws, size_t draw_count)
 {
     struct choice_driver *marking = NULL;
-    if (choice_create_replay(unchanged, bit_count, &marking) != CHOICE_STATUS_OK) {
+    if (choice_create_replay(draws, draw_count, &marking) != CHOICE_STATUS_OK) {
         return SCAN_STATUS_NO_MEMORY;
     }
     struct fsim_stats stats = {0U, 0U};
@@ -50,22 +50,30 @@ static enum scan_status scan_mark_sector_weak(struct scan_case *scan_case, size_
 }
 
 /* Every bit keeps its value, so the library mounts the image it wrote, on sectors that are all
- * weak. */
+ * weak. The generic profile's erase draws one state per bit. A profile with a pre-program erase
+ * draws its phase first, and the pre-program phase keeps each bit's value in the draw that follows
+ * the phase, so its draws are the phase and one keep per bit. */
 static enum scan_status scan_mark_all_sectors_weak(struct scan_case *scan_case, size_t bit_count)
 {
-    uint32_t *unchanged = malloc(bit_count * sizeof(*unchanged));
-    if (unchanged == NULL) {
+    const bool pre_program = scan_case->erase_starts_with_pre_program;
+    const size_t draw_count = pre_program ? bit_count + 1U : bit_count;
+    const uint32_t keep_value = pre_program ? SCAN_PRE_PROGRAM_BIT_KEPT : SCAN_ERASE_BIT_UNCHANGED;
+    uint32_t *draws = malloc(draw_count * sizeof(*draws));
+    if (draws == NULL) {
         return SCAN_STATUS_NO_MEMORY;
     }
-    for (size_t index = 0U; index < bit_count; ++index) {
-        unchanged[index] = SCAN_ERASE_BIT_UNCHANGED;
+    for (size_t index = 0U; index < draw_count; ++index) {
+        draws[index] = keep_value;
+    }
+    if (pre_program) {
+        draws[0] = SCAN_ERASE_PHASE_PRE_PROGRAM;
     }
     enum scan_status status = SCAN_STATUS_OK;
     for (size_t sector = 0U; sector < scan_case->geometry.sector_count && status == SCAN_STATUS_OK;
          ++sector) {
-        status = scan_mark_sector_weak(scan_case, sector, unchanged, bit_count);
+        status = scan_mark_sector_weak(scan_case, sector, draws, draw_count);
     }
-    free(unchanged);
+    free(draws);
     return status;
 }
 

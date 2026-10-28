@@ -57,6 +57,7 @@ enum scan_status scan_case_mount_empty(const struct scan_campaign *campaign,
     scan_case->target = campaign->target;
     scan_case->geometry = campaign->geometry;
     scan_case->retry_interrupted_update = campaign->retry_interrupted_update;
+    scan_case->erase_starts_with_pre_program = campaign->erase_starts_with_pre_program;
     const struct fsim_profile *profile = campaign->erase_starts_with_pre_program
                                              ? &fsim_profile_pre_programming_nor
                                              : &fsim_profile_generic_nor;
