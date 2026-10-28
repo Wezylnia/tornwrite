@@ -719,9 +719,33 @@ static void test_cut_atomicity_accepts_only_the_old_or_new_state_for_three_seeds
     }
 }
 
+/* The names that the scan and maintenance records write for each rule. */
+static void test_rule_names_are_the_lower_case_names_that_records_write(void)
+{
+    TEST_ASSERT_EQUAL_STRING("confirmed_write_missing",
+                             oracle_rule_name(ORACLE_RULE_CONFIRMED_WRITE_MISSING));
+    TEST_ASSERT_EQUAL_STRING("ghost_value", oracle_rule_name(ORACLE_RULE_GHOST_VALUE));
+    TEST_ASSERT_EQUAL_STRING("cut_partial_value", oracle_rule_name(ORACLE_RULE_CUT_PARTIAL_VALUE));
+    TEST_ASSERT_EQUAL_STRING("deleted_key_resurrected",
+                             oracle_rule_name(ORACLE_RULE_DELETED_KEY_RESURRECTED));
+    TEST_ASSERT_EQUAL_STRING("recovery_not_writable",
+                             oracle_rule_name(ORACLE_RULE_RECOVERY_NOT_WRITABLE));
+    TEST_ASSERT_EQUAL_STRING("mount_divergence", oracle_rule_name(ORACLE_RULE_MOUNT_DIVERGENCE));
+}
+
+/* No rule has no name, and a value that is no rule has none either. */
+static void test_none_and_an_unknown_value_have_no_rule_name(void)
+{
+    TEST_ASSERT_NULL(oracle_rule_name(ORACLE_RULE_NONE));
+    /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) */
+    TEST_ASSERT_NULL(oracle_rule_name((enum oracle_rule)(ORACLE_RULE_MOUNT_DIVERGENCE + 1)));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_rule_names_are_the_lower_case_names_that_records_write);
+    RUN_TEST(test_none_and_an_unknown_value_have_no_rule_name);
     RUN_TEST(test_confirmed_write_loss_is_reported);
     RUN_TEST(test_committed_state_reports_ghost_for_tracked_absent_key);
     RUN_TEST(test_cut_update_accepts_only_old_or_new_complete_value);

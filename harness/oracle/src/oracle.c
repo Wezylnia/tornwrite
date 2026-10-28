@@ -3,6 +3,27 @@
 
 #include <oracle/oracle.h>
 
+const char *oracle_rule_name(enum oracle_rule rule)
+{
+    switch (rule) {
+    case ORACLE_RULE_CONFIRMED_WRITE_MISSING:
+        return "confirmed_write_missing";
+    case ORACLE_RULE_GHOST_VALUE:
+        return "ghost_value";
+    case ORACLE_RULE_CUT_PARTIAL_VALUE:
+        return "cut_partial_value";
+    case ORACLE_RULE_DELETED_KEY_RESURRECTED:
+        return "deleted_key_resurrected";
+    case ORACLE_RULE_RECOVERY_NOT_WRITABLE:
+        return "recovery_not_writable";
+    case ORACLE_RULE_MOUNT_DIVERGENCE:
+        return "mount_divergence";
+    case ORACLE_RULE_NONE:
+    default:
+        return NULL;
+    }
+}
+
 static void oracle_set_result(struct oracle_result *result, enum oracle_rule rule,
                               enum kv_status store_status)
 {

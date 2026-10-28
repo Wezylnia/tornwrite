@@ -36,6 +36,10 @@ struct oracle_result {
     enum kv_status store_status;
 };
 
+/* Returns the name of `rule` as the records write it, such as "ghost_value": lower case, a static
+ * string. Returns NULL for NONE and for a value that names no rule. */
+const char *oracle_rule_name(enum oracle_rule rule);
+
 /* Compares every tracked key with the expected model. A present expected value must match exactly;
  * a stored value longer than the model's largest value is a mismatch. Tracked absent keys must
  * remain absent. Returns VIOLATION with the failed rule, STORE_ERROR, NO_MEMORY, or

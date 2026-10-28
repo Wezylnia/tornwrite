@@ -3,27 +3,6 @@
 
 #include "scan_internal.h"
 
-static const char *scan_rule_name(enum oracle_rule rule)
-{
-    switch (rule) {
-    case ORACLE_RULE_CONFIRMED_WRITE_MISSING:
-        return "confirmed_write_missing";
-    case ORACLE_RULE_GHOST_VALUE:
-        return "ghost_value";
-    case ORACLE_RULE_CUT_PARTIAL_VALUE:
-        return "cut_partial_value";
-    case ORACLE_RULE_DELETED_KEY_RESURRECTED:
-        return "deleted_key_resurrected";
-    case ORACLE_RULE_RECOVERY_NOT_WRITABLE:
-        return "recovery_not_writable";
-    case ORACLE_RULE_MOUNT_DIVERGENCE:
-        return "mount_divergence";
-    case ORACLE_RULE_NONE:
-    default:
-        return NULL;
-    }
-}
-
 static enum oracle_status scan_apply_state_rule(const struct scan_case *scan_case,
                                                 enum scan_state_rule state_rule,
                                                 struct oracle_result *result_out)
@@ -93,7 +72,7 @@ static enum scan_status scan_compare_second_mount(struct scan_case *scan_case,
     scan_destroy_adapter(scan_case);
     if (scan_create_adapter(scan_case, choices) != SCAN_STATUS_OK ||
         scan_case_mount(scan_case) != SCAN_STATUS_OK) {
-        *rule_out = scan_rule_name(ORACLE_RULE_MOUNT_DIVERGENCE);
+        *rule_out = oracle_rule_name(ORACLE_RULE_MOUNT_DIVERGENCE);
         *details_out = "second cold mount failed after the first one succeeded";
         return SCAN_STATUS_OK;
     }
@@ -103,7 +82,7 @@ static enum scan_status scan_compare_second_mount(struct scan_case *scan_case,
     const enum oracle_status oracle_status = oracle_check_mount_determinism(
         &first_mount, &second_mount, scan_case->before, &oracle_result);
     if (oracle_status == ORACLE_STATUS_VIOLATION) {
-        *rule_out = scan_rule_name(oracle_result.rule);
+        *rule_out = oracle_rule_name(oracle_result.rule);
         *details_out = "second cold mount differs from the first";
     } else if (oracle_status != ORACLE_STATUS_OK) {
         *rule_out = "oracle_execution_failed";
@@ -252,7 +231,7 @@ static void scan_check_write_probe(const struct scan_case *scan_case, const char
         return;
     }
     if (oracle_status == ORACLE_STATUS_VIOLATION) {
-        *rule_out = scan_rule_name(oracle_result.rule);
+        *rule_out = oracle_rule_name(oracle_result.rule);
         *details_out = oracle_result.rule == ORACLE_RULE_GHOST_VALUE
                            ? "never-written probe key has a value after recovery"
                            : "store could not write, read back and remove the probe key";
@@ -272,7 +251,7 @@ void scan_check_state_alone(const struct scan_case *scan_case, enum scan_state_r
     *rule_out = NULL;
     *details_out = details->pass;
     if (oracle_status == ORACLE_STATUS_VIOLATION) {
-        *rule_out = scan_rule_name(oracle_result.rule);
+        *rule_out = oracle_rule_name(oracle_result.rule);
         *details_out = details->violation;
     } else if (oracle_status != ORACLE_STATUS_OK) {
         *rule_out = "oracle_execution_failed";
