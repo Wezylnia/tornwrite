@@ -28,7 +28,7 @@ adapters/           one directory per storage library, binding it to flashsim an
   spiffs/
   zephyr_nvs/
   zms/
-tools/              command-line programs built on the harness: scan and exploration runs, their replays, trace replay and choice shrinking
+tools/              command-line programs built on the harness: scan, exploration and degradation runs, their replays, trace replay and choice shrinking
 platforms/          RTOS ports of the engine: the programs every platform runs, FreeRTOS with its boards, and the Zephyr module
 emulation/          QEMU and Renode scripts that run the FreeRTOS programs and the power-cut campaign
 analysis/           Python readers of the result records: the comparison tables and pgfplots charts

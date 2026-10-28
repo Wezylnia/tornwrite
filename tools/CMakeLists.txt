@@ -29,6 +29,10 @@ add_executable(explore_double_reads explore_double_reads.c)
 target_link_libraries(explore_double_reads PRIVATE scan_cli double_read_scan)
 flash_durability_enable_warnings(explore_double_reads)
 
+add_executable(run_degradation run_degradation.c)
+target_link_libraries(run_degradation PRIVATE scan_cli)
+flash_durability_enable_warnings(run_degradation)
+
 add_executable(sample_cuts sample_cuts.c)
 target_link_libraries(sample_cuts PRIVATE scan_cli explore)
 flash_durability_enable_warnings(sample_cuts)

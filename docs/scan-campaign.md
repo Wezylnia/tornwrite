@@ -177,6 +177,19 @@ records and the number of runs that violated a rule. With the preload on, the up
 the filler puts of the plan, and with the retry on, each run applies the retry's checks, as the second item
 above says. The campaign refuses a configuration that chooses the completed units.
 
+The `run_degradation` tool runs the campaign. It takes the words of `run_scan` (a library, a geometry, the
+output file, a seed, and the optional words `retry` and `preload`), writes the records, prints the number of
+records and of violating runs, and exits with status zero when the campaign and the output succeed,
+whatever the runs found:
+
+```bash
+build/gcc/tools/run_degradation littlefs 8x256-prog16 degradation.jsonl 0x20261018
+```
+
+```text
+records=6 violations=0
+```
+
 ## Replaying one case
 
 The `replay_scan` executable runs one case alone, from a record's fields:
