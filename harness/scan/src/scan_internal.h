@@ -9,6 +9,7 @@
 #include <choice/choice.h>
 #include <flashsim/flashsim.h>
 #include <flashsim/trace.h>
+#include <jsonl/jsonl.h>
 #include <kvapi/kvapi.h>
 #include <refmodel/refmodel.h>
 #include <scan/record.h>
@@ -178,6 +179,9 @@ scan_check_case_state(struct scan_case *scan_case, struct choice_driver *choices
 void scan_check_state_alone(const struct scan_case *scan_case, enum scan_state_rule state_rule,
                             const struct scan_check_details *details, const char **rule_out,
                             const char **details_out);
+
+/* record.c: maps a record builder status to the scan status with the same meaning. */
+enum scan_status scan_status_from_jsonl(enum jsonl_status status);
 
 /* fault_cases.c: the fault cases. scan_write_record writes one record of a case and counts it. */
 struct scan_fault_outcome {

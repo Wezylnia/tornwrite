@@ -42,8 +42,7 @@ static bool scan_record_is_valid(const struct scan_record *record)
            (record->choice_count == 0U || record->choice_sequence != NULL);
 }
 
-/* Maps a builder status to the scan status with the same meaning. */
-static enum scan_status scan_status_from_jsonl(enum jsonl_status status)
+enum scan_status scan_status_from_jsonl(enum jsonl_status status)
 {
     static const struct {
         enum jsonl_status from;

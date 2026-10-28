@@ -165,6 +165,34 @@ The events of one kind with one call stack over the explored runs of one case.
 
 Every field is required. `event_count` is at least `run_count`, and both are at least 1.
 
+## Degradation result record
+
+One run of the degradation case at one program operation of the update: the deferred torn-program case in
+which every deferred byte of the interrupted unit is unstable, every read before the checkpoint observes one
+value, and the checkpoint settles the read unstable bytes, as
+[`scan-campaign.md`](scan-campaign.md#running-one-degradation-case) describes.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `degradation_result` | Record discriminator. |
+| `library` | string | Adapter identifier, such as `littlefs`. |
+| `workload_seed` | unsigned 64-bit integer | Seed used to generate the workload. |
+| `cut_operation_index` | unsigned 64-bit integer | One-based flash operation where the torn program is cut. |
+| `read_value` | unsigned 32-bit integer, `0` or `1` | The value that every read of an unstable byte observes before the checkpoint: `0` in run A and `1` in run B. |
+| `retry_interrupted_update` | boolean | Whether the run puts the interrupted update again after recovery. |
+| `preload_before_update` | boolean | Whether the run puts the filler key before the update. |
+| `completed_unit_count` | unsigned 64-bit integer | Units that the interrupted program completed. |
+| `settled_byte_count` | unsigned 64-bit integer | Bytes that the settling at the checkpoint settled; `0` for a run whose first state check failed. |
+| `operations_after_checkpoint` | unsigned 64-bit integer | Flash operations after the checkpoint call; `0` for a run that made no checkpoint call. |
+| `violation_rule` | string or `null` | Oracle rule that the run violated, or `null`. |
+| `details` | string | Details of the run's outcome. |
+
+Every field is required. The run takes no choice from a caller's driver and holds no time, so the record
+holds no choice sequence: the same library, geometry, seed, switches, cut and read value give the same
+record. A campaign writes one record for each run, in the order of the program operations of the update,
+run A before run B.
+
 ## Sample result record
 
 `sample_cuts` writes one `sample_result` record per record of an exploration, for the cut of that record.
