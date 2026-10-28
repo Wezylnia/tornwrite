@@ -456,3 +456,12 @@ add_test(NAME tools.explore_double_reads
 add_test(NAME tools.run_degradation
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_run_degradation.py
             $<TARGET_FILE:run_degradation>)
+add_test(NAME tools.run_scan_pre_programming
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_run_scan_pre_programming.py
+            $<TARGET_FILE:run_scan>)
+add_test(NAME tools.replay_scan_pre_programming
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_replay_scan_pre_programming.py
+            $<TARGET_FILE:replay_scan>)
+add_test(NAME tools.shrink_choices_pre_programming
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_shrink_choices_pre_programming.py
+            $<TARGET_FILE:shrink_choices>)
