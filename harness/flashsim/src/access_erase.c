@@ -120,9 +120,9 @@ static enum fsim_status fsim_select_sector_bits(uint8_t *planned_bytes, uint8_t 
 
 /* Plans the states of a torn erase of a profile with a pre-program erase: a phase draw, then the
  * per-bit draws of the pre-program or the erase phase. The recovery phase sets every bit to 1 and
- * draws no bit state. The planned bytes and masks hold the sector before the erase. `marks_weak_out`
- * is false for the pre-program phase, which leaves the weak mark of the sector as it was, and true
- * for the other phases. */
+ * draws no bit state. The planned bytes and masks hold the sector before the erase.
+ * `marks_weak_out` is false for the pre-program phase, which leaves the weak mark of the sector as
+ * it was, and true for the other phases. */
 static enum fsim_status fsim_plan_pre_program_erase(uint8_t *planned_bytes, uint8_t *planned_masks,
                                                     size_t sector_size_bytes,
                                                     struct choice_driver *choices,
@@ -159,8 +159,8 @@ static enum fsim_status fsim_plan_torn_erase(const struct fsim_profile *profile,
                                              struct choice_driver *choices, bool *marks_weak_out)
 {
     if (profile->erase_starts_with_pre_program) {
-        return fsim_plan_pre_program_erase(planned_bytes, planned_masks, sector_size_bytes,
-                                           choices, marks_weak_out);
+        return fsim_plan_pre_program_erase(planned_bytes, planned_masks, sector_size_bytes, choices,
+                                           marks_weak_out);
     }
     *marks_weak_out = true;
     return fsim_select_sector_bits(planned_bytes, planned_masks, sector_size_bytes,
@@ -169,8 +169,8 @@ static enum fsim_status fsim_plan_torn_erase(const struct fsim_profile *profile,
 
 /* Applies the states of a torn erase to a sector. The states follow the phase rule for a profile
  * with a pre-program erase, and the three-state rule otherwise. The sector is marked weak when the
- * plan marks it, or in every phase when `failed` says the erase failed. The device changes only when
- * every draw succeeds. */
+ * plan marks it, or in every phase when `failed` says the erase failed. The device changes only
+ * when every draw succeeds. */
 static enum fsim_status fsim_apply_torn_erase(struct fsim_device *device, size_t sector_index,
                                               struct choice_driver *partial_choices, bool failed)
 {
@@ -201,9 +201,9 @@ static enum fsim_status fsim_apply_torn_erase(struct fsim_device *device, size_t
     return status;
 }
 
-/* Applies a torn erase of one sector, as fsim_apply_torn_erase describes for `failed`. In resolution
- * mode, the deferred bytes of the sector resolve first. A failed erase restores them, and a completed
- * erase forgets the last read values. */
+/* Applies a torn erase of one sector, as fsim_apply_torn_erase describes for `failed`. In
+ * resolution mode, the deferred bytes of the sector resolve first. A failed erase restores them,
+ * and a completed erase forgets the last read values. */
 static enum fsim_status fsim_apply_torn_erase_resolving(struct fsim_device *device,
                                                         size_t sector_index,
                                                         struct choice_driver *partial_choices,

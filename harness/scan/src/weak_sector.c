@@ -49,16 +49,17 @@ static enum scan_status scan_mark_sector_weak(struct scan_case *scan_case, size_
     return status;
 }
 
-/* Writes the draws of a torn erase that keeps every bit of a sector, for a profile with a pre-program
- * erase: the erase phase, then one draw per bit, least-significant bit first in increasing byte
- * order. The erase phase reads each bit's own value, so a 0 bit draws 0 and a 1 bit draws 1. */
+/* Writes the draws of a torn erase that keeps every bit of a sector, for a profile with a
+ * pre-program erase: the erase phase, then one draw per bit, least-significant bit first in
+ * increasing byte order. The erase phase reads each bit's own value, so a 0 bit draws 0 and a 1 bit
+ * draws 1. */
 void scan_erase_phase_weak_draws(const uint8_t *stored_bytes, size_t sector_size_bytes,
                                  uint32_t *draws_out)
 {
     draws_out[0] = SCAN_ERASE_PHASE_ERASE;
     for (size_t byte_index = 0U; byte_index < sector_size_bytes; ++byte_index) {
         for (size_t bit_index = 0U; bit_index < SCAN_BITS_PER_BYTE; ++bit_index) {
-            draws_out[1U + byte_index * SCAN_BITS_PER_BYTE + bit_index] =
+            draws_out[1U + (byte_index * SCAN_BITS_PER_BYTE) + bit_index] =
                 (uint32_t)((stored_bytes[byte_index] >> bit_index) & 1U);
         }
     }
@@ -84,7 +85,7 @@ static enum scan_status scan_read_sector_bytes(const struct fsim_device *device,
 static enum scan_status scan_mark_all_sectors_weak_by_erase_phase(struct scan_case *scan_case)
 {
     const size_t sector_size = scan_case->geometry.sector_size_bytes;
-    const size_t draw_count = sector_size * SCAN_BITS_PER_BYTE + 1U;
+    const size_t draw_count = (sector_size * SCAN_BITS_PER_BYTE) + 1U;
     uint8_t *stored_bytes = malloc(sector_size);
     uint32_t *draws = malloc(draw_count * sizeof(*draws));
     if (stored_bytes == NULL || draws == NULL) {
