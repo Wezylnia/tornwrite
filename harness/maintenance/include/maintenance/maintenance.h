@@ -19,7 +19,8 @@ enum maintenance_status {
     MAINTENANCE_STATUS_INVALID_ARGUMENT = -1,
     MAINTENANCE_STATUS_NO_MEMORY = -2,
     MAINTENANCE_STATUS_DEVICE_ERROR = -3,
-    MAINTENANCE_STATUS_IO_ERROR = -4
+    MAINTENANCE_STATUS_IO_ERROR = -4,
+    MAINTENANCE_STATUS_COUNTER_OVERFLOW = -5
 };
 
 /* The rules that this module adds to the oracle's: the names that a violation carries. */

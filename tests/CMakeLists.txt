@@ -383,6 +383,9 @@ flash_durability_add_test(maintenance.run
     SOURCE harness/maintenance/test_maintenance_run.c
     LIBRARIES maintenance flashkv_scan_target flashkv_kv littlefs_scan_target littlefs_kv
               flashdb_scan_target flashdb_kv)
+flash_durability_add_test(maintenance.record
+    SOURCE harness/maintenance/test_maintenance_record.c
+    LIBRARIES maintenance)
 flash_durability_add_test(flashkv.scan
     SOURCE adapters/flashkv/test_flashkv_scan.c
     LIBRARIES flashkv_scan_target)
