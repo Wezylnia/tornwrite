@@ -172,8 +172,8 @@ that of a deferred run, with the number of settled bytes in `settled_byte_count`
 
 The number of completed units comes from the random driver seeded with the workload seed plus the cut's
 offset, as in the eager campaign, so a configuration that chooses it is refused. The device has the generic
-profile, which has no endurance, and the run arms no torn erase, so no end-of-life draw and no weak-sector
-draw occurs.
+profile, or the pre-programming profile when the configuration asks for it. Neither has an endurance, and the
+run arms no torn erase, so no end-of-life draw, no erase-phase draw and no weak-sector draw occurs.
 
 The run applies the rules of the deferred case, in this order:
 
@@ -331,7 +331,8 @@ build/gcc/tools/replay_trace 16x4096-prog1 case-trace.jsonl 100 1000 2000000
 The arguments are the geometry or the name of a board (`esp32-spi-nor` or `nrf52-flash`, whose geometry
 and profile the device takes), the trace file, and the time that the device charges for a read byte,
 a program byte and an erased sector, in nanoseconds. The scan tools take geometry names only: the
-devices of a scan campaign have the generic profile. The record holds the counts of the applied
+devices of a scan campaign have the generic profile, or the pre-programming profile with the word
+`pre-programming-nor`. The record holds the counts of the applied
 operations, the simulated time and the erase count of each sector, which is the wear that the case
 puts on each sector. Records with a result other than 0 are counted and not applied. The process
 writes no record and exits with an error when a line is not a record, an erase is not one whole

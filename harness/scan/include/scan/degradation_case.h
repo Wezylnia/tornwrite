@@ -27,8 +27,9 @@
  * check the state as in every deferred run. A run whose first state check fails ends there with
  * `settled_byte_count` 0.
  *
- * The device has the generic profile, which has no endurance, so no draw of an end-of-life outcome
- * occurs, and the run arms no torn erase and marks no sector weak, so no weak-sector draw occurs.
+ * The device has the generic profile, or the pre-programming profile when `config` asks for it.
+ * Neither has an endurance, so no draw of an end-of-life outcome occurs, and the run arms no torn
+ * erase and marks no sector weak, so no erase-phase and no weak-sector draw occurs.
  * `plan` is the preload plan of `config`, as in scan_run_deferred_case_planned. Fills `result_out`
  * as the deferred case does, with the number of settled bytes in `settled_byte_count`. Returns
  * INVALID_ARGUMENT for NULL arguments, for a `read_value` of 2 or more, for a `config` that chooses
