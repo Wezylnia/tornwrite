@@ -230,9 +230,68 @@ static void test_generated_operations_follow_the_model_for_three_seeds(void)
     }
 }
 
+#define WL_PIN_KEY_COUNT       24U
+#define WL_PIN_OPERATION_COUNT 2000U
+#define WL_FNV_OFFSET_BASIS    UINT64_C(0xCBF29CE484222325)
+#define WL_FNV_PRIME           UINT64_C(0x100000001B3)
+
+static uint64_t fnv1a_step(uint64_t hash, uint8_t byte)
+{
+    return (hash ^ byte) * WL_FNV_PRIME;
+}
+
+/* FNV-1a over each operation as its kind byte, its key id and its generation, each number as four
+ * little-endian bytes. */
+static uint64_t hash_wl_operations(const struct wl_operation *operations, size_t count)
+{
+    uint64_t hash = WL_FNV_OFFSET_BASIS;
+    for (size_t index = 0U; index < count; ++index) {
+        const uint32_t words[2] = {operations[index].key_id, operations[index].generation};
+        hash = fnv1a_step(hash, (uint8_t)operations[index].kind);
+        for (size_t word = 0U; word < 2U; ++word) {
+            for (size_t byte = 0U; byte < 4U; ++byte) {
+                hash = fnv1a_step(hash, (uint8_t)(words[word] >> (8U * byte)));
+            }
+        }
+    }
+    return hash;
+}
+
+/* The workloads of the cross-library comparison: 24 keys and 2000 operations for each of its
+ * sixteen seeds. The hashes were computed outside the repository from an independent SplitMix64
+ * implementation of the generator, so that a change of the draw order, a bound or the key draw
+ * changes them. */
+static void test_comparison_workloads_keep_their_bytes(void)
+{
+    static const uint64_t seeds[16] = {
+        UINT64_C(0x4D2A7C91), UINT64_C(0x9E13B5F0), UINT64_C(0x2C6F08A4), UINT64_C(0xB71D3E66),
+        UINT64_C(0x5A88D1C3), UINT64_C(0xE04F9B2D), UINT64_C(0x17C3A6E8), UINT64_C(0x6D92F40B),
+        UINT64_C(0xA5E01C7F), UINT64_C(0x3B4C8D59), UINT64_C(0xF2171E06), UINT64_C(0x8078A2B4),
+        UINT64_C(0x0E9D5C3A), UINT64_C(0xC4B6F1D8), UINT64_C(0x7150E92F), UINT64_C(0xD9A3046C)};
+    static const uint64_t expected_hashes[16] = {
+        UINT64_C(0x744952D67016AF4E), UINT64_C(0x8532127B0A722372), UINT64_C(0x46D70DFE07C4A41B),
+        UINT64_C(0x54B55CE90161537E), UINT64_C(0xECF45C7B0777D754), UINT64_C(0x5D36291AF69321D6),
+        UINT64_C(0xAB32A9A57C81B43A), UINT64_C(0x87311526E0B03CB1), UINT64_C(0x36C0346D2331FF97),
+        UINT64_C(0x6EF8A7F751FDA1D9), UINT64_C(0x9AFE4AF3CB5AA1F5), UINT64_C(0xB7C3DDDB4BACD5BD),
+        UINT64_C(0x4984220CCD3B9E56), UINT64_C(0x7A639ADFCB23A016), UINT64_C(0xBAFF2A69973D1264),
+        UINT64_C(0xFEB7924714810FDB)};
+    static struct wl_operation operations[WL_PIN_OPERATION_COUNT];
+
+    for (size_t seed_index = 0U; seed_index < 16U; ++seed_index) {
+        char message[32];
+        (void)snprintf(message, sizeof(message), "seed index %zu", seed_index);
+        TEST_ASSERT_EQUAL(WL_STATUS_OK, wl_generate(seeds[seed_index], WL_PIN_KEY_COUNT, operations,
+                                                    WL_PIN_OPERATION_COUNT));
+        TEST_ASSERT_EQUAL_UINT64_MESSAGE(expected_hashes[seed_index],
+                                         hash_wl_operations(operations, WL_PIN_OPERATION_COUNT),
+                                         message);
+    }
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_comparison_workloads_keep_their_bytes);
     RUN_TEST(test_same_seed_generates_same_operations);
     RUN_TEST(test_seed_gives_the_literal_operation_sequence);
     RUN_TEST(test_key_and_value_encoding_is_little_endian);

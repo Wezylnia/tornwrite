@@ -76,6 +76,9 @@ target_include_directories(test_refmodel PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(workload.core
     SOURCE harness/workload/test_workload.c LIBRARIES workload)
 target_include_directories(test_workload PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+flash_durability_add_test(workload.mixed
+    SOURCE harness/workload/test_mixed_workload.c LIBRARIES workload)
+target_include_directories(test_mixed_workload PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(comparison.cut_position
     SOURCE harness/comparison/test_cut_position.c LIBRARIES comparison)
 target_include_directories(test_cut_position PRIVATE ${PROJECT_SOURCE_DIR}/tests)
