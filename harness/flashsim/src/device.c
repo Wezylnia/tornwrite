@@ -29,6 +29,14 @@ const struct fsim_profile fsim_profile_generic_nor = {
     .context = NULL,
 };
 
+const struct fsim_profile fsim_profile_pre_programming_nor = {
+    .erased_value = FSIM_GENERIC_NOR_ERASED_VALUE,
+    .program_bytes = fsim_generic_nor_program,
+    .erase_bytes = fsim_generic_nor_erase,
+    .context = NULL,
+    .erase_starts_with_pre_program = true,
+};
+
 /* Returns true when the program page of `profile` fits `geometry`: no page, or a page that is a
  * multiple of the program unit and divides the sector, so that no page crosses a sector. The
  * program unit and the sector size are not zero. */

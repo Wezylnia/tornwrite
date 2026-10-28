@@ -43,6 +43,19 @@ enum fsim_access_mode { FSIM_ACCESS_NORMAL = 0, FSIM_ACCESS_TORN = 1, FSIM_ACCES
 #define FSIM_ERASE_BIT_UNCHANGED   1U
 #define FSIM_ERASE_BIT_UNSTABLE    2U
 #define FSIM_ERASE_BIT_STATE_COUNT 3U
+/* The phase that a torn erase of a profile with a pre-program erase chooses: 0 pre-program, 1
+ * erase, or 2 recovery. */
+#define FSIM_ERASE_PHASE_COUNT       3U
+#define FSIM_ERASE_PHASE_PRE_PROGRAM 0U
+#define FSIM_ERASE_PHASE_ERASE       1U
+/* The state that each bit of the pre-program phase chooses: 1 is programmed to 0, and 0 keeps its
+ * old value. */
+#define FSIM_PRE_PROGRAM_BIT_PROGRAMMED  1U
+#define FSIM_PRE_PROGRAM_BIT_STATE_COUNT 2U
+/* The state that each bit of the erase phase chooses: 0 reads 0, 1 reads 1, and 2 is unstable. */
+#define FSIM_ERASE_PHASE_BIT_READS_ONE   1U
+#define FSIM_ERASE_PHASE_BIT_UNSTABLE    2U
+#define FSIM_ERASE_PHASE_BIT_STATE_COUNT 3U
 /* The value of a weak sector's flag; a sector that is not weak has the flag 0. */
 #define FSIM_WEAK_SECTOR_FLAG 1U
 
@@ -122,7 +135,7 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_finish_torn_operation(struct fsim_
                                                                     uint64_t next_time_ns);
 
 /* Returns true when `profile` has the bit rules of the generic NOR profile, which torn faults
- * require. A program page and an endurance do not change the bit rules. */
+ * require. A program page, an endurance and a pre-program erase do not change the bit rules. */
 bool fsim_profile_is_generic_nor(const struct fsim_profile *profile);
 
 /* Returns true when the sector has reached the endurance of the profile. */

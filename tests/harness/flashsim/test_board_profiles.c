@@ -377,6 +377,29 @@ static void test_image_refuses_a_device_with_an_endurance_or_a_program_page(void
     remove_image_file();
 }
 
+/* The generic profile and both board profiles leave the erase without a pre-program step. */
+static void test_generic_and_board_profiles_keep_the_pre_program_erase_off(void)
+{
+    TEST_ASSERT_FALSE(fsim_profile_generic_nor.erase_starts_with_pre_program);
+    TEST_ASSERT_FALSE(fsim_board_esp32_spi_nor.profile.erase_starts_with_pre_program);
+    TEST_ASSERT_FALSE(fsim_board_nrf52_flash.profile.erase_starts_with_pre_program);
+}
+
+/* The image does not hold the pre-program flag, so it refuses a device of the pre-programming
+ * profile and writes no file. */
+static void test_image_refuses_a_device_with_a_pre_program_erase(void)
+{
+    const struct fsim_geometry geometry = {8U, 2U, 1U, 1U};
+
+    remove_image_file();
+    TEST_ASSERT_EQUAL_INT(
+        FSIM_STATUS_OK, fsim_device_create(&geometry, &fsim_profile_pre_programming_nor, &device));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_UNSUPPORTED_PROFILE,
+                          fsim_device_save_image(device, image_path));
+    TEST_ASSERT_FALSE(image_file_exists());
+    remove_image_file();
+}
+
 /* A device with a board profile accepts torn faults: the torn erase of its sector returns the power
  * cut and counts the erase. The driver gives every one of the 2,048 bits of the 256-byte sector the
  * state 0, erased. */
@@ -469,6 +492,8 @@ int main(void)
     RUN_TEST(test_refused_page_crossing_changes_nothing);
     RUN_TEST(test_page_refusal_comes_after_the_range_and_alignment_checks);
     RUN_TEST(test_page_limits_programs_only);
+    RUN_TEST(test_generic_and_board_profiles_keep_the_pre_program_erase_off);
+    RUN_TEST(test_image_refuses_a_device_with_a_pre_program_erase);
     RUN_TEST(test_device_creation_checks_the_program_page_against_the_geometry);
     RUN_TEST(test_image_refuses_a_device_with_an_endurance_or_a_program_page);
     RUN_TEST(test_board_profile_accepts_a_torn_erase_and_a_torn_program);

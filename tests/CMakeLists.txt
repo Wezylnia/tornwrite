@@ -19,6 +19,8 @@ flash_durability_add_test(flashsim.clean_cut
     SOURCE harness/flashsim/test_clean_cut.c LIBRARIES flashsim)
 flash_durability_add_test(flashsim.torn_ops
     SOURCE harness/flashsim/test_torn_ops.c LIBRARIES flashsim)
+flash_durability_add_test(flashsim.pre_program_erase
+    SOURCE harness/flashsim/test_pre_program_erase.c LIBRARIES flashsim)
 flash_durability_add_test(flashsim.image
     SOURCE harness/flashsim/test_flash_image.c LIBRARIES flashsim)
 flash_durability_add_test(flashsim.access_limits

@@ -50,6 +50,9 @@ struct fsim_profile {
     /* The number of erases of a sector after which each erase and each program of that sector
      * makes one end-of-life choice, or 0 for a part without an endurance. */
     uint64_t endurance_erases;
+    /* True when an erase starts with a pre-program step that sets every bit of the sector to 0. A
+     * torn erase of such a profile draws a phase first, as fsim_device_arm_torn_erase describes. */
+    bool erase_starts_with_pre_program;
 };
 
 struct fsim_timing {
@@ -66,6 +69,10 @@ struct fsim_stats {
 struct fsim_device;
 
 extern const struct fsim_profile fsim_profile_generic_nor;
+
+/* The generic NOR profile whose erase starts with a pre-program step. Its bit rules are those of
+ * the generic profile, so torn faults apply to it. */
+extern const struct fsim_profile fsim_profile_pre_programming_nor;
 
 /* Creates a device for valid geometry and callbacks. Clears `device_out` on failure. The caller
  * owns the returned handle and must keep `profile->context` valid until destroying the device.
@@ -171,10 +178,13 @@ fsim_device_arm_torn_program(struct fsim_device *device, uint64_t operation_inde
                              struct choice_driver *choices);
 
 /* Arms a torn erase of `sector_index` at a future one-based operation index. The choice driver
- * remains caller-owned and must stay valid until the target erase call. Each sector bit chooses
- * erased, unchanged, or unstable. Returns INVALID_ARGUMENT, UNSUPPORTED_PROFILE, or
- * DEVICE_INTERRUPTED. The target erase call can also return NO_MEMORY, COUNTER_OVERFLOW, or
- * CHOICE_ERROR. */
+ * remains caller-owned and must stay valid until the target erase call. A profile without a
+ * pre-program erase gives each sector bit an erased, unchanged, or unstable state. A profile with
+ * one draws a phase first: pre-program, erase, or recovery. The pre-program phase gives each bit an
+ * unchanged or programmed state and keeps an unstable bit unstable, the erase phase gives each bit
+ * a reads-0, reads-1, or unstable state, and the recovery phase leaves every bit at 1 without a
+ * draw. Returns INVALID_ARGUMENT, UNSUPPORTED_PROFILE, or DEVICE_INTERRUPTED. The target erase call
+ * can also return NO_MEMORY, COUNTER_OVERFLOW, or CHOICE_ERROR. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_arm_torn_erase(struct fsim_device *device,
                                                                     uint64_t operation_index,
                                                                     size_t sector_index,
@@ -187,8 +197,9 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_reopen(struct fsim_device *
 
 /* Saves a versioned image for the generic NOR profile. The caller owns `path`. Returns
  * INVALID_ARGUMENT, UNSUPPORTED_PROFILE, INVALID_GEOMETRY, COUNTER_OVERFLOW, NO_MEMORY, or IO_ERROR
- * when saving fails. A device in resolution at first read is refused with INVALID_ARGUMENT,
- * because the image does not hold its deferred state. */
+ * when saving fails. UNSUPPORTED_PROFILE also refuses a profile with a program page, an endurance,
+ * or a pre-program erase, which the image does not hold. A device in resolution at first read is
+ * refused with INVALID_ARGUMENT, because the image does not hold its deferred state. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_save_image(const struct fsim_device *device,
                                                                 const char *path);
 
