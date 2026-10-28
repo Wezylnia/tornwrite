@@ -770,6 +770,93 @@ static void test_options_without_a_trace_output_refuse_the_trace_word(void)
     TEST_ASSERT_TRUE(units);
 }
 
+/* The campaign words set the pre-programming output from the word pre-programming-nor, and leave
+ * retry and preload to their own words. */
+static void test_campaign_word_sets_the_pre_programming_output(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "pre-programming-nor"};
+    bool retry = true;
+    bool preload = true;
+    bool pre_programming = false;
+
+    TEST_ASSERT_TRUE(
+        scan_cli_parse_campaign_options(5, 6, words, &retry, &preload, &pre_programming));
+    TEST_ASSERT_FALSE(retry);
+    TEST_ASSERT_FALSE(preload);
+    TEST_ASSERT_TRUE(pre_programming);
+}
+
+/* Without the word, the pre-programming output is written as false. */
+static void test_campaign_options_without_the_word_write_false(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "preload"};
+    bool retry = true;
+    bool preload = false;
+    bool pre_programming = true;
+
+    TEST_ASSERT_TRUE(
+        scan_cli_parse_campaign_options(5, 6, words, &retry, &preload, &pre_programming));
+    TEST_ASSERT_FALSE(retry);
+    TEST_ASSERT_TRUE(preload);
+    TEST_ASSERT_FALSE(pre_programming);
+}
+
+/* The word combines with retry and preload in any order. */
+static void test_campaign_word_combines_with_retry_and_preload_in_any_order(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "preload", "pre-programming-nor", "retry"};
+    bool retry = false;
+    bool preload = false;
+    bool pre_programming = false;
+
+    TEST_ASSERT_TRUE(
+        scan_cli_parse_campaign_options(5, 8, words, &retry, &preload, &pre_programming));
+    TEST_ASSERT_TRUE(retry);
+    TEST_ASSERT_TRUE(preload);
+    TEST_ASSERT_TRUE(pre_programming);
+}
+
+/* The word is given at most once, and a tool without the word refuses it. */
+static void test_pre_programming_word_is_refused_when_repeated_or_untaken(void)
+{
+    char *repeated[] = {"tool", "a", "b", "c", "d", "pre-programming-nor", "pre-programming-nor"};
+    char *untaken[] = {"tool", "a", "b", "c", "d", "pre-programming-nor"};
+    bool retry = false;
+    bool preload = false;
+    bool pre_programming = false;
+
+    TEST_ASSERT_FALSE(
+        scan_cli_parse_campaign_options(5, 7, repeated, &retry, &preload, &pre_programming));
+    TEST_ASSERT_FALSE(scan_cli_parse_options(5, 6, untaken, &retry, &preload, NULL));
+}
+
+/* The traced campaign words read the trace pair and the pre-programming word together. */
+static void test_traced_campaign_word_reads_the_trace_pair_and_the_word(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "trace", "trace.txt", "pre-programming-nor"};
+    bool retry = true;
+    bool preload = true;
+    bool pre_programming = false;
+    const char *trace_path = NULL;
+
+    TEST_ASSERT_TRUE(scan_cli_parse_traced_campaign_options(5, 8, words, &retry, &preload,
+                                                            &trace_path, &pre_programming));
+    TEST_ASSERT_FALSE(retry);
+    TEST_ASSERT_FALSE(preload);
+    TEST_ASSERT_TRUE(pre_programming);
+    TEST_ASSERT_EQUAL_STRING("trace.txt", trace_path);
+}
+
+/* Runs the tests of the campaign words and the traced campaign words. */
+static void run_campaign_word_tests(void)
+{
+    RUN_TEST(test_campaign_word_sets_the_pre_programming_output);
+    RUN_TEST(test_campaign_options_without_the_word_write_false);
+    RUN_TEST(test_campaign_word_combines_with_retry_and_preload_in_any_order);
+    RUN_TEST(test_pre_programming_word_is_refused_when_repeated_or_untaken);
+    RUN_TEST(test_traced_campaign_word_reads_the_trace_pair_and_the_word);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -806,6 +893,7 @@ int main(void)
     RUN_TEST(test_parse_uint64_refuses_a_digit_outside_the_octal_base);
     RUN_TEST(test_parse_uint32_accepts_zero);
     RUN_TEST(test_choice_argument_reads_one_value_and_the_largest_value);
+    run_campaign_word_tests();
     RUN_TEST(test_choice_argument_refuses_a_sign_and_leading_white_space);
     RUN_TEST(test_choice_argument_refuses_an_at_sign_without_a_path);
     RUN_TEST(test_choice_argument_reads_an_empty_file_as_the_empty_sequence);

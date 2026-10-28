@@ -70,6 +70,20 @@ bool scan_cli_parse_options(int first, int argc, char **argv, bool *retry_out, b
 bool scan_cli_parse_traced_options(int first, int argc, char **argv, bool *retry_out,
                                    bool *preload_out, const char **trace_path_out);
 
+/* Parses the optional words of a tool that runs a scan campaign: the words retry and preload, and
+ * pre-programming-nor, which sets `*pre_programming_out`. Each word is given at most once, in any
+ * order. Returns false, leaving the outputs unchanged, for any other word and for a repeated word.
+ */
+bool scan_cli_parse_campaign_options(int first, int argc, char **argv, bool *retry_out,
+                                     bool *preload_out, bool *pre_programming_out);
+
+/* Parses the optional words of a tool that replays a scan case and writes a trace: the words of
+ * scan_cli_parse_campaign_options and the pair "trace <path>", as scan_cli_parse_traced_options
+ * reads it. Returns false, leaving the outputs unchanged, for the same refusals. */
+bool scan_cli_parse_traced_campaign_options(int first, int argc, char **argv, bool *retry_out,
+                                            bool *preload_out, const char **trace_path_out,
+                                            bool *pre_programming_out);
+
 /* The case that a replay tool runs, read from its command line. */
 struct scan_cli_replay_request {
     const struct scan_target *target;

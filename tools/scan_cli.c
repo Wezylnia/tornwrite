@@ -222,6 +222,7 @@ struct scan_cli_words {
     bool preload;
     bool units;
     const char *trace_path;
+    bool pre_programming;
 };
 
 /* Takes the word at `*index_inout` when it is the word trace followed by a path, and moves the
@@ -237,13 +238,15 @@ static bool scan_cli_take_trace_pair(int argc, char **argv, int *index_inout, co
     return true;
 }
 
-/* Reads the words from index `first` to `argc` - 1. The words units and trace are read only when
- * `units_allowed` and `trace_allowed` say that the tool takes them. Each word, and the trace pair,
- * is given at most once. Stores the words in `words_out` only on success. */
+/* Reads the words from index `first` to `argc` - 1. The words units, trace and pre-programming-nor
+ * are read only when `units_allowed`, `trace_allowed` and `pre_programming_allowed` say that the
+ * tool takes them. Each word, and the trace pair, is given at most once. Stores the words in
+ * `words_out` only on success. */
 static bool scan_cli_read_words(int first, int argc, char **argv, bool units_allowed,
-                                bool trace_allowed, struct scan_cli_words *words_out)
+                                bool trace_allowed, bool pre_programming_allowed,
+                                struct scan_cli_words *words_out)
 {
-    struct scan_cli_words words = {false, false, false, NULL};
+    struct scan_cli_words words = {false, false, false, NULL, false};
     for (int index = first; index < argc; ++index) {
         if (strcmp(argv[index], "retry") == 0 && !words.retry) {
             words.retry = true;
@@ -251,6 +254,9 @@ static bool scan_cli_read_words(int first, int argc, char **argv, bool units_all
             words.preload = true;
         } else if (units_allowed && strcmp(argv[index], "units") == 0 && !words.units) {
             words.units = true;
+        } else if (pre_programming_allowed && strcmp(argv[index], "pre-programming-nor") == 0 &&
+                   !words.pre_programming) {
+            words.pre_programming = true;
         } else if (trace_allowed && strcmp(argv[index], "trace") == 0 && words.trace_path == NULL &&
                    scan_cli_take_trace_pair(argc, argv, &index, &words.trace_path)) {
             continue;
@@ -265,8 +271,8 @@ static bool scan_cli_read_words(int first, int argc, char **argv, bool units_all
 bool scan_cli_parse_options(int first, int argc, char **argv, bool *retry_out, bool *preload_out,
                             bool *units_out)
 {
-    struct scan_cli_words words = {false, false, false, NULL};
-    if (!scan_cli_read_words(first, argc, argv, units_out != NULL, false, &words)) {
+    struct scan_cli_words words = {false, false, false, NULL, false};
+    if (!scan_cli_read_words(first, argc, argv, units_out != NULL, false, false, &words)) {
         return false;
     }
     *retry_out = words.retry;
@@ -277,16 +283,44 @@ bool scan_cli_parse_options(int first, int argc, char **argv, bool *retry_out, b
     return true;
 }
 
+bool scan_cli_parse_campaign_options(int first, int argc, char **argv, bool *retry_out,
+                                     bool *preload_out, bool *pre_programming_out)
+{
+    struct scan_cli_words words = {false, false, false, NULL, false};
+    if (!scan_cli_read_words(first, argc, argv, false, false, true, &words)) {
+        return false;
+    }
+    *retry_out = words.retry;
+    *preload_out = words.preload;
+    *pre_programming_out = words.pre_programming;
+    return true;
+}
+
 bool scan_cli_parse_traced_options(int first, int argc, char **argv, bool *retry_out,
                                    bool *preload_out, const char **trace_path_out)
 {
-    struct scan_cli_words words = {false, false, false, NULL};
-    if (!scan_cli_read_words(first, argc, argv, false, true, &words)) {
+    struct scan_cli_words words = {false, false, false, NULL, false};
+    if (!scan_cli_read_words(first, argc, argv, false, true, false, &words)) {
         return false;
     }
     *retry_out = words.retry;
     *preload_out = words.preload;
     *trace_path_out = words.trace_path;
+    return true;
+}
+
+bool scan_cli_parse_traced_campaign_options(int first, int argc, char **argv, bool *retry_out,
+                                            bool *preload_out, const char **trace_path_out,
+                                            bool *pre_programming_out)
+{
+    struct scan_cli_words words = {false, false, false, NULL, false};
+    if (!scan_cli_read_words(first, argc, argv, false, true, true, &words)) {
+        return false;
+    }
+    *retry_out = words.retry;
+    *preload_out = words.preload;
+    *trace_path_out = words.trace_path;
+    *pre_programming_out = words.pre_programming;
     return true;
 }
 
