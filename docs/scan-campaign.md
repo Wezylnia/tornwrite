@@ -127,12 +127,12 @@ build/gcc/tools/run_scan zephyr_nvs 16x4096-prog1 results.jsonl 0x20261018 prelo
 ```
 
 The word can come with `retry`, in either order. Before its cases run, the campaign finds the smallest
-count `k` of filler puts, from 0 to 1024, for which the uninterrupted update erases a sector. Filler put
+count `k` of filler puts, from 0 to 4096, for which the uninterrupted update erases a sector. Filler put
 `g` writes generation `g` of the filler key, which is the workload key's id plus 2. Each case runs after
 the `k` filler puts, with the checks of the table above. The filler key is in the reference models, so
 cut atomicity, the committed state and mount determinism cover it.
 
-A target whose update reaches no erase within 1024 filler puts writes no records, and the summary line
+A target whose update reaches no erase within 4096 filler puts writes no records, and the summary line
 prints `preload_not_reached=1`. The records of a preloaded campaign have the record type
 `scan_preload_result`, or `scan_preload_retry_result` with `retry`, and the fields of a `scan_result`
 record. The count `k` is not stored in a record: a replay with the word `preload` finds it again. The

@@ -197,6 +197,7 @@ flash_durability_add_test(flashdb.scan
     SOURCE adapters/flashdb/test_flashdb_scan.c
     LIBRARIES flashdb_scan_target)
 target_include_directories(test_flashdb_scan PRIVATE ${PROJECT_SOURCE_DIR}/tests/harness/scan)
+target_include_directories(test_flashdb_scan PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
 flash_durability_add_test_parts(flashdb.exploration PARTS 2
     SOURCE adapters/flashdb/test_flashdb_exploration.c
     LIBRARIES explore choice flashdb_scan_target)
