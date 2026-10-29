@@ -50,6 +50,8 @@ static enum maintenance_status maintenance_transaction_put(struct maintenance_ex
     } else if (maintenance_model_put(executor->staged_model, operation->key_id,
                                      operation->generation) != MAINTENANCE_STATUS_OK) {
         return MAINTENANCE_STATUS_NO_MEMORY;
+    } else {
+        executor->step_accepted = true;
     }
     ++executor->summary.executed_count[WL_OPERATION_PUT];
     return MAINTENANCE_STATUS_OK;
@@ -83,6 +85,7 @@ static enum maintenance_status maintenance_transaction_remove(struct maintenance
                     MAINTENANCE_STATUS_OK) {
         return MAINTENANCE_STATUS_INVALID_ARGUMENT;
     }
+    executor->step_accepted = held;
     return MAINTENANCE_STATUS_OK;
 }
 
@@ -120,6 +123,7 @@ static enum maintenance_status maintenance_commit(struct maintenance_executor *e
 
     ++executor->summary.executed_count[WL_OPERATION_TRANSACTION_COMMIT];
     if (status == KV_STATUS_OK) {
+        executor->step_accepted = true;
         ref_model_destroy(executor->model);
         executor->model = executor->staged_model;
         executor->staged_model = NULL;

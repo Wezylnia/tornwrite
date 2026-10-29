@@ -17,6 +17,10 @@ enum maintenance_status maintenance_check_state(struct maintenance_executor *exe
                                                 const char *override_rule, const char *details)
 {
     struct oracle_result result = {ORACLE_RULE_NONE, KV_STATUS_OK};
+
+    if (!executor->checks) {
+        return MAINTENANCE_STATUS_OK;
+    }
     const enum oracle_status status =
         oracle_check_committed_state(&executor->store, expected, &result);
 
@@ -92,7 +96,7 @@ bool maintenance_matches_model(const struct ref_model *model, uint32_t key_id, b
 enum maintenance_status maintenance_compare_snapshot(struct maintenance_executor *executor,
                                                      const struct ref_model *expected)
 {
-    for (uint32_t key_id = 0U; key_id < executor->key_count; ++key_id) {
+    for (uint32_t key_id = 0U; executor->checks && key_id < executor->key_count; ++key_id) {
         uint8_t key[WL_KEY_BYTES];
         uint8_t actual[WL_VALUE_BYTES] = {0U};
         size_t length = 0U;

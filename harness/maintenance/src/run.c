@@ -16,7 +16,8 @@ enum maintenance_status maintenance_run(const struct scan_target *target,
         !target->supports_geometry(&config->geometry)) {
         return MAINTENANCE_STATUS_INVALID_ARGUMENT;
     }
-    enum maintenance_status status = maintenance_executor_open(&executor, target, config);
+    enum maintenance_status status =
+        maintenance_executor_open(&executor, target, config, NULL, true);
     for (size_t index = 0U; status == MAINTENANCE_STATUS_OK && index < executor.operation_count &&
                             executor.summary.violation.rule == NULL;
          ++index) {

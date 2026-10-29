@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <choice/choice.h>
 #include <flashsim/flashsim.h>
 #include <kvapi/kvapi.h>
 #include <maintenance/maintenance.h>
@@ -29,13 +30,29 @@ struct maintenance_executor {
     bool transaction_skipped;
     struct ref_model *staged_model;
     struct maintenance_summary summary;
+    /* The choice driver of the device, or NULL. */
+    struct choice_driver *choices;
+    /* Whether the run checks the store through the oracle and the held snapshot. A run without
+     * checks makes the flash operations of the workload alone. */
+    bool checks;
+    /* Set by the last step: it put, deleted or committed what the library accepted, and the put
+     * or delete ran inside a transaction. */
+    bool step_accepted;
+    bool step_in_transaction;
 };
 
-/* Builds the operations, the device, the library instance and the models of a run. On failure the
- * executor holds what was built, and maintenance_executor_close releases it. */
+/* Builds the operations, the device with the choice driver `choices` (NULL for none), the library
+ * instance and the models of a run; `checks` says whether the run checks the store. On failure
+ * the executor holds what was built, and maintenance_executor_close releases it. */
 MAINTENANCE_WARN_UNUSED_RESULT enum maintenance_status
 maintenance_executor_open(struct maintenance_executor *executor, const struct scan_target *target,
-                          const struct maintenance_config *config);
+                          const struct maintenance_config *config, struct choice_driver *choices,
+                          bool checks);
+
+/* Creates in `*model_out` a model that tracks every workload key, so that the oracle checks each
+ * key. The caller destroys it. */
+MAINTENANCE_WARN_UNUSED_RESULT enum maintenance_status
+maintenance_model_create_tracked(uint32_t key_count, struct ref_model **model_out);
 
 /* Releases everything that the executor holds. Accepts an executor that open left partly built. */
 void maintenance_executor_close(struct maintenance_executor *executor);

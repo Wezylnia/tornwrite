@@ -386,6 +386,15 @@ flash_durability_add_test(maintenance.run
 flash_durability_add_test(maintenance.record
     SOURCE harness/maintenance/test_maintenance_record.c
     LIBRARIES maintenance)
+flash_durability_add_test(maintenance.sample
+    SOURCE harness/maintenance/test_maintenance_sample.c
+    LIBRARIES maintenance flashkv_scan_target flashkv_kv)
+target_include_directories(test_maintenance_sample PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+flash_durability_add_test(maintenance.models
+    SOURCE harness/maintenance/test_maintenance_models.c
+    LIBRARIES maintenance)
+target_include_directories(test_maintenance_models PRIVATE
+    ${PROJECT_SOURCE_DIR}/harness/maintenance/src)
 flash_durability_add_test(flashkv.scan
     SOURCE adapters/flashkv/test_flashkv_scan.c
     LIBRARIES flashkv_scan_target)

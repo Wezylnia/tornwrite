@@ -20,19 +20,17 @@ static enum maintenance_status maintenance_from_workload(enum wl_status status)
     }
 }
 
-/* Creates the committed model with every workload key tracked, so that the oracle checks each key.
- */
-static enum maintenance_status maintenance_create_model(struct maintenance_executor *executor)
+enum maintenance_status maintenance_model_create_tracked(uint32_t key_count,
+                                                         struct ref_model **model_out)
 {
-    if (ref_model_create(executor->key_count, WL_KEY_BYTES, WL_VALUE_BYTES, &executor->model) !=
-        REF_STATUS_OK) {
+    if (ref_model_create(key_count, WL_KEY_BYTES, WL_VALUE_BYTES, model_out) != REF_STATUS_OK) {
         return MAINTENANCE_STATUS_NO_MEMORY;
     }
-    for (uint32_t key_id = 0U; key_id < executor->key_count; ++key_id) {
+    for (uint32_t key_id = 0U; key_id < key_count; ++key_id) {
         uint8_t key[WL_KEY_BYTES];
 
         if (wl_encode_key(key_id, key) != WL_STATUS_OK ||
-            ref_model_track_key(executor->model, key, sizeof(key)) != REF_STATUS_OK) {
+            ref_model_track_key(*model_out, key, sizeof(key)) != REF_STATUS_OK) {
             return MAINTENANCE_STATUS_INVALID_ARGUMENT;
         }
     }
@@ -41,10 +39,13 @@ static enum maintenance_status maintenance_create_model(struct maintenance_execu
 
 enum maintenance_status maintenance_executor_open(struct maintenance_executor *executor,
                                                   const struct scan_target *target,
-                                                  const struct maintenance_config *config)
+                                                  const struct maintenance_config *config,
+                                                  struct choice_driver *choices, bool checks)
 {
     memset(executor, 0, sizeof(*executor));
     executor->target = target;
+    executor->choices = choices;
+    executor->checks = checks;
     executor->key_count = config->key_count;
     executor->operation_count = config->operation_count;
     executor->operations = calloc(config->operation_count, sizeof(*executor->operations));
@@ -59,12 +60,13 @@ enum maintenance_status maintenance_executor_open(struct maintenance_executor *e
     }
     if (fsim_device_create(&config->geometry, &fsim_profile_generic_nor, &executor->device) !=
             FSIM_STATUS_OK ||
+        fsim_device_set_choice_driver(executor->device, choices) != FSIM_STATUS_OK ||
         target->create(executor->device, &executor->adapter) != SCAN_STATUS_OK ||
         target->format_and_mount(executor->adapter) != SCAN_STATUS_OK) {
         return MAINTENANCE_STATUS_DEVICE_ERROR;
     }
     executor->store = target->as_store(executor->adapter);
-    return maintenance_create_model(executor);
+    return maintenance_model_create_tracked(executor->key_count, &executor->model);
 }
 
 void maintenance_executor_close(struct maintenance_executor *executor)
@@ -135,6 +137,8 @@ static enum maintenance_status maintenance_execute_put(struct maintenance_execut
     } else if (maintenance_model_put(executor->model, operation->key_id, operation->generation) !=
                MAINTENANCE_STATUS_OK) {
         return MAINTENANCE_STATUS_NO_MEMORY;
+    } else {
+        executor->step_accepted = true;
     }
     ++executor->summary.executed_count[WL_OPERATION_PUT];
     return maintenance_check_state(executor, executor->model, NULL,
@@ -165,6 +169,7 @@ static enum maintenance_status maintenance_execute_delete(struct maintenance_exe
         maintenance_model_delete(executor->model, operation->key_id) != MAINTENANCE_STATUS_OK) {
         return MAINTENANCE_STATUS_INVALID_ARGUMENT;
     }
+    executor->step_accepted = held;
     return maintenance_check_state(executor, executor->model, NULL,
                                    "the state after a delete differs from the model");
 }
@@ -243,6 +248,10 @@ enum maintenance_status maintenance_executor_step(struct maintenance_executor *e
     const struct wl_operation *operation = &executor->operations[index];
 
     executor->current_operation = (uint64_t)index + 1U;
+    executor->step_accepted = false;
+    executor->step_in_transaction =
+        executor->transaction_open &&
+        (operation->kind == WL_OPERATION_PUT || operation->kind == WL_OPERATION_DELETE);
     switch (operation->kind) {
     case WL_OPERATION_GET:
         return maintenance_execute_get(executor, operation);
