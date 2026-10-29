@@ -791,6 +791,166 @@ static void test_preloaded_retry_campaign_finds_the_sector_change_and_an_unstabl
     expect_summary(&expected, &summary);
 }
 
+/* The flash layouts of the STM32F407 boards that the target takes: four sectors of 16 Kbytes, and
+ * seven sectors of 128 Kbytes. Both are read and programmed byte by byte. */
+static const struct fsim_geometry zms_stm32_16k_layout = {.sector_size_bytes = 16384U,
+                                                          .sector_count = 4U,
+                                                          .read_unit_bytes = 1U,
+                                                          .program_unit_bytes = 1U};
+static const struct fsim_geometry zms_stm32_128k_layout = {.sector_size_bytes = 131072U,
+                                                           .sector_count = 7U,
+                                                           .read_unit_bytes = 1U,
+                                                           .program_unit_bytes = 1U};
+
+/* The target takes the two STM32F407 layouts and refuses a layout that differs from either in one
+ * parameter: a sector count, a sector size or the program unit. */
+static void test_zms_scan_target_supports_the_stm32f407_layouts_only(void)
+{
+    const struct scan_target *target = zms_scan_target();
+    const struct fsim_geometry more_16k_sectors = {.sector_size_bytes = 16384U,
+                                                   .sector_count = 5U,
+                                                   .read_unit_bytes = 1U,
+                                                   .program_unit_bytes = 1U};
+    const struct fsim_geometry smaller_16k_sectors = {.sector_size_bytes = 8192U,
+                                                      .sector_count = 4U,
+                                                      .read_unit_bytes = 1U,
+                                                      .program_unit_bytes = 1U};
+    const struct fsim_geometry more_128k_sectors = {.sector_size_bytes = 131072U,
+                                                    .sector_count = 8U,
+                                                    .read_unit_bytes = 1U,
+                                                    .program_unit_bytes = 1U};
+    const struct fsim_geometry word_program_16k = {.sector_size_bytes = 16384U,
+                                                   .sector_count = 4U,
+                                                   .read_unit_bytes = 1U,
+                                                   .program_unit_bytes = 4U};
+    TEST_ASSERT_TRUE(target->supports_geometry(&zms_stm32_16k_layout));
+    TEST_ASSERT_TRUE(target->supports_geometry(&zms_stm32_128k_layout));
+    TEST_ASSERT_FALSE(target->supports_geometry(&more_16k_sectors));
+    TEST_ASSERT_FALSE(target->supports_geometry(&smaller_16k_sectors));
+    TEST_ASSERT_FALSE(target->supports_geometry(&more_128k_sectors));
+    TEST_ASSERT_FALSE(target->supports_geometry(&word_program_16k));
+}
+
+/* Formats the store on a fresh device of `layout`, puts the key 0b 0c 0d 0e with the value a5 5a
+ * 01, then destroys the store, creates and mounts it again on the same device, and reads the value
+ * back. */
+static void expect_round_trip_on_layout(const struct fsim_geometry *layout)
+{
+    const uint8_t key[4] = {0x0bU, 0x0cU, 0x0dU, 0x0eU};
+    const uint8_t value[3] = {0xa5U, 0x5aU, 0x01U};
+    uint8_t read_value[3] = {0U, 0U, 0U};
+    size_t read_length = 0U;
+    const struct scan_target *target = zms_scan_target();
+    struct fsim_device *device = NULL;
+    void *adapter = NULL;
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(layout, &fsim_profile_generic_nor, &device));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, target->create(device, &adapter));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, target->format_and_mount(adapter));
+    struct kv_store store = target->as_store(adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    target->destroy(adapter);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, target->create(device, &adapter));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, target->mount(adapter));
+    store = target->as_store(adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, sizeof(key), read_value,
+                                                  sizeof(read_value), &read_length));
+    TEST_ASSERT_EQUAL_UINT(3U, read_length);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(value, read_value, sizeof(value));
+    target->destroy(adapter);
+    fsim_device_destroy(device);
+}
+
+static void test_zms_store_round_trips_a_literal_value_on_the_16k_stm32f407_layout(void)
+{
+    expect_round_trip_on_layout(&zms_stm32_16k_layout);
+}
+
+static void test_zms_store_round_trips_a_literal_value_on_the_128k_stm32f407_layout(void)
+{
+    expect_round_trip_on_layout(&zms_stm32_128k_layout);
+}
+
+/* Returns a copy of `text` in which the number after each cut_operation_index field is replaced by
+ * 0. The caller frees the copy. */
+static char *mask_cut_indices(const char *text)
+{
+    static const char field[] = "\"cut_operation_index\":";
+    const size_t field_length = sizeof(field) - 1U;
+    const size_t text_length = strlen(text);
+    char *masked = malloc(text_length + 1U);
+    size_t read = 0U;
+    size_t written = 0U;
+    TEST_ASSERT_NOT_NULL(masked);
+    while (read < text_length) {
+        if (strncmp(text + read, field, field_length) == 0) {
+            memcpy(masked + written, field, field_length);
+            written += field_length;
+            read += field_length;
+            while (read < text_length && text[read] >= '0' && text[read] <= '9') {
+                ++read;
+            }
+            masked[written++] = '0';
+        } else {
+            masked[written++] = text[read++];
+        }
+    }
+    masked[written] = '\0';
+    return masked;
+}
+
+/* The records of the stream equal the records of the plain campaign on 16 sectors of 4096 bytes in
+ * every field except the cut index, which is the operation index of the update on this layout. */
+static void expect_plain_records_except_cut_indices(FILE *output)
+{
+    char *actual = stream_copy(output);
+    char *masked_actual = mask_cut_indices(actual);
+    char *masked_expected = mask_cut_indices(plain_campaign_records);
+    TEST_ASSERT_EQUAL_STRING(masked_expected, masked_actual);
+    free(masked_expected);
+    free(masked_actual);
+    free(actual);
+}
+
+/* The campaign of seed 0x20261018 on the 16-Kbyte layout. Its records are those of the plain campaign
+ * on 16 sectors of 4096 bytes, with the cut indices of this layout: the 4 records at the data
+ * operation (1558), the 3 at the ATE operation (1559) and the weak-sector case (2597), where the
+ * 4096 layout has them at 442, 443 and 749 (plain_campaign_records). */
+static void test_zms_campaign_on_the_16k_layout_matches_the_plain_campaign(void)
+{
+    const struct scan_config config = {.flash_geometry = zms_stm32_16k_layout,
+                                       .workload_seed = UINT64_C(0x20261018)};
+    const struct expected_summary expected = {8U, 4U, 2U, 0U, 1U, 1U, 5U, 2U};
+    struct scan_summary summary = {0};
+    FILE *output = run_zms_campaign(&config, &summary);
+    expect_plain_records_except_cut_indices(output);
+    TEST_ASSERT_EQUAL_UINT64(4U, stream_count_lines_with_field(output, "cut_operation_index", "1558"));
+    TEST_ASSERT_EQUAL_UINT64(3U, stream_count_lines_with_field(output, "cut_operation_index", "1559"));
+    TEST_ASSERT_EQUAL_UINT64(1U, stream_count_lines_with_field(output, "cut_operation_index", "2597"));
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(output));
+    expect_summary(&expected, &summary);
+}
+
+/* The campaign of seed 0x20261018 on the 128-Kbyte layout, with the same records as the 16-Kbyte
+ * layout at the cut indices 12319 (4 records), 12320 (3 records) and 20535 (the weak-sector case). */
+static void test_zms_campaign_on_the_128k_layout_matches_the_plain_campaign(void)
+{
+    const struct scan_config config = {.flash_geometry = zms_stm32_128k_layout,
+                                       .workload_seed = UINT64_C(0x20261018)};
+    const struct expected_summary expected = {8U, 4U, 2U, 0U, 1U, 1U, 5U, 2U};
+    struct scan_summary summary = {0};
+    FILE *output = run_zms_campaign(&config, &summary);
+    expect_plain_records_except_cut_indices(output);
+    TEST_ASSERT_EQUAL_UINT64(4U, stream_count_lines_with_field(output, "cut_operation_index", "12319"));
+    TEST_ASSERT_EQUAL_UINT64(3U, stream_count_lines_with_field(output, "cut_operation_index", "12320"));
+    TEST_ASSERT_EQUAL_UINT64(1U, stream_count_lines_with_field(output, "cut_operation_index", "20535"));
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(output));
+    expect_summary(&expected, &summary);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -807,5 +967,10 @@ int main(void)
     RUN_TEST(test_preloaded_zms_update_closes_sector_zero_and_writes_into_sector_one);
     RUN_TEST(test_preloaded_campaign_finds_the_sector_change_and_the_unchecked_data_area);
     RUN_TEST(test_preloaded_retry_campaign_finds_the_sector_change_and_an_unstable_data_bit);
+    RUN_TEST(test_zms_scan_target_supports_the_stm32f407_layouts_only);
+    RUN_TEST(test_zms_store_round_trips_a_literal_value_on_the_16k_stm32f407_layout);
+    RUN_TEST(test_zms_store_round_trips_a_literal_value_on_the_128k_stm32f407_layout);
+    RUN_TEST(test_zms_campaign_on_the_16k_layout_matches_the_plain_campaign);
+    RUN_TEST(test_zms_campaign_on_the_128k_layout_matches_the_plain_campaign);
     return UNITY_END();
 }

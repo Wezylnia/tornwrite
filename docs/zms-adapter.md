@@ -70,9 +70,16 @@ which the test asserts.
 
 ## Scan target
 
+The layouts take the sector count and size from the device at create, with read and program units of
+1 byte. The target refuses any other layout (`zms_scan_supports_geometry` in `src/scan_target.c`).
+ZMS keeps an entry's offset in 32 bits (`third_party/zephyr/subsys/kvss/zms/zms_priv.h`: `ADDR_OFFS_MASK`
+at line 20, and the offset field of `struct zms_ate` at line 77), so 128-Kbyte sectors are no gap. On
+the two STM32F407 layouts the campaign writes the records of the 4096-byte campaign, and each cut index
+is the operation index of the update on that layout (`tests/adapters/zms/test_zms_scan.c`).
+
 `zms_scan_target` (name `zms`, module in `src/scan_target.c`) runs this adapter for the scan campaign
-on the `16x4096-prog1` layout, the only layout it supports, and is run with
-`build/gcc/tools/run_scan zms 16x4096-prog1 <output.jsonl> <seed>`. ZMS ids are 32 bits wide, as the
+on three layouts, `16x4096-prog1`, `4x16384-prog1` and `7x131072-prog1`, and is run with
+`build/gcc/tools/run_scan zms <layout> <output.jsonl> <seed>`. ZMS ids are 32 bits wide, as the
 campaign's keys are, so the target's store is the adapter's store: each four-byte key is passed to
 ZMS as its id. The campaign's key id is the two 32-bit halves of the seed combined by exclusive or;
 the probe key is that id plus one, and the filler key of a preload that id plus two, modulo 2^32. The

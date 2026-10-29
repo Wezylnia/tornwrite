@@ -1,22 +1,37 @@
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include <zms_kv/scan_target.h>
 #include <zms_kv/zms_kv.h>
 
-/* The flash layout of the target: 16 sectors of 4096 bytes, read and programmed one byte at a time.
- */
-#define ZMS_SCAN_SECTOR_SIZE_BYTES  4096U
-#define ZMS_SCAN_SECTOR_COUNT       16U
-#define ZMS_SCAN_READ_UNIT_BYTES    1U
-#define ZMS_SCAN_PROGRAM_UNIT_BYTES 1U
+/* The flash layouts of the target, each read and programmed one byte at a time: 16 sectors of 4096
+ * bytes, and the two layouts of the STM32F407 boards, 4 sectors of 16 Kbytes and 7 sectors of 128
+ * Kbytes. */
+struct zms_scan_layout {
+    uint32_t sector_size_bytes;
+    uint32_t sector_count;
+};
+
+static const struct zms_scan_layout zms_scan_layouts[] = {
+    {4096U, 16U},
+    {16384U, 4U},
+    {131072U, 7U},
+};
 
 static bool zms_scan_supports_geometry(const struct fsim_geometry *geometry)
 {
-    return geometry->sector_size_bytes == ZMS_SCAN_SECTOR_SIZE_BYTES &&
-           geometry->sector_count == ZMS_SCAN_SECTOR_COUNT &&
-           geometry->read_unit_bytes == ZMS_SCAN_READ_UNIT_BYTES &&
-           geometry->program_unit_bytes == ZMS_SCAN_PROGRAM_UNIT_BYTES;
+    const size_t layout_count = sizeof(zms_scan_layouts) / sizeof(zms_scan_layouts[0]);
+    if (geometry->read_unit_bytes != 1U || geometry->program_unit_bytes != 1U) {
+        return false;
+    }
+    for (size_t index = 0U; index < layout_count; ++index) {
+        if (geometry->sector_size_bytes == zms_scan_layouts[index].sector_size_bytes &&
+            geometry->sector_count == zms_scan_layouts[index].sector_count) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static enum scan_status zms_scan_create(struct fsim_device *device, void **adapter_out)
