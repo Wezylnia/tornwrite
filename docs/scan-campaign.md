@@ -331,7 +331,7 @@ The `replay_trace` executable applies a trace file to a device that has run no o
 build/gcc/tools/replay_trace 16x4096-prog1 case-trace.jsonl 100 1000 2000000
 ```
 
-The arguments are the geometry or the name of a board (`esp32-spi-nor` or `nrf52-flash`, whose geometry
+The arguments are the geometry or the name of a board (`esp32-spi-nor`, `nrf52-flash`, `stm32f407-16k-sectors` or `stm32f407-128k-sectors`, whose geometry
 and profile the device takes), the trace file, and the time that the device charges for a read byte,
 a program byte and an erased sector, in nanoseconds. The scan tools take geometry names only: the
 devices of a scan campaign have the generic profile, or the pre-programming profile with the word

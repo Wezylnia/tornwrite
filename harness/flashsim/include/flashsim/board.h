@@ -19,6 +19,12 @@ extern const struct fsim_board fsim_board_esp32_spi_nor;
 /* The internal flash of an nRF52840, "nrf52-flash". */
 extern const struct fsim_board fsim_board_nrf52_flash;
 
+/* The region of 16-Kbyte sectors of the STM32F407 main block, "stm32f407-16k-sectors". */
+extern const struct fsim_board fsim_board_stm32f407_16k_sectors;
+
+/* The region of 128-Kbyte sectors of the STM32F407 main block, "stm32f407-128k-sectors". */
+extern const struct fsim_board fsim_board_stm32f407_128k_sectors;
+
 /* Returns the board named `name`, or NULL when no board has that name or `name` is NULL. The names
  * are compared whole and by case. */
 const struct fsim_board *fsim_board_find(const char *name);

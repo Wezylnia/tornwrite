@@ -28,6 +28,23 @@
 #define FSIM_NRF52_PROGRAM_NS_PER_BYTE 10250U
 #define FSIM_NRF52_ERASE_NS_PER_SECTOR 85000000U
 
+/* The STM32F405/407 main block at 2.7 to 3.6 V, with x32 parallelism: words of 4 bytes that do not
+ * cross a 128-bit row, a word written in 100 us at most (25,000 ns per byte), 10,000 erases per
+ * sector, and a 128-bit read in 6 cycles at 168 MHz (5 wait states), 2.23 ns per byte rounded up to
+ * 3 ns. The region of four 16-Kbyte sectors erases a sector in 500 ms at most, and the region of
+ * seven 128-Kbyte sectors in 2 s at most. */
+#define FSIM_STM32F407_PROGRAM_UNIT_BYTES       4U
+#define FSIM_STM32F407_PROGRAM_PAGE_BYTES       16U
+#define FSIM_STM32F407_ENDURANCE_ERASES         10000U
+#define FSIM_STM32F407_READ_NS_PER_BYTE         3U
+#define FSIM_STM32F407_PROGRAM_NS_PER_BYTE      25000U
+#define FSIM_STM32F407_16K_SECTOR_BYTES         16384U
+#define FSIM_STM32F407_16K_SECTOR_COUNT         4U
+#define FSIM_STM32F407_16K_ERASE_NS_PER_SECTOR  500000000U
+#define FSIM_STM32F407_128K_SECTOR_BYTES        131072U
+#define FSIM_STM32F407_128K_SECTOR_COUNT        7U
+#define FSIM_STM32F407_128K_ERASE_NS_PER_SECTOR 2000000000U
+
 const struct fsim_board fsim_board_esp32_spi_nor = {
     .name = "esp32-spi-nor",
     .geometry = {.sector_size_bytes = FSIM_ESP32_SECTOR_BYTES,
@@ -62,10 +79,45 @@ const struct fsim_board fsim_board_nrf52_flash = {
                 .endurance_erases = FSIM_NRF52_ENDURANCE_ERASES},
 };
 
+const struct fsim_board fsim_board_stm32f407_16k_sectors = {
+    .name = "stm32f407-16k-sectors",
+    .geometry = {.sector_size_bytes = FSIM_STM32F407_16K_SECTOR_BYTES,
+                 .sector_count = FSIM_STM32F407_16K_SECTOR_COUNT,
+                 .read_unit_bytes = 1U,
+                 .program_unit_bytes = FSIM_STM32F407_PROGRAM_UNIT_BYTES},
+    .timing = {.read_ns_per_byte = FSIM_STM32F407_READ_NS_PER_BYTE,
+               .program_ns_per_byte = FSIM_STM32F407_PROGRAM_NS_PER_BYTE,
+               .erase_ns_per_sector = FSIM_STM32F407_16K_ERASE_NS_PER_SECTOR},
+    .profile = {.erased_value = FSIM_GENERIC_NOR_ERASED_VALUE,
+                .program_bytes = fsim_generic_nor_program,
+                .erase_bytes = fsim_generic_nor_erase,
+                .context = NULL,
+                .program_page_bytes = FSIM_STM32F407_PROGRAM_PAGE_BYTES,
+                .endurance_erases = FSIM_STM32F407_ENDURANCE_ERASES},
+};
+
+const struct fsim_board fsim_board_stm32f407_128k_sectors = {
+    .name = "stm32f407-128k-sectors",
+    .geometry = {.sector_size_bytes = FSIM_STM32F407_128K_SECTOR_BYTES,
+                 .sector_count = FSIM_STM32F407_128K_SECTOR_COUNT,
+                 .read_unit_bytes = 1U,
+                 .program_unit_bytes = FSIM_STM32F407_PROGRAM_UNIT_BYTES},
+    .timing = {.read_ns_per_byte = FSIM_STM32F407_READ_NS_PER_BYTE,
+               .program_ns_per_byte = FSIM_STM32F407_PROGRAM_NS_PER_BYTE,
+               .erase_ns_per_sector = FSIM_STM32F407_128K_ERASE_NS_PER_SECTOR},
+    .profile = {.erased_value = FSIM_GENERIC_NOR_ERASED_VALUE,
+                .program_bytes = fsim_generic_nor_program,
+                .erase_bytes = fsim_generic_nor_erase,
+                .context = NULL,
+                .program_page_bytes = FSIM_STM32F407_PROGRAM_PAGE_BYTES,
+                .endurance_erases = FSIM_STM32F407_ENDURANCE_ERASES},
+};
+
 const struct fsim_board *fsim_board_find(const char *name)
 {
-    static const struct fsim_board *const boards[] = {&fsim_board_esp32_spi_nor,
-                                                      &fsim_board_nrf52_flash};
+    static const struct fsim_board *const boards[] = {
+        &fsim_board_esp32_spi_nor, &fsim_board_nrf52_flash, &fsim_board_stm32f407_16k_sectors,
+        &fsim_board_stm32f407_128k_sectors};
 
     if (name == NULL) {
         return NULL;

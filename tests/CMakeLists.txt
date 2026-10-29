@@ -67,6 +67,8 @@ flash_durability_add_test(flashsim.end_of_life_generated
 target_include_directories(test_end_of_life_generated PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(flashsim.board_profiles
     SOURCE harness/flashsim/test_board_profiles.c LIBRARIES flashsim)
+flash_durability_add_test(flashsim.stm32_boards
+    SOURCE harness/flashsim/test_stm32_boards.c LIBRARIES flashsim)
 
 flash_durability_add_test(refmodel.core
     SOURCE harness/refmodel/test_refmodel.c LIBRARIES refmodel)
