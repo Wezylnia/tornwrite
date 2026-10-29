@@ -802,9 +802,15 @@ static const struct fsim_geometry zms_stm32_128k_layout = {.sector_size_bytes = 
                                                            .read_unit_bytes = 1U,
                                                            .program_unit_bytes = 1U};
 
-/* The target takes the two STM32F407 layouts and refuses a layout that differs from either in one
- * parameter: a sector count, a sector size or the program unit. */
-static void test_zms_scan_target_supports_the_stm32f407_layouts_only(void)
+static void test_zms_scan_target_takes_the_stm32f407_layouts(void)
+{
+    TEST_ASSERT_TRUE(zms_scan_target()->supports_geometry(&zms_stm32_16k_layout));
+    TEST_ASSERT_TRUE(zms_scan_target()->supports_geometry(&zms_stm32_128k_layout));
+}
+
+/* The target refuses a layout that differs from an STM32F407 layout in one parameter: a sector
+ * count, a sector size or the program unit. */
+static void test_zms_scan_target_refuses_layouts_next_to_the_stm32f407_layouts(void)
 {
     const struct scan_target *target = zms_scan_target();
     const struct fsim_geometry more_16k_sectors = {.sector_size_bytes = 16384U,
@@ -823,8 +829,6 @@ static void test_zms_scan_target_supports_the_stm32f407_layouts_only(void)
                                                    .sector_count = 4U,
                                                    .read_unit_bytes = 1U,
                                                    .program_unit_bytes = 4U};
-    TEST_ASSERT_TRUE(target->supports_geometry(&zms_stm32_16k_layout));
-    TEST_ASSERT_TRUE(target->supports_geometry(&zms_stm32_128k_layout));
     TEST_ASSERT_FALSE(target->supports_geometry(&more_16k_sectors));
     TEST_ASSERT_FALSE(target->supports_geometry(&smaller_16k_sectors));
     TEST_ASSERT_FALSE(target->supports_geometry(&more_128k_sectors));
@@ -882,7 +886,10 @@ static char *mask_cut_indices(const char *text)
     char *masked = malloc(text_length + 1U);
     size_t read = 0U;
     size_t written = 0U;
-    TEST_ASSERT_NOT_NULL(masked);
+    if (masked == NULL) {
+        TEST_FAIL_MESSAGE("malloc failed");
+        return NULL;
+    }
     while (read < text_length) {
         if (strncmp(text + read, field, field_length) == 0) {
             memcpy(masked + written, field, field_length);
@@ -974,7 +981,8 @@ int main(void)
     RUN_TEST(test_preloaded_zms_update_closes_sector_zero_and_writes_into_sector_one);
     RUN_TEST(test_preloaded_campaign_finds_the_sector_change_and_the_unchecked_data_area);
     RUN_TEST(test_preloaded_retry_campaign_finds_the_sector_change_and_an_unstable_data_bit);
-    RUN_TEST(test_zms_scan_target_supports_the_stm32f407_layouts_only);
+    RUN_TEST(test_zms_scan_target_takes_the_stm32f407_layouts);
+    RUN_TEST(test_zms_scan_target_refuses_layouts_next_to_the_stm32f407_layouts);
     RUN_TEST(test_zms_store_round_trips_a_literal_value_on_the_16k_stm32f407_layout);
     RUN_TEST(test_zms_store_round_trips_a_literal_value_on_the_128k_stm32f407_layout);
     RUN_TEST(test_zms_campaign_on_the_16k_layout_matches_the_plain_campaign);

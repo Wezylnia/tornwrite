@@ -38,6 +38,32 @@ static bool read_campaign_words(int argc, char **argv, bool *retry_out, bool *pr
     return true;
 }
 
+/* Runs the campaign of `config` against `target`, writes its records to `output_path` and prints
+ * its summary. Returns the exit status of the tool: success only when the campaign completes
+ * without a violation and the output closes cleanly. */
+static int run_and_report(const struct scan_target *target, const struct scan_config *config,
+                          const char *output_path)
+{
+    FILE *output = fopen(output_path, "wb");
+    if (output == NULL) {
+        perror("Could not open scan output");
+        return EXIT_FAILURE;
+    }
+    struct scan_summary summary = {0};
+    const enum scan_status status = scan_run_campaign(target, config, output, &summary);
+    const int flush_status = fflush(output);
+    const int close_status = fclose(output);
+    if (status != SCAN_STATUS_OK || flush_status != 0 || close_status != 0) {
+        scan_cli_diagnose("Scan failed (status=%d, flush=%d, close=%d)\n", status, flush_status,
+                          close_status);
+        return EXIT_FAILURE;
+    }
+    if (!print_summary(&summary)) {
+        return EXIT_FAILURE;
+    }
+    return summary.violation_count == 0U ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 5) {
@@ -67,28 +93,11 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
 
-    FILE *output = fopen(argv[3], "wb");
-    if (output == NULL) {
-        perror("Could not open scan output");
-        return EXIT_FAILURE;
-    }
     const struct scan_config config = {.flash_geometry = *geometry,
                                        .erase_starts_with_pre_program = pre_programming,
                                        .workload_seed = seed,
                                        .retry_interrupted_update = retry,
                                        .preload_before_update = preload,
                                        .resident_keys = resident};
-    struct scan_summary summary = {0};
-    const enum scan_status status = scan_run_campaign(target, &config, output, &summary);
-    const int flush_status = fflush(output);
-    const int close_status = fclose(output);
-    if (status != SCAN_STATUS_OK || flush_status != 0 || close_status != 0) {
-        scan_cli_diagnose("Scan failed (status=%d, flush=%d, close=%d)\n", status, flush_status,
-                          close_status);
-        return EXIT_FAILURE;
-    }
-    if (!print_summary(&summary)) {
-        return EXIT_FAILURE;
-    }
-    return summary.violation_count == 0U ? EXIT_SUCCESS : EXIT_FAILURE;
+    return run_and_report(target, &config, argv[3]);
 }
