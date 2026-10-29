@@ -137,6 +137,55 @@ run:
 | open | open of the engine | largest restart of the run |
 | open_any_content | open of the engine, for any content | largest recovery mount of the cut runs |
 
+### Endurance
+
+`comparison_measure_endurance` (`harness/comparison/src/endurance.c`) runs one workload on a freshly
+formatted flash until the library reaches the end of its life or the run reaches a cap on
+operations, and records where the library first shows wear. It runs without power cuts.
+
+- **The flash.** The standard flash of the comparison, with the endurance of the profile set by the
+  run: the endurance is a parameter of the method, applied to the esp32-spi-nor profile, not a
+  property of a chip. A run at 100 or 400 erases per sector reaches the end of life of its sectors
+  in thousands of operations rather than in the 100000 erases of the board. Scaling the endurance
+  down assumes that the work a library does for an operation does not depend on the erase counts
+  of the flash. A library whose behavior depends on them, for example LittleFS, which after 100 erases
+  of a metadata pair moves it to another block, does not scale linearly: its events at 100 erases
+  do not predict its events at 400, and a result at one endurance is a result at that endurance.
+- **The workload.** The operations of `wl_generate_mixed` with weights for GET, PUT and DELETE only,
+  with a restart after every 50 operations but the last. The comparison mix has the weights 1, 1, 1
+  over 24 keys, the stream of the comparison. The overwrite-heavy mix has the weights 1, 8, 1 over
+  4 keys, so each key is rewritten often and the same sectors wear.
+- **The end-of-life choices.** The device draws them from the random driver that the session seeds
+  with the workload seed, one of the 16 seeds of the comparison, so a run replays from its seed.
+- **The events.** Each event records the zero-based operation during or after which it happened,
+  the payload bytes of the puts that succeeded so far, and the erase count of every sector at that
+  moment. Only the first occurrence of each event is recorded.
+  - `failed_flash_operation`: the first flash operation that the device failed, which a worn
+    sector does by its end-of-life choice. It is noted at the end of the workload operation that
+    was running, with the restart and the reads that follow that operation.
+  - `user_visible_error`: the first operation that the library answers with a status that the
+    workload does not accept: not OK, not NOT_FOUND for a get or a delete, not NO_SPACE for a put. A
+    read of a key after a restart counts too.
+  - `lost_acknowledgement`: the first answer that the model of the keys cannot explain.
+  - `stop`: the end of the run.
+- **The model of a key.** A put or a delete that the library answers with OK fixes the key at
+  that state. One that it answers with an error leaves the state before it or the state after it,
+  and a second error before a read tells which leaves any state. A put that the library refuses for
+  lack of space changes nothing. A get, a delete answered with NOT_FOUND and the read of every key
+  after each restart are compared with the model: a read that no allowed state explains is a lost
+  acknowledgement, and a read that one allowed state explains narrows the key to it. This finds the
+  acknowledged write that reads back as another value or as absent, the acknowledged delete whose
+  key is back, and a state that the failed update could not have produced.
+- **The stop.** One of three reasons: the cap, a restart that does not mount, or
+  `COMPARISON_ENDURANCE_UNUSABLE_ERROR_COUNT` = 8 consecutive operations answered with an I/O
+  error. The count is 8 because a library that can still move its data to another sector gets past
+  a failing sector within a few tries, one for each sector that it retires; 8 is half of the 16
+  sectors, so 8 consecutive errors mean that it makes no progress. The reads after a restart do not
+  count. A different count moves only the stop and the operations run, not the events before it.
+- **The totals.** The number of operations run, the flash operations that the device failed, and
+  the puts that the library refused for lack of space. A refused put is not an error: libraries
+  that hold fewer keys refuse puts from the start, and the count shows the refusals.
+
 ## Records
 
 | Record type | Written | Holds |
@@ -226,5 +275,9 @@ The script does not classify the violations; that is done by hand, and the class
 - The cut positions are 16 of the 17 equal parts of the workload. Each cut is one power cut in one
   put, so the measures say nothing about every cut of the workload.
 - The lifetime estimate comes from one run of 2000 operations and assumes that the run repeats.
+- The endurance runs use a scaled endurance as a parameter of the method. A result at 100 erases per
+  sector says where a library shows wear at that endurance, and says nothing about a chip.
+- The model of a key allows any state after a second failed update before a read, so an endurance
+  run does not report a lost acknowledgement for such a key until a read or an update fixes it.
 - The capacity is the library's own refusal: the 4096-key cap is above the 3276 pairs that the standard flash holds.
 - The flashkv close row is not run, because the flashkv adapter does not call the engine's close.
