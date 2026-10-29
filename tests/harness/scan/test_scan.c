@@ -282,6 +282,57 @@ static void test_campaign_rejects_missing_arguments(void)
     TEST_ASSERT_EQUAL_INT(0, close_status);
 }
 
+/* Runs the plain LittleFS campaign of seed 0x20261018 on `geometry`, a layout of the STM32F407
+ * boards, and asserts its summary. The update makes 89 flash operations, operations 30 to 118 of
+ * the trace, which give 178 clean cuts; its programs at 33, 35 and 117 give 3 torn programs, and it
+ * erases no sector, since one block of 16 or 128 Kbytes holds it, so there is no torn erase. With 1
+ * weak-sector case and 1 nested recovery case the campaign writes 183 records and finds no
+ * violation. */
+static void assert_littlefs_stm32f407_campaign(struct fsim_geometry geometry)
+{
+    struct scan_config config = littlefs_config();
+    struct scan_summary summary = {0};
+    FILE *output = tmpfile();
+    if (output == NULL) {
+        TEST_FAIL_MESSAGE("tmpfile failed");
+        return;
+    }
+    config.flash_geometry = geometry;
+    config.workload_seed = UINT64_C(0x20261018);
+    const enum scan_status status =
+        scan_run_campaign(littlefs_scan_target(), &config, output, &summary);
+    const int close_status = fclose(output);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
+    TEST_ASSERT_EQUAL_INT(0, close_status);
+    TEST_ASSERT_EQUAL_UINT64(183U, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(178U, summary.clean_cut_cases);
+    TEST_ASSERT_EQUAL_UINT64(3U, summary.torn_program_cases);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.torn_erase_cases);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.weak_sector_cases);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.nested_recovery_cases);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.skipped_target_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
+    TEST_ASSERT_EQUAL_UINT64(89U, summary.flash_operations_per_update);
+}
+
+static void test_littlefs_campaign_on_the_16k_stm32f407_layout_finds_no_violation(void)
+{
+    const struct fsim_geometry layout_16k = {.sector_size_bytes = 16384U,
+                                             .sector_count = 4U,
+                                             .read_unit_bytes = 1U,
+                                             .program_unit_bytes = 1U};
+    assert_littlefs_stm32f407_campaign(layout_16k);
+}
+
+static void test_littlefs_campaign_on_the_128k_stm32f407_layout_finds_no_violation(void)
+{
+    const struct fsim_geometry layout_128k = {.sector_size_bytes = 131072U,
+                                              .sector_count = 7U,
+                                              .read_unit_bytes = 1U,
+                                              .program_unit_bytes = 1U};
+    assert_littlefs_stm32f407_campaign(layout_128k);
+}
+
 static void test_campaign_rejects_geometry_the_library_cannot_use(void)
 {
     struct scan_config config = littlefs_config();
@@ -540,6 +591,8 @@ int main(void)
     RUN_TEST(test_campaign_writes_deterministic_jsonl);
     RUN_TEST(test_campaign_rejects_missing_arguments);
     RUN_TEST(test_campaign_rejects_geometry_the_library_cannot_use);
+    RUN_TEST(test_littlefs_campaign_on_the_16k_stm32f407_layout_finds_no_violation);
+    RUN_TEST(test_littlefs_campaign_on_the_128k_stm32f407_layout_finds_no_violation);
     RUN_TEST(test_campaign_rejects_geometry_whose_choice_count_overflows);
     RUN_TEST(test_campaign_reports_update_rejected_without_power_cut);
     RUN_TEST(test_campaign_details_do_not_name_the_library);

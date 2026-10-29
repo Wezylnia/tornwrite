@@ -37,7 +37,8 @@ supports a geometry with at least two sectors whose read and program units divid
 and builds the LittleFS geometry from it: one block per sector, the read unit as `read_size` and the
 program unit as `prog_size`. The adapter itself then refuses units that do not fit its cache. The
 campaigns run with `build/gcc/tools/run_scan littlefs <geometry> <output.jsonl> <seed>`, for
-example in `8x256-prog16` or `16x4096-prog1`.
+example in `8x256-prog16` or `16x4096-prog1`, or on `4x16384-prog1` and `7x131072-prog1`, the layouts
+of the STM32F407 boards.
 
 ## Recorded cut at operation 193
 
