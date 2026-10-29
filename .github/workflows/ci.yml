@@ -1,8 +1,15 @@
 name: CI
 
+# A push to main runs CI, and a run can be started by hand. A later push to the same branch cancels
+# the run of an earlier one.
 on:
   push:
-  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 # Jobs run in the same Debian release as the development environment, so compiler, clang-format,
 # clang-tidy, cppcheck and gcovr versions match local runs of scripts/check.sh. The build matrix is
