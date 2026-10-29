@@ -3,6 +3,7 @@
  * wear equals the erases of the steps. The kinds of the steps come from wl_generate, which is the
  * generator of the workload module. */
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
@@ -13,6 +14,7 @@
 #include <session.h>
 #include <workload/workload.h>
 
+#include "inexact_assertions.h"
 #include "unity.h"
 
 /* The first seed of the standard workload and the shape of the comparison workload. */
@@ -105,6 +107,74 @@ void test_step_kinds_follow_the_generated_operations(void)
         ++operation_steps;
     }
     TEST_ASSERT_EQUAL_UINT64(TEST_OPERATION_COUNT, operation_steps);
+}
+
+/* The flashkv holds the 24 keys, so every put is acknowledged. A get answers OK exactly for a key
+ * that an earlier put wrote and no later delete removed, which a model of the stream in this test
+ * gives; a delete answers OK for the same keys and NOT_FOUND for the others. */
+void test_gets_and_deletes_answer_by_the_keys_that_the_stream_wrote(void)
+{
+    struct wl_operation operations[TEST_OPERATION_COUNT];
+    bool present[TEST_KEY_COUNT] = {false};
+    uint64_t found = 0U;
+    uint64_t absent = 0U;
+
+    TEST_ASSERT_EQUAL(WL_STATUS_OK,
+                      wl_generate(TEST_SEED, TEST_KEY_COUNT, operations, TEST_OPERATION_COUNT));
+    measure_sixty_operations();
+    for (size_t step = 0U; step < run.step_count; ++step) {
+        const struct comparison_step *current = &run.steps[step];
+        const struct wl_operation *operation = &operations[current->operation_index];
+        const enum kv_status expected =
+            present[operation->key_id] ? KV_STATUS_OK : KV_STATUS_NOT_FOUND;
+
+        if (current->kind == COMPARISON_STEP_RESTART) {
+            continue;
+        }
+        if (current->kind == COMPARISON_STEP_PUT) {
+            TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, current->status);
+            present[operation->key_id] = true;
+            continue;
+        }
+        TEST_ASSERT_EQUAL_INT(expected, current->status);
+        found += expected == KV_STATUS_OK ? 1U : 0U;
+        absent += expected == KV_STATUS_NOT_FOUND ? 1U : 0U;
+        if (current->kind == COMPARISON_STEP_DELETE) {
+            present[operation->key_id] = false;
+        }
+    }
+    ASSERT_CLASS_REACHED(found);
+    ASSERT_CLASS_REACHED(absent);
+}
+
+/* The workload accepts OK for every kind, NOT_FOUND for a get and a delete, and NO_SPACE for a put;
+ * every other status, and the refusal of another kind, is unexpected. */
+void test_the_workload_accepts_ok_and_the_refusal_of_each_kind(void)
+{
+    static const struct {
+        enum wl_operation_kind kind;
+        enum kv_status status;
+        bool expected;
+    } cases[] = {
+        {WL_OPERATION_GET, KV_STATUS_OK, true},
+        {WL_OPERATION_GET, KV_STATUS_NOT_FOUND, true},
+        {WL_OPERATION_GET, KV_STATUS_NO_SPACE, false},
+        {WL_OPERATION_GET, KV_STATUS_IO_ERROR, false},
+        {WL_OPERATION_PUT, KV_STATUS_OK, true},
+        {WL_OPERATION_PUT, KV_STATUS_NO_SPACE, true},
+        {WL_OPERATION_PUT, KV_STATUS_NOT_FOUND, false},
+        {WL_OPERATION_PUT, KV_STATUS_IO_ERROR, false},
+        {WL_OPERATION_DELETE, KV_STATUS_OK, true},
+        {WL_OPERATION_DELETE, KV_STATUS_NOT_FOUND, true},
+        {WL_OPERATION_DELETE, KV_STATUS_NO_SPACE, false},
+        {WL_OPERATION_DELETE, KV_STATUS_IO_ERROR, false},
+    };
+
+    for (size_t index = 0U; index < sizeof(cases) / sizeof(cases[0]); ++index) {
+        TEST_ASSERT_EQUAL_INT(
+            (int)cases[index].expected,
+            (int)comparison_status_expected(cases[index].kind, cases[index].status));
+    }
 }
 
 void test_steps_start_where_the_previous_step_ended(void)
@@ -257,6 +327,8 @@ int main(void)
     RUN_TEST(test_sixty_operations_with_interval_fifty_give_sixty_one_steps_and_one_restart);
     RUN_TEST(test_restart_follows_operation_forty_nine_and_precedes_operation_fifty);
     RUN_TEST(test_step_kinds_follow_the_generated_operations);
+    RUN_TEST(test_gets_and_deletes_answer_by_the_keys_that_the_stream_wrote);
+    RUN_TEST(test_the_workload_accepts_ok_and_the_refusal_of_each_kind);
     RUN_TEST(test_steps_start_where_the_previous_step_ended);
     RUN_TEST(test_step_work_adds_up_to_the_run_totals);
     RUN_TEST(test_wear_total_equals_the_erases_of_the_steps);

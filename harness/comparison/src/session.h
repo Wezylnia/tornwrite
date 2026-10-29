@@ -68,6 +68,18 @@ COMPARISON_WARN_UNUSED_RESULT enum comparison_status
 comparison_session_apply(struct comparison_session *session, const struct wl_operation *operation,
                          enum kv_status *status_out);
 
+/* Reads the key `key_id` through the key-value view of the library. Writes the library's status to
+ * `status_out`, and the value that it returned and its length to `value_out`, which holds
+ * WL_VALUE_BYTES bytes, and `length_out`, when the status is OK. */
+COMPARISON_WARN_UNUSED_RESULT enum comparison_status
+comparison_session_get(struct comparison_session *session, uint32_t key_id,
+                       uint8_t value_out[WL_VALUE_BYTES], size_t *length_out,
+                       enum kv_status *status_out);
+
+/* Reports whether the workload accepts `status` for an operation of `kind`: OK, NOT_FOUND for a
+ * get or a delete, and NO_SPACE for a put. */
+bool comparison_status_expected(enum wl_operation_kind kind, enum kv_status status);
+
 /* Writes the erase count of every sector to `counts`, which holds one entry per sector. */
 COMPARISON_WARN_UNUSED_RESULT enum comparison_status
 comparison_session_erase_counts(const struct comparison_session *session, uint64_t *counts);

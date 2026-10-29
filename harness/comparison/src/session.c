@@ -194,6 +194,28 @@ enum comparison_status comparison_session_snapshot(const struct comparison_sessi
     return COMPARISON_STATUS_OK;
 }
 
+enum comparison_status comparison_session_get(struct comparison_session *session, uint32_t key_id,
+                                              uint8_t value_out[WL_VALUE_BYTES], size_t *length_out,
+                                              enum kv_status *status_out)
+{
+    const struct kv_store store = session->target->as_store(session->adapter);
+    uint8_t key[WL_KEY_BYTES];
+
+    if (wl_encode_key(key_id, key) != WL_STATUS_OK) {
+        return COMPARISON_STATUS_DEVICE_ERROR;
+    }
+    *status_out = store.get(store.context, key, sizeof(key), value_out, WL_VALUE_BYTES, length_out);
+    return COMPARISON_STATUS_OK;
+}
+
+bool comparison_status_expected(enum wl_operation_kind kind, enum kv_status status)
+{
+    if (status == KV_STATUS_OK) {
+        return true;
+    }
+    return kind == WL_OPERATION_PUT ? status == KV_STATUS_NO_SPACE : status == KV_STATUS_NOT_FOUND;
+}
+
 enum comparison_status comparison_session_apply(struct comparison_session *session,
                                                 const struct wl_operation *operation,
                                                 enum kv_status *status_out)
@@ -203,17 +225,17 @@ enum comparison_status comparison_session_apply(struct comparison_session *sessi
     uint8_t value[WL_VALUE_BYTES];
     size_t value_length = 0U;
 
+    if (operation->kind == WL_OPERATION_GET) {
+        return comparison_session_get(session, operation->key_id, value, &value_length, status_out);
+    }
     if (wl_encode_key(operation->key_id, key) != WL_STATUS_OK) {
         return COMPARISON_STATUS_DEVICE_ERROR;
     }
     switch (operation->kind) {
-    case WL_OPERATION_GET:
-        *status_out =
-            store.get(store.context, key, sizeof(key), value, sizeof(value), &value_length);
-        return COMPARISON_STATUS_OK;
     case WL_OPERATION_DELETE:
         *status_out = store.remove(store.context, key, sizeof(key));
         return COMPARISON_STATUS_OK;
+    case WL_OPERATION_GET:
     case WL_OPERATION_PUT:
     default:
         break;

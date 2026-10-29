@@ -24,16 +24,6 @@ static enum comparison_step_kind comparison_step_kind_of(enum wl_operation_kind 
     }
 }
 
-/* Reports whether the workload accepts `status` for an operation of `kind`: OK, NOT_FOUND for a
- * get or a delete, and NO_SPACE for a put. */
-static bool comparison_status_expected(enum wl_operation_kind kind, enum kv_status status)
-{
-    if (status == KV_STATUS_OK) {
-        return true;
-    }
-    return kind == WL_OPERATION_PUT ? status == KV_STATUS_NO_SPACE : status == KV_STATUS_NOT_FOUND;
-}
-
 /* Reports whether the arguments of a measured run are usable. */
 static bool comparison_run_arguments_valid(const struct comparison_config *config,
                                            const struct comparison_library *library,
