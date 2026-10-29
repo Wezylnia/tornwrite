@@ -34,8 +34,8 @@ enum {
 
 /* The torn-erase choice that leaves a bit unchanged, in the numbering of `docs/fault-model.md`. */
 #define SCAN_ERASE_BIT_UNCHANGED 1U
-/* The phase draw of a torn erase of a profile with a pre-program erase that erases the sector, in the
- * numbering of `docs/fault-model.md`. The bit draws of that phase read each bit's own value. */
+/* The phase draw of a torn erase of a profile with a pre-program erase that erases the sector, in
+ * the numbering of `docs/fault-model.md`. The bit draws of that phase read each bit's own value. */
 #define SCAN_ERASE_PHASE_ERASE 1U
 
 /* One campaign: the library under test, the flash geometry it runs on, and its preload. The filler

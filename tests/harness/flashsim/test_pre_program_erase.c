@@ -347,9 +347,9 @@ static void test_phase_zero_keeps_an_earlier_weak_mark(void)
 }
 
 /* The failed erase of a worn sector marks it weak in phase 0 too. A program of zeroes over its 0xB2
- * draws the end-of-life outcome 0, which lets the program run, and then one weak draw for each 1 bit
- * that becomes 0: bits 1, 4, 5 and 7. The draws 0 (unchanged), 1 (programmed), 2 (unstable) and 1
- * store 0x22 and leave the unstable mask at 0x20. */
+ * draws the end-of-life outcome 0, which lets the program run, and then one weak draw for each 1
+ * bit that becomes 0: bits 1, 4, 5 and 7. The draws 0 (unchanged), 1 (programmed), 2 (unstable) and
+ * 1 store 0x22 and leave the unstable mask at 0x20. */
 static void test_failed_erase_of_worn_sector_marks_it_weak_in_phase_zero(void)
 {
     const uint32_t erase_states[10] = {1U, 0U, 1U, 0U, 1U, 1U, 0U, 0U, 1U, 0U};
