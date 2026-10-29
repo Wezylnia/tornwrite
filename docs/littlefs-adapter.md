@@ -17,8 +17,13 @@ limit. A value holds 1 to 256 bytes (`LFS_KV_MAX_VALUE_BYTES`); `get` reads it i
 buffer of the adapter and copies it to the caller only when the read and the close succeed, so the
 adapter allocates nothing. A value update writes a staging file, closes it, and renames it to the
 key's path.
-The adapter maps LittleFS callback failures to `KV_STATUS_IO_ERROR` and maps missing files, space
-exhaustion, and allocation errors to the matching KV statuses.
+The adapter reports a program or an erase that the flash fails (`FSIM_STATUS_OPERATION_FAILED`, a
+worn sector) to LittleFS as `LFS_ERR_CORRUPT`, the library's bad block, and any other failure of a
+flash callback as `LFS_ERR_IO`, which the store reports as `KV_STATUS_IO_ERROR`. A bad block makes
+the library write the data to another block, except in the root pair, which it cannot move: the
+library then answers `LFS_ERR_NOSPC`, reported as `KV_STATUS_NO_SPACE`, and the store keeps its
+content readable. The adapter maps missing files, space exhaustion, and allocation errors to the
+matching KV statuses.
 
 The simulator's `sync` callback succeeds because simulator writes take effect immediately in host
 memory. It does not model a separate controller cache or a hardware flush command.
@@ -66,6 +71,9 @@ nothing: `lfs_dir_getslice` returns `LFS_ERR_NOENT` (line 783).
 `tests/adapters/littlefs/test_littlefs_collect.c` checks the collection: no byte changes on a fresh
 store or below the threshold, the single erase and the 122-byte compacted root block past it, the
 cut that returns `IO_ERROR`, and the NULL adapter.
+`tests/adapters/littlefs/test_littlefs_worn_blocks.c` checks the worn blocks: a failed erase and a
+failed program of the block of a value move the value to the next block, and a failed erase of the
+root pair leaves `NO_SPACE` with the first value readable.
 `tests/adapters/littlefs/test_littlefs_kv.c` checks format and mount, CRUD across remount, buffer
 preservation on errors, key-length limits, geometry mismatch, weak-sector choices, and 10,000 seeded
 operations against the reference model. `tests/harness/scan/test_scan.c` checks the scan campaign's

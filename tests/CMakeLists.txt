@@ -199,6 +199,9 @@ target_include_directories(test_littlefs_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/
 flash_durability_add_test(littlefs.collect
     SOURCE adapters/littlefs/test_littlefs_collect.c
     LIBRARIES littlefs_kv flashsim choice)
+flash_durability_add_test(littlefs.worn_blocks
+    SOURCE adapters/littlefs/test_littlefs_worn_blocks.c
+    LIBRARIES littlefs_kv flashsim choice)
 flash_durability_add_test(spiffs.collect
     SOURCE adapters/spiffs/test_spiffs_collect.c
     LIBRARIES spiffs_kv flashsim choice)

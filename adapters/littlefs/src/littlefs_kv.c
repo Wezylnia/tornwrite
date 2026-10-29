@@ -44,6 +44,14 @@ static int lfs_kv_block_address(const struct lfs_kv *adapter, lfs_block_t block,
     return 0;
 }
 
+/* The status that a failed program or erase gives LittleFS. A worn sector that fails the operation
+ * is a bad block, which the library answers by writing elsewhere; a power cut or any other failure
+ * is an I/O error. */
+static int lfs_kv_write_error(enum fsim_status status)
+{
+    return status == FSIM_STATUS_OPERATION_FAILED ? LFS_ERR_CORRUPT : LFS_ERR_IO;
+}
+
 static int lfs_kv_read_block(const struct lfs_config *config, lfs_block_t block, lfs_off_t offset,
                              void *buffer, lfs_size_t length)
 {
@@ -65,7 +73,7 @@ static int lfs_kv_program_block(const struct lfs_config *config, lfs_block_t blo
         return LFS_ERR_INVAL;
     }
     const enum fsim_status status = fsim_program(adapter->device, address, buffer, length);
-    return status == FSIM_STATUS_OK ? 0 : LFS_ERR_IO;
+    return status == FSIM_STATUS_OK ? 0 : lfs_kv_write_error(status);
 }
 
 static int lfs_kv_erase_block(const struct lfs_config *config, lfs_block_t block)
@@ -74,7 +82,8 @@ static int lfs_kv_erase_block(const struct lfs_config *config, lfs_block_t block
     if (adapter == NULL || block >= adapter->geometry.block_count) {
         return LFS_ERR_INVAL;
     }
-    return fsim_erase_sector(adapter->device, block) == FSIM_STATUS_OK ? 0 : LFS_ERR_IO;
+    const enum fsim_status status = fsim_erase_sector(adapter->device, block);
+    return status == FSIM_STATUS_OK ? 0 : lfs_kv_write_error(status);
 }
 
 static int lfs_kv_sync_block(const struct lfs_config *config)
