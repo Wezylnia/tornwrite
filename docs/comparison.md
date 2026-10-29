@@ -169,13 +169,16 @@ operations, and records where the library first shows wear. It runs without powe
   - `lost_acknowledgement`: the first answer that the model of the keys cannot explain.
   - `stop`: the end of the run.
 - **The model of a key.** A put or a delete that the library answers with OK fixes the key at
-  that state. One that it answers with an error leaves the state before it or the state after it,
-  and a second error before a read tells which leaves any state. A put that the library refuses for
-  lack of space changes nothing. A get, a delete answered with NOT_FOUND and the read of every key
-  after each restart are compared with the model: a read that no allowed state explains is a lost
-  acknowledgement, and a read that one allowed state explains narrows the key to it. This finds the
-  acknowledged write that reads back as another value or as absent, the acknowledged delete whose
-  key is back, and a state that the failed update could not have produced.
+  that state, which is the base. One that it answers with an error leaves the base or the state
+  after it. After two or more errors before a read, the key holds the base; or absent, when a
+  delete failed; or the value of a put that failed, which is any generation after the base up to
+  the highest generation of a failed put. A put that the library refuses for lack of space changes
+  nothing. A get, a delete answered with NOT_FOUND and the read of every key after each restart
+  are compared with the model: a read that no allowed state explains is a lost acknowledgement, and
+  a read that an allowed state explains narrows the key to it. This finds the acknowledged write
+  that reads back as another value, as an older generation or as absent, the acknowledged delete
+  whose key is back, bytes that are not a value of the workload, another key's value, and a state
+  that the failed updates could not have produced.
 - **The stop.** One of three reasons: the cap, a restart that does not mount, or
   `COMPARISON_ENDURANCE_UNUSABLE_ERROR_COUNT` = 8 consecutive operations answered with an I/O
   error. The count is 8 because a library that can still move its data to another sector gets past
@@ -289,7 +292,8 @@ The script does not classify the violations; that is done by hand, and the class
 - The lifetime estimate comes from one run of 2000 operations and assumes that the run repeats.
 - The endurance runs use a scaled endurance as a parameter of the method. A result at 100 erases per
   sector says where a library shows wear at that endurance, and says nothing about a chip.
-- The model of a key allows any state after a second failed update before a read, so an endurance
-  run does not report a lost acknowledgement for such a key until a read or an update fixes it.
+- After two or more failed updates of a key before a read, the model allows every generation from
+  the base up to the highest failed put, so the value of a put that the library refused for lack of
+  space inside that range is not reported as a lost acknowledgement.
 - The capacity is the library's own refusal: the 4096-key cap is above the 3276 pairs that the standard flash holds.
 - The flashkv close row is not run, because the flashkv adapter does not call the engine's close.
