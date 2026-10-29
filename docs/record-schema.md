@@ -275,7 +275,7 @@ kinds, in the order of the counts, are
 | `interrupted_operation` | unsigned 64-bit integer or `null` | One-based workload operation that the cut interrupts; `null` for `none`. |
 | `choice_sequence` | array of unsigned 32-bit integers | Choices of the sampled run in call order; empty for `none`. |
 | `violation_rule` | string or `null` | Oracle rule, or `collect_changed_content`, `snapshot_mismatch`, `aborted_transaction_visible` or `recovery_mount_failed` (the first mount after the cut failed), that the run violated, or `oracle_execution_failed` (the harness could not read the recovered store, a failure of the harness and not a rule of the library); `null` when none. |
-| `violation_operation` | unsigned 64-bit integer or `null` | One-based workload operation whose check failed in an uninterrupted run; `null` for a sampled run and when no rule was violated. |
+| `violation_operation` | unsigned 64-bit integer or `null` | One-based workload operation whose check failed in an uninterrupted run; the check of the final state, after the last operation, records the operation count, the number of the last operation, although its own check passed. `null` for a sampled run and when no rule was violated. |
 | `details` | string | Explanation of the outcome; `no oracle rule was violated` for an uninterrupted run without a violation. |
 
 Every field is required. The record holds no times. The flash fields and the workload fields

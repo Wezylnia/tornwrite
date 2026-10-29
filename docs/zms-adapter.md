@@ -65,7 +65,7 @@ keep no global state.
 
 `tests/adapters/zms/test_zms_collect.c`: the collection: the sectors erased by the first three calls,
 the call that copies the live key out of the first sector and the wrap to it, the cut that returns
-`IO_ERROR`, and the NULL adapter.
+`IO_ERROR`, the adapter that is not mounted, which returns `IO_ERROR`, and the NULL adapter.
 
 `tests/adapters/zms/test_zms_kv.c`: format, put, get and remove round trips; an overwrite; a get that
 does not fit; the NULL adapter; the empty value; the key and value limits, including the reserved id;

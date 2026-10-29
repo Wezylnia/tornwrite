@@ -61,7 +61,7 @@ struct maintenance_sampling_summary {
  *   (collect_changed_content, aborted_transaction_visible).
  * Mount determinism and the write probe follow, as the scan campaigns apply them. The probe key is
  * the id equal to the key count, which the workload never uses; a recovered store that holds as
- * many keys as the library held when it refused a new key may refuse the probe's new key with
+ * many keys as the library held when it refused a put may refuse the probe's new key with
  * NO_SPACE.
  *
  * Returns INVALID_ARGUMENT for NULL arguments, a geometry the target does not support, a zero

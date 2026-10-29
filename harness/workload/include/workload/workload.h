@@ -82,8 +82,9 @@ struct wl_mix {
  * over the sum of the weights of the two ending kinds, and otherwise a TRANSACTION_ABORT. BEGIN,
  * COMMIT and ABORT carry key id 0. The stream always ends outside a transaction.
  *
- * With the weights of GET, PUT and DELETE equal and no other weight, the stream is that of
- * wl_generate. Failure leaves the caller's output array unchanged. Returns INVALID_ARGUMENT for
+ * With the weights of GET, PUT and DELETE each 1 and no other weight, the stream is that of
+ * wl_generate; other equal weights give another stream, because a kind is drawn below the sum of
+ * the weights. Failure leaves the caller's output array unchanged. Returns INVALID_ARGUMENT for
  * NULL pointers, zero keys or zero operations, a mix whose weights of the kinds GET to
  * SNAPSHOT_CHECK sum to 0, a mix with a TRANSACTION_BEGIN weight and no weight in PUT and DELETE or
  * in TRANSACTION_COMMIT and TRANSACTION_ABORT, a mix whose weights of the kinds GET to

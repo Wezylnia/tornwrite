@@ -33,8 +33,9 @@ enum maintenance_status {
 
 /* The first rule that a run violated: its name, a static string that is an oracle rule name or one
  * of the rules above, the one-based number of the workload operation whose check failed, and a
- * static explanation. `rule` is NULL, `operation` 0 and `details` NULL when no rule was violated.
- */
+ * static explanation. The check of the final state, after the last operation, records the
+ * operation count, the number of the last operation, although its own check passed. `rule` is
+ * NULL, `operation` 0 and `details` NULL when no rule was violated. */
 struct maintenance_violation {
     const char *rule;
     uint64_t operation;
@@ -53,7 +54,8 @@ struct maintenance_config {
 
 /* What a run did, indexed by `enum wl_operation_kind`: the operations that it executed and the
  * operations that it skipped because the library lacks them (a collect, a snapshot check, or a
- * transaction with its begin, its operations and its ending). `refused_put_count` counts the puts,
+ * transaction with its begin, its operations and its ending). A put or a commit that the library
+ * refused with NO_SPACE counts as executed as well. `refused_put_count` counts the puts,
  * top-level or inside a transaction, that the library refused with NO_SPACE, and
  * `refused_commit_count` the commits that it refused with NO_SPACE, each followed by the abort of
  * the transaction. */

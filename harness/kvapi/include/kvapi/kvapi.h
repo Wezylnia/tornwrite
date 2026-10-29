@@ -21,7 +21,7 @@ enum kv_status {
 };
 
 /* The maintenance operations that some libraries offer beyond put, get and remove. Every member is
- * optional: a NULL member is an operation that the library does not have. The six transaction
+ * optional: a NULL member is an operation that the library does not have. The five transaction
  * members are all present or all NULL, and so are the two snapshot members. Every callback returns
  * INVALID_ARGUMENT for a NULL context and IO_ERROR when the library or the flash fails; each
  * callback's other statuses are below.
