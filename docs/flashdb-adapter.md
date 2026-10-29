@@ -6,22 +6,31 @@ submodule in `third_party/flashdb`; the adapter contains only configuration and 
 
 ## Flash layout
 
-The adapter supports one layout: 16 sectors of 4096 bytes, programmed one byte at a time. Any other
-geometry is rejected with `FLASHDB_KV_STATUS_INVALID_ARGUMENT`. The layout is defined in
-`adapters/flashdb/config/fal_cfg.h` and read by both the Flash Abstraction Layer and the adapter.
+The adapter supports three layouts, each programmed one byte at a time:
+`flashdb_kv_supports_geometry` takes 16 sectors of 4096 bytes, and the layouts of the two STM32F407
+boards, 4 sectors of 16,384 bytes and 7 sectors of 131,072 bytes. Any other geometry is rejected with
+`FLASHDB_KV_STATUS_INVALID_ARGUMENT`.
 
-The layout satisfies the library's requirements, which are read from the submodule source:
+The layouts satisfy the library's requirements, which are read from the submodule source:
 
-- The database sector size equals the device block size and is a power of two
-  (`src/fdb.c`, database initialization).
+- The database sector size is a power of two and a multiple of the device block size (`src/fdb.c`,
+  database initialization). The adapter sets it to the sector of the device with
+  `FDB_KVDB_CTRL_SET_SEC_SIZE` before each initialization, and the block is 4096 bytes.
 - The total size is a multiple of the sector size and holds at least two sectors (`src/fdb.c`).
-- The write granularity is one bit, `FDB_WRITE_GRAN 1`, which is the value for NOR flash.
+- The write granularity is one bit, `FDB_WRITE_GRAN 1`, which is the value for NOR flash. The
+  library's STM32F4 sample port uses 8 bits (`docs/configuration.md`); one bit is also valid on the
+  STM32F407, whose writes change bits from 1 to 0 without an erase, so the STM32F407 layouts differ
+  from the 4096-byte one only in their sectors.
 
 ## Partition table and device binding
 
-The partition table is compiled in (`FAL_PART_HAS_TABLE_CFG`), with one partition named `kvdb` that
-covers the whole device. The Flash Abstraction Layer therefore never searches the flash for a
-partition table, and no flash operation is spent on that search.
+The partition table is compiled in (`FAL_PART_HAS_TABLE_CFG`), so the Flash Abstraction Layer never
+searches the flash for a partition table, and no flash operation is spent on that search. In FAL mode
+the library takes the size of a database from its partition (`src/fdb.c`), and the Flash Abstraction
+Layer reads the table once per process, so the table holds one partition per database size, each at
+the start of the device: `kvdb`, 65,536 bytes, for the 4096-byte and 16,384-byte layouts, and
+`kvdb_896k`, 917,504 bytes, for the 131,072-byte layout. The flash device spans the largest
+partition; the adapter's erase bounds are those of the bound device.
 
 The Flash Abstraction Layer calls its device operations without a context pointer. The adapter binds
 the single live adapter to these operations, so only one adapter may exist at a time. A second
@@ -53,7 +62,8 @@ not an adapter read.
 ## Scan target
 
 `flashdb_scan_target` (in `adapters/flashdb/src/scan_target.c`) names the target `flashdb`. It
-supports only the layout above. The campaign for the common geometry is run with
+supports the layouts above, the STM32F407 ones as the geometries `4x16384-prog1` and `7x131072-prog1`.
+The campaign for the common geometry is run with
 `build/gcc/tools/run_scan flashdb 16x4096-prog1 <output.jsonl> <seed>`.
 
 ## Recovery decisions on separate status reads

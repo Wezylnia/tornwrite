@@ -304,6 +304,145 @@ static void test_geometry_must_match_the_flash_layout(void)
     fsim_device_destroy(device);
 }
 
+/* The adapter takes three layouts, each programmed one byte at a time: 16 sectors of 4096 bytes, 4
+ * sectors of 16,384 bytes and 7 sectors of 131,072 bytes. One more or one fewer sector, the large
+ * sector with the small count, a two-byte program unit and a NULL geometry are refused. */
+static void test_supports_geometry_takes_the_three_layouts_and_refuses_their_neighbours(void)
+{
+    const struct fsim_geometry taken[] = {
+        {.sector_size_bytes = 4096U,
+         .sector_count = 16U,
+         .read_unit_bytes = 1U,
+         .program_unit_bytes = 1U},
+        {.sector_size_bytes = 16384U,
+         .sector_count = 4U,
+         .read_unit_bytes = 1U,
+         .program_unit_bytes = 1U},
+        {.sector_size_bytes = 131072U,
+         .sector_count = 7U,
+         .read_unit_bytes = 1U,
+         .program_unit_bytes = 1U},
+    };
+    const struct fsim_geometry refused[] = {
+        {.sector_size_bytes = 4096U,
+         .sector_count = 17U,
+         .read_unit_bytes = 1U,
+         .program_unit_bytes = 1U},
+        {.sector_size_bytes = 16384U,
+         .sector_count = 3U,
+         .read_unit_bytes = 1U,
+         .program_unit_bytes = 1U},
+        {.sector_size_bytes = 131072U,
+         .sector_count = 8U,
+         .read_unit_bytes = 1U,
+         .program_unit_bytes = 1U},
+        {.sector_size_bytes = 131072U,
+         .sector_count = 4U,
+         .read_unit_bytes = 1U,
+         .program_unit_bytes = 1U},
+        {.sector_size_bytes = 131072U,
+         .sector_count = 7U,
+         .read_unit_bytes = 1U,
+         .program_unit_bytes = 2U},
+    };
+
+    for (size_t index = 0U; index < sizeof(taken) / sizeof(taken[0]); ++index) {
+        TEST_ASSERT_TRUE_MESSAGE(flashdb_kv_supports_geometry(&taken[index]), "taken layout");
+    }
+    for (size_t index = 0U; index < sizeof(refused) / sizeof(refused[0]); ++index) {
+        TEST_ASSERT_FALSE_MESSAGE(flashdb_kv_supports_geometry(&refused[index]), "refused layout");
+    }
+    TEST_ASSERT_FALSE(flashdb_kv_supports_geometry(NULL));
+}
+
+/* Creates a device of `layout`, formats a store on it, and checks where FlashDB put its sector
+ * headers. The header of the second sector starts at the layout's sector size; its magic word
+ * "FDB0" (0x30424446) sits at offset 4 of the header, after the one-byte store and dirty status
+ * tables of a one-bit write granularity. Offset 4096 lies inside the first sector, so it stays
+ * erased. A value put before a reopen is then read by a new adapter after it. */
+static void assert_layout_sectors_and_round_trip(const struct fsim_geometry *layout)
+{
+    static const uint8_t magic[4] = {0x46U, 0x44U, 0x42U, 0x30U};
+    static const uint8_t erased[4] = {0xFFU, 0xFFU, 0xFFU, 0xFFU};
+    static const uint8_t key[4] = {0x01U, 0x02U, 0x03U, 0x04U};
+    static const uint8_t value[2] = {0xA5U, 0x5AU};
+    uint8_t bytes[4] = {0U};
+    uint8_t output[sizeof(value)] = {0U};
+    size_t output_length = 0U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(layout, &fsim_profile_generic_nor, &test_device));
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_format_test_store());
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_read(test_device, layout->sector_size_bytes + 4U, bytes, 4U));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(magic, bytes, 4U);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(test_device, 4096U + 4U, bytes, 4U));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(erased, bytes, 4U);
+    struct kv_store store = flashdb_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    flashdb_kv_destroy(test_adapter);
+    test_adapter = NULL;
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_test_adapter());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_mount(test_adapter));
+    store = flashdb_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, sizeof(key), output,
+                                                  sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT(sizeof(value), output_length);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(value, output, sizeof(value));
+}
+
+/* The 4 sectors of 16,384 bytes of the STM32F407 board are 16,384-byte database sectors. */
+static void test_stm32f407_16k_layout_has_16k_sectors_and_keeps_a_value_across_a_reopen(void)
+{
+    const struct fsim_geometry layout_16k = {.sector_size_bytes = 16384U,
+                                             .sector_count = 4U,
+                                             .read_unit_bytes = 1U,
+                                             .program_unit_bytes = 1U};
+    assert_layout_sectors_and_round_trip(&layout_16k);
+}
+
+/* The 7 sectors of 131,072 bytes of the other STM32F407 board are 131,072-byte database sectors. */
+static void test_stm32f407_128k_layout_has_128k_sectors_and_keeps_a_value_across_a_reopen(void)
+{
+    const struct fsim_geometry layout_128k = {.sector_size_bytes = 131072U,
+                                              .sector_count = 7U,
+                                              .read_unit_bytes = 1U,
+                                              .program_unit_bytes = 1U};
+    assert_layout_sectors_and_round_trip(&layout_128k);
+}
+
+/* Layouts next to those of the STM32F407 boards are refused, and the output stays cleared: 5
+ * sectors of 16,384 bytes, 4 sectors of 131,072 bytes, and 16,384-byte sectors written in 4-byte
+ * words. */
+static void test_layouts_next_to_the_stm32f407_layouts_are_refused(void)
+{
+    const struct fsim_geometry layouts[] = {
+        {.sector_size_bytes = 16384U,
+         .sector_count = 5U,
+         .read_unit_bytes = 1U,
+         .program_unit_bytes = 1U},
+        {.sector_size_bytes = 131072U,
+         .sector_count = 4U,
+         .read_unit_bytes = 1U,
+         .program_unit_bytes = 1U},
+        {.sector_size_bytes = 16384U,
+         .sector_count = 4U,
+         .read_unit_bytes = 1U,
+         .program_unit_bytes = 4U},
+    };
+
+    for (size_t index = 0U; index < sizeof(layouts) / sizeof(layouts[0]); ++index) {
+        TEST_ASSERT_EQUAL_INT(
+            FSIM_STATUS_OK,
+            fsim_device_create(&layouts[index], &fsim_profile_generic_nor, &test_device));
+        TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_INVALID_ARGUMENT, create_test_adapter());
+        TEST_ASSERT_NULL(test_adapter);
+        fsim_device_destroy(test_device);
+        test_device = NULL;
+    }
+}
+
 static void test_key_longer_than_the_name_limit_is_rejected(void)
 {
     uint8_t key[FLASHDB_KV_MAX_KEY_BYTES + 1U] = {0U};
@@ -543,6 +682,10 @@ static const struct test_entry tests[] = {
     TEST_ENTRY(test_mount_without_format_reads_the_formatted_image),
     TEST_ENTRY(test_only_one_adapter_may_drive_the_flash_at_a_time),
     TEST_ENTRY(test_geometry_must_match_the_flash_layout),
+    TEST_ENTRY(test_stm32f407_16k_layout_has_16k_sectors_and_keeps_a_value_across_a_reopen),
+    TEST_ENTRY(test_stm32f407_128k_layout_has_128k_sectors_and_keeps_a_value_across_a_reopen),
+    TEST_ENTRY(test_layouts_next_to_the_stm32f407_layouts_are_refused),
+    TEST_ENTRY(test_supports_geometry_takes_the_three_layouts_and_refuses_their_neighbours),
     TEST_ENTRY(test_key_longer_than_the_name_limit_is_rejected),
     TEST_ENTRY(test_empty_value_is_rejected_and_stores_no_key),
     TEST_ENTRY(test_key_length_bounds_are_the_name_limit),

@@ -14,8 +14,22 @@ enum { FLASHDB_KV_NAME_CAPACITY = (2 * FLASHDB_KV_MAX_KEY_BYTES) + 1 };
 
 #define FLASHDB_KV_DATABASE_NAME "flashdb"
 
+/* The layouts of the adapter, each programmed one byte at a time: 16 sectors of 4096 bytes and the
+ * 4 sectors of 16,384 bytes of an STM32F407 board, which use the partition of 65,536 bytes, and the
+ * 7 sectors of 131,072 bytes of the other STM32F407 board, which use the partition of 917,504
+ * bytes. */
+#define FLASHDB_KV_STANDARD_SECTOR_SIZE_BYTES       4096U
+#define FLASHDB_KV_STANDARD_SECTOR_COUNT            16U
+#define FLASHDB_KV_STM32F407_16K_SECTOR_SIZE_BYTES  16384U
+#define FLASHDB_KV_STM32F407_16K_SECTOR_COUNT       4U
+#define FLASHDB_KV_STM32F407_128K_SECTOR_SIZE_BYTES 131072U
+#define FLASHDB_KV_STM32F407_128K_SECTOR_COUNT      7U
+#define FLASHDB_KV_PROGRAM_UNIT_BYTES               1U
+
 struct flashdb_kv {
     struct fsim_device *device;
+    struct fsim_geometry geometry;
+    const char *partition_name;
     struct fdb_kvdb kvdb;
     bool database_open;
 };
@@ -57,14 +71,15 @@ static int flashdb_fal_erase(long offset, size_t size_bytes)
     if (flashdb_bound_adapter == NULL || offset < 0) {
         return -1;
     }
+    const size_t sector_bytes = flashdb_bound_adapter->geometry.sector_size_bytes;
+    const size_t device_bytes = sector_bytes * flashdb_bound_adapter->geometry.sector_count;
     const size_t start = (size_t)offset;
-    if (start > FLASHDB_KV_PARTITION_LENGTH_BYTES || start % FLASHDB_KV_SECTOR_SIZE_BYTES != 0U ||
-        size_bytes % FLASHDB_KV_SECTOR_SIZE_BYTES != 0U ||
-        size_bytes > FLASHDB_KV_PARTITION_LENGTH_BYTES - start) {
+    if (start > device_bytes || start % sector_bytes != 0U || size_bytes % sector_bytes != 0U ||
+        size_bytes > device_bytes - start) {
         return -1;
     }
-    for (size_t sector = start / FLASHDB_KV_SECTOR_SIZE_BYTES;
-         sector < (start + size_bytes) / FLASHDB_KV_SECTOR_SIZE_BYTES; ++sector) {
+    for (size_t sector = start / sector_bytes; sector < (start + size_bytes) / sector_bytes;
+         ++sector) {
         if (fsim_erase_sector(flashdb_bound_adapter->device, sector) != FSIM_STATUS_OK) {
             return -1;
         }
@@ -75,14 +90,40 @@ static int flashdb_fal_erase(long offset, size_t size_bytes)
 struct fal_flash_dev flashdb_fal_flash_device = {
     .name = FLASHDB_KV_FLASH_DEVICE_NAME,
     .addr = 0U,
-    .len = FLASHDB_KV_PARTITION_LENGTH_BYTES,
-    .blk_size = FLASHDB_KV_SECTOR_SIZE_BYTES,
+    .len = FLASHDB_KV_LARGE_PARTITION_LENGTH_BYTES,
+    .blk_size = FLASHDB_KV_BLOCK_SIZE_BYTES,
     .ops = {.init = flashdb_fal_init,
             .read = flashdb_fal_read,
             .write = flashdb_fal_write,
             .erase = flashdb_fal_erase},
     .write_gran = 1U,
 };
+
+/* Returns the partition of a layout of the adapter, or NULL for any other geometry. */
+static const char *flashdb_partition_of(const struct fsim_geometry *geometry)
+{
+    if (geometry == NULL || geometry->program_unit_bytes != FLASHDB_KV_PROGRAM_UNIT_BYTES) {
+        return NULL;
+    }
+    const size_t sector_bytes = geometry->sector_size_bytes;
+    const size_t sector_count = geometry->sector_count;
+    if ((sector_bytes == FLASHDB_KV_STANDARD_SECTOR_SIZE_BYTES &&
+         sector_count == FLASHDB_KV_STANDARD_SECTOR_COUNT) ||
+        (sector_bytes == FLASHDB_KV_STM32F407_16K_SECTOR_SIZE_BYTES &&
+         sector_count == FLASHDB_KV_STM32F407_16K_SECTOR_COUNT)) {
+        return FLASHDB_KV_PARTITION_NAME;
+    }
+    if (sector_bytes == FLASHDB_KV_STM32F407_128K_SECTOR_SIZE_BYTES &&
+        sector_count == FLASHDB_KV_STM32F407_128K_SECTOR_COUNT) {
+        return FLASHDB_KV_LARGE_PARTITION_NAME;
+    }
+    return NULL;
+}
+
+bool flashdb_kv_supports_geometry(const struct fsim_geometry *geometry)
+{
+    return flashdb_partition_of(geometry) != NULL;
+}
 
 enum flashdb_kv_status flashdb_kv_create(struct fsim_device *device,
                                          struct flashdb_kv **adapter_out)
@@ -101,8 +142,8 @@ enum flashdb_kv_status flashdb_kv_create(struct fsim_device *device,
     if (fsim_device_get_geometry(device, &geometry) != FSIM_STATUS_OK) {
         return FLASHDB_KV_STATUS_DEVICE_ERROR;
     }
-    if (geometry.sector_size_bytes != FLASHDB_KV_SECTOR_SIZE_BYTES ||
-        geometry.sector_count != FLASHDB_KV_SECTOR_COUNT || geometry.program_unit_bytes != 1U) {
+    const char *partition_name = flashdb_partition_of(&geometry);
+    if (partition_name == NULL) {
         return FLASHDB_KV_STATUS_INVALID_ARGUMENT;
     }
     struct flashdb_kv *adapter = calloc(1U, sizeof(*adapter));
@@ -110,17 +151,22 @@ enum flashdb_kv_status flashdb_kv_create(struct fsim_device *device,
         return FLASHDB_KV_STATUS_NO_MEMORY;
     }
     adapter->device = device;
+    adapter->geometry = geometry;
+    adapter->partition_name = partition_name;
     flashdb_bound_adapter = adapter;
     *adapter_out = adapter;
     return FLASHDB_KV_STATUS_OK;
 }
 
 /* Initializes the database from a zeroed state, so no field left by an earlier open can affect this
- * one. */
+ * one. The database's sector is the sector of the device, which the layouts keep at 131,072 bytes
+ * or less. */
 static enum flashdb_kv_status flashdb_open(struct flashdb_kv *adapter)
 {
     memset(&adapter->kvdb, 0, sizeof(adapter->kvdb));
-    if (fdb_kvdb_init(&adapter->kvdb, FLASHDB_KV_DATABASE_NAME, FLASHDB_KV_PARTITION_NAME, NULL,
+    uint32_t sector_size_bytes = (uint32_t)adapter->geometry.sector_size_bytes;
+    fdb_kvdb_control(&adapter->kvdb, FDB_KVDB_CTRL_SET_SEC_SIZE, &sector_size_bytes);
+    if (fdb_kvdb_init(&adapter->kvdb, FLASHDB_KV_DATABASE_NAME, adapter->partition_name, NULL,
                       NULL) != FDB_NO_ERR) {
         return FLASHDB_KV_STATUS_LIBRARY_ERROR;
     }
@@ -133,7 +179,7 @@ enum flashdb_kv_status flashdb_kv_format(struct flashdb_kv *adapter)
     if (adapter == NULL || adapter->database_open) {
         return FLASHDB_KV_STATUS_INVALID_ARGUMENT;
     }
-    for (size_t sector = 0U; sector < FLASHDB_KV_SECTOR_COUNT; ++sector) {
+    for (size_t sector = 0U; sector < adapter->geometry.sector_count; ++sector) {
         if (fsim_erase_sector(adapter->device, sector) != FSIM_STATUS_OK) {
             return FLASHDB_KV_STATUS_DEVICE_ERROR;
         }

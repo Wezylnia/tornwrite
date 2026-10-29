@@ -1,13 +1,11 @@
 #include <stdbool.h>
 
-#include <fal_cfg.h>
 #include <flashdb_kv/flashdb_kv.h>
 #include <flashdb_kv/scan_target.h>
 
 static bool flashdb_scan_supports_geometry(const struct fsim_geometry *geometry)
 {
-    return geometry->sector_size_bytes == FLASHDB_KV_SECTOR_SIZE_BYTES &&
-           geometry->sector_count == FLASHDB_KV_SECTOR_COUNT && geometry->program_unit_bytes == 1U;
+    return flashdb_kv_supports_geometry(geometry);
 }
 
 static enum scan_status flashdb_scan_create(struct fsim_device *device, void **adapter_out)
