@@ -5,18 +5,27 @@
 #include <zephyr_nvs_kv/scan_target.h>
 #include <zephyr_nvs_kv/zephyr_nvs_kv.h>
 
-/* The flash layout of the target: 16 sectors of 4096 bytes, read and programmed one byte at a time.
- */
-#define ZEPHYR_NVS_SCAN_SECTOR_SIZE_BYTES  4096U
-#define ZEPHYR_NVS_SCAN_SECTOR_COUNT       16U
-#define ZEPHYR_NVS_SCAN_PROGRAM_UNIT_BYTES 1U
+/* The flash layouts of the target, each read and programmed one byte at a time: 16 sectors of 4096
+ * bytes, and the 4 sectors of 16,384 bytes of the STM32F407 board. The 7 sectors of 131,072 bytes
+ * of the other STM32F407 board are not a layout: NVS keeps the offset inside a sector in 16 bits,
+ * and nvs_mount refuses a sector above NVS_MAX_SECTOR_SIZE, 64 Kbytes (subsys/kvss/nvs/nvs.c and
+ * nvs_priv.h). */
+#define ZEPHYR_NVS_SCAN_SECTOR_SIZE_BYTES           4096U
+#define ZEPHYR_NVS_SCAN_SECTOR_COUNT                16U
+#define ZEPHYR_NVS_SCAN_STM32F407_SECTOR_SIZE_BYTES 16384U
+#define ZEPHYR_NVS_SCAN_STM32F407_SECTOR_COUNT      4U
+#define ZEPHYR_NVS_SCAN_PROGRAM_UNIT_BYTES          1U
 /* The bytes of a key that NVS addresses: the low two bytes of the four-byte key form the id. */
 #define ZEPHYR_NVS_SCAN_ID_BYTES 2U
 
 static bool zephyr_nvs_scan_supports_geometry(const struct fsim_geometry *geometry)
 {
-    return geometry->sector_size_bytes == ZEPHYR_NVS_SCAN_SECTOR_SIZE_BYTES &&
-           geometry->sector_count == ZEPHYR_NVS_SCAN_SECTOR_COUNT &&
+    const bool standard_layout = geometry->sector_size_bytes == ZEPHYR_NVS_SCAN_SECTOR_SIZE_BYTES &&
+                                 geometry->sector_count == ZEPHYR_NVS_SCAN_SECTOR_COUNT;
+    const bool stm32f407_layout =
+        geometry->sector_size_bytes == ZEPHYR_NVS_SCAN_STM32F407_SECTOR_SIZE_BYTES &&
+        geometry->sector_count == ZEPHYR_NVS_SCAN_STM32F407_SECTOR_COUNT;
+    return (standard_layout || stm32f407_layout) &&
            geometry->program_unit_bytes == ZEPHYR_NVS_SCAN_PROGRAM_UNIT_BYTES;
 }
 

@@ -52,6 +52,35 @@ static void test_scan_target_supports_only_the_flash_layout(void)
     TEST_ASSERT_FALSE(target->supports_geometry(&word_program));
 }
 
+/* The target takes the 4 sectors of 16,384 bytes of the STM32F407 board, and not the 7 sectors of
+ * 131,072 bytes of the other board: NVS refuses a sector above 64 Kbytes, since it keeps the offset
+ * inside a sector in 16 bits. A word program unit and another sector count on 16,384-byte sectors
+ * are refused, as on the 4096-byte layout. */
+static void test_scan_target_supports_the_16k_stm32f407_layout_and_not_the_128k_one(void)
+{
+    const struct scan_target *target = zephyr_nvs_scan_target();
+    const struct fsim_geometry layout_16k = {.sector_size_bytes = 16384U,
+                                             .sector_count = 4U,
+                                             .read_unit_bytes = 1U,
+                                             .program_unit_bytes = 1U};
+    const struct fsim_geometry layout_128k = {.sector_size_bytes = 131072U,
+                                              .sector_count = 7U,
+                                              .read_unit_bytes = 1U,
+                                              .program_unit_bytes = 1U};
+    const struct fsim_geometry other_sector_count = {.sector_size_bytes = 16384U,
+                                                     .sector_count = 5U,
+                                                     .read_unit_bytes = 1U,
+                                                     .program_unit_bytes = 1U};
+    const struct fsim_geometry word_program = {.sector_size_bytes = 16384U,
+                                               .sector_count = 4U,
+                                               .read_unit_bytes = 1U,
+                                               .program_unit_bytes = 4U};
+    TEST_ASSERT_TRUE(target->supports_geometry(&layout_16k));
+    TEST_ASSERT_FALSE(target->supports_geometry(&layout_128k));
+    TEST_ASSERT_FALSE(target->supports_geometry(&other_sector_count));
+    TEST_ASSERT_FALSE(target->supports_geometry(&word_program));
+}
+
 /* Creates and formats the target's store on a fresh simulated device with the flash layout. */
 static void create_formatted_target(struct fsim_device **device_out, void **adapter_out)
 {
@@ -148,6 +177,58 @@ static void test_campaign_finds_only_the_weak_sector_stress_case(void)
     TEST_ASSERT_EQUAL_UINT64(14U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
     TEST_ASSERT_EQUAL_UINT(1U, weak_sector_records);
+    TEST_ASSERT_EQUAL_UINT(1U, weak_sector_stress_lines);
+}
+
+/* The weak-sector stress record of the plain campaign on the 4 sectors of 16,384 bytes of the
+ * STM32F407 board, which the campaign writes at cut 6166. Its choice sequence is the one of the
+ * 4096-byte layout. */
+static const char weak_sector_stress_record_16k[] =
+    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":"
+    "\"zephyr_nvs\",\"workload_seed\":539365400,\"cut_operation_index\""
+    ":6166,\"fault_model\":\"weak_sector\",\"choice_sequence\":[1,2,1,1"
+    ",1,1,0,1,0,1,1,0,2,1,2,1,1,0,0,0,1,2,0,0,0,2,0,2,0,2,2,1,0,2,2,2,0"
+    ",1,0,1,2,2,1,1,0,1,0,0,0,1,0,2,2,1,0,0,2,2,0,0,0,2,0,2,1,1,0,1,1,1"
+    ",0,1,1,1,2,1,2,1,1,2,1,1,1,2,0,2,0,1,0,0,2,1,0,0,0,1,0,1,0,1,1,2,0"
+    ",0,1,1,1,0,2,2,0,0,0,2,1,1,2,1,2,2,2,0,2,1,0,1,2,0,1,2,1,1,1,0,0,0"
+    ",0,0,0,1,0,1,0,0,0],\"violation_rule\":\"confirmed_write_missing\""
+    ",\"details\":\"committed update differs from the expected state\"}"
+    "\n";
+
+/* Pins the campaign result for seed 0x20261018 on the 4 sectors of 16,384 bytes of the STM32F407
+ * board. The update makes 5 flash operations, operations 3087 to 3091 of the trace, which give 10
+ * clean cuts; the programs at 3090 and 3091 give 2 torn programs, and with 1 weak-sector case and 1
+ * nested recovery case the campaign writes 14 records, as on the 4096-byte layout. The nested case
+ * cuts the update at 3087 and then its first recovery mount, and is written with the clean-cut
+ * model, so 11 records have that model. Its one violation is the weak-sector stress case, at cut
+ * 6166. */
+static void test_campaign_on_the_16k_stm32f407_layout_finds_only_the_weak_sector_stress_case(void)
+{
+    const struct scan_config config = {
+        .flash_geometry = {.sector_size_bytes = 16384U,
+                           .sector_count = 4U,
+                           .read_unit_bytes = 1U,
+                           .program_unit_bytes = 1U},
+        .workload_seed = UINT64_C(0x20261018),
+    };
+    struct scan_summary summary = {0};
+    FILE *output = tmpfile();
+    TEST_ASSERT_NOT_NULL(output);
+    const enum scan_status status =
+        scan_run_campaign(zephyr_nvs_scan_target(), &config, output, &summary);
+    const unsigned long clean_cut_records =
+        stream_count_lines_with_field(output, "fault_model", "\"clean_cut\"");
+    const unsigned long torn_program_records =
+        stream_count_lines_with_field(output, "fault_model", "\"torn_program\"");
+    const unsigned long weak_sector_stress_lines =
+        stream_count_lines_equal(output, weak_sector_stress_record_16k);
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(output));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
+    TEST_ASSERT_EQUAL_UINT64(14U, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
+    TEST_ASSERT_EQUAL_UINT(11U, clean_cut_records);
+    TEST_ASSERT_EQUAL_UINT(2U, torn_program_records);
     TEST_ASSERT_EQUAL_UINT(1U, weak_sector_stress_lines);
 }
 
@@ -347,8 +428,10 @@ int main(void)
     RUN_TEST(test_preloaded_campaign_finds_only_the_weak_sector_stress_case);
     RUN_TEST(test_scan_target_is_named_zephyr_nvs);
     RUN_TEST(test_scan_target_supports_only_the_flash_layout);
+    RUN_TEST(test_scan_target_supports_the_16k_stm32f407_layout_and_not_the_128k_one);
     RUN_TEST(test_store_addresses_an_entry_by_the_low_sixteen_bits_of_its_key);
     RUN_TEST(test_store_refuses_a_key_whose_low_sixteen_bits_are_the_reserved_id);
     RUN_TEST(test_campaign_finds_only_the_weak_sector_stress_case);
+    RUN_TEST(test_campaign_on_the_16k_stm32f407_layout_finds_only_the_weak_sector_stress_case);
     return UNITY_END();
 }

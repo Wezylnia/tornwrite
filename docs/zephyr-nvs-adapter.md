@@ -67,7 +67,10 @@ operations compared with the reference model after every step.
 ## Scan target
 
 `zephyr_nvs_scan_target` (name `zephyr_nvs`, module in `src/scan_target.c`) runs this adapter for the
-scan campaign on the `16x4096-prog1` layout. The campaign's keys are four bytes derived from the seed,
+scan campaign on the `16x4096-prog1` layout and on `4x16384-prog1`, the 16,384-byte sectors of the
+STM32F407 board. It does not take `7x131072-prog1`: NVS keeps the offset inside a sector in 16 bits,
+and `nvs_mount` refuses a sector above `NVS_MAX_SECTOR_SIZE`, 64 Kbytes (`subsys/kvss/nvs/nvs.c` and
+`nvs_priv.h`). The campaign's keys are four bytes derived from the seed,
 and NVS addresses an entry by a 16-bit id, so the target's store passes NVS a key whose two low bytes
 are those of the campaign key and whose two high bytes are zero. Keys that differ only in their high
 bytes therefore name the same entry. The limits follow from this mapping:
