@@ -108,7 +108,9 @@ invisible until the next mount. A read that fails after the lookup, of the value
 
 `esp_idf_nvs_scan_target` (`src/scan_target.c`) runs the adapter under `scan` as the target
 `esp_idf_nvs`. It supports one flash layout: 16 sectors of 4096 bytes, read and programmed one byte at
-a time. Its store is the adapter's store, so each four-byte campaign key is stored under its
+a time. It refuses the layouts of the STM32F407 boards, `4x16384-prog1` and `7x131072-prog1`: NVS
+erases one 4096-byte page at a time (`nvs_page.cpp`, `Page::SEC_SIZE` and the `erase_range` of a
+page), which a sector of 16 or 128 Kbytes cannot do. Its store is the adapter's store, so each four-byte campaign key is stored under its
 hexadecimal name.
 
 The campaign of seed `0x20261018` finds a key that NVS loses in an overwrite. The overwrite writes the

@@ -36,6 +36,24 @@ static void test_scan_target_is_named_esp_idf_nvs(void)
     TEST_ASSERT_EQUAL_STRING("esp_idf_nvs", esp_idf_nvs_scan_target()->name);
 }
 
+/* The layouts of the STM32F407 boards, 4 sectors of 16,384 bytes and 7 sectors of 131,072 bytes,
+ * are refused: NVS erases one 4096-byte page at a time (nvs_page.cpp, Page::SEC_SIZE and the
+ * erase_range of a page), and a sector of 16 or 128 Kbytes cannot be erased in 4096-byte parts. */
+static void test_scan_target_refuses_the_stm32f407_layouts(void)
+{
+    const struct scan_target *target = esp_idf_nvs_scan_target();
+    const struct fsim_geometry layout_16k = {.sector_size_bytes = 16384U,
+                                             .sector_count = 4U,
+                                             .read_unit_bytes = 1U,
+                                             .program_unit_bytes = 1U};
+    const struct fsim_geometry layout_128k = {.sector_size_bytes = 131072U,
+                                              .sector_count = 7U,
+                                              .read_unit_bytes = 1U,
+                                              .program_unit_bytes = 1U};
+    TEST_ASSERT_FALSE(target->supports_geometry(&layout_16k));
+    TEST_ASSERT_FALSE(target->supports_geometry(&layout_128k));
+}
+
 static void test_scan_target_supports_only_the_flash_layout(void)
 {
     const struct scan_target *target = esp_idf_nvs_scan_target();
@@ -4448,6 +4466,7 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_scan_target_is_named_esp_idf_nvs);
     RUN_TEST(test_scan_target_supports_only_the_flash_layout);
+    RUN_TEST(test_scan_target_refuses_the_stm32f407_layouts);
     RUN_TEST(test_campaign_finds_the_overwrite_and_the_weak_sector_stress_case);
     RUN_TEST(test_retry_campaign_finds_the_overwrite_at_the_same_cuts);
     RUN_TEST(test_preload_plan_erases_first_after_628_filler_puts);
