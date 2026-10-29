@@ -28,6 +28,15 @@ struct choice_driver;
 CHOICE_WARN_UNUSED_RESULT enum choice_status
 choice_create_random(uint64_t seed, struct choice_driver **driver_out);
 
+/* Creates a deterministic pseudorandom driver for `seed` that answers every pick as the driver of
+ * choice_create_random does for the same seed and bounds, and records nothing: choice_get_recorded
+ * and choice_get_bounds report no choices, and the driver's memory does not grow with the picks.
+ * The caller owns the returned driver and destroys it with `choice_driver_destroy`; clears
+ * `driver_out` on failure. Returns INVALID_ARGUMENT for a NULL output and NO_MEMORY if allocation
+ * fails. */
+CHOICE_WARN_UNUSED_RESULT enum choice_status
+choice_create_random_unrecorded(uint64_t seed, struct choice_driver **driver_out);
+
 /* Creates a replay driver that copies `values`. A NULL sequence is valid only when `value_count` is
  * zero. The caller owns the returned driver and destroys it with `choice_driver_destroy`. Returns
  * INVALID_ARGUMENT, COUNTER_OVERFLOW, or NO_MEMORY when creation fails. */

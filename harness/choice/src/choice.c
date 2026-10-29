@@ -6,6 +6,7 @@
 
 enum choice_driver_mode {
     CHOICE_DRIVER_MODE_RANDOM,
+    CHOICE_DRIVER_MODE_RANDOM_UNRECORDED,
     CHOICE_DRIVER_MODE_REPLAY,
     CHOICE_DRIVER_MODE_PREFIX,
     CHOICE_DRIVER_MODE_BY_BOUND
@@ -88,8 +89,11 @@ static uint32_t choice_random_below(uint64_t *state, uint32_t upper_bound)
     return value % upper_bound;
 }
 
-CHOICE_WARN_UNUSED_RESULT enum choice_status choice_create_random(uint64_t seed,
-                                                                  struct choice_driver **driver_out)
+/* Creates a pseudorandom driver of `mode` for `seed`. Shared by the recorded and the unrecorded
+ * random drivers. */
+static CHOICE_WARN_UNUSED_RESULT enum choice_status
+choice_create_random_mode(uint64_t seed, enum choice_driver_mode mode,
+                          struct choice_driver **driver_out)
 {
     if (driver_out == NULL) {
         return CHOICE_STATUS_INVALID_ARGUMENT;
@@ -100,10 +104,22 @@ CHOICE_WARN_UNUSED_RESULT enum choice_status choice_create_random(uint64_t seed,
     if (driver == NULL) {
         return CHOICE_STATUS_NO_MEMORY;
     }
-    driver->mode = CHOICE_DRIVER_MODE_RANDOM;
+    driver->mode = mode;
     driver->random_state = seed;
     *driver_out = driver;
     return CHOICE_STATUS_OK;
+}
+
+CHOICE_WARN_UNUSED_RESULT enum choice_status choice_create_random(uint64_t seed,
+                                                                  struct choice_driver **driver_out)
+{
+    return choice_create_random_mode(seed, CHOICE_DRIVER_MODE_RANDOM, driver_out);
+}
+
+CHOICE_WARN_UNUSED_RESULT enum choice_status
+choice_create_random_unrecorded(uint64_t seed, struct choice_driver **driver_out)
+{
+    return choice_create_random_mode(seed, CHOICE_DRIVER_MODE_RANDOM_UNRECORDED, driver_out);
 }
 
 /* Creates a driver of `mode` that copies `values`. Shared by the replay and the prefix drivers. */
@@ -211,7 +227,8 @@ CHOICE_WARN_UNUSED_RESULT enum choice_status choice_pick(struct choice_driver *d
 
     uint64_t next_random_state = driver->random_state;
     uint32_t value = 0U;
-    const bool from_sequence = driver->mode != CHOICE_DRIVER_MODE_RANDOM;
+    const bool from_sequence = driver->mode != CHOICE_DRIVER_MODE_RANDOM &&
+                               driver->mode != CHOICE_DRIVER_MODE_RANDOM_UNRECORDED;
     if (from_sequence) {
         const enum choice_status sequence_status =
             choice_next_sequence_value(driver, upper_bound, &value);
@@ -222,14 +239,15 @@ CHOICE_WARN_UNUSED_RESULT enum choice_status choice_pick(struct choice_driver *d
         value = choice_random_below(&next_random_state, upper_bound);
     }
 
-    const enum choice_status reserve_status = choice_reserve_recorded(driver);
-    if (reserve_status != CHOICE_STATUS_OK) {
-        return reserve_status;
+    if (driver->mode != CHOICE_DRIVER_MODE_RANDOM_UNRECORDED) {
+        const enum choice_status reserve_status = choice_reserve_recorded(driver);
+        if (reserve_status != CHOICE_STATUS_OK) {
+            return reserve_status;
+        }
+        driver->recorded_values[driver->recorded_count] = value;
+        driver->recorded_bounds[driver->recorded_count] = upper_bound;
+        ++driver->recorded_count;
     }
-
-    driver->recorded_values[driver->recorded_count] = value;
-    driver->recorded_bounds[driver->recorded_count] = upper_bound;
-    ++driver->recorded_count;
     if (from_sequence) {
         if (driver->replay_index < driver->replay_count) {
             ++driver->replay_index;

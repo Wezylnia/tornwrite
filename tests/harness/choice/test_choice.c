@@ -363,6 +363,52 @@ static void test_fresh_random_driver_has_recorded_nothing(void)
     choice_driver_destroy(driver);
 }
 
+/* The unrecorded driver answers the picks of the recorded driver of the same seed, whose literal
+ * values the first test pins, and keeps no sequence of values or of bounds. */
+static void test_unrecorded_random_driver_gives_the_recorded_values_and_records_nothing(void)
+{
+    static const uint32_t bounds[] = {2U, 3U, 7U, UINT32_MAX, 1U};
+    static const uint32_t expected_choices[] = {1U, 1U, 5U, 1279682540U, 0U};
+    uint32_t actual_choices[sizeof(bounds) / sizeof(bounds[0])] = {0U};
+    struct choice_driver *driver = NULL;
+    const uint32_t *values = NULL;
+    const uint32_t *recorded_bounds = NULL;
+    size_t value_count = 9U;
+    size_t bound_count = 9U;
+
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_random_unrecorded(UINT64_C(0x0123456789ABCDEF), &driver));
+    for (size_t index = 0U; index < sizeof(bounds) / sizeof(bounds[0]); ++index) {
+        TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                              choice_pick(driver, bounds[index], &actual_choices[index]));
+    }
+    TEST_ASSERT_EQUAL_UINT32_ARRAY(expected_choices, actual_choices,
+                                   sizeof(expected_choices) / sizeof(expected_choices[0]));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_get_recorded(driver, &values, &value_count));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_get_bounds(driver, &recorded_bounds, &bound_count));
+    TEST_ASSERT_NULL(values);
+    TEST_ASSERT_NULL(recorded_bounds);
+    TEST_ASSERT_EQUAL_UINT(0U, value_count);
+    TEST_ASSERT_EQUAL_UINT(0U, bound_count);
+    TEST_ASSERT_FALSE(choice_replay_exhausted(driver));
+    choice_driver_destroy(driver);
+}
+
+static void test_unrecorded_random_driver_refuses_invalid_requests(void)
+{
+    uint32_t value = 91U;
+    struct choice_driver *driver = NULL;
+
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_INVALID_ARGUMENT,
+                          choice_create_random_unrecorded(1U, NULL));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_random_unrecorded(1U, &driver));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_INVALID_ARGUMENT, choice_pick(driver, 0U, &value));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_INVALID_ARGUMENT, choice_pick(driver, 2U, NULL));
+    TEST_ASSERT_EQUAL_UINT32(91U, value);
+    choice_driver_destroy(driver);
+}
+
 static void test_null_arguments_are_refused_and_destroy_accepts_null(void)
 {
     struct choice_driver *driver = NULL;
@@ -515,6 +561,42 @@ static void test_replay_driver_reports_a_refused_value_apart_from_exhaustion(voi
     TEST_ASSERT_FALSE(choice_replay_rejected(NULL));
 }
 
+static void expect_unrecorded_driver_matches_the_recorded_one(uint64_t seed)
+{
+    struct input_generator generator = {seed};
+    struct choice_driver *recorded_driver = NULL;
+    struct choice_driver *unrecorded_driver = NULL;
+    uint32_t recorded_value = 0U;
+    uint32_t unrecorded_value = 0U;
+    const uint32_t *values = NULL;
+    size_t value_count = 9U;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_random(seed, &recorded_driver));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_random_unrecorded(seed, &unrecorded_driver));
+    for (size_t index = 0U; index < CHOICE_GENERATED_CASES; ++index) {
+        const uint32_t bound = generated_bound(&generator, index);
+        TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                              choice_pick(recorded_driver, bound, &recorded_value));
+        TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                              choice_pick(unrecorded_driver, bound, &unrecorded_value));
+        if (unrecorded_value != recorded_value) {
+            fail_generated_case(seed, index);
+        }
+    }
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_get_recorded(unrecorded_driver, &values, &value_count));
+    TEST_ASSERT_EQUAL_UINT(0U, value_count);
+    choice_driver_destroy(unrecorded_driver);
+    choice_driver_destroy(recorded_driver);
+}
+
+static void test_unrecorded_random_driver_matches_the_recorded_one_for_three_seeds(void)
+{
+    expect_unrecorded_driver_matches_the_recorded_one(UINT64_C(0x20261018));
+    expect_unrecorded_driver_matches_the_recorded_one(UINT64_C(0));
+    expect_unrecorded_driver_matches_the_recorded_one(UINT64_C(0xFFFFFFFFFFFFFFFF));
+}
+
 static void test_random_picks_stay_below_their_bounds_for_three_seeds(void)
 {
     expect_random_picks_stay_below_their_bounds(UINT64_C(0x20261018));
@@ -551,7 +633,10 @@ int main(void)
     RUN_TEST(test_empty_prefix_returns_zero_for_every_request);
     RUN_TEST(test_prefix_rejects_a_sequence_size_overflow_before_copying);
     RUN_TEST(test_fresh_random_driver_has_recorded_nothing);
+    RUN_TEST(test_unrecorded_random_driver_gives_the_recorded_values_and_records_nothing);
+    RUN_TEST(test_unrecorded_random_driver_refuses_invalid_requests);
     RUN_TEST(test_null_arguments_are_refused_and_destroy_accepts_null);
+    RUN_TEST(test_unrecorded_random_driver_matches_the_recorded_one_for_three_seeds);
     RUN_TEST(test_random_picks_stay_below_their_bounds_for_three_seeds);
     RUN_TEST(test_recorded_sequence_replays_by_replay_and_by_prefix_for_three_seeds);
     return UNITY_END();
