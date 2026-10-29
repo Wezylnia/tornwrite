@@ -6,8 +6,9 @@
 #include <unity.h>
 
 /* The two STM32F407 board profiles: the regions of 16-Kbyte and of 128-Kbyte sectors of the main
- * block (RM0090 Rev 22, table 5), with the program rules of RM0090 section 3.6.4, the x32 maxima of
- * DS8626 Rev 12, table 40, and the endurance of its table 42.
+ * block (RM0090 Rev 22, table 5), programmed at x8 parallelism, as the STM32F4 ports of Zephyr and
+ * FlashDB do, with the program rules of RM0090 section 3.6.4, the x8 maxima of DS8626 Rev 12,
+ * table 40, and the endurance of its table 42.
  *
  * Statuses that no test returns: the statuses of fsim_board_create_device, which
  * test_board_profiles.c returns for every board. */
@@ -38,17 +39,17 @@ static void assert_stats(uint64_t operations, uint64_t time_ns)
     TEST_ASSERT_EQUAL_UINT64_MESSAGE(time_ns, stats.simulated_time_ns, "simulated time");
 }
 
-/* The values that both regions share: byte reads, 4-byte words at x32 parallelism (RM0090 table
- * 13), a read of 3 ns per byte, a word written in at most 100 us (25,000 ns per byte), no program
- * page, since an aligned word always lies in one 128-bit row (RM0090 section 3.6.4), 10,000 erases
+/* The values that both regions share: byte reads, byte accesses at x8 parallelism (RM0090 section
+ * 3.6.2), a read of 3 ns per byte, an access written in at most 100 us (100,000 ns per byte), no
+ * program page, since a byte always lies in one 128-bit row (RM0090 section 3.6.4), 10,000 erases
  * per sector, the AND rule of the generic profile, and no pre-program step, which RM0090 does not
  * describe. */
 static void assert_shared_values(const struct fsim_board *board)
 {
     TEST_ASSERT_EQUAL_UINT64(1U, board->geometry.read_unit_bytes);
-    TEST_ASSERT_EQUAL_UINT64(4U, board->geometry.program_unit_bytes);
+    TEST_ASSERT_EQUAL_UINT64(1U, board->geometry.program_unit_bytes);
     TEST_ASSERT_EQUAL_UINT64(3U, board->timing.read_ns_per_byte);
-    TEST_ASSERT_EQUAL_UINT64(25000U, board->timing.program_ns_per_byte);
+    TEST_ASSERT_EQUAL_UINT64(100000U, board->timing.program_ns_per_byte);
     TEST_ASSERT_EQUAL_UINT8(0xFFU, board->profile.erased_value);
     TEST_ASSERT_EQUAL_UINT64(0U, board->profile.program_page_bytes);
     TEST_ASSERT_EQUAL_UINT64(10000U, board->profile.endurance_erases);
@@ -58,8 +59,8 @@ static void assert_shared_values(const struct fsim_board *board)
     TEST_ASSERT_FALSE(board->profile.erase_starts_with_pre_program);
 }
 
-/* Sectors 0 to 3 of table 5, 16,384 bytes each, 64 Kbytes in all. A sector erase at x32 takes at
- * most 500 ms. */
+/* Sectors 0 to 3 of table 5, 16,384 bytes each, 64 Kbytes in all. A sector erase at x8 takes at
+ * most 800 ms. */
 static void test_stm32f407_16k_board_holds_the_source_values(void)
 {
     const struct fsim_board *board = &fsim_board_stm32f407_16k_sectors;
@@ -67,11 +68,11 @@ static void test_stm32f407_16k_board_holds_the_source_values(void)
     TEST_ASSERT_EQUAL_STRING("stm32f407-16k-sectors", board->name);
     TEST_ASSERT_EQUAL_UINT64(16384U, board->geometry.sector_size_bytes);
     TEST_ASSERT_EQUAL_UINT64(4U, board->geometry.sector_count);
-    TEST_ASSERT_EQUAL_UINT64(500000000U, board->timing.erase_ns_per_sector);
+    TEST_ASSERT_EQUAL_UINT64(800000000U, board->timing.erase_ns_per_sector);
     assert_shared_values(board);
 }
 
-/* Sectors 5 to 11 of table 5, 131,072 bytes each. A sector erase at x32 takes at most 2 s. */
+/* Sectors 5 to 11 of table 5, 131,072 bytes each. A sector erase at x8 takes at most 4 s. */
 static void test_stm32f407_128k_board_holds_the_source_values(void)
 {
     const struct fsim_board *board = &fsim_board_stm32f407_128k_sectors;
@@ -79,7 +80,7 @@ static void test_stm32f407_128k_board_holds_the_source_values(void)
     TEST_ASSERT_EQUAL_STRING("stm32f407-128k-sectors", board->name);
     TEST_ASSERT_EQUAL_UINT64(131072U, board->geometry.sector_size_bytes);
     TEST_ASSERT_EQUAL_UINT64(7U, board->geometry.sector_count);
-    TEST_ASSERT_EQUAL_UINT64(2000000000U, board->timing.erase_ns_per_sector);
+    TEST_ASSERT_EQUAL_UINT64(4000000000U, board->timing.erase_ns_per_sector);
     assert_shared_values(board);
 }
 
@@ -96,8 +97,8 @@ static void test_board_find_returns_both_stm32f407_boards_by_name(void)
     }
 }
 
-/* A device of the 16-Kbyte board charges 3 ns for a read of one byte, 100,000 ns for a program of
- * one word, and 500,000,000 ns for a sector erase. */
+/* A device of the 16-Kbyte board charges 3 ns for a read of one byte, 400,000 ns for a program of
+ * four bytes, and 800,000,000 ns for a sector erase. */
 static void test_stm32f407_16k_device_charges_its_times(void)
 {
     static const uint8_t word[4] = {0x01U, 0x02U, 0x03U, 0x04U};
@@ -107,39 +108,38 @@ static void test_stm32f407_16k_device_charges_its_times(void)
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(device, 0U, &read_back, 1U));
     assert_stats(1U, 3U);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(device, 0U, word, 4U));
-    assert_stats(2U, 100003U);
+    assert_stats(2U, 400003U);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_erase_sector(device, 3U));
-    assert_stats(3U, 500100003U);
+    assert_stats(3U, 800400003U);
 }
 
-/* A device of the 128-Kbyte board charges 2,000,000,000 ns for the erase of its last sector. */
+/* A device of the 128-Kbyte board charges 4,000,000,000 ns for the erase of its last sector. */
 static void test_stm32f407_128k_device_charges_its_erase_time(void)
 {
     create_board_device(&fsim_board_stm32f407_128k_sectors);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_erase_sector(device, 6U));
-    assert_stats(1U, 2000000000U);
+    assert_stats(1U, 4000000000U);
 }
 
-/* A write is a whole word, the access type of x32 parallelism (RM0090 section 3.6.4): one byte, a
- * word at address 2, and a word at address 14, which would cross the 128-bit row that starts at 16
- * (PGAERR), are misaligned, and a word at address 4 is written. */
-static void test_stm32f407_program_is_a_whole_word(void)
+/* A write access is one byte at x8 parallelism (RM0090 section 3.6.4), so a single byte at the odd
+ * address 3 is written and charged 100,000 ns. */
+static void test_stm32f407_program_of_one_byte_at_an_odd_address(void)
 {
-    static const uint8_t word[4] = {0U};
+    static const uint8_t byte[1] = {0x5AU};
+    uint8_t read_back = 0U;
 
     create_board_device(&fsim_board_stm32f407_16k_sectors);
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_ALIGNMENT, fsim_program(device, 0U, word, 1U));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_ALIGNMENT, fsim_program(device, 2U, word, 4U));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_ALIGNMENT, fsim_program(device, 14U, word, 4U));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(device, 4U, word, 4U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(device, 3U, byte, 1U));
     assert_stats(1U, 100000U);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(device, 3U, &read_back, 1U));
+    TEST_ASSERT_EQUAL_UINT8(0x5AU, read_back);
 }
 
-/* A program of several words stands for the successive word writes of one programming sequence
- * (RM0090 section 3.6.4, step 3). Each aligned word lies in one 128-bit row, so twenty bytes at 60,
- * which run past the rows that start at 64 and 80, are written as five words in 500,000 ns and read
- * back as written. */
-static void test_stm32f407_program_of_several_words_runs_past_rows(void)
+/* A program of several bytes stands for the successive byte writes of one programming sequence
+ * (RM0090 section 3.6.4, step 3). Each byte lies in one 128-bit row, so twenty bytes at 60, which
+ * run past the rows that start at 64 and 80, are written in 2,000,000 ns and read back as
+ * written. */
+static void test_stm32f407_program_of_several_bytes_runs_past_rows(void)
 {
     static const uint8_t pattern[20] = {0x00U, 0x01U, 0x02U, 0x03U, 0x04U, 0x05U, 0x06U,
                                         0x07U, 0x08U, 0x09U, 0x0AU, 0x0BU, 0x0CU, 0x0DU,
@@ -148,7 +148,7 @@ static void test_stm32f407_program_of_several_words_runs_past_rows(void)
 
     create_board_device(&fsim_board_stm32f407_16k_sectors);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(device, 60U, pattern, 20U));
-    assert_stats(1U, 500000U);
+    assert_stats(1U, 2000000U);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(device, 60U, bytes, 20U));
     TEST_ASSERT_EQUAL_UINT8_ARRAY(pattern, bytes, 20U);
 }
@@ -178,7 +178,7 @@ static void test_stm32f407_rewrite_clears_bits_and_an_erase_sets_them(void)
  * two sectors of 256 bytes with the profile of the 16-Kbyte board, so that the erases stay fast. */
 static void test_stm32f407_profile_asks_for_a_choice_after_10000_erases(void)
 {
-    const struct fsim_geometry geometry = {256U, 2U, 1U, 4U};
+    const struct fsim_geometry geometry = {256U, 2U, 1U, 1U};
     uint64_t erase_count = 0U;
 
     TEST_ASSERT_EQUAL_INT(
@@ -201,8 +201,8 @@ int main(void)
     RUN_TEST(test_board_find_returns_both_stm32f407_boards_by_name);
     RUN_TEST(test_stm32f407_16k_device_charges_its_times);
     RUN_TEST(test_stm32f407_128k_device_charges_its_erase_time);
-    RUN_TEST(test_stm32f407_program_is_a_whole_word);
-    RUN_TEST(test_stm32f407_program_of_several_words_runs_past_rows);
+    RUN_TEST(test_stm32f407_program_of_one_byte_at_an_odd_address);
+    RUN_TEST(test_stm32f407_program_of_several_bytes_runs_past_rows);
     RUN_TEST(test_stm32f407_rewrite_clears_bits_and_an_erase_sets_them);
     RUN_TEST(test_stm32f407_profile_asks_for_a_choice_after_10000_erases);
     return UNITY_END();
