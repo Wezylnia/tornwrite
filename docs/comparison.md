@@ -196,6 +196,7 @@ operations, and records where the library first shows wear. It runs without powe
 | `comparison_wear` | once per seed | the sector erase counts and the lifetime estimate |
 | `comparison_flashkv_bound` | four times per seed, for flashkv only | one row of the bound |
 | `comparison_capacity` | once per library | the capacity measure |
+| `comparison_endurance` | once per library, seed, mix and endurance | the events of one run to the end of life, with the erase counts |
 | `comparison_recovery_progress` | 64 times per seed: each cut position with 1, 2, 4 and 8 interrupted recoveries | the reference, interrupted and final recoveries |
 
 Field names and types are in [record-schema.md](record-schema.md).

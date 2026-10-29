@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include <comparison/comparison.h>
 #include <workload/workload.h>
@@ -93,5 +94,17 @@ comparison_measure_endurance(const struct comparison_config *config, const struc
 
 /* Releases the erase counts of a measure and clears it. Accepts NULL. */
 void comparison_endurance_destroy(struct comparison_endurance *endurance);
+
+/* Writes one comparison_endurance record, followed by LF, to `stream`: the seed and the key count
+ * of `config`, the weights of `mix`, and the finished measure `endurance`, with the fields and the
+ * order that docs/record-schema.md defines. An event that did not happen is null. The measure must
+ * hold its erase counts, a sector count equal to the geometry of `config`, a stop reason of
+ * enum comparison_endurance_stop and the stop event. Returns INVALID_ARGUMENT for NULL pointers or
+ * a measure that does not meet that, writing nothing; NO_MEMORY, COUNTER_OVERFLOW, or IO_ERROR when
+ * the record cannot be built or written. The caller owns and flushes the stream. */
+COMPARISON_WARN_UNUSED_RESULT enum comparison_status
+comparison_write_endurance_record(FILE *stream, const char *library,
+                                  const struct comparison_config *config, const struct wl_mix *mix,
+                                  const struct comparison_endurance *endurance);
 
 #endif

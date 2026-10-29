@@ -464,6 +464,50 @@ Each work object holds:
 
 Every field is required. The status codes are those of `enum kv_status` and `enum scan_status`.
 
+## Comparison endurance record
+
+One `comparison_endurance` record per run of `comparison_measure_endurance`: one library, one seed,
+one mix of operations and one endurance. The run has no power cuts; the endurance is a parameter of
+the run that sets the erases per sector at which a sector wears out, not a property of a chip.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `comparison_endurance` | Record discriminator. |
+| `library` | string | Library name. |
+| `workload_seed` | unsigned 64-bit integer | Seed of the workload and of the end-of-life draws. |
+| `key_count` | unsigned 64-bit integer | Keys of the workload. |
+| `weights` | object | Weights of the mix of operations, with the fields below. |
+| `sector_count` | unsigned 64-bit integer | Number of sectors. |
+| `endurance_erases` | unsigned 64-bit integer | Erases per sector at which a sector wears out in this run. |
+| `operation_cap` | unsigned 64-bit integer | Operations of the workload. |
+| `operations_run` | unsigned 64-bit integer | Operations that ran. |
+| `stop_reason` | string | Why the run ended: `operation_cap`, `mount_failed` (a restart did not mount) or `unusable` (consecutive operations answered with an I/O error). |
+| `failed_flash_operation_count` | unsigned 64-bit integer | Flash operations that the device failed over the run. |
+| `refused_put_count` | unsigned 64-bit integer | Puts that the library refused for lack of space. |
+| `first_failed_flash_operation` | object or `null` | The first flash operation that the device failed; `null` when none failed. |
+| `first_user_visible_error` | object or `null` | The first workload operation, or read after a restart, that the library answered with a status the workload does not accept; `null` when none. |
+| `first_lost_acknowledgement` | object or `null` | The first answer that the model of the keys cannot explain; `null` when none. |
+| `stop` | object | The end of the run. |
+
+The `weights` object holds:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `get` | unsigned 64-bit integer | Weight of gets. |
+| `put` | unsigned 64-bit integer | Weight of puts. |
+| `delete` | unsigned 64-bit integer | Weight of deletes. |
+
+Each event object holds:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `operation_index` | unsigned 64-bit integer | Zero-based workload operation during or after which the event happened. |
+| `payload_bytes` | unsigned 64-bit integer | Key and value bytes of the puts that succeeded up to the end of that operation. |
+| `sector_erase_counts` | array of unsigned 64-bit integers | Erase count of every sector at that moment, `sector_count` entries. |
+
+Every field is required. Only the first occurrence of each event is recorded.
+
 ## Footprint result record
 
 `scripts/footprint/footprint_record.py` writes one `footprint_result` record per library, as
