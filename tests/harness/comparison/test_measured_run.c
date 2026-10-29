@@ -306,6 +306,35 @@ void test_restart_is_due_after_each_full_interval_but_not_after_the_last_operati
     TEST_ASSERT_FALSE(comparison_restart_due(&restart_config, 49U));
 }
 
+/* With an endurance of 1 erase, formatting leaves every sector worn, so each erase that the first
+ * put makes draws the end-of-life choice, and a failed erase draws the state of every bit of the
+ * sector as well. The flashkv tries sectors 0 to 5 in turn and every erase fails: `run_endurance
+ * flashkv 0x4D2A7C91 overwrite 1 1`, whose first operation is this put, reports 6 failed flash
+ * operations and the erase counts 2 for sectors 0 to 5. The session's driver keeps none of these
+ * draws: a recorded driver holds one entry for each of them, which grows with the run without
+ * bound. */
+void test_the_session_driver_keeps_no_record_of_its_end_of_life_draws(void)
+{
+    struct comparison_session session = {0};
+    const struct wl_operation put = {.kind = WL_OPERATION_PUT, .key_id = 0U, .generation = 1U};
+    enum kv_status status = KV_STATUS_OK;
+    const uint32_t *values = NULL;
+    size_t value_count = 9U;
+    uint64_t erases_after_format = 0U;
+
+    config.profile.endurance_erases = 1U;
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_session_create(&config, &library, &session));
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_session_format(&session));
+    erases_after_format = session.counter.flash.erase_count;
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_session_apply(&session, &put, &status));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR, status);
+    TEST_ASSERT_EQUAL_UINT64(6U, session.counter.flash.erase_count - erases_after_format);
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_get_recorded(session.choices, &values, &value_count));
+    TEST_ASSERT_EQUAL_UINT(0U, value_count);
+    comparison_session_destroy(&session);
+}
+
 void test_null_or_empty_configuration_is_rejected(void)
 {
     struct comparison_config empty = config;
@@ -337,6 +366,7 @@ int main(void)
     RUN_TEST(test_largest_put_work_is_the_field_maximum_over_the_puts);
     RUN_TEST(test_repeated_run_gives_identical_steps_and_totals);
     RUN_TEST(test_restart_is_due_after_each_full_interval_but_not_after_the_last_operation);
+    RUN_TEST(test_the_session_driver_keeps_no_record_of_its_end_of_life_draws);
     RUN_TEST(test_null_or_empty_configuration_is_rejected);
     return UNITY_END();
 }

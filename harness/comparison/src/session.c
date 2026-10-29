@@ -112,7 +112,8 @@ enum comparison_status comparison_session_create(const struct comparison_config 
             fsim_device_set_timing(session_out->device, &config->timing));
     }
     if (status == COMPARISON_STATUS_OK &&
-        choice_create_random(config->workload_seed, &session_out->choices) != CHOICE_STATUS_OK) {
+        choice_create_random_unrecorded(config->workload_seed, &session_out->choices) !=
+            CHOICE_STATUS_OK) {
         status = COMPARISON_STATUS_NO_MEMORY;
     }
     if (status == COMPARISON_STATUS_OK) {
