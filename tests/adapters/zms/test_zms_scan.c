@@ -913,10 +913,10 @@ static void expect_plain_records_except_cut_indices(FILE *output)
     free(actual);
 }
 
-/* The campaign of seed 0x20261018 on the 16-Kbyte layout. Its records are those of the plain campaign
- * on 16 sectors of 4096 bytes, with the cut indices of this layout: the 4 records at the data
- * operation (1558), the 3 at the ATE operation (1559) and the weak-sector case (2597), where the
- * 4096 layout has them at 442, 443 and 749 (plain_campaign_records). */
+/* The campaign of seed 0x20261018 on the 16-Kbyte layout. Its records are those of the plain
+ * campaign on 16 sectors of 4096 bytes, with the cut indices of this layout: the 4 records at the
+ * data operation (1558), the 3 at the ATE operation (1559) and the weak-sector case (2597), where
+ * the 4096 layout has them at 442, 443 and 749 (plain_campaign_records). */
 static void test_zms_campaign_on_the_16k_layout_matches_the_plain_campaign(void)
 {
     const struct scan_config config = {.flash_geometry = zms_stm32_16k_layout,
@@ -925,16 +925,20 @@ static void test_zms_campaign_on_the_16k_layout_matches_the_plain_campaign(void)
     struct scan_summary summary = {0};
     FILE *output = run_zms_campaign(&config, &summary);
     expect_plain_records_except_cut_indices(output);
-    TEST_ASSERT_EQUAL_UINT64(4U, stream_count_lines_with_field(output, "cut_operation_index", "1558"));
-    TEST_ASSERT_EQUAL_UINT64(3U, stream_count_lines_with_field(output, "cut_operation_index", "1559"));
-    TEST_ASSERT_EQUAL_UINT64(1U, stream_count_lines_with_field(output, "cut_operation_index", "2597"));
+    TEST_ASSERT_EQUAL_UINT64(4U,
+                             stream_count_lines_with_field(output, "cut_operation_index", "1558"));
+    TEST_ASSERT_EQUAL_UINT64(3U,
+                             stream_count_lines_with_field(output, "cut_operation_index", "1559"));
+    TEST_ASSERT_EQUAL_UINT64(1U,
+                             stream_count_lines_with_field(output, "cut_operation_index", "2597"));
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     expect_summary(&expected, &summary);
 }
 
 /* The campaign of seed 0x20261018 on the 128-Kbyte layout, with the same records as the 16-Kbyte
- * layout at the cut indices 12319 (4 records), 12320 (3 records) and 20535 (the weak-sector case). */
+ * layout at the cut indices 12319 (4 records), 12320 (3 records) and 20535 (the weak-sector case).
+ */
 static void test_zms_campaign_on_the_128k_layout_matches_the_plain_campaign(void)
 {
     const struct scan_config config = {.flash_geometry = zms_stm32_128k_layout,
@@ -943,9 +947,12 @@ static void test_zms_campaign_on_the_128k_layout_matches_the_plain_campaign(void
     struct scan_summary summary = {0};
     FILE *output = run_zms_campaign(&config, &summary);
     expect_plain_records_except_cut_indices(output);
-    TEST_ASSERT_EQUAL_UINT64(4U, stream_count_lines_with_field(output, "cut_operation_index", "12319"));
-    TEST_ASSERT_EQUAL_UINT64(3U, stream_count_lines_with_field(output, "cut_operation_index", "12320"));
-    TEST_ASSERT_EQUAL_UINT64(1U, stream_count_lines_with_field(output, "cut_operation_index", "20535"));
+    TEST_ASSERT_EQUAL_UINT64(4U,
+                             stream_count_lines_with_field(output, "cut_operation_index", "12319"));
+    TEST_ASSERT_EQUAL_UINT64(3U,
+                             stream_count_lines_with_field(output, "cut_operation_index", "12320"));
+    TEST_ASSERT_EQUAL_UINT64(1U,
+                             stream_count_lines_with_field(output, "cut_operation_index", "20535"));
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
     expect_summary(&expected, &summary);

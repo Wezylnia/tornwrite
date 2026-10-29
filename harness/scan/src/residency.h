@@ -19,8 +19,8 @@ struct scan_residency {
 
 /* Creates a residency of `sector_count` sectors with no mark set. Returns INVALID_ARGUMENT for
  * zero sectors, and NO_MEMORY when the marks cannot be allocated. */
-SCAN_WARN_UNUSED_RESULT enum scan_status scan_residency_create(size_t sector_count,
-                                                               struct scan_residency *residency_out);
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_residency_create(size_t sector_count, struct scan_residency *residency_out);
 
 /* Frees the marks of `residency`, which may be empty. */
 void scan_residency_destroy(struct scan_residency *residency);

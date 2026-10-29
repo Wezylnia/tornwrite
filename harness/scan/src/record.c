@@ -100,8 +100,9 @@ static enum jsonl_status scan_build_record(struct jsonl_record *json,
         status = jsonl_put_uint(json, "schema_version", SCAN_RECORD_SCHEMA_VERSION);
     }
     if (status == JSONL_STATUS_OK) {
-        status = jsonl_put_string(json, "record_type",
-                                  scan_record_type_name(record->retry, record->preload, record->resident_keys));
+        status = jsonl_put_string(
+            json, "record_type",
+            scan_record_type_name(record->retry, record->preload, record->resident_keys));
     }
     if (status == JSONL_STATUS_OK) {
         status = jsonl_put_string(json, "library", record->library);

@@ -147,115 +147,116 @@ static void test_resident_reclaim_copies_its_residents_before_erasing_its_victim
     expect_trace_operation(&trace, 156U, FSIM_TRACE_OPERATION_PROGRAM, 49920U, 256U);
     expect_trace_operation(&trace, 164U, FSIM_TRACE_OPERATION_ERASE, 4096U, 4096U);
     free(trace.operations);
-/* The flash layouts of the STM32F407 boards that the target takes: four sectors of 16 Kbytes, and
- * seven sectors of 128 Kbytes. Both are read and programmed byte by byte. */
-static const struct fsim_geometry spiffs_stm32_16k_layout = {.sector_size_bytes = 16384U,
-                                                             .sector_count = 4U,
-                                                             .read_unit_bytes = 1U,
-                                                             .program_unit_bytes = 1U};
-static const struct fsim_geometry spiffs_stm32_128k_layout = {.sector_size_bytes = 131072U,
-                                                              .sector_count = 7U,
-                                                              .read_unit_bytes = 1U,
-                                                              .program_unit_bytes = 1U};
+    /* The flash layouts of the STM32F407 boards that the target takes: four sectors of 16 Kbytes,
+     * and seven sectors of 128 Kbytes. Both are read and programmed byte by byte. */
+    static const struct fsim_geometry spiffs_stm32_16k_layout = {.sector_size_bytes = 16384U,
+                                                                 .sector_count = 4U,
+                                                                 .read_unit_bytes = 1U,
+                                                                 .program_unit_bytes = 1U};
+    static const struct fsim_geometry spiffs_stm32_128k_layout = {.sector_size_bytes = 131072U,
+                                                                  .sector_count = 7U,
+                                                                  .read_unit_bytes = 1U,
+                                                                  .program_unit_bytes = 1U};
 
-/* The target takes the two STM32F407 layouts and refuses a layout that differs from either in one
- * parameter: a sector count, a sector size or the program unit. */
-static void test_scan_target_supports_the_stm32f407_layouts_only(void)
-{
-    const struct scan_target *target = spiffs_scan_target();
-    const struct fsim_geometry more_16k_sectors = {.sector_size_bytes = 16384U,
-                                                   .sector_count = 5U,
-                                                   .read_unit_bytes = 1U,
-                                                   .program_unit_bytes = 1U};
-    const struct fsim_geometry smaller_16k_sectors = {.sector_size_bytes = 8192U,
-                                                      .sector_count = 4U,
-                                                      .read_unit_bytes = 1U,
-                                                      .program_unit_bytes = 1U};
-    const struct fsim_geometry more_128k_sectors = {.sector_size_bytes = 131072U,
-                                                    .sector_count = 8U,
-                                                    .read_unit_bytes = 1U,
-                                                    .program_unit_bytes = 1U};
-    const struct fsim_geometry word_program_16k = {.sector_size_bytes = 16384U,
-                                                   .sector_count = 4U,
-                                                   .read_unit_bytes = 1U,
-                                                   .program_unit_bytes = 4U};
-    TEST_ASSERT_TRUE(target->supports_geometry(&spiffs_stm32_16k_layout));
-    TEST_ASSERT_TRUE(target->supports_geometry(&spiffs_stm32_128k_layout));
-    TEST_ASSERT_FALSE(target->supports_geometry(&more_16k_sectors));
-    TEST_ASSERT_FALSE(target->supports_geometry(&smaller_16k_sectors));
-    TEST_ASSERT_FALSE(target->supports_geometry(&more_128k_sectors));
-    TEST_ASSERT_FALSE(target->supports_geometry(&word_program_16k));
-}
+    /* The target takes the two STM32F407 layouts and refuses a layout that differs from either in
+     * one parameter: a sector count, a sector size or the program unit. */
+    static void test_scan_target_supports_the_stm32f407_layouts_only(void)
+    {
+        const struct scan_target *target = spiffs_scan_target();
+        const struct fsim_geometry more_16k_sectors = {.sector_size_bytes = 16384U,
+                                                       .sector_count = 5U,
+                                                       .read_unit_bytes = 1U,
+                                                       .program_unit_bytes = 1U};
+        const struct fsim_geometry smaller_16k_sectors = {.sector_size_bytes = 8192U,
+                                                          .sector_count = 4U,
+                                                          .read_unit_bytes = 1U,
+                                                          .program_unit_bytes = 1U};
+        const struct fsim_geometry more_128k_sectors = {.sector_size_bytes = 131072U,
+                                                        .sector_count = 8U,
+                                                        .read_unit_bytes = 1U,
+                                                        .program_unit_bytes = 1U};
+        const struct fsim_geometry word_program_16k = {.sector_size_bytes = 16384U,
+                                                       .sector_count = 4U,
+                                                       .read_unit_bytes = 1U,
+                                                       .program_unit_bytes = 4U};
+        TEST_ASSERT_TRUE(target->supports_geometry(&spiffs_stm32_16k_layout));
+        TEST_ASSERT_TRUE(target->supports_geometry(&spiffs_stm32_128k_layout));
+        TEST_ASSERT_FALSE(target->supports_geometry(&more_16k_sectors));
+        TEST_ASSERT_FALSE(target->supports_geometry(&smaller_16k_sectors));
+        TEST_ASSERT_FALSE(target->supports_geometry(&more_128k_sectors));
+        TEST_ASSERT_FALSE(target->supports_geometry(&word_program_16k));
+    }
 
-/* The campaign of seed 0x20261018 on the 16-Kbyte layout. The update makes 37 flash operations
- * (flash_operations_per_update, from the trace of the update), so it has 74 clean cuts, two per
- * operation; as at 16 sectors of 4096 bytes, it has 6 torn programs, one weak-sector case and one
- * nested recovery case: 82 records. The one violation is the weak-sector case at cut 86, which
- * marks every sector weak at once, a state that one power cut does not produce. */
-static void test_campaign_on_the_16k_stm32f407_layout_has_exact_counts(void)
-{
-    const struct scan_config config = {.flash_geometry = spiffs_stm32_16k_layout,
-                                       .workload_seed = UINT64_C(0x20261018)};
-    struct scan_summary summary = {0};
-    FILE *output = tmpfile();
-    TEST_ASSERT_NOT_NULL(output);
-    const enum scan_status status =
-        scan_run_campaign(spiffs_scan_target(), &config, output, &summary);
-    const unsigned long not_writable =
-        stream_count_lines_with_field(output, "violation_rule", "\"recovery_not_writable\"");
-    // cppcheck-suppress nullPointerOutOfResources
-    TEST_ASSERT_EQUAL_INT(0, fclose(output));
-    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
-    TEST_ASSERT_EQUAL_UINT64(82U, summary.record_count);
-    TEST_ASSERT_EQUAL_UINT64(74U, summary.clean_cut_cases);
-    TEST_ASSERT_EQUAL_UINT64(6U, summary.torn_program_cases);
-    TEST_ASSERT_EQUAL_UINT64(0U, summary.torn_erase_cases);
-    TEST_ASSERT_EQUAL_UINT64(1U, summary.weak_sector_cases);
-    TEST_ASSERT_EQUAL_UINT64(1U, summary.nested_recovery_cases);
-    TEST_ASSERT_EQUAL_UINT64(37U, summary.flash_operations_per_update);
-    TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
-    TEST_ASSERT_EQUAL_UINT(1U, not_writable);
-}
+    /* The campaign of seed 0x20261018 on the 16-Kbyte layout. The update makes 37 flash operations
+     * (flash_operations_per_update, from the trace of the update), so it has 74 clean cuts, two per
+     * operation; as at 16 sectors of 4096 bytes, it has 6 torn programs, one weak-sector case and
+     * one nested recovery case: 82 records. The one violation is the weak-sector case at cut 86,
+     * which marks every sector weak at once, a state that one power cut does not produce. */
+    static void test_campaign_on_the_16k_stm32f407_layout_has_exact_counts(void)
+    {
+        const struct scan_config config = {.flash_geometry = spiffs_stm32_16k_layout,
+                                           .workload_seed = UINT64_C(0x20261018)};
+        struct scan_summary summary = {0};
+        FILE *output = tmpfile();
+        TEST_ASSERT_NOT_NULL(output);
+        const enum scan_status status =
+            scan_run_campaign(spiffs_scan_target(), &config, output, &summary);
+        const unsigned long not_writable =
+            stream_count_lines_with_field(output, "violation_rule", "\"recovery_not_writable\"");
+        // cppcheck-suppress nullPointerOutOfResources
+        TEST_ASSERT_EQUAL_INT(0, fclose(output));
+        TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
+        TEST_ASSERT_EQUAL_UINT64(82U, summary.record_count);
+        TEST_ASSERT_EQUAL_UINT64(74U, summary.clean_cut_cases);
+        TEST_ASSERT_EQUAL_UINT64(6U, summary.torn_program_cases);
+        TEST_ASSERT_EQUAL_UINT64(0U, summary.torn_erase_cases);
+        TEST_ASSERT_EQUAL_UINT64(1U, summary.weak_sector_cases);
+        TEST_ASSERT_EQUAL_UINT64(1U, summary.nested_recovery_cases);
+        TEST_ASSERT_EQUAL_UINT64(37U, summary.flash_operations_per_update);
+        TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
+        TEST_ASSERT_EQUAL_UINT(1U, not_writable);
+    }
 
-/* The campaign of seed 0x20261018 on the 128-Kbyte layout. The update makes 109 flash operations,
- * so it has 218 clean cuts, two per operation, and with the same 6 torn programs, weak-sector case
- * and nested recovery case as the other layouts: 226 records. The one violation is the weak-sector
- * case at cut 240, the cut that the 16 sectors of 4096 bytes also use for it. */
-static void test_campaign_on_the_128k_stm32f407_layout_has_exact_counts(void)
-{
-    const struct scan_config config = {.flash_geometry = spiffs_stm32_128k_layout,
-                                       .workload_seed = UINT64_C(0x20261018)};
-    struct scan_summary summary = {0};
-    FILE *output = tmpfile();
-    TEST_ASSERT_NOT_NULL(output);
-    const enum scan_status status =
-        scan_run_campaign(spiffs_scan_target(), &config, output, &summary);
-    const unsigned long not_writable =
-        stream_count_lines_with_field(output, "violation_rule", "\"recovery_not_writable\"");
-    // cppcheck-suppress nullPointerOutOfResources
-    TEST_ASSERT_EQUAL_INT(0, fclose(output));
-    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
-    TEST_ASSERT_EQUAL_UINT64(226U, summary.record_count);
-    TEST_ASSERT_EQUAL_UINT64(218U, summary.clean_cut_cases);
-    TEST_ASSERT_EQUAL_UINT64(6U, summary.torn_program_cases);
-    TEST_ASSERT_EQUAL_UINT64(0U, summary.torn_erase_cases);
-    TEST_ASSERT_EQUAL_UINT64(1U, summary.weak_sector_cases);
-    TEST_ASSERT_EQUAL_UINT64(1U, summary.nested_recovery_cases);
-    TEST_ASSERT_EQUAL_UINT64(109U, summary.flash_operations_per_update);
-    TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
-    TEST_ASSERT_EQUAL_UINT(1U, not_writable);
-}
+    /* The campaign of seed 0x20261018 on the 128-Kbyte layout. The update makes 109 flash
+     * operations, so it has 218 clean cuts, two per operation, and with the same 6 torn programs,
+     * weak-sector case and nested recovery case as the other layouts: 226 records. The one
+     * violation is the weak-sector case at cut 240, the cut that the 16 sectors of 4096 bytes also
+     * use for it. */
+    static void test_campaign_on_the_128k_stm32f407_layout_has_exact_counts(void)
+    {
+        const struct scan_config config = {.flash_geometry = spiffs_stm32_128k_layout,
+                                           .workload_seed = UINT64_C(0x20261018)};
+        struct scan_summary summary = {0};
+        FILE *output = tmpfile();
+        TEST_ASSERT_NOT_NULL(output);
+        const enum scan_status status =
+            scan_run_campaign(spiffs_scan_target(), &config, output, &summary);
+        const unsigned long not_writable =
+            stream_count_lines_with_field(output, "violation_rule", "\"recovery_not_writable\"");
+        // cppcheck-suppress nullPointerOutOfResources
+        TEST_ASSERT_EQUAL_INT(0, fclose(output));
+        TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
+        TEST_ASSERT_EQUAL_UINT64(226U, summary.record_count);
+        TEST_ASSERT_EQUAL_UINT64(218U, summary.clean_cut_cases);
+        TEST_ASSERT_EQUAL_UINT64(6U, summary.torn_program_cases);
+        TEST_ASSERT_EQUAL_UINT64(0U, summary.torn_erase_cases);
+        TEST_ASSERT_EQUAL_UINT64(1U, summary.weak_sector_cases);
+        TEST_ASSERT_EQUAL_UINT64(1U, summary.nested_recovery_cases);
+        TEST_ASSERT_EQUAL_UINT64(109U, summary.flash_operations_per_update);
+        TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
+        TEST_ASSERT_EQUAL_UINT(1U, not_writable);
+    }
 
-int main(void)
-{
-    UNITY_BEGIN();
-    RUN_TEST(test_scan_target_is_named_spiffs);
-    RUN_TEST(test_scan_target_supports_only_the_flash_layout);
-    RUN_TEST(test_campaign_finds_only_a_failed_write_probe);
-    RUN_TEST(test_resident_preload_plan_of_spiffs_is_reached_with_77_filler_puts);
-    RUN_TEST(test_resident_reclaim_copies_its_residents_before_erasing_its_victim);
-    RUN_TEST(test_scan_target_supports_the_stm32f407_layouts_only);
-    RUN_TEST(test_campaign_on_the_16k_stm32f407_layout_has_exact_counts);
-    RUN_TEST(test_campaign_on_the_128k_stm32f407_layout_has_exact_counts);
-    return UNITY_END();
-}
+    int main(void)
+    {
+        UNITY_BEGIN();
+        RUN_TEST(test_scan_target_is_named_spiffs);
+        RUN_TEST(test_scan_target_supports_only_the_flash_layout);
+        RUN_TEST(test_campaign_finds_only_a_failed_write_probe);
+        RUN_TEST(test_resident_preload_plan_of_spiffs_is_reached_with_77_filler_puts);
+        RUN_TEST(test_resident_reclaim_copies_its_residents_before_erasing_its_victim);
+        RUN_TEST(test_scan_target_supports_the_stm32f407_layouts_only);
+        RUN_TEST(test_campaign_on_the_16k_stm32f407_layout_has_exact_counts);
+        RUN_TEST(test_campaign_on_the_128k_stm32f407_layout_has_exact_counts);
+        return UNITY_END();
+    }

@@ -58,11 +58,12 @@ static enum scan_status replay_case(const struct scan_cli_replay_request *reques
 int main(int argc, char **argv)
 {
     if (argc < 7) {
-        scan_cli_diagnose("Usage: %s <library> <geometry> <seed> "
-                          "<clean_cut|torn_program|torn_erase|weak_sector> <cut index> "
-                          "<choices, comma-separated, empty for none, or @file holding them> "
-                          "[retry] [preload] [pre-programming-nor] [resident-keys] [trace <file>]\n",
-                          argv[0]);
+        scan_cli_diagnose(
+            "Usage: %s <library> <geometry> <seed> "
+            "<clean_cut|torn_program|torn_erase|weak_sector> <cut index> "
+            "<choices, comma-separated, empty for none, or @file holding them> "
+            "[retry] [preload] [pre-programming-nor] [resident-keys] [trace <file>]\n",
+            argv[0]);
         return EXIT_FAILURE;
     }
     bool retry = false;
@@ -70,9 +71,8 @@ int main(int argc, char **argv)
     bool pre_programming = false;
     bool resident = false;
     const char *trace_path = NULL;
-    if (!scan_cli_parse_resident_traced_campaign_options(7, argc, argv, &retry, &preload,
-                                                         &trace_path, &pre_programming,
-                                                         &resident)) {
+    if (!scan_cli_parse_resident_traced_campaign_options(
+            7, argc, argv, &retry, &preload, &trace_path, &pre_programming, &resident)) {
         scan_cli_diagnose("Invalid optional word: expected retry, preload, pre-programming-nor or "
                           "trace <file>, each at most once\n");
         return EXIT_FAILURE;

@@ -328,8 +328,8 @@ bool scan_cli_parse_traced_options(int first, int argc, char **argv, bool *retry
 }
 
 bool scan_cli_parse_resident_campaign_options(int first, int argc, char **argv, bool *retry_out,
-                                             bool *preload_out, bool *pre_programming_out,
-                                             bool *resident_out)
+                                              bool *preload_out, bool *pre_programming_out,
+                                              bool *resident_out)
 {
     struct scan_cli_words words = {false, false, false, NULL, false, false};
     if (!scan_cli_read_words(first, argc, argv, false, false, true, true, &words)) {
@@ -345,8 +345,7 @@ bool scan_cli_parse_resident_campaign_options(int first, int argc, char **argv, 
 bool scan_cli_parse_resident_traced_campaign_options(int first, int argc, char **argv,
                                                      bool *retry_out, bool *preload_out,
                                                      const char **trace_path_out,
-                                                     bool *pre_programming_out,
-                                                     bool *resident_out)
+                                                     bool *pre_programming_out, bool *resident_out)
 {
     struct scan_cli_words words = {false, false, false, NULL, false, false};
     if (!scan_cli_read_words(first, argc, argv, false, true, true, true, &words)) {

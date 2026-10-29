@@ -20,8 +20,8 @@ enum scan_status {
     SCAN_STATUS_DEVICE_ERROR = -3,
     SCAN_STATUS_IO_ERROR = -4,
     SCAN_STATUS_COUNTER_OVERFLOW = -5,
-    /* A resident put of a preloaded campaign was refused or did not land in the sector of its filler
-     * put. The plan of the configuration is then not reached. */
+    /* A resident put of a preloaded campaign was refused or did not land in the sector of its
+     * filler put. The plan of the configuration is then not reached. */
     SCAN_STATUS_NOT_PLACED = -6
 };
 

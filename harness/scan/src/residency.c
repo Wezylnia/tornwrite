@@ -1,11 +1,11 @@
+#include "residency.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 
 #include <scan/scan.h>
-
-#include "residency.h"
 
 enum scan_status scan_residency_create(size_t sector_count, struct scan_residency *residency_out)
 {

@@ -99,8 +99,7 @@ bool scan_cli_parse_resident_campaign_options(int first, int argc, char **argv, 
 bool scan_cli_parse_resident_traced_campaign_options(int first, int argc, char **argv,
                                                      bool *retry_out, bool *preload_out,
                                                      const char **trace_path_out,
-                                                     bool *pre_programming_out,
-                                                     bool *resident_out);
+                                                     bool *pre_programming_out, bool *resident_out);
 
 /* The case that a replay tool runs, read from its command line. */
 struct scan_cli_replay_request {

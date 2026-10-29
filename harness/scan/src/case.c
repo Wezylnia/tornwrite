@@ -60,9 +60,8 @@ enum scan_status scan_case_mount_empty(const struct scan_campaign *campaign,
     scan_case->retry_interrupted_update = campaign->retry_interrupted_update;
     scan_case->erase_starts_with_pre_program = campaign->erase_starts_with_pre_program;
     scan_case->residency = (struct scan_residency){NULL, 0U};
-    if (campaign->resident_keys &&
-        scan_residency_create(campaign->geometry.sector_count, &scan_case->residency) !=
-            SCAN_STATUS_OK) {
+    if (campaign->resident_keys && scan_residency_create(campaign->geometry.sector_count,
+                                                         &scan_case->residency) != SCAN_STATUS_OK) {
         return SCAN_STATUS_NO_MEMORY;
     }
     const struct fsim_profile *profile = campaign->erase_starts_with_pre_program
@@ -269,10 +268,10 @@ enum scan_status scan_case_create(const struct scan_campaign *campaign, uint64_t
         return status;
     }
     const uint32_t key_id = (uint32_t)(seed ^ (seed >> 32U));
-    if (ref_model_create(scan_model_key_capacity(campaign), WL_KEY_BYTES, WL_VALUE_BYTES, &scan_case->before) !=
-            REF_STATUS_OK ||
-        ref_model_create(scan_model_key_capacity(campaign), WL_KEY_BYTES, WL_VALUE_BYTES, &scan_case->after) !=
-            REF_STATUS_OK) {
+    if (ref_model_create(scan_model_key_capacity(campaign), WL_KEY_BYTES, WL_VALUE_BYTES,
+                         &scan_case->before) != REF_STATUS_OK ||
+        ref_model_create(scan_model_key_capacity(campaign), WL_KEY_BYTES, WL_VALUE_BYTES,
+                         &scan_case->after) != REF_STATUS_OK) {
         return SCAN_STATUS_NO_MEMORY;
     }
     const uint32_t probe_key_id = key_id + 1U;
