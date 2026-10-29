@@ -33,6 +33,9 @@ enum {
 
 struct spiffs_kv {
     struct fsim_device *device;
+    /* The layout of the device, taken from its geometry at create. */
+    uint32_t sector_size_bytes;
+    uint32_t sector_count;
     spiffs_config config;
     spiffs filesystem;
     u8_t work[2 * SPIFFS_KV_PAGE_SIZE_BYTES];

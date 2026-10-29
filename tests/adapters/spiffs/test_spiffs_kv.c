@@ -840,6 +840,58 @@ static void test_put_on_a_full_image_returns_no_space_and_keeps_stored_values(vo
     TEST_ASSERT_EQUAL_UINT8_ARRAY(expected, output, sizeof(expected));
 }
 
+/* Creates a device of `geometry` with the one-byte program profile, and an adapter on it, which
+ * formats the device. The adapter and the device are the globals, which tearDown releases. */
+static void create_formatted_store_on_layout(const struct fsim_geometry *geometry)
+{
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(geometry, &fsim_profile_generic_nor, &test_device));
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, spiffs_kv_create(test_device, &test_adapter));
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, spiffs_kv_format(test_adapter));
+}
+
+/* Puts the key 0x10 0x11 0x12 0x13 with the value 0xa5 0x5a 0x01 on the STM32F407 layout of
+ * `geometry`, then destroys the adapter, creates and mounts it again on the same device, and reads
+ * the value back. */
+static void expect_round_trip_on_stm32f407_layout(const struct fsim_geometry *geometry)
+{
+    const uint8_t key[4] = {0x10U, 0x11U, 0x12U, 0x13U};
+    const uint8_t value[3] = {0xa5U, 0x5aU, 0x01U};
+    uint8_t read_value[3] = {0U, 0U, 0U};
+    size_t read_length = 0U;
+    create_formatted_store_on_layout(geometry);
+    struct kv_store store = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    spiffs_kv_destroy(test_adapter);
+    test_adapter = NULL;
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, spiffs_kv_create(test_device, &test_adapter));
+    TEST_ASSERT_EQUAL_INT(SPIFFS_KV_STATUS_OK, spiffs_kv_mount(test_adapter));
+    store = spiffs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, sizeof(key), read_value,
+                                                  sizeof(read_value), &read_length));
+    TEST_ASSERT_EQUAL_UINT(3U, read_length);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(value, read_value, sizeof(value));
+}
+
+static void test_spiffs_kv_round_trips_a_literal_value_on_the_16k_stm32f407_layout(void)
+{
+    const struct fsim_geometry layout = {.sector_size_bytes = 16384U,
+                                         .sector_count = 4U,
+                                         .read_unit_bytes = 1U,
+                                         .program_unit_bytes = 1U};
+    expect_round_trip_on_stm32f407_layout(&layout);
+}
+
+static void test_spiffs_kv_round_trips_a_literal_value_on_the_128k_stm32f407_layout(void)
+{
+    const struct fsim_geometry layout = {.sector_size_bytes = 131072U,
+                                         .sector_count = 7U,
+                                         .read_unit_bytes = 1U,
+                                         .program_unit_bytes = 1U};
+    expect_round_trip_on_stm32f407_layout(&layout);
+}
+
 static const struct test_entry tests[] = {
     TEST_ENTRY(test_format_put_get_and_remove_round_trip),
     TEST_ENTRY(test_get_too_small_preserves_output),
@@ -867,6 +919,8 @@ static const struct test_entry tests[] = {
     TEST_ENTRY(test_format_reports_library_error_when_an_erase_is_cut),
     TEST_ENTRY(test_seeded_workloads_match_reference_and_erase_sectors),
     TEST_ENTRY(test_put_on_a_full_image_returns_no_space_and_keeps_stored_values),
+    TEST_ENTRY(test_spiffs_kv_round_trips_a_literal_value_on_the_16k_stm32f407_layout),
+    TEST_ENTRY(test_spiffs_kv_round_trips_a_literal_value_on_the_128k_stm32f407_layout),
 };
 
 int main(int argc, char **argv)

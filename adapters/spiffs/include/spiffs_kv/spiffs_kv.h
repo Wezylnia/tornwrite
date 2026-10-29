@@ -1,6 +1,7 @@
 #ifndef SPIFFS_KV_SPIFFS_KV_H
 #define SPIFFS_KV_SPIFFS_KV_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -10,13 +11,8 @@
 /* Longest key the adapter accepts. Each key is stored as a file named by its hexadecimal form. */
 #define SPIFFS_KV_MAX_KEY_BYTES 16U
 
-/* The flash layout the adapter requires: 16 sectors of 4096 bytes, programmed one byte at a
- * time. */
-#define SPIFFS_KV_SECTOR_SIZE_BYTES  4096U
-#define SPIFFS_KV_SECTOR_COUNT       16U
+/* The program unit of the flash layouts that the adapter takes: one byte at a time. */
 #define SPIFFS_KV_PROGRAM_UNIT_BYTES 1U
-/* The size of the whole flash that the layout describes. */
-#define SPIFFS_KV_DEVICE_SIZE_BYTES (SPIFFS_KV_SECTOR_SIZE_BYTES * SPIFFS_KV_SECTOR_COUNT)
 
 #if defined(__GNUC__) || defined(__clang__)
 #define SPIFFS_KV_WARN_UNUSED_RESULT __attribute__((warn_unused_result))
@@ -34,9 +30,13 @@ enum spiffs_kv_status {
 
 struct spiffs_kv;
 
+/* True when the adapter takes `geometry`: 16 sectors of 4096 bytes, 4 sectors of 16384 bytes, or 7
+ * sectors of 131072 bytes, each programmed one byte at a time. The read unit is not compared. */
+bool spiffs_kv_supports_geometry(const struct fsim_geometry *geometry);
+
 /* Creates an adapter over `device`. Each adapter has its own file system state, so adapters on
- * different devices may coexist. The device must match the layout (16 sectors of 4096 bytes,
- * one-byte programming); otherwise INVALID_ARGUMENT is returned. Clears `adapter_out` on failure.
+ * different devices may coexist. The device must match a layout of spiffs_kv_supports_geometry;
+ * otherwise INVALID_ARGUMENT is returned. Clears `adapter_out` on failure.
  * The caller owns the device. */
 SPIFFS_KV_WARN_UNUSED_RESULT enum spiffs_kv_status spiffs_kv_create(struct fsim_device *device,
                                                                     struct spiffs_kv **adapter_out);

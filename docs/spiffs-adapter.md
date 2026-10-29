@@ -8,13 +8,17 @@ callbacks, the slot records and the glue.
 
 ## Flash layout
 
-The adapter supports one layout: 16 sectors of 4096 bytes, programmed one byte at a time. Any other
-geometry is rejected with `SPIFFS_KV_STATUS_INVALID_ARGUMENT`. The constants
-`SPIFFS_KV_SECTOR_SIZE_BYTES`, `SPIFFS_KV_SECTOR_COUNT` and `SPIFFS_KV_PROGRAM_UNIT_BYTES` in
-`adapters/spiffs/include/spiffs_kv/spiffs_kv.h` define it.
+The adapter takes three layouts: 16 sectors of 4096 bytes, 4 sectors of 16384 bytes (the 16-Kbyte
+sectors of the STM32F407) and 7 sectors of 131072 bytes (its 128-Kbyte sectors), each programmed one
+byte at a time. `spiffs_kv_supports_geometry` in `adapters/spiffs/src/spiffs_kv.c` accepts them; any
+other geometry is rejected with `SPIFFS_KV_STATUS_INVALID_ARGUMENT`. The adapter takes the sector size
+and count from the device at create. `SPIFFS_KV_PROGRAM_UNIT_BYTES` in
+`adapters/spiffs/include/spiffs_kv/spiffs_kv.h` is the program unit, one byte. The library has no gap on
+these layouts: its indexes are 16 bits (`third_party/spiffs/src/default/spiffs_config.h` lines 349 to 360),
+which hold the 3,584 pages of the 128-Kbyte layout.
 
 The library configuration is in `adapters/spiffs/config/spiffs_config.h`. It sets the physical size,
-the erase block of 4096 bytes and the logical page of 256 bytes. It also defines the exact-width
+the erase block and the log block of the sector size, and the logical page of 256 bytes. It also defines the exact-width
 types the library expects, turns caching off so each write reaches the flash before the call returns,
 and enables the magic word check, so a device without a file system is refused at mount. The
 garbage-collection copy buffer is 64 bytes: a copy step of zero bytes never finishes a page copy.
@@ -80,8 +84,13 @@ replacement and checks that the recovered store holds the old or the new value.
 ## Scan target
 
 `spiffs_scan_target` (in `adapters/spiffs/src/scan_target.c`) names the target `spiffs`. It supports
-only the layout above. The campaign for the common geometry is run with
-`build/gcc/tools/run_scan spiffs 16x4096-prog1 <output.jsonl> <seed>`.
+the three layouts above. The campaign is run with
+`build/gcc/tools/run_scan spiffs <layout> <output.jsonl> <seed>`.
+
+On the two STM32F407 layouts the same seed records 82 cases (16-Kbyte sectors, 37 flash operations per
+update) and 226 cases (128-Kbyte sectors, 109 operations). Each has one violation, the weak-sector case,
+at cut 86 and at cut 240 respectively, with `recovery_not_writable`; `test_spiffs_scan.c` pins these
+counts.
 
 For the seed `0x20261018` the campaign records 154 cases. Every cut leaves the old value or the new
 one; the one violation is `recovery_not_writable`, a failed write probe of the weak-sector case.

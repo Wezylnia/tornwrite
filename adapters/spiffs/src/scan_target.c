@@ -3,13 +3,6 @@
 #include <spiffs_kv/scan_target.h>
 #include <spiffs_kv/spiffs_kv.h>
 
-static bool spiffs_scan_supports_geometry(const struct fsim_geometry *geometry)
-{
-    return geometry->sector_size_bytes == SPIFFS_KV_SECTOR_SIZE_BYTES &&
-           geometry->sector_count == SPIFFS_KV_SECTOR_COUNT &&
-           geometry->program_unit_bytes == SPIFFS_KV_PROGRAM_UNIT_BYTES;
-}
-
 static enum scan_status spiffs_scan_create(struct fsim_device *device, void **adapter_out)
 {
     struct spiffs_kv *adapter = NULL;
@@ -44,7 +37,7 @@ static struct kv_store spiffs_scan_as_store(void *adapter)
 
 static const struct scan_target spiffs_scan_target_value = {
     .name = "spiffs",
-    .supports_geometry = spiffs_scan_supports_geometry,
+    .supports_geometry = spiffs_kv_supports_geometry,
     .create = spiffs_scan_create,
     .destroy = spiffs_scan_destroy,
     .format_and_mount = spiffs_scan_format_and_mount,

@@ -52,13 +52,18 @@ static s32_t spiffs_kv_hal_write(spiffs *file_system, u32_t address, u32_t size,
 s32_t spiffs_kv_hal_erase(spiffs *file_system, u32_t address, u32_t size)
 {
     const struct spiffs_kv *adapter = spiffs_kv_from_file_system(file_system);
-    if (adapter == NULL || address % SPIFFS_KV_SECTOR_SIZE_BYTES != 0U ||
-        size % SPIFFS_KV_SECTOR_SIZE_BYTES != 0U || address > SPIFFS_KV_DEVICE_SIZE_BYTES ||
-        size > SPIFFS_KV_DEVICE_SIZE_BYTES - address) {
+    if (adapter == NULL) {
         return SPIFFS_ERR_INTERNAL;
     }
-    for (u32_t sector = address / SPIFFS_KV_SECTOR_SIZE_BYTES;
-         sector < (address + size) / SPIFFS_KV_SECTOR_SIZE_BYTES; ++sector) {
+    const u32_t sector_size = adapter->sector_size_bytes;
+    const u32_t device_size = adapter->sector_size_bytes * adapter->sector_count;
+    if (address % sector_size != 0U || size % sector_size != 0U || address > device_size ||
+        size > device_size - address) {
+        return SPIFFS_ERR_INTERNAL;
+    }
+    const u32_t first_sector = address / sector_size;
+    const u32_t end_sector = (address + size) / sector_size;
+    for (u32_t sector = first_sector; sector < end_sector; ++sector) {
         if (fsim_erase_sector(adapter->device, sector) != FSIM_STATUS_OK) {
             return SPIFFS_ERR_INTERNAL;
         }
@@ -66,23 +71,45 @@ s32_t spiffs_kv_hal_erase(spiffs *file_system, u32_t address, u32_t size)
     return SPIFFS_OK;
 }
 
-static bool spiffs_kv_layout_matches(const struct fsim_geometry *geometry)
+/* The flash layouts that the adapter takes, as sector size and sector count. Each is programmed one
+ * byte at a time. */
+struct spiffs_kv_layout {
+    uint32_t sector_size_bytes;
+    uint32_t sector_count;
+};
+
+static const struct spiffs_kv_layout spiffs_kv_layouts[] = {
+    {4096U, 16U},
+    {16384U, 4U},
+    {131072U, 7U},
+};
+
+bool spiffs_kv_supports_geometry(const struct fsim_geometry *geometry)
 {
-    return geometry->sector_size_bytes == SPIFFS_KV_SECTOR_SIZE_BYTES &&
-           geometry->sector_count == SPIFFS_KV_SECTOR_COUNT &&
-           geometry->program_unit_bytes == SPIFFS_KV_PROGRAM_UNIT_BYTES;
+    const size_t layout_count = sizeof(spiffs_kv_layouts) / sizeof(spiffs_kv_layouts[0]);
+    if (geometry->program_unit_bytes != SPIFFS_KV_PROGRAM_UNIT_BYTES) {
+        return false;
+    }
+    for (size_t index = 0U; index < layout_count; ++index) {
+        if (geometry->sector_size_bytes == spiffs_kv_layouts[index].sector_size_bytes &&
+            geometry->sector_count == spiffs_kv_layouts[index].sector_count) {
+            return true;
+        }
+    }
+    return false;
 }
 
 static void spiffs_kv_configure(struct spiffs_kv *adapter)
 {
+    const uint32_t device_size = adapter->sector_size_bytes * adapter->sector_count;
     adapter->config = (spiffs_config){
         .hal_read_f = spiffs_kv_hal_read,
         .hal_write_f = spiffs_kv_hal_write,
         .hal_erase_f = spiffs_kv_hal_erase,
-        .phys_size = SPIFFS_KV_DEVICE_SIZE_BYTES,
+        .phys_size = device_size,
         .phys_addr = 0U,
-        .phys_erase_block = SPIFFS_KV_SECTOR_SIZE_BYTES,
-        .log_block_size = SPIFFS_KV_SECTOR_SIZE_BYTES,
+        .phys_erase_block = adapter->sector_size_bytes,
+        .log_block_size = adapter->sector_size_bytes,
         .log_page_size = SPIFFS_KV_PAGE_SIZE_BYTES,
     };
 }
@@ -100,7 +127,7 @@ enum spiffs_kv_status spiffs_kv_create(struct fsim_device *device, struct spiffs
     if (fsim_device_get_geometry(device, &geometry) != FSIM_STATUS_OK) {
         return SPIFFS_KV_STATUS_DEVICE_ERROR;
     }
-    if (!spiffs_kv_layout_matches(&geometry)) {
+    if (!spiffs_kv_supports_geometry(&geometry)) {
         return SPIFFS_KV_STATUS_INVALID_ARGUMENT;
     }
     struct spiffs_kv *adapter = calloc(1U, sizeof(*adapter));
@@ -108,6 +135,9 @@ enum spiffs_kv_status spiffs_kv_create(struct fsim_device *device, struct spiffs
         return SPIFFS_KV_STATUS_NO_MEMORY;
     }
     adapter->device = device;
+    /* The layout matched a table entry, so both values fit in 32 bits. */
+    adapter->sector_size_bytes = (uint32_t)geometry.sector_size_bytes;
+    adapter->sector_count = (uint32_t)geometry.sector_count;
     spiffs_kv_configure(adapter);
     adapter->filesystem.user_data = adapter;
     *adapter_out = adapter;
