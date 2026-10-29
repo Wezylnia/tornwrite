@@ -89,6 +89,10 @@ flash_durability_add_test(comparison.measured_run
     SOURCE harness/comparison/test_measured_run.c LIBRARIES comparison flashkv_scan_target)
 target_include_directories(test_measured_run PRIVATE ${PROJECT_SOURCE_DIR}/tests
     ${PROJECT_SOURCE_DIR}/harness/comparison/src)
+flash_durability_add_test(comparison.endurance_model
+    SOURCE harness/comparison/test_endurance_model.c LIBRARIES comparison)
+target_include_directories(test_endurance_model PRIVATE
+    ${PROJECT_SOURCE_DIR}/harness/comparison/src)
 flash_durability_add_test(comparison.cut_recovery
     SOURCE harness/comparison/test_cut_recovery.c LIBRARIES comparison flashkv_scan_target)
 target_include_directories(test_cut_recovery PRIVATE ${PROJECT_SOURCE_DIR}/tests)
