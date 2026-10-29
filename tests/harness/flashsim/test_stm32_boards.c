@@ -39,9 +39,10 @@ static void assert_stats(uint64_t operations, uint64_t time_ns)
 }
 
 /* The values that both regions share: byte reads, 4-byte words at x32 parallelism (RM0090 table
- * 13), a read of 3 ns per byte, a word written in at most 100 us (25,000 ns per byte), rows of
- * 128 bits, 10,000 erases per sector, the AND rule of the generic profile, and no pre-program step,
- * which RM0090 does not describe. */
+ * 13), a read of 3 ns per byte, a word written in at most 100 us (25,000 ns per byte), no program
+ * page, since an aligned word always lies in one 128-bit row (RM0090 section 3.6.4), 10,000 erases
+ * per sector, the AND rule of the generic profile, and no pre-program step, which RM0090 does not
+ * describe. */
 static void assert_shared_values(const struct fsim_board *board)
 {
     TEST_ASSERT_EQUAL_UINT64(1U, board->geometry.read_unit_bytes);
@@ -49,7 +50,7 @@ static void assert_shared_values(const struct fsim_board *board)
     TEST_ASSERT_EQUAL_UINT64(3U, board->timing.read_ns_per_byte);
     TEST_ASSERT_EQUAL_UINT64(25000U, board->timing.program_ns_per_byte);
     TEST_ASSERT_EQUAL_UINT8(0xFFU, board->profile.erased_value);
-    TEST_ASSERT_EQUAL_UINT64(16U, board->profile.program_page_bytes);
+    TEST_ASSERT_EQUAL_UINT64(0U, board->profile.program_page_bytes);
     TEST_ASSERT_EQUAL_UINT64(10000U, board->profile.endurance_erases);
     TEST_ASSERT_TRUE(board->profile.program_bytes == fsim_profile_generic_nor.program_bytes);
     TEST_ASSERT_TRUE(board->profile.erase_bytes == fsim_profile_generic_nor.erase_bytes);
@@ -119,8 +120,9 @@ static void test_stm32f407_128k_device_charges_its_erase_time(void)
     assert_stats(1U, 2000000000U);
 }
 
-/* A write is a whole word, the access type of x32 parallelism (RM0090 section 3.6.4): one byte, and
- * a word at address 2, are misaligned, and a word at address 4 is written. */
+/* A write is a whole word, the access type of x32 parallelism (RM0090 section 3.6.4): one byte, a
+ * word at address 2, and a word at address 14, which would cross the 128-bit row that starts at 16
+ * (PGAERR), are misaligned, and a word at address 4 is written. */
 static void test_stm32f407_program_is_a_whole_word(void)
 {
     static const uint8_t word[4] = {0U};
@@ -128,30 +130,27 @@ static void test_stm32f407_program_is_a_whole_word(void)
     create_board_device(&fsim_board_stm32f407_16k_sectors);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_ALIGNMENT, fsim_program(device, 0U, word, 1U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_ALIGNMENT, fsim_program(device, 2U, word, 4U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_ALIGNMENT, fsim_program(device, 14U, word, 4U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(device, 4U, word, 4U));
     assert_stats(1U, 100000U);
 }
 
-/* A write does not cross a 128-bit row (RM0090 section 3.6.4, PGAERR). A whole row at 32 and the
- * last word of the row at 48 are written. Eight bytes at 44 cross the row boundary at 48, and
- * twenty bytes at 64 cross the one at 80: both are refused and write nothing, so bytes 48 to 59 and
- * 64 to 83 keep their erased value. */
-static void test_stm32f407_program_does_not_cross_a_128_bit_row(void)
+/* A program of several words stands for the successive word writes of one programming sequence
+ * (RM0090 section 3.6.4, step 3). Each aligned word lies in one 128-bit row, so twenty bytes at 60,
+ * which run past the rows that start at 64 and 80, are written as five words in 500,000 ns and read
+ * back as written. */
+static void test_stm32f407_program_of_several_words_runs_past_rows(void)
 {
-    static const uint8_t zeros[20] = {0U};
+    static const uint8_t pattern[20] = {0x00U, 0x01U, 0x02U, 0x03U, 0x04U, 0x05U, 0x06U,
+                                        0x07U, 0x08U, 0x09U, 0x0AU, 0x0BU, 0x0CU, 0x0DU,
+                                        0x0EU, 0x0FU, 0x10U, 0x11U, 0x12U, 0x13U};
     uint8_t bytes[20] = {0U};
 
     create_board_device(&fsim_board_stm32f407_16k_sectors);
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(device, 32U, zeros, 16U));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(device, 60U, zeros, 4U));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT, fsim_program(device, 44U, zeros, 8U));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT, fsim_program(device, 64U, zeros, 20U));
-    /* Twenty bytes written at 25,000 ns each. */
-    assert_stats(2U, 500000U);
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(device, 48U, bytes, 12U));
-    TEST_ASSERT_EACH_EQUAL_UINT8(0xFFU, bytes, 12U);
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(device, 64U, bytes, 20U));
-    TEST_ASSERT_EACH_EQUAL_UINT8(0xFFU, bytes, 20U);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(device, 60U, pattern, 20U));
+    assert_stats(1U, 500000U);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(device, 60U, bytes, 20U));
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(pattern, bytes, 20U);
 }
 
 /* Writes change bits from 1 to 0 without an erase, and only an erase sets them to 1 again (RM0090
@@ -203,7 +202,7 @@ int main(void)
     RUN_TEST(test_stm32f407_16k_device_charges_its_times);
     RUN_TEST(test_stm32f407_128k_device_charges_its_erase_time);
     RUN_TEST(test_stm32f407_program_is_a_whole_word);
-    RUN_TEST(test_stm32f407_program_does_not_cross_a_128_bit_row);
+    RUN_TEST(test_stm32f407_program_of_several_words_runs_past_rows);
     RUN_TEST(test_stm32f407_rewrite_clears_bits_and_an_erase_sets_them);
     RUN_TEST(test_stm32f407_profile_asks_for_a_choice_after_10000_erases);
     return UNITY_END();
