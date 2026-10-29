@@ -365,8 +365,9 @@ transaction abort. Without a sample count the tool runs the workload once withou
 one record. With one it runs the workload and writes one record per sample. It prints the records
 written, the records that name a rule, the flash operations of the workload (0 without samples), the
 puts and commits that the library refused and the rule of the uninterrupted run, and exits with 1
-when any rule is named. A sampled run first runs the uninterrupted run, and stops before any sample
-when that run violates a rule.
+when any rule is named. A sampled run first runs the uninterrupted run. When that run violates a
+rule, the tool writes its record, with the operation whose check failed, counts it as the one
+record that names a rule, and stops before any sample.
 
 - **The uninterrupted run.** Every executed operation is applied to the model as its status says. A
   get, a put or a delete that the model contradicts is a violation, and so is the whole state after a

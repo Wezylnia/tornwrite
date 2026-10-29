@@ -18,6 +18,7 @@ WEIGHTS = "2,3,1,0,0,2,3,3,1"
 # uninterrupted run.
 PREFIX = (
     '{"schema_version":1,"record_type":"maintenance_result","library":"flashkv",'
+    '"sector_size_bytes":4096,"sector_count":16,"read_unit_bytes":1,"program_unit_bytes":1,'
     '"workload_seed":39,"key_count":3,"operation_count":14,'
     '"weights":{"get":2,"put":3,"delete":1,"restart":0,"collect":0,"snapshot_check":2,'
     '"transaction_begin":3,"transaction_commit":3,"transaction_abort":1},'

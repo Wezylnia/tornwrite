@@ -1063,6 +1063,8 @@ static void test_a_refused_put_that_wrote_its_value_leaves_a_ghost_value(void)
 
 #define SMALL_RECORD_PREFIX                                                                        \
     "{\"schema_version\":1,\"record_type\":\"maintenance_result\",\"library\":\"flashkv\","        \
+    "\"sector_size_bytes\":4096,\"sector_count\":16,\"read_unit_bytes\":1,"                        \
+    "\"program_unit_bytes\":1,"                                                                    \
     "\"workload_seed\":39,\"key_count\":3,\"operation_count\":14,"                                 \
     "\"weights\":{\"get\":2,\"put\":3,\"delete\":1,\"restart\":0,\"collect\":0,"                   \
     "\"snapshot_check\":2,\"transaction_begin\":3,\"transaction_commit\":3,"                       \
@@ -1198,13 +1200,17 @@ static void test_a_sample_replays_from_its_recorded_choices(void)
     maintenance_sample_outcome_destroy(&first);
 }
 
-/* A put that the library drops makes the uninterrupted run violate a rule, and the campaign stops
- * before any sample: the violation is in the summary, nothing is written, and no flash operation
- * was counted. */
+/* A put that the library drops makes the uninterrupted run violate a rule at operation 3, the put
+ * of key 0 that follows a get and a snapshot check, and the campaign stops before any sample. It
+ * writes the one record of the uninterrupted run, with the counts of the 3 operations that ran (the
+ * get and the put executed, and the snapshot check skipped because the wrapped library has no
+ * maintenance table), the rule, the operation whose check failed and the details of the put check;
+ * no flash operation was counted. */
 static void test_a_violation_of_the_uninterrupted_run_stops_the_campaign(void)
 {
     const struct maintenance_config config = small_config();
     struct maintenance_sampling_summary summary;
+    char line[2048] = {0};
     FILE *stream = tmpfile();
 
     TEST_ASSERT_NOT_NULL(stream);
@@ -1214,10 +1220,34 @@ static void test_a_violation_of_the_uninterrupted_run_stops_the_campaign(void)
     test_defect = DEFECT_NONE;
     TEST_ASSERT_EQUAL_STRING("confirmed_write_missing", summary.run.violation.rule);
     TEST_ASSERT_EQUAL_UINT64(3U, summary.run.violation.operation);
-    TEST_ASSERT_EQUAL_UINT64(0U, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.flash_operation_count);
     TEST_ASSERT_EQUAL_INT(0, fflush(stream));
-    TEST_ASSERT_EQUAL_INT(0L, ftell(stream));
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
+    TEST_ASSERT_NOT_NULL(fgets(line, sizeof(line), stream));
+    TEST_ASSERT_EQUAL_STRING(
+        "{\"schema_version\":1,\"record_type\":\"maintenance_result\",\"library\":\"flashkv-"
+        "wrapped\","
+        "\"sector_size_bytes\":4096,\"sector_count\":16,\"read_unit_bytes\":1,"
+        "\"program_unit_bytes\":1,"
+        "\"workload_seed\":39,\"key_count\":3,\"operation_count\":14,"
+        "\"weights\":{\"get\":2,\"put\":3,\"delete\":1,\"restart\":0,\"collect\":0,"
+        "\"snapshot_check\":2,\"transaction_begin\":3,\"transaction_commit\":3,"
+        "\"transaction_abort\":1},"
+        "\"executed_count\":{\"get\":1,\"put\":1,\"delete\":0,\"restart\":0,\"collect\":0,"
+        "\"snapshot_check\":0,\"transaction_begin\":0,\"transaction_commit\":0,"
+        "\"transaction_abort\":0},"
+        "\"skipped_count\":{\"get\":0,\"put\":0,\"delete\":0,\"restart\":0,\"collect\":0,"
+        "\"snapshot_check\":1,\"transaction_begin\":0,\"transaction_commit\":0,"
+        "\"transaction_abort\":0},"
+        "\"refused_put_count\":0,\"refused_commit_count\":0,"
+        "\"fault_model\":\"none\",\"cut_operation_index\":null,"
+        "\"interrupted_operation\":null,\"choice_sequence\":[],"
+        "\"violation_rule\":\"confirmed_write_missing\",\"violation_operation\":3,"
+        "\"details\":\"the state after a put differs from the model\"}\n",
+        line);
+    TEST_ASSERT_NULL(fgets(line, sizeof(line), stream));
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }

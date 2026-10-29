@@ -27,6 +27,9 @@ enum maintenance_status {
 #define MAINTENANCE_RULE_COLLECT_CHANGED_CONTENT     "collect_changed_content"
 #define MAINTENANCE_RULE_SNAPSHOT_MISMATCH           "snapshot_mismatch"
 #define MAINTENANCE_RULE_ABORTED_TRANSACTION_VISIBLE "aborted_transaction_visible"
+/* The rule of a library that does not mount after a power cut; the scan campaigns name it the same
+ * way. */
+#define MAINTENANCE_RULE_RECOVERY_MOUNT_FAILED "recovery_mount_failed"
 
 /* The first rule that a run violated: its name, a static string that is an oracle rule name or one
  * of the rules above, the one-based number of the workload operation whose check failed, and a

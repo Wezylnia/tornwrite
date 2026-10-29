@@ -258,6 +258,10 @@ kinds, in the order of the counts, are
 | `schema_version` | integer, `1` | Record schema version. |
 | `record_type` | string, `maintenance_result` | Record discriminator. |
 | `library` | string | Adapter identifier, such as `flashkv`. |
+| `sector_size_bytes` | unsigned 64-bit integer | Sector size of the flash. |
+| `sector_count` | unsigned 64-bit integer | Number of sectors of the flash. |
+| `read_unit_bytes` | unsigned 64-bit integer | Read unit of the flash. |
+| `program_unit_bytes` | unsigned 64-bit integer | Program unit of the flash. |
 | `workload_seed` | unsigned 64-bit integer | Seed used to generate the workload. |
 | `key_count` | unsigned 32-bit integer | Number of workload key ids. |
 | `operation_count` | unsigned 32-bit integer | Number of workload operations. |
@@ -270,12 +274,15 @@ kinds, in the order of the counts, are
 | `cut_operation_index` | unsigned 64-bit integer or `null` | One-based flash operation of the cut, counted from the first operation after formatting; `null` for `none`. |
 | `interrupted_operation` | unsigned 64-bit integer or `null` | One-based workload operation that the cut interrupts; `null` for `none`. |
 | `choice_sequence` | array of unsigned 32-bit integers | Choices of the sampled run in call order; empty for `none`. |
-| `violation_rule` | string or `null` | Oracle rule, or `collect_changed_content`, `snapshot_mismatch` or `aborted_transaction_visible`, that the run violated; `null` when none. |
+| `violation_rule` | string or `null` | Oracle rule, or `collect_changed_content`, `snapshot_mismatch`, `aborted_transaction_visible` or `recovery_mount_failed` (the first mount after the cut failed), that the run violated, or `oracle_execution_failed` (the harness could not read the recovered store, a failure of the harness and not a rule of the library); `null` when none. |
 | `violation_operation` | unsigned 64-bit integer or `null` | One-based workload operation whose check failed in an uninterrupted run; `null` for a sampled run and when no rule was violated. |
 | `details` | string | Explanation of the outcome; `no oracle rule was violated` for an uninterrupted run without a violation. |
 
-Every field is required. The record holds no times. A sampled run carries the counts of the
+Every field is required. The record holds no times. The flash fields and the workload fields
+name the run, so that a record replays from itself. A sampled run carries the counts of the
 uninterrupted run of its configuration, so every sample of one configuration has the same counts.
+A sampled campaign whose uninterrupted run violates a rule writes that run's record, with
+`fault_model` `none`, and no sample.
 
 ## Comparison run record
 

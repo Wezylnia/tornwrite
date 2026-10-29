@@ -97,7 +97,26 @@ static enum jsonl_status maintenance_put_counts(struct jsonl_record *json, const
     return status;
 }
 
-/* Puts the fields that identify the run: library, workload and mix. */
+/* Puts the four fields of the flash geometry, which a replay needs. */
+static enum jsonl_status maintenance_put_geometry(struct jsonl_record *json,
+                                                  const struct fsim_geometry *geometry)
+{
+    enum jsonl_status status =
+        jsonl_put_uint(json, "sector_size_bytes", geometry->sector_size_bytes);
+
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "sector_count", geometry->sector_count);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "read_unit_bytes", geometry->read_unit_bytes);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "program_unit_bytes", geometry->program_unit_bytes);
+    }
+    return status;
+}
+
+/* Puts the fields that identify the run: library, flash, workload and mix. */
 static enum jsonl_status maintenance_put_run(struct jsonl_record *json,
                                              const struct maintenance_record *record)
 {
@@ -113,6 +132,9 @@ static enum jsonl_status maintenance_put_run(struct jsonl_record *json,
     }
     if (status == JSONL_STATUS_OK) {
         status = jsonl_put_string(json, "library", record->library);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = maintenance_put_geometry(json, &record->config->geometry);
     }
     if (status == JSONL_STATUS_OK) {
         status = jsonl_put_uint(json, "workload_seed", record->config->workload_seed);

@@ -28,9 +28,10 @@ struct maintenance_sample_outcome {
 
 /* What a sampled campaign measured and wrote. `run` is the summary of the uninterrupted run, which
  * carries the counts of every record and, when a rule was violated, the violation that stopped the
- * campaign before any sample. `flash_operation_count` is the number of flash operations of the
- * workload after formatting, the range of the cut draw; it is 0 when the campaign stopped before
- * sampling. */
+ * campaign before any sample; that campaign wrote one record, the uninterrupted run's, and counts
+ * it as a violation. `flash_operation_count` is the number of flash operations of the workload
+ * after formatting, the range of the cut draw; it is 0 when the campaign stopped before sampling.
+ */
 struct maintenance_sampling_summary {
     struct maintenance_summary run;
     uint64_t flash_operation_count;
@@ -39,7 +40,9 @@ struct maintenance_sampling_summary {
 };
 
 /* Runs the uninterrupted run of `config` on the library of `target` with maintenance_run. When it
- * violates no rule, it runs the workload once more without checks to number its flash operations
+ * violates a rule, it writes the uninterrupted run's maintenance_result record, with the
+ * operation whose check failed, to `results_stream` and stops before any sample. When it violates
+ * no rule, it runs the workload once more without checks to number its flash operations
  * from 1 to `F`, and then draws `sample_count` cuts and writes one maintenance_result record per
  * sample to `results_stream`. Sample i, counted from 0, draws from a random choice driver seeded
  * with the workload seed plus i times 2^32: first the cut, uniform over 1 to `F`, then, on a

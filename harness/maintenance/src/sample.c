@@ -237,7 +237,7 @@ static enum maintenance_status sample_check_cut(struct maintenance_executor *exe
         return status;
     }
     if (!mounted) {
-        outcome->rule = "recovery_mount_failed";
+        outcome->rule = MAINTENANCE_RULE_RECOVERY_MOUNT_FAILED;
         outcome->details = "library did not mount after interruption";
         return MAINTENANCE_STATUS_OK;
     }
@@ -360,6 +360,26 @@ static enum maintenance_status sample_run_one(const struct scan_target *target,
     return status;
 }
 
+/* Writes the record of the uninterrupted run, which names the rule that it violated, and counts
+ * it as the only record of the campaign. */
+static enum maintenance_status
+sample_write_violated_run(const struct scan_target *target, const struct maintenance_config *config,
+                          FILE *stream, struct maintenance_sampling_summary *summary)
+{
+    const struct maintenance_record record = {.library = target->name,
+                                              .config = config,
+                                              .summary = &summary->run,
+                                              .fault_model = MAINTENANCE_FAULT_NONE,
+                                              .violation = summary->run.violation};
+    const enum maintenance_status status = maintenance_record_write(stream, &record);
+
+    if (status == MAINTENANCE_STATUS_OK) {
+        summary->record_count = 1U;
+        summary->violation_count = 1U;
+    }
+    return status;
+}
+
 enum maintenance_status maintenance_run_sampling(const struct scan_target *target,
                                                  const struct maintenance_config *config,
                                                  uint64_t sample_count, FILE *results_stream,
@@ -373,8 +393,11 @@ enum maintenance_status maintenance_run_sampling(const struct scan_target *targe
     }
     memset(summary_out, 0, sizeof(*summary_out));
     enum maintenance_status status = maintenance_run(target, config, &summary_out->run);
-    if (status != MAINTENANCE_STATUS_OK || summary_out->run.violation.rule != NULL) {
+    if (status != MAINTENANCE_STATUS_OK) {
         return status;
+    }
+    if (summary_out->run.violation.rule != NULL) {
+        return sample_write_violated_run(target, config, results_stream, summary_out);
     }
     status = maintenance_measure_run(target, config, &measure);
     if (status == MAINTENANCE_STATUS_OK) {
