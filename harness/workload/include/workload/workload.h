@@ -1,6 +1,7 @@
 #ifndef WORKLOAD_WORKLOAD_H
 #define WORKLOAD_WORKLOAD_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -102,5 +103,13 @@ WL_WARN_UNUSED_RESULT enum wl_status wl_encode_key(uint32_t key_id, uint8_t outp
  * XOR, all numeric fields little-endian. Returns INVALID_ARGUMENT for NULL. */
 WL_WARN_UNUSED_RESULT enum wl_status wl_encode_value(uint32_t key_id, uint32_t generation,
                                                      uint8_t output[WL_VALUE_BYTES]);
+
+/* Decodes a value that wl_encode_value produced. Returns true, with the key id and the generation
+ * in the outputs, when `value` holds exactly WL_VALUE_BYTES bytes that start with the magic and end
+ * with the complement of the XOR of the key id and the generation. Returns false, leaving the
+ * outputs unchanged, for a NULL pointer, another length, another magic or a check word that does
+ * not match. */
+WL_WARN_UNUSED_RESULT bool wl_decode_value(const uint8_t *value, size_t value_length,
+                                           uint32_t *key_id_out, uint32_t *generation_out);
 
 #endif

@@ -28,6 +28,15 @@ static void wl_write_u32_le(uint32_t value, uint8_t *output)
     }
 }
 
+static uint32_t wl_read_u32_le(const uint8_t *input)
+{
+    uint32_t value = 0U;
+    for (size_t index = WL_U32_BYTES; index > 0U; --index) {
+        value = (value << 8U) | input[index - 1U];
+    }
+    return value;
+}
+
 static WL_WARN_UNUSED_RESULT enum wl_status wl_pick(struct choice_driver *driver,
                                                     uint32_t upper_bound, uint32_t *value_out)
 {
@@ -292,4 +301,23 @@ WL_WARN_UNUSED_RESULT enum wl_status wl_encode_value(uint32_t key_id, uint32_t g
     wl_write_u32_le(generation, output + WL_VALUE_GENERATION_OFFSET);
     wl_write_u32_le(~(key_id ^ generation), output + WL_VALUE_CHECK_OFFSET);
     return WL_STATUS_OK;
+}
+
+bool wl_decode_value(const uint8_t *value, size_t value_length, uint32_t *key_id_out,
+                     uint32_t *generation_out)
+{
+    if (value == NULL || key_id_out == NULL || generation_out == NULL ||
+        value_length != WL_VALUE_BYTES ||
+        memcmp(value, wl_value_magic, sizeof(wl_value_magic)) != 0) {
+        return false;
+    }
+
+    const uint32_t key_id = wl_read_u32_le(value + WL_VALUE_KEY_ID_OFFSET);
+    const uint32_t generation = wl_read_u32_le(value + WL_VALUE_GENERATION_OFFSET);
+    if (wl_read_u32_le(value + WL_VALUE_CHECK_OFFSET) != ~(key_id ^ generation)) {
+        return false;
+    }
+    *key_id_out = key_id;
+    *generation_out = generation;
+    return true;
 }

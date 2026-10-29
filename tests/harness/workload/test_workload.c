@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include <unity.h>
 #include <workload/workload.h>
@@ -154,6 +155,88 @@ static void test_value_encoding_at_its_boundaries(void)
         value, WL_VALUE_BYTES);
 }
 
+/* A value that wl_encode_value produced decodes to its key id and generation. The bytes are the
+ * literal ones of the encoding tests, so the decoder is checked against the format and not against
+ * the encoder. */
+static void test_decode_gives_the_key_and_the_generation_of_a_value(void)
+{
+    static const uint8_t value[16] = {0x57U, 0x4CU, 0x56U, 0x31U, 0x78U, 0x56U, 0x34U, 0x12U,
+                                      0x04U, 0x03U, 0x02U, 0x01U, 0x83U, 0xAAU, 0xC9U, 0xECU};
+    static const uint8_t zero_value[16] = {0x57U, 0x4CU, 0x56U, 0x31U, 0x00U, 0x00U, 0x00U, 0x00U,
+                                           0x00U, 0x00U, 0x00U, 0x00U, 0xFFU, 0xFFU, 0xFFU, 0xFFU};
+    static const uint8_t largest_value[16] = {0x57U, 0x4CU, 0x56U, 0x31U, 0xFFU, 0xFFU,
+                                              0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU,
+                                              0xFFU, 0xFFU, 0xFFU, 0xFFU};
+    uint32_t key_id = 0U;
+    uint32_t generation = 0U;
+
+    TEST_ASSERT_TRUE(wl_decode_value(value, sizeof(value), &key_id, &generation));
+    TEST_ASSERT_EQUAL_UINT32(0x12345678U, key_id);
+    TEST_ASSERT_EQUAL_UINT32(0x01020304U, generation);
+    TEST_ASSERT_TRUE(wl_decode_value(zero_value, sizeof(zero_value), &key_id, &generation));
+    TEST_ASSERT_EQUAL_UINT32(0U, key_id);
+    TEST_ASSERT_EQUAL_UINT32(0U, generation);
+    TEST_ASSERT_TRUE(wl_decode_value(largest_value, sizeof(largest_value), &key_id, &generation));
+    TEST_ASSERT_EQUAL_UINT32(0xFFFFFFFFU, key_id);
+    TEST_ASSERT_EQUAL_UINT32(0xFFFFFFFFU, generation);
+}
+
+/* A value of the length 0, 15 or 17 is refused and leaves the outputs as they were; the length 16
+ * is accepted. */
+static void test_decode_refuses_another_length(void)
+{
+    static const uint8_t value[WL_VALUE_BYTES + 1U] = {0x57U, 0x4CU, 0x56U, 0x31U, 0x01U, 0x00U,
+                                                       0x00U, 0x00U, 0x02U, 0x00U, 0x00U, 0x00U,
+                                                       0xFCU, 0xFFU, 0xFFU, 0xFFU, 0x00U};
+    uint32_t key_id = 91U;
+    uint32_t generation = 92U;
+
+    TEST_ASSERT_FALSE(wl_decode_value(value, 0U, &key_id, &generation));
+    TEST_ASSERT_FALSE(wl_decode_value(value, WL_VALUE_BYTES - 1U, &key_id, &generation));
+    TEST_ASSERT_FALSE(wl_decode_value(value, WL_VALUE_BYTES + 1U, &key_id, &generation));
+    TEST_ASSERT_EQUAL_UINT32(91U, key_id);
+    TEST_ASSERT_EQUAL_UINT32(92U, generation);
+    TEST_ASSERT_TRUE(wl_decode_value(value, WL_VALUE_BYTES, &key_id, &generation));
+    TEST_ASSERT_EQUAL_UINT32(1U, key_id);
+    TEST_ASSERT_EQUAL_UINT32(2U, generation);
+}
+
+/* A NULL value, key output or generation output is refused and leaves the outputs as they were. */
+static void test_decode_refuses_null_pointers(void)
+{
+    static const uint8_t value[WL_VALUE_BYTES] = {0x57U, 0x4CU, 0x56U, 0x31U, 0x01U, 0x00U,
+                                                  0x00U, 0x00U, 0x02U, 0x00U, 0x00U, 0x00U,
+                                                  0xFCU, 0xFFU, 0xFFU, 0xFFU};
+    uint32_t key_id = 91U;
+    uint32_t generation = 92U;
+
+    TEST_ASSERT_FALSE(wl_decode_value(NULL, WL_VALUE_BYTES, &key_id, &generation));
+    TEST_ASSERT_FALSE(wl_decode_value(value, WL_VALUE_BYTES, NULL, &generation));
+    TEST_ASSERT_FALSE(wl_decode_value(value, WL_VALUE_BYTES, &key_id, NULL));
+    TEST_ASSERT_EQUAL_UINT32(91U, key_id);
+    TEST_ASSERT_EQUAL_UINT32(92U, generation);
+}
+
+/* A change of any one of the 16 bytes is refused and leaves the outputs as they were: it breaks the
+ * magic, or the key id or the generation against the check word, or the check word. */
+static void test_decode_refuses_a_change_of_any_byte(void)
+{
+    static const uint8_t well_formed[WL_VALUE_BYTES] = {0x57U, 0x4CU, 0x56U, 0x31U, 0x01U, 0x00U,
+                                                        0x00U, 0x00U, 0x02U, 0x00U, 0x00U, 0x00U,
+                                                        0xFCU, 0xFFU, 0xFFU, 0xFFU};
+    uint8_t value[WL_VALUE_BYTES] = {0U};
+    uint32_t key_id = 91U;
+    uint32_t generation = 92U;
+
+    for (size_t offset = 0U; offset < WL_VALUE_BYTES; ++offset) {
+        memcpy(value, well_formed, sizeof(value));
+        value[offset] ^= 0x01U;
+        TEST_ASSERT_FALSE(wl_decode_value(value, WL_VALUE_BYTES, &key_id, &generation));
+    }
+    TEST_ASSERT_EQUAL_UINT32(91U, key_id);
+    TEST_ASSERT_EQUAL_UINT32(92U, generation);
+}
+
 /* The model of a value: the magic, then the key id, the generation and the complement of their
  * XOR, each as four little-endian bytes. */
 static void model_value(uint32_t key_id, uint32_t generation, uint8_t *value)
@@ -220,6 +303,41 @@ static void expect_generated_operations_follow_the_model_for_seed(uint64_t seed)
     ASSERT_CLASS_REACHED(kind_counts[WL_OPERATION_GET]);
     ASSERT_CLASS_REACHED(kind_counts[WL_OPERATION_PUT]);
     ASSERT_CLASS_REACHED(kind_counts[WL_OPERATION_DELETE]);
+}
+
+/* A value of the model decodes to its key id and generation, and a change of any one byte of it
+ * is refused. */
+static void expect_decode_inverts_the_model_for_seed(uint64_t seed)
+{
+    struct input_generator generator = {seed};
+    size_t mixed_cases = 0U;
+
+    for (size_t index = 0U; index < WL_GENERATED_CASES; ++index) {
+        uint8_t value[WL_VALUE_BYTES] = {0U};
+        const uint32_t key_id = (uint32_t)input_generator_next(&generator);
+        const uint32_t generation = (uint32_t)input_generator_next(&generator);
+        uint32_t decoded_key_id = 0U;
+        uint32_t decoded_generation = 0U;
+
+        model_value(key_id, generation, value);
+        if (!wl_decode_value(value, sizeof(value), &decoded_key_id, &decoded_generation) ||
+            decoded_key_id != key_id || decoded_generation != generation) {
+            fail_wl_case(seed, index);
+        }
+        mixed_cases += key_id != generation ? 1U : 0U;
+        value[input_generator_below(&generator, WL_VALUE_BYTES)] ^= 0x10U;
+        if (wl_decode_value(value, sizeof(value), &decoded_key_id, &decoded_generation)) {
+            fail_wl_case(seed, index);
+        }
+    }
+    ASSERT_CLASS_REACHED(mixed_cases);
+}
+
+static void test_decode_inverts_the_model_for_three_seeds(void)
+{
+    for (size_t index = 0U; index < sizeof(wl_seeds) / sizeof(wl_seeds[0]); ++index) {
+        expect_decode_inverts_the_model_for_seed(wl_seeds[index]);
+    }
 }
 
 static void test_generated_operations_follow_the_model_for_three_seeds(void)
@@ -300,6 +418,11 @@ int main(void)
     RUN_TEST(test_generate_numbers_each_operation_by_its_position_and_bounds_its_keys);
     RUN_TEST(test_key_encoding_at_its_byte_boundaries);
     RUN_TEST(test_value_encoding_at_its_boundaries);
+    RUN_TEST(test_decode_gives_the_key_and_the_generation_of_a_value);
+    RUN_TEST(test_decode_refuses_another_length);
+    RUN_TEST(test_decode_refuses_null_pointers);
+    RUN_TEST(test_decode_refuses_a_change_of_any_byte);
+    RUN_TEST(test_decode_inverts_the_model_for_three_seeds);
     RUN_TEST(test_generated_operations_follow_the_model_for_three_seeds);
     return UNITY_END();
 }
