@@ -347,6 +347,84 @@ refused, and of one restart: erases, program calls, program bytes, read calls an
 fields may come from different steps. For `flashkv` a put or a delete is one write and a restart is
 one open, the calls whose bounds `fkv_worst_case_cost` reports.
 
+## Running the maintenance workload
+
+The `run_maintenance` executable runs a mixed workload of gets, puts, deletes, restarts,
+collections, snapshot checks and transactions through the maintenance table of `kvapi`, against a
+reference model, and cuts it at randomly drawn flash operations.
+
+```sh
+build/gcc/tools/run_maintenance flashkv 16x4096-prog1 maintenance.jsonl 39 3 14 2,3,1,0,0,2,3,3,1 4
+```
+
+The arguments are the library, the geometry, the output path, the workload seed, the key count, the
+operation count, the nine weights of the operation kinds and, optionally, the sample count. The
+weights are in the order of the counts of the [maintenance result record](record-schema.md#maintenance-result-record):
+get, put, delete, restart, collect, snapshot check, transaction begin, transaction commit and
+transaction abort. Without a sample count the tool runs the workload once without a cut and writes
+one record. With one it runs the workload and writes one record per sample. It prints the records
+written, the records that name a rule, the flash operations of the workload (0 without samples), the
+puts and commits that the library refused and the rule of the uninterrupted run, and exits with 1
+when any rule is named. A sampled run first runs the uninterrupted run, and stops before any sample
+when that run violates a rule.
+
+- **The uninterrupted run.** Every executed operation is applied to the model as its status says. A
+  get, a put or a delete that the model contradicts is a violation, and so is the whole state after a
+  put, a delete, a restart, a collect, a commit or an abort. A library that lacks collection,
+  snapshots or transactions skips the operations that need them and the run counts them as skipped.
+  A put, a transaction put or a commit that the library refuses with `NO_SPACE` changes nothing in the
+  model, and a refused commit is followed by the abort of its transaction.
+- **The measured run.** The workload runs once more without checks, so that its flash operations
+  are those of the workload alone, numbered from 1 to `F` after formatting. It records each step's
+  kind, key and generation, whether the library accepted it, and whether it ran inside a transaction,
+  and the fewest live keys at which the library refused a put.
+- **The samples.** Sample `i`, counted from 0, draws from a random driver seeded with the workload
+  seed plus `i << 32`: the cut, uniform over 1 to `F`; then, on a program or an erase, a clean cut (0)
+  or a torn operation (1), a read getting a clean cut; the fault's own choices follow from the same
+  driver. The record's choice sequence replays the sample with `maintenance_run_sample`.
+- **The checks.** The workload runs from freshly formatted flash until the cut stops it, and the
+  library restarts cold. What the recovered store must hold depends on the interrupted step, by
+  models that track every workload key:
+  - a put or a delete outside a transaction that the library accepted leaves the state before it or
+    the state after it, one key at a time (`cut_partial_value`);
+  - a commit that the library accepted leaves the state before the transaction or the state after
+    it, all keys at once (`transaction_partial`);
+  - a put or a delete inside a transaction, an abort and a commit that the library refused leave the
+    committed state, and name `aborted_transaction_visible` when they do not;
+  - a collect leaves the content that it found, and names `collect_changed_content` when it does not;
+  - every other step, and a refused put or delete, leaves the committed state before it.
+
+  Mount determinism and the write probe follow, as in [the checks of each case](#checks-of-each-case).
+  The probe key is the id equal to the key count, which the workload never uses. A recovered store
+  that holds as many keys as the library held when it refused a put may refuse the probe's new key
+  with `NO_SPACE`; that is not a violation.
+
+The rules that the sampled runs apply, each shown reported by a test in
+`tests/harness/maintenance/test_maintenance_sample.c`:
+
+| Rule | When |
+|---|---|
+| `cut_partial_value` | A put or a delete is cut, and the store holds neither the state before nor the state after it |
+| `transaction_partial` | A commit is cut, and the store holds neither the state before the transaction nor the state after it |
+| `aborted_transaction_visible` | A put or a delete inside a transaction, an abort or a refused commit is cut, and the store differs from the committed state |
+| `collect_changed_content` | A collect is cut, and the content differs from before it |
+| `confirmed_write_missing` | Any other step is cut, and a key live before it is missing or changed |
+| `ghost_value` | The same, and a key absent before it holds a value; or the probe key holds a value |
+| `mount_divergence` | The second cold mount differs from the first or fails |
+| `recovery_not_writable` | The probe key cannot be written, read back and removed |
+| `recovery_mount_failed` | The first mount after the cut fails |
+| `oracle_execution_failed` | The harness cannot read the recovered store; a failure of the harness, not a rule of the library |
+
+The uninterrupted run applies `confirmed_write_missing` and `ghost_value` to every state, and its
+own rules `collect_changed_content`, `snapshot_mismatch` and `aborted_transaction_visible`.
+These rules are not applied in a run, with the reason:
+
+| Rule | Reason |
+|---|---|
+| `snapshot_mismatch` in a sample | A restart drops the held snapshot, and a cut is followed by a restart, so no snapshot is held to be read |
+| `cut_partial_value`, `transaction_partial`, `mount_divergence`, `recovery_not_writable`, `recovery_mount_failed` in the uninterrupted run | They need a cut or a restart, which the uninterrupted run takes only as steps of the workload |
+| `deleted_key_resurrected` | Applied through the models: a deleted key that holds a value is reported as `ghost_value` or `cut_partial_value`, as in the sampling of multi-key workloads |
+
 ## Tracing one case
 
 The optional word pair `trace <file>` makes `replay_scan` write the flash operations of the replayed

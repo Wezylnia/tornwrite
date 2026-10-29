@@ -502,3 +502,6 @@ add_test(NAME tools.replay_scan_pre_programming
 add_test(NAME tools.shrink_choices_pre_programming
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_shrink_choices_pre_programming.py
             $<TARGET_FILE:shrink_choices>)
+add_test(NAME tools.run_maintenance
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_run_maintenance.py
+            $<TARGET_FILE:run_maintenance>)

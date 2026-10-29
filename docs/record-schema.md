@@ -247,7 +247,9 @@ Every field is required. The record holds no times.
 ## Maintenance result record
 
 One run of the mixed maintenance workload on one library: an uninterrupted run against a reference
-model, or a sampled run that takes a power cut. The operation kinds, in the order of the counts, are
+model, or a sampled run that takes a power cut; `run_maintenance` writes it, as
+[`scan-campaign.md`](scan-campaign.md#running-the-maintenance-workload) describes. The operation
+kinds, in the order of the counts, are
 `get`, `put`, `delete`, `restart`, `collect`, `snapshot_check`, `transaction_begin`,
 `transaction_commit` and `transaction_abort`.
 
