@@ -11,8 +11,12 @@ build/gcc/tools/run_scan littlefs 8x256-prog16 results.jsonl 0x20261018
 
 The first argument names a scan target; the available targets are listed in `tools/scan_cli.c`. The
 second argument names a flash geometry from the same file, and the target must support it. `8x256-prog16`
-is 8 sectors of 256 bytes with 16-byte read and program units. Unknown names exit with an error before the
-output file is opened.
+is 8 sectors of 256 bytes with 16-byte read and program units. `4x16384-prog1` and `7x131072-prog1` are
+the geometries of the two STM32F407 boards of the [fault model](fault-model.md#board-profiles), with
+one-byte read and program units. A scan device has the generic profile, so a scan on these geometries
+takes neither the timing nor the endurance of the boards; a scan counts no time, and its workload erases
+each sector far fewer times than the endurance. Unknown names exit with an error before the output file
+is opened.
 
 The output path is opened in binary write mode and is replaced if it already exists. The seed accepts
 C integer syntax, including decimal and `0x` hexadecimal. The process exits successfully only when

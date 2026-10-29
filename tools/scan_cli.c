@@ -34,6 +34,17 @@ static const struct scan_cli_geometry_choice geometry_choices[] = {
                   .sector_count = 16U,
                   .read_unit_bytes = 1U,
                   .program_unit_bytes = 1U}},
+    /* The geometries of the two STM32F407 boards of flashsim, for scans of their sectors. */
+    {.name = "4x16384-prog1",
+     .geometry = {.sector_size_bytes = 16384U,
+                  .sector_count = 4U,
+                  .read_unit_bytes = 1U,
+                  .program_unit_bytes = 1U}},
+    {.name = "7x131072-prog1",
+     .geometry = {.sector_size_bytes = 131072U,
+                  .sector_count = 7U,
+                  .read_unit_bytes = 1U,
+                  .program_unit_bytes = 1U}},
 };
 
 const struct scan_target *scan_cli_find_target(const char *library_name)

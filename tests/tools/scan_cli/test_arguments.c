@@ -96,6 +96,31 @@ static void test_find_geometry_returns_each_named_geometry(void)
     TEST_ASSERT_NULL(scan_cli_find_geometry("8x256"));
 }
 
+/* The geometries of the two STM32F407 boards: 4 sectors of 16,384 bytes and 7 sectors of 131,072
+ * bytes, with read and program units of one byte. A name with another unit, without its unit, or
+ * with a trailing space is unknown. */
+static void test_find_geometry_returns_the_stm32f407_board_geometries(void)
+{
+    static const char *const other_names[] = {"4x16384", "4x16384-prog4", "7x131072-prog4",
+                                              "7x131072-prog1 "};
+    const struct fsim_geometry *small = scan_cli_find_geometry("4x16384-prog1");
+    const struct fsim_geometry *large = scan_cli_find_geometry("7x131072-prog1");
+
+    TEST_ASSERT_NOT_NULL(small);
+    TEST_ASSERT_NOT_NULL(large);
+    TEST_ASSERT_EQUAL_UINT(16384U, small->sector_size_bytes);
+    TEST_ASSERT_EQUAL_UINT(4U, small->sector_count);
+    TEST_ASSERT_EQUAL_UINT(1U, small->read_unit_bytes);
+    TEST_ASSERT_EQUAL_UINT(1U, small->program_unit_bytes);
+    TEST_ASSERT_EQUAL_UINT(131072U, large->sector_size_bytes);
+    TEST_ASSERT_EQUAL_UINT(7U, large->sector_count);
+    TEST_ASSERT_EQUAL_UINT(1U, large->read_unit_bytes);
+    TEST_ASSERT_EQUAL_UINT(1U, large->program_unit_bytes);
+    for (size_t index = 0U; index < sizeof(other_names) / sizeof(other_names[0]); ++index) {
+        TEST_ASSERT_NULL_MESSAGE(scan_cli_find_geometry(other_names[index]), other_names[index]);
+    }
+}
+
 /* The profile of a geometry name is the generic profile: no program page and no endurance. */
 static void test_device_spec_of_a_geometry_name_has_the_generic_profile(void)
 {
@@ -116,8 +141,8 @@ static void test_device_spec_of_a_geometry_name_has_the_generic_profile(void)
     TEST_ASSERT_EQUAL_UINT(16U, spec.geometry.sector_count);
 }
 
-/* The two board names give the geometry and the profile of the board, and the scan tools, which
- * build their devices with the generic profile, do not take them as geometry names. */
+/* The ESP32 and nRF52 board names give the geometry and the profile of the board, and the scan
+ * tools, which build their devices with the generic profile, do not take them as geometry names. */
 static void test_device_spec_of_a_board_name_has_the_board_geometry_and_profile(void)
 {
     struct scan_cli_device_spec spec = {0};
@@ -138,6 +163,30 @@ static void test_device_spec_of_a_board_name_has_the_board_geometry_and_profile(
     TEST_ASSERT_EQUAL_UINT64(10000U, spec.profile.endurance_erases);
     TEST_ASSERT_NULL(scan_cli_find_geometry("esp32-spi-nor"));
     TEST_ASSERT_NULL(scan_cli_find_geometry("nrf52-flash"));
+}
+
+/* The two STM32F407 board names give the geometry and the profile of the board, and are not
+ * geometry names: the scan tools take the board geometries as 4x16384-prog1 and 7x131072-prog1. */
+static void test_device_spec_of_an_stm32f407_board_name_has_the_board_geometry_and_profile(void)
+{
+    struct scan_cli_device_spec spec = {0};
+
+    TEST_ASSERT_TRUE(scan_cli_find_device_spec("stm32f407-16k-sectors", &spec));
+    TEST_ASSERT_EQUAL_UINT(16384U, spec.geometry.sector_size_bytes);
+    TEST_ASSERT_EQUAL_UINT(4U, spec.geometry.sector_count);
+    TEST_ASSERT_EQUAL_UINT(1U, spec.geometry.read_unit_bytes);
+    TEST_ASSERT_EQUAL_UINT(1U, spec.geometry.program_unit_bytes);
+    TEST_ASSERT_EQUAL_UINT(0U, spec.profile.program_page_bytes);
+    TEST_ASSERT_EQUAL_UINT64(10000U, spec.profile.endurance_erases);
+    TEST_ASSERT_TRUE(scan_cli_find_device_spec("stm32f407-128k-sectors", &spec));
+    TEST_ASSERT_EQUAL_UINT(131072U, spec.geometry.sector_size_bytes);
+    TEST_ASSERT_EQUAL_UINT(7U, spec.geometry.sector_count);
+    TEST_ASSERT_EQUAL_UINT(1U, spec.geometry.read_unit_bytes);
+    TEST_ASSERT_EQUAL_UINT(1U, spec.geometry.program_unit_bytes);
+    TEST_ASSERT_EQUAL_UINT(0U, spec.profile.program_page_bytes);
+    TEST_ASSERT_EQUAL_UINT64(10000U, spec.profile.endurance_erases);
+    TEST_ASSERT_NULL(scan_cli_find_geometry("stm32f407-16k-sectors"));
+    TEST_ASSERT_NULL(scan_cli_find_geometry("stm32f407-128k-sectors"));
 }
 
 static void test_device_spec_refuses_an_unknown_name_and_leaves_the_output(void)
@@ -857,6 +906,17 @@ static void run_campaign_word_tests(void)
     RUN_TEST(test_traced_campaign_word_reads_the_trace_pair_and_the_word);
 }
 
+/* Runs the tests of the geometry, board and device names. */
+static void run_device_name_tests(void)
+{
+    RUN_TEST(test_find_geometry_returns_each_named_geometry);
+    RUN_TEST(test_find_geometry_returns_the_stm32f407_board_geometries);
+    RUN_TEST(test_device_spec_of_a_geometry_name_has_the_generic_profile);
+    RUN_TEST(test_device_spec_of_a_board_name_has_the_board_geometry_and_profile);
+    RUN_TEST(test_device_spec_of_an_stm32f407_board_name_has_the_board_geometry_and_profile);
+    RUN_TEST(test_device_spec_refuses_an_unknown_name_and_leaves_the_output);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -875,10 +935,7 @@ int main(void)
     RUN_TEST(test_parse_uint64_refuses_a_sign_and_leading_white_space);
     RUN_TEST(test_parse_uint64_refuses_empty_trailing_and_overflowing_text);
     RUN_TEST(test_find_target_returns_each_scan_target_by_its_name);
-    RUN_TEST(test_find_geometry_returns_each_named_geometry);
-    RUN_TEST(test_device_spec_of_a_geometry_name_has_the_generic_profile);
-    RUN_TEST(test_device_spec_of_a_board_name_has_the_board_geometry_and_profile);
-    RUN_TEST(test_device_spec_refuses_an_unknown_name_and_leaves_the_output);
+    run_device_name_tests();
     RUN_TEST(test_parse_uint32_accepts_values_up_to_the_largest_uint32);
     RUN_TEST(test_parse_uint32_refuses_values_above_the_range_and_leaves_the_output);
     RUN_TEST(test_parse_switch_reads_on_as_enabled);
