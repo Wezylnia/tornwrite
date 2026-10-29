@@ -246,6 +246,21 @@ void test_invalid_arguments_write_nothing_and_return_invalid_argument(void)
     TEST_ASSERT_EQUAL_UINT32(0U, (uint32_t)fread(probe, 1U, sizeof(probe), stream));
 }
 
+/* The stop reasons have the names of the record; a value that is none of the three has none. */
+void test_the_stop_reasons_have_the_names_of_the_record(void)
+{
+    TEST_ASSERT_EQUAL_STRING(
+        "operation_cap", comparison_endurance_stop_name(COMPARISON_ENDURANCE_STOP_OPERATION_CAP));
+    TEST_ASSERT_EQUAL_STRING(
+        "mount_failed", comparison_endurance_stop_name(COMPARISON_ENDURANCE_STOP_MOUNT_FAILED));
+    TEST_ASSERT_EQUAL_STRING("unusable",
+                             comparison_endurance_stop_name(COMPARISON_ENDURANCE_STOP_UNUSABLE));
+    /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) */
+    TEST_ASSERT_NULL(comparison_endurance_stop_name((enum comparison_endurance_stop)3));
+    /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) */
+    TEST_ASSERT_NULL(comparison_endurance_stop_name((enum comparison_endurance_stop) - 1));
+}
+
 /* A stream that rejects the bytes gives IO_ERROR. */
 void test_a_stream_that_rejects_the_bytes_is_an_io_error(void)
 {
@@ -269,6 +284,7 @@ int main(void)
     RUN_TEST(test_the_largest_values_are_written_in_full);
     RUN_TEST(test_a_flash_of_one_sector_gives_arrays_of_one_count);
     RUN_TEST(test_invalid_arguments_write_nothing_and_return_invalid_argument);
+    RUN_TEST(test_the_stop_reasons_have_the_names_of_the_record);
     RUN_TEST(test_a_stream_that_rejects_the_bytes_is_an_io_error);
     return UNITY_END();
 }

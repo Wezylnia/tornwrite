@@ -516,3 +516,6 @@ add_test(NAME tools.shrink_choices_pre_programming
 add_test(NAME tools.run_maintenance
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_run_maintenance.py
             $<TARGET_FILE:run_maintenance>)
+add_test(NAME tools.run_endurance
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_run_endurance.py
+            $<TARGET_FILE:run_endurance>)

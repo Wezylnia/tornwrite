@@ -92,6 +92,11 @@ comparison_measure_endurance(const struct comparison_config *config, const struc
                              const struct comparison_library *library,
                              struct comparison_endurance *endurance_out);
 
+/* Returns the name of a stop reason that the record and the tools print: "operation_cap",
+ * "mount_failed" or "unusable". Returns NULL for a value that is none of the three. The string is
+ * static. */
+const char *comparison_endurance_stop_name(enum comparison_endurance_stop reason);
+
 /* Releases the erase counts of a measure and clears it. Accepts NULL. */
 void comparison_endurance_destroy(struct comparison_endurance *endurance);
 

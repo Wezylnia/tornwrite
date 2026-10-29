@@ -13,21 +13,6 @@ static const char *const endurance_event_names[COMPARISON_ENDURANCE_EVENT_COUNT]
     "first_failed_flash_operation", "first_user_visible_error", "first_lost_acknowledgement",
     "stop"};
 
-/* The name of a stop reason, or NULL for a value that is not one. */
-static const char *endurance_stop_name(enum comparison_endurance_stop reason)
-{
-    switch (reason) {
-    case COMPARISON_ENDURANCE_STOP_OPERATION_CAP:
-        return "operation_cap";
-    case COMPARISON_ENDURANCE_STOP_MOUNT_FAILED:
-        return "mount_failed";
-    case COMPARISON_ENDURANCE_STOP_UNUSABLE:
-        return "unusable";
-    default:
-        return NULL;
-    }
-}
-
 /* Puts the erase counts of one event as the array `sector_erase_counts`. */
 static enum jsonl_status endurance_put_counts(struct jsonl_record *json, const uint64_t *counts,
                                               uint64_t sector_count)
@@ -129,7 +114,8 @@ static enum jsonl_status endurance_put_record(struct jsonl_record *json, const c
         status = jsonl_put_uint(json, "operations_run", endurance->operations_run);
     }
     if (status == JSONL_STATUS_OK) {
-        status = jsonl_put_string(json, "stop_reason", endurance_stop_name(endurance->stop_reason));
+        status = jsonl_put_string(json, "stop_reason",
+                                  comparison_endurance_stop_name(endurance->stop_reason));
     }
     if (status == JSONL_STATUS_OK) {
         status = jsonl_put_uint(json, "failed_flash_operation_count",

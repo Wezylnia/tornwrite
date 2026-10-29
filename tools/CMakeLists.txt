@@ -59,6 +59,10 @@ add_executable(run_comparison run_comparison.c)
 target_link_libraries(run_comparison PRIVATE comparison scan_cli)
 flash_durability_enable_warnings(run_comparison)
 
+add_executable(run_endurance run_endurance.c)
+target_link_libraries(run_endurance PRIVATE comparison scan_cli)
+flash_durability_enable_warnings(run_endurance)
+
 add_executable(measure_recovery_progress measure_recovery_progress.c)
 target_link_libraries(measure_recovery_progress PRIVATE comparison scan_cli)
 flash_durability_enable_warnings(measure_recovery_progress)

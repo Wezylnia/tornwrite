@@ -238,6 +238,20 @@ static bool endurance_mix_valid(const struct wl_mix *mix)
     return true;
 }
 
+const char *comparison_endurance_stop_name(enum comparison_endurance_stop reason)
+{
+    switch (reason) {
+    case COMPARISON_ENDURANCE_STOP_OPERATION_CAP:
+        return "operation_cap";
+    case COMPARISON_ENDURANCE_STOP_MOUNT_FAILED:
+        return "mount_failed";
+    case COMPARISON_ENDURANCE_STOP_UNUSABLE:
+        return "unusable";
+    default:
+        return NULL;
+    }
+}
+
 void comparison_endurance_destroy(struct comparison_endurance *endurance)
 {
     if (endurance != NULL) {

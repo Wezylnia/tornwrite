@@ -213,6 +213,17 @@ run_comparison flashkv 4D2A7C91 ~/comparison-runs/flashkv-4D2A7C91.jsonl > ~/com
 run_comparison flashkv capacity ~/comparison-runs/flashkv-capacity.jsonl > ~/comparison-runs/flashkv-capacity.out
 ```
 
+The command `run_endurance` takes a library, a seed (decimal, or hexadecimal with `0x`), a mix
+(`comparison` or `overwrite`), an endurance in erases per sector, a cap on operations and the path
+of the file that receives the `comparison_endurance` record. It prints one summary line to
+standard output, after the library's own diagnostic lines: the operations run, the stop reason, the
+failed flash operations, the refused puts and the operation of each event but the stop, or `none`.
+The raw records of a campaign stay outside the repository, in `~/endurance-runs/`.
+
+```bash
+run_endurance flashkv 0x4D2A7C91 overwrite 100 4000000 ~/endurance-runs/flashkv-overwrite-100-4D2A7C91.jsonl > ~/endurance-runs/flashkv-overwrite-100-4D2A7C91.out
+```
+
 The command `measure_recovery_progress` takes a library, a seed and the path of the file that
 receives the progress records of that seed; it writes no other record.
 
