@@ -66,6 +66,16 @@ supports the layouts above, the STM32F407 ones as the geometries `4x16384-prog1`
 The campaign for the common geometry is run with
 `build/gcc/tools/run_scan flashdb 16x4096-prog1 <output.jsonl> <seed>`.
 
+The default campaign runs on the two STM32F407 layouts as well. On `4x16384-prog1` and on
+`7x131072-prog1`, each of the seeds `0x20261018`, `0x20261019` and `0x20261020` writes 38 records: 28
+clean cuts, 8 torn programs, one weak-sector case and one nested recovery, over an update of 14
+operations. Each seed has one weak-sector violation, at cut 629 on `4x16384-prog1` and at cut 4752 on
+`7x131072-prog1`. Seeds `0x20261019` and `0x20261020` also have a torn program that leaves
+`cut_partial_value`: at cuts 47 and 40 on `4x16384-prog1`, and at cuts 68 and 61 on `7x131072-prog1`.
+The shortest choice sequences of the two torn programs, `0,2,0,0,0,0,0,1,0,0,0,0` (seed `0x20261019`)
+and `0,2,0,0,1,0,0` (seed `0x20261020`), replay to the same outcome with `replay_scan`. The cause of
+these four torn programs is not analysed in this document.
+
 ## Recovery decisions on separate status reads
 
 With the seeds `0x20261018` and `0x20261020`, one torn program during an update of an existing key
@@ -137,9 +147,11 @@ The finding is a candidate for the library's read-error handling and is not clas
 - `tests/adapters/flashdb/test_flashdb_kv.c`: round trips, reopen, deletes, mounting an existing image,
   geometry and key limits, the single-adapter rule, and 10,000 seeded operations compared with the
   reference model after every step.
-- `tests/adapters/flashdb/test_flashdb_scan.c`: the target name and layout, and the campaign for the
-  seed 0x20261018, which must report exactly two violations: the recorded recovery loss, and the
-  weak-sector case, whose committed-state check fails after FlashDB accepted the update.
+- `tests/adapters/flashdb/test_flashdb_scan.c`: the target name and its three layouts; the campaign
+  for the seed 0x20261018 of the common geometry, which must report exactly two violations: the
+  recorded recovery loss, and the weak-sector case, whose committed-state check fails after FlashDB
+  accepted the update; and the default campaigns on both STM32F407 layouts for the three seeds, with
+  their record counts and their violations by cut index and rule.
 - `tests/regressions/flashdb/test_flashdb_recorded_cuts.c`: the two recorded torn-program sequences,
   replayed with `scan_replay_case`, with the rule and details of the recorded outcome.
 - `tests/regressions/flashdb/test_flashdb_recovery_draws.c`: the cut image of seed `0x20261018` read
