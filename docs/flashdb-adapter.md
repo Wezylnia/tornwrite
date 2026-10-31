@@ -32,6 +32,13 @@ the start of the device: `kvdb`, 65,536 bytes, for the 4096-byte and 16,384-byte
 `kvdb_896k`, 917,504 bytes, for the 131,072-byte layout. The flash device spans the largest
 partition; the adapter's erase bounds are those of the bound device.
 
+`flashdb_kv_create` names the partition by the length of the bound device, its sector size times its
+sector count. It initializes the Flash Abstraction Layer, reads the lengths from the table, and takes
+the partition whose length equals that size. A device whose size matches no partition is refused with
+`FLASHDB_KV_STATUS_INVALID_ARGUMENT`. `flashdb_kv_supports_geometry` still decides which layouts are
+taken. Each of those layouts has the length of one partition, so no supported layout reaches that
+refusal.
+
 The Flash Abstraction Layer calls its device operations without a context pointer. The adapter binds
 the single live adapter to these operations, so only one adapter may exist at a time. A second
 `flashdb_kv_create` while one is alive returns `FLASHDB_KV_STATUS_BUSY`.

@@ -99,30 +99,44 @@ struct fal_flash_dev flashdb_fal_flash_device = {
     .write_gran = 1U,
 };
 
-/* Returns the partition of a layout of the adapter, or NULL for any other geometry. */
-static const char *flashdb_partition_of(const struct fsim_geometry *geometry)
+/* Returns true for the layouts of the adapter: one program unit per byte, and 16 sectors of 4096
+ * bytes, 4 sectors of 16,384 bytes or 7 sectors of 131,072 bytes. */
+static bool flashdb_layout_is_supported(const struct fsim_geometry *geometry)
 {
-    if (geometry == NULL || geometry->program_unit_bytes != FLASHDB_KV_PROGRAM_UNIT_BYTES) {
-        return NULL;
-    }
     const size_t sector_bytes = geometry->sector_size_bytes;
     const size_t sector_count = geometry->sector_count;
-    if ((sector_bytes == FLASHDB_KV_STANDARD_SECTOR_SIZE_BYTES &&
-         sector_count == FLASHDB_KV_STANDARD_SECTOR_COUNT) ||
-        (sector_bytes == FLASHDB_KV_STM32F407_16K_SECTOR_SIZE_BYTES &&
-         sector_count == FLASHDB_KV_STM32F407_16K_SECTOR_COUNT)) {
-        return FLASHDB_KV_PARTITION_NAME;
+    if (geometry->program_unit_bytes != FLASHDB_KV_PROGRAM_UNIT_BYTES) {
+        return false;
     }
-    if (sector_bytes == FLASHDB_KV_STM32F407_128K_SECTOR_SIZE_BYTES &&
-        sector_count == FLASHDB_KV_STM32F407_128K_SECTOR_COUNT) {
-        return FLASHDB_KV_LARGE_PARTITION_NAME;
+    return (sector_bytes == FLASHDB_KV_STANDARD_SECTOR_SIZE_BYTES &&
+            sector_count == FLASHDB_KV_STANDARD_SECTOR_COUNT) ||
+           (sector_bytes == FLASHDB_KV_STM32F407_16K_SECTOR_SIZE_BYTES &&
+            sector_count == FLASHDB_KV_STM32F407_16K_SECTOR_COUNT) ||
+           (sector_bytes == FLASHDB_KV_STM32F407_128K_SECTOR_SIZE_BYTES &&
+            sector_count == FLASHDB_KV_STM32F407_128K_SECTOR_COUNT);
+}
+
+/* Returns the name of the partition of the Flash Abstraction Layer's table whose length is
+ * `device_bytes`, or NULL when no partition has that length. Initializes the Flash Abstraction
+ * Layer first, as the library does when it opens a database, so that the table is available. */
+static const char *flashdb_partition_name_of_length(size_t device_bytes)
+{
+    size_t partition_count = 0U;
+    if (fal_init() <= 0) {
+        return NULL;
+    }
+    const struct fal_partition *table = fal_get_partition_table(&partition_count);
+    for (size_t index = 0U; index < partition_count; ++index) {
+        if (table[index].len == device_bytes) {
+            return table[index].name;
+        }
     }
     return NULL;
 }
 
 bool flashdb_kv_supports_geometry(const struct fsim_geometry *geometry)
 {
-    return flashdb_partition_of(geometry) != NULL;
+    return geometry != NULL && flashdb_layout_is_supported(geometry);
 }
 
 enum flashdb_kv_status flashdb_kv_create(struct fsim_device *device,
@@ -142,7 +156,11 @@ enum flashdb_kv_status flashdb_kv_create(struct fsim_device *device,
     if (fsim_device_get_geometry(device, &geometry) != FSIM_STATUS_OK) {
         return FLASHDB_KV_STATUS_DEVICE_ERROR;
     }
-    const char *partition_name = flashdb_partition_of(&geometry);
+    if (!flashdb_kv_supports_geometry(&geometry)) {
+        return FLASHDB_KV_STATUS_INVALID_ARGUMENT;
+    }
+    const char *partition_name =
+        flashdb_partition_name_of_length(geometry.sector_size_bytes * geometry.sector_count);
     if (partition_name == NULL) {
         return FLASHDB_KV_STATUS_INVALID_ARGUMENT;
     }

@@ -2,7 +2,10 @@
  * flashdb_kv_create, and DEVICE_ERROR from that function when the device cannot report its
  * geometry, which no device the tests create does. LIBRARY_ERROR, from the library's
  * initialization, is not reached: the tests never build a partition that the library refuses to
- * initialize. */
+ * initialize. INVALID_ARGUMENT from flashdb_kv_create when no partition of the table has the length
+ * of the device is not reached either: each layout that flashdb_kv_supports_geometry takes has the
+ * length of one partition, and every other geometry is refused before the partition is looked up.
+ */
 
 #include <stdbool.h>
 #include <stdint.h>
