@@ -1125,12 +1125,11 @@ static void test_the_campaign_writes_one_record_for_each_sample(void)
         "\"fault_model\":\"torn_program\",\"cut_operation_index\":7,"
         "\"interrupted_operation\":3,\"choice_sequence\":[6,1,8,0,1,2,1]" SMALL_RECORD_SUFFIX,
         lines[1]);
-    TEST_ASSERT_EQUAL_STRING(
-        SMALL_RECORD_PREFIX
-        "\"fault_model\":\"torn_program\",\"cut_operation_index\":11,"
-        "\"interrupted_operation\":9,\"choice_sequence\":[10,1,1,0,0,2,1,1,0,0,2,0,0]"
-        SMALL_RECORD_SUFFIX,
-        lines[2]);
+    TEST_ASSERT_EQUAL_STRING(SMALL_RECORD_PREFIX
+                             "\"fault_model\":\"torn_program\",\"cut_operation_index\":11,"
+                             "\"interrupted_operation\":9,\"choice_sequence\":[10,1,1,0,0,2,1,1,0,"
+                             "0,2,0,0]" SMALL_RECORD_SUFFIX,
+                             lines[2]);
     TEST_ASSERT_EQUAL_STRING(
         SMALL_RECORD_PREFIX
         "\"fault_model\":\"clean_cut\",\"cut_operation_index\":5,"

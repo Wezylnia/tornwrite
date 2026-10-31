@@ -511,6 +511,50 @@ static void record_operation(void *context, uint64_t operation_index,
     observed_failures += status == FSIM_STATUS_OPERATION_FAILED ? 1U : 0U;
 }
 
+/* Checks the erase counts of the events of the wear run: those that the wrapper noted when the
+ * first failure ended its operation, and the literal counts after operations 0 and 1 that the
+ * trace gives. */
+static void expect_wear_run_erase_counts(const struct comparison_endurance *first)
+{
+    static const uint64_t counts_after_operation_0[SECTOR_COUNT] = {2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U,
+                                                                    1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U};
+    static const uint64_t counts_after_operation_1[SECTOR_COUNT] = {2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U,
+                                                                    2U, 2U, 2U, 2U, 2U, 2U, 1U, 1U};
+
+    TEST_ASSERT_EQUAL_UINT64_ARRAY(
+        failure_erase_counts,
+        &first->event_erase_counts[(size_t)COMPARISON_ENDURANCE_EVENT_FAILED_FLASH_OPERATION *
+                                   SECTOR_COUNT],
+        SECTOR_COUNT);
+    TEST_ASSERT_EQUAL_UINT64_ARRAY(
+        counts_after_operation_0,
+        &first->event_erase_counts[(size_t)COMPARISON_ENDURANCE_EVENT_FAILED_FLASH_OPERATION *
+                                   SECTOR_COUNT],
+        SECTOR_COUNT);
+    TEST_ASSERT_EQUAL_UINT64_ARRAY(
+        counts_after_operation_1,
+        &first->event_erase_counts[(size_t)COMPARISON_ENDURANCE_EVENT_USER_VISIBLE_ERROR *
+                                   SECTOR_COUNT],
+        SECTOR_COUNT);
+    TEST_ASSERT_EQUAL_UINT64_ARRAY(
+        counts_after_operation_1,
+        &first->event_erase_counts[(size_t)COMPARISON_ENDURANCE_EVENT_STOP * SECTOR_COUNT],
+        SECTOR_COUNT);
+}
+
+/* Checks that a second run from the same seed gives the measure of the first. */
+static void expect_same_measure(const struct comparison_endurance *first,
+                                const struct comparison_endurance *second)
+{
+    TEST_ASSERT_EQUAL_UINT64(first->operations_run, second->operations_run);
+    TEST_ASSERT_EQUAL_INT(first->stop_reason, second->stop_reason);
+    TEST_ASSERT_EQUAL_UINT64(first->failed_flash_operation_count,
+                             second->failed_flash_operation_count);
+    TEST_ASSERT_EQUAL_MEMORY(first->events, second->events, sizeof(first->events));
+    TEST_ASSERT_EQUAL_UINT64_ARRAY(first->event_erase_counts, second->event_erase_counts,
+                                   (size_t)COMPARISON_ENDURANCE_EVENT_COUNT * SECTOR_COUNT);
+}
+
 /* With an endurance of 2 erases a sector is worn from the second erase, which the first put of a
  * flashkv run reaches in a sector that formatting erased. The device then fails programs by the
  * end-of-life choice of the seeded driver. The trace of the run, seed 2 over 4 keys, gives the
@@ -534,10 +578,6 @@ static void record_operation(void *context, uint64_t operation_index,
  * second run from the same seed gives the same measure. */
 static void test_the_first_failed_flash_operation_is_found_with_the_erase_counts(void)
 {
-    static const uint64_t counts_after_operation_0[SECTOR_COUNT] = {
-        2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U, 1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U};
-    static const uint64_t counts_after_operation_1[SECTOR_COUNT] = {
-        2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U, 1U, 1U};
     const struct comparison_config config = make_config(2U, 4U, 200U, 0U, 2U);
     struct comparison_library library = wrapped_library();
     struct comparison_endurance first;
@@ -560,35 +600,11 @@ static void test_the_first_failed_flash_operation_is_found_with_the_erase_counts
     TEST_ASSERT_EQUAL_UINT64(
         failure_operation_index,
         first.events[COMPARISON_ENDURANCE_EVENT_FAILED_FLASH_OPERATION].operation_index);
-    TEST_ASSERT_EQUAL_UINT64_ARRAY(
-        failure_erase_counts,
-        &first.event_erase_counts[(size_t)COMPARISON_ENDURANCE_EVENT_FAILED_FLASH_OPERATION *
-                                  SECTOR_COUNT],
-        SECTOR_COUNT);
-    TEST_ASSERT_EQUAL_UINT64_ARRAY(
-        counts_after_operation_0,
-        &first.event_erase_counts[(size_t)COMPARISON_ENDURANCE_EVENT_FAILED_FLASH_OPERATION *
-                                  SECTOR_COUNT],
-        SECTOR_COUNT);
-    TEST_ASSERT_EQUAL_UINT64_ARRAY(
-        counts_after_operation_1,
-        &first.event_erase_counts[(size_t)COMPARISON_ENDURANCE_EVENT_USER_VISIBLE_ERROR *
-                                  SECTOR_COUNT],
-        SECTOR_COUNT);
-    TEST_ASSERT_EQUAL_UINT64_ARRAY(
-        counts_after_operation_1,
-        &first.event_erase_counts[(size_t)COMPARISON_ENDURANCE_EVENT_STOP * SECTOR_COUNT],
-        SECTOR_COUNT);
+    expect_wear_run_erase_counts(&first);
     setUp();
     TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
                       comparison_measure_endurance(&config, &puts_mix, &library, &second));
-    TEST_ASSERT_EQUAL_UINT64(first.operations_run, second.operations_run);
-    TEST_ASSERT_EQUAL_INT(first.stop_reason, second.stop_reason);
-    TEST_ASSERT_EQUAL_UINT64(first.failed_flash_operation_count,
-                             second.failed_flash_operation_count);
-    TEST_ASSERT_EQUAL_MEMORY(first.events, second.events, sizeof(first.events));
-    TEST_ASSERT_EQUAL_UINT64_ARRAY(first.event_erase_counts, second.event_erase_counts,
-                                   (size_t)COMPARISON_ENDURANCE_EVENT_COUNT * SECTOR_COUNT);
+    expect_same_measure(&first, &second);
     comparison_endurance_destroy(&second);
     comparison_endurance_destroy(&first);
 }
