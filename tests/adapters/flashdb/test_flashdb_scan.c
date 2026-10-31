@@ -58,6 +58,95 @@ static const char flashdb_128k_torn_record_0x20261020[] =
     "\"choice_sequence\":[0,2,0,1,1,0,0],\"violation_rule\":\"cut_partial_value\","
     "\"details\":\"recovered state is neither complete update state\"}\n";
 
+/* The weak-sector violations of the default campaigns on the two STM32F407 layouts, as the scan
+ * writes them: one per seed and layout, compared whole. */
+static const char flashdb_16k_weak_record_0x20261018[] =
+    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\","
+    "\"workload_seed\":539365400,\"cut_operation_index\":629,\"fault_model\":\"weak_sector\","
+    "\"choice_sequence\":[1,2,1,1,1,1,0,1,0,1,1,0,2,1,2,1,1,0,0,0,1,2,0,0,0,2,0,2,0,2,2,1,0,"
+    "2,2,2,0,1,0,1,2,2,1,1,0,1,0,0,0,1,0,2,2,1,0,0,2,2,0,0,0,2,0,2,1,1,0,1,1,1,0,1,1,1,2,1,2,"
+    "1,1,2,1,1,1,2,0,2,0,1,0,0,2,1,0,0,0,1,0,1,0,1,1,2,0,0,1,1,1,0,2,2,0,0,0,2,1,1,2,1,2,2,2,"
+    "0,2,1,0,1,2,0,1,2,1,1,1,1,2,0,1,1,2,0,2,0,1,0,2,0,1,1,0,2,0,2,0,2,2,2,1,2,0,2,0,2,1,0,1,"
+    "1,0,2,2,2,1,0,1,2,1,2,2,1,2,2,1,0,1,0,0,2,2,1,1,0,0,1,0,1,2,2,0,0,2,1,2,2,0,1,2,0,1,0,2,"
+    "1,2,2,0,2,0,0,0,0,0,0,2,2,2,0,0,0,1,1,2,0,2,0,0,1,0,0,0,0,0,1,0,0,0,1,1,1,1,1,1,0,0,0,1,"
+    "1,0,0,1,0,1,0,0,0,0,1,0,0,1,1,0,1,1,0,1,0,0,0,1,1,0,1,1,0,0,1,1,0,0,1,0,1,1,1,0,1,1,1,1,"
+    "1,0,0,0,1,0,0,1,1,1,0,0,1,1,1,0,0,1,1,1,1,0,0,0,0,1,0,1,1,1,1,1,1,0,0,1,1,0,0,0,0,0,0,0,"
+    "0,1,1,1,0,0,1,0,1,0,0,1,0,0,0],\"violation_rule\":\"confirmed_write_missing\","
+    "\"details\":\"committed update differs from the expected state\"}\n";
+
+static const char flashdb_16k_weak_record_0x20261019[] =
+    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\","
+    "\"workload_seed\":539365401,\"cut_operation_index\":629,\"fault_model\":\"weak_sector\","
+    "\"choice_sequence\":[2,2,0,1,2,2,0,2,0,0,0,0,1,0,2,2,0,2,1,0,0,1,2,2,0,2,0,1,1,1,0,2,0,"
+    "0,0,2,1,2,1,2,2,1,1,0,2,2,1,2,2,0,2,0,0,1,2,0,2,0,1,1,1,2,2,1,2,0,1,1,1,0,2,0,0,2,1,2,2,"
+    "2,2,0,1,1,1,1,1,1,2,2,1,1,2,0,1,1,1,1,2,1,2,0,2,0,0,1,0,0,0,2,1,2,1,1,1,0,2,1,2,0,2,2,0,"
+    "0,0,0,2,0,2,1,0,0,1,1,0,2,0,1,2,1,1,1,0,2,0,2,1,2,1,0,2,0,1,2,1,2,2,2,0,1,1,0,1,2,2,0,2,"
+    "2,0,2,2,2,1,0,0,2,2,1,1,0,0,2,1,1,1,0,2,0,1,2,1,2,1,2,0,0,1,1,1,1,2,0,1,1,0,2,2,0,0,1,0,"
+    "1,1,2,1,0,0,1,1,2,1,1,1,1,2,2,2,1,1,2,0,1,1,1,1,1,1,1,0,1,1,0,0,1,0,1,1,1,0,1,0,0,1,0,0,"
+    "1,0,0,0,0,1,0,0,1,0,1,0,0,1,1,1,1,0,1,0,0,0,0,1,1,1,1,1,1,0,0,1,0,0,0,0,0,1,1,1,0,1,0,0,"
+    "1,1,0,1,0,1,1,1,0,0,1,0,1,0,0,1,0,1,1,0,0,0,0,1,0,0,1,0,0,0,0,1,1,0,0,0,0,0,1,1,0,1,1,1,"
+    "1,1,0,0,0,0,1,1,1],\"violation_rule\":\"confirmed_write_missing\","
+    "\"details\":\"committed update differs from the expected state\"}\n";
+
+static const char flashdb_16k_weak_record_0x20261020[] =
+    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\","
+    "\"workload_seed\":539365408,\"cut_operation_index\":629,\"fault_model\":\"weak_sector\","
+    "\"choice_sequence\":[2,0,1,0,2,1,0,1,1,1,0,0,0,0,1,1,2,2,2,2,2,0,2,0,0,1,1,1,1,2,1,0,2,"
+    "2,2,1,2,0,2,0,0,1,2,1,1,2,2,2,2,1,0,0,0,1,0,0,1,0,1,2,2,2,1,0,0,2,1,2,2,0,0,1,0,2,2,0,0,"
+    "0,0,1,0,0,2,0,1,2,2,0,2,2,1,1,1,0,0,1,0,0,0,2,1,1,1,1,1,2,0,1,2,0,0,1,0,2,2,0,1,1,1,1,0,"
+    "1,0,1,1,0,0,0,1,2,2,0,0,0,2,1,1,1,1,2,0,2,0,2,2,1,0,1,1,2,2,0,2,0,1,2,2,0,0,1,2,1,2,0,0,"
+    "2,1,0,0,2,1,2,1,1,2,2,1,2,2,2,2,1,0,1,0,1,1,0,2,0,0,2,0,0,0,1,1,1,2,1,2,0,0,1,1,2,1,2,2,"
+    "2,0,0,2,1,1,1,0,2,1,1,0,1,2,0,1,1,1,1,2,2,2,1,1,0,1,1,1,1,1,0,0,1,0,1,0,1,0,0,1,1,0,0,0,"
+    "1,0,0,1,0,0,1,1,1,0,1,0,0,1,0,1,0,0,1,0,1,0,1,1,0,1,0,1,0,0,1,1,0,1,1,1,1,0,1,1,1,1,1,1,"
+    "1,0,0,0,1,1,0,1,0,0,1,0,1,1,1,0,0,1,0,0,0,1,0,1,1,0,0,1,1,1,1,1,1,0,1,1,1,1,0,0,1,0,1,0,"
+    "1,0,0,1,0,1,0,1,0],\"violation_rule\":\"confirmed_write_missing\","
+    "\"details\":\"committed update differs from the expected state\"}\n";
+
+static const char flashdb_128k_weak_record_0x20261018[] =
+    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\","
+    "\"workload_seed\":539365400,\"cut_operation_index\":4752,"
+    "\"fault_model\":\"weak_sector\","
+    "\"choice_sequence\":[1,2,1,1,1,1,0,1,0,1,1,0,2,1,2,1,1,0,0,0,1,2,0,0,0,2,0,2,0,2,2,1,0,"
+    "2,2,2,0,1,0,1,2,2,1,1,0,1,0,0,0,1,0,2,2,1,0,0,2,2,0,0,0,2,0,2,1,1,0,1,1,1,0,1,1,1,2,1,2,"
+    "1,1,2,1,1,1,2,0,2,0,1,0,0,2,1,0,0,0,1,0,1,0,1,1,2,0,0,1,1,1,0,2,2,0,0,0,2,1,1,2,1,2,2,2,"
+    "0,2,1,0,1,2,0,1,2,1,1,1,1,2,0,1,1,2,0,2,0,1,0,2,0,1,1,0,2,0,2,0,2,2,2,1,2,0,2,0,2,1,0,1,"
+    "1,0,2,2,2,1,0,1,2,1,2,2,1,2,2,1,0,1,0,0,2,2,1,1,0,0,1,0,1,2,2,0,0,2,1,2,2,0,1,2,0,1,0,2,"
+    "1,2,2,0,2,0,0,0,0,0,0,2,2,2,0,0,0,1,1,2,0,2,0,0,1,0,0,0,0,0,1,0,0,0,1,1,1,1,1,1,0,0,0,1,"
+    "1,0,0,1,0,1,0,0,0,0,1,0,0,1,1,0,1,1,0,1,0,0,0,1,1,0,1,1,0,0,1,1,0,0,1,0,1,1,1,0,1,1,1,1,"
+    "1,0,0,0,1,0,0,1,1,1,0,0,1,1,1,0,0,1,1,1,1,0,0,0,0,1,0,1,1,1,1,1,1,0,0,1,1,0,0,0,0,0,0,0,"
+    "0,1,1,1,0,0,1,0,1,0,0,1,0,0,0],\"violation_rule\":\"confirmed_write_missing\","
+    "\"details\":\"committed update differs from the expected state\"}\n";
+
+static const char flashdb_128k_weak_record_0x20261019[] =
+    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\","
+    "\"workload_seed\":539365401,\"cut_operation_index\":4752,"
+    "\"fault_model\":\"weak_sector\","
+    "\"choice_sequence\":[2,2,0,1,2,2,0,2,0,0,0,0,1,0,2,2,0,2,1,0,0,1,2,2,0,2,0,1,1,1,0,2,0,"
+    "0,0,2,1,2,1,2,2,1,1,0,2,2,1,2,2,0,2,0,0,1,2,0,2,0,1,1,1,2,2,1,2,0,1,1,1,0,2,0,0,2,1,2,2,"
+    "2,2,0,1,1,1,1,1,1,2,2,1,1,2,0,1,1,1,1,2,1,2,0,2,0,0,1,0,0,0,2,1,2,1,1,1,0,2,1,2,0,2,2,0,"
+    "0,0,0,2,0,2,1,0,0,1,1,0,2,0,1,2,1,1,1,0,2,0,2,1,2,1,0,2,0,1,2,1,2,2,2,0,1,1,0,1,2,2,0,2,"
+    "2,0,2,2,2,1,0,0,2,2,1,1,0,0,2,1,1,1,0,2,0,1,2,1,2,1,2,0,0,1,1,1,1,2,0,1,1,0,2,2,0,0,1,0,"
+    "1,1,2,1,0,0,1,1,2,1,1,1,1,2,2,2,1,1,2,0,1,1,1,1,1,1,1,0,1,1,0,0,1,0,1,1,1,0,1,0,0,1,0,0,"
+    "1,0,0,0,0,1,0,0,1,0,1,0,0,1,1,1,1,0,1,0,0,0,0,1,1,1,1,1,1,0,0,1,0,0,0,0,0,1,1,1,0,1,0,0,"
+    "1,1,0,1,0,1,1,1,0,0,1,0,1,0,0,1,0,1,1,0,0,0,0,1,0,0,1,0,0,0,0,1,1,0,0,0,0,0,1,1,0,1,1,1,"
+    "1,1,0,0,0,0,1,1,1],\"violation_rule\":\"confirmed_write_missing\","
+    "\"details\":\"committed update differs from the expected state\"}\n";
+
+static const char flashdb_128k_weak_record_0x20261020[] =
+    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\","
+    "\"workload_seed\":539365408,\"cut_operation_index\":4752,"
+    "\"fault_model\":\"weak_sector\","
+    "\"choice_sequence\":[2,0,1,0,2,1,0,1,1,1,0,0,0,0,1,1,2,2,2,2,2,0,2,0,0,1,1,1,1,2,1,0,2,"
+    "2,2,1,2,0,2,0,0,1,2,1,1,2,2,2,2,1,0,0,0,1,0,0,1,0,1,2,2,2,1,0,0,2,1,2,2,0,0,1,0,2,2,0,0,"
+    "0,0,1,0,0,2,0,1,2,2,0,2,2,1,1,1,0,0,1,0,0,0,2,1,1,1,1,1,2,0,1,2,0,0,1,0,2,2,0,1,1,1,1,0,"
+    "1,0,1,1,0,0,0,1,2,2,0,0,0,2,1,1,1,1,2,0,2,0,2,2,1,0,1,1,2,2,0,2,0,1,2,2,0,0,1,2,1,2,0,0,"
+    "2,1,0,0,2,1,2,1,1,2,2,1,2,2,2,2,1,0,1,0,1,1,0,2,0,0,2,0,0,0,1,1,1,2,1,2,0,0,1,1,2,1,2,2,"
+    "2,0,0,2,1,1,1,0,2,1,1,0,1,2,0,1,1,1,1,2,2,2,1,1,0,1,1,1,1,1,0,0,1,0,1,0,1,0,0,1,1,0,0,0,"
+    "1,0,0,1,0,0,1,1,1,0,1,0,0,1,0,1,0,0,1,0,1,0,1,1,0,1,0,1,0,0,1,1,0,1,1,1,1,0,1,1,1,1,1,1,"
+    "1,0,0,0,1,1,0,1,0,0,1,0,1,1,1,0,0,1,0,0,0,1,0,1,1,0,0,1,1,1,1,1,1,0,1,1,1,1,0,0,1,0,1,0,"
+    "1,0,0,1,0,1,0,1,0],\"violation_rule\":\"confirmed_write_missing\","
+    "\"details\":\"committed update differs from the expected state\"}\n";
+
 void setUp(void)
 {
 }
@@ -201,9 +290,7 @@ static void test_campaign_on_the_16k_stm32f407_layout_for_seed_0x20261018_has_on
     expect_stm32f407_campaign_counts(output, &summary);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
     TEST_ASSERT_EQUAL_UINT64(1U,
-                             stream_count_lines_with_field(output, "cut_operation_index", "629"));
-    TEST_ASSERT_EQUAL_UINT64(
-        1U, stream_count_lines_with_field(output, "violation_rule", "\"confirmed_write_missing\""));
+                             stream_count_lines_equal(output, flashdb_16k_weak_record_0x20261018));
     TEST_ASSERT_EQUAL_UINT64(
         0U, stream_count_lines_with_field(output, "violation_rule", "\"cut_partial_value\""));
     // cppcheck-suppress nullPointerOutOfResources
@@ -221,9 +308,7 @@ static void test_campaign_on_the_16k_stm32f407_layout_for_seed_0x20261019_has_tw
     TEST_ASSERT_EQUAL_UINT64(1U,
                              stream_count_lines_equal(output, flashdb_16k_torn_record_0x20261019));
     TEST_ASSERT_EQUAL_UINT64(1U,
-                             stream_count_lines_with_field(output, "cut_operation_index", "629"));
-    TEST_ASSERT_EQUAL_UINT64(
-        1U, stream_count_lines_with_field(output, "violation_rule", "\"confirmed_write_missing\""));
+                             stream_count_lines_equal(output, flashdb_16k_weak_record_0x20261019));
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
 }
@@ -239,9 +324,7 @@ static void test_campaign_on_the_16k_stm32f407_layout_for_seed_0x20261020_has_tw
     TEST_ASSERT_EQUAL_UINT64(1U,
                              stream_count_lines_equal(output, flashdb_16k_torn_record_0x20261020));
     TEST_ASSERT_EQUAL_UINT64(1U,
-                             stream_count_lines_with_field(output, "cut_operation_index", "629"));
-    TEST_ASSERT_EQUAL_UINT64(
-        1U, stream_count_lines_with_field(output, "violation_rule", "\"confirmed_write_missing\""));
+                             stream_count_lines_equal(output, flashdb_16k_weak_record_0x20261020));
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
 }
@@ -254,9 +337,7 @@ static void test_campaign_on_the_128k_stm32f407_layout_for_seed_0x20261018_has_o
     expect_stm32f407_campaign_counts(output, &summary);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
     TEST_ASSERT_EQUAL_UINT64(1U,
-                             stream_count_lines_with_field(output, "cut_operation_index", "4752"));
-    TEST_ASSERT_EQUAL_UINT64(
-        1U, stream_count_lines_with_field(output, "violation_rule", "\"confirmed_write_missing\""));
+                             stream_count_lines_equal(output, flashdb_128k_weak_record_0x20261018));
     TEST_ASSERT_EQUAL_UINT64(
         0U, stream_count_lines_with_field(output, "violation_rule", "\"cut_partial_value\""));
     // cppcheck-suppress nullPointerOutOfResources
@@ -275,9 +356,7 @@ static void test_campaign_on_the_128k_stm32f407_layout_for_seed_0x20261019_has_t
     TEST_ASSERT_EQUAL_UINT64(1U,
                              stream_count_lines_equal(output, flashdb_128k_torn_record_0x20261019));
     TEST_ASSERT_EQUAL_UINT64(1U,
-                             stream_count_lines_with_field(output, "cut_operation_index", "4752"));
-    TEST_ASSERT_EQUAL_UINT64(
-        1U, stream_count_lines_with_field(output, "violation_rule", "\"confirmed_write_missing\""));
+                             stream_count_lines_equal(output, flashdb_128k_weak_record_0x20261019));
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
 }
@@ -293,9 +372,7 @@ static void test_campaign_on_the_128k_stm32f407_layout_for_seed_0x20261020_has_t
     TEST_ASSERT_EQUAL_UINT64(1U,
                              stream_count_lines_equal(output, flashdb_128k_torn_record_0x20261020));
     TEST_ASSERT_EQUAL_UINT64(1U,
-                             stream_count_lines_with_field(output, "cut_operation_index", "4752"));
-    TEST_ASSERT_EQUAL_UINT64(
-        1U, stream_count_lines_with_field(output, "violation_rule", "\"confirmed_write_missing\""));
+                             stream_count_lines_equal(output, flashdb_128k_weak_record_0x20261020));
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(output));
 }
