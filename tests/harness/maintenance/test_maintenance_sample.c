@@ -1084,8 +1084,16 @@ static void test_a_refused_put_that_wrote_its_value_leaves_a_ghost_value(void)
  * plus i times 2^32, which gives the choices 1, 0, 0 for sample 0 (cut 2, a program, a clean cut
  * that does not start the operation), 6, 1 and a tear for sample 1, 10, 1 and a tear for sample 2,
  * and 4, 1 for sample 3 (cut 5, a read, which has no second choice, and a clean cut that lets the
- * read complete). The records of samples 0 and 3 are compared whole; each record carries the counts
- * of the uninterrupted run. */
+ * read complete). All four records are compared whole; each carries the counts of the
+ * uninterrupted run. The tears follow the rule of the torn program in docs/fault-model.md:
+ * - Sample 1, cut 7, tears a program. After the cut and the tear its choices are 8, the program
+ *   units that complete, then 0, 1 and 2, the old, programmed and unstable states of the three
+ *   eligible transitions of the interrupted unit, then 1, the fresh draw of the one read of the
+ *   unstable bit.
+ * - Sample 2, cut 11, tears a program of the commit, interrupted operation 9. After the cut and
+ *   the tear its choices are 1, the unit that completes, then 0, 0, 2, 1, 1, 0, 0 and 2 for the
+ *   eight transitions of the interrupted unit, then 0 and 0, the draws of the reads of its two
+ *   unstable bits. */
 static void test_the_campaign_writes_one_record_for_each_sample(void)
 {
     const struct maintenance_config config = small_config();
@@ -1114,6 +1122,17 @@ static void test_the_campaign_writes_one_record_for_each_sample(void)
         lines[0]);
     TEST_ASSERT_EQUAL_STRING(
         SMALL_RECORD_PREFIX
+        "\"fault_model\":\"torn_program\",\"cut_operation_index\":7,"
+        "\"interrupted_operation\":3,\"choice_sequence\":[6,1,8,0,1,2,1]" SMALL_RECORD_SUFFIX,
+        lines[1]);
+    TEST_ASSERT_EQUAL_STRING(
+        SMALL_RECORD_PREFIX
+        "\"fault_model\":\"torn_program\",\"cut_operation_index\":11,"
+        "\"interrupted_operation\":9,\"choice_sequence\":[10,1,1,0,0,2,1,1,0,0,2,0,0]"
+        SMALL_RECORD_SUFFIX,
+        lines[2]);
+    TEST_ASSERT_EQUAL_STRING(
+        SMALL_RECORD_PREFIX
         "\"fault_model\":\"clean_cut\",\"cut_operation_index\":5,"
         "\"interrupted_operation\":3,\"choice_sequence\":[4,1]" SMALL_RECORD_SUFFIX,
         lines[3]);
@@ -1133,7 +1152,14 @@ static uint64_t count_occurrences(const char *text, const char *needle)
 }
 
 /* The summary counts the records that name a violated rule. The commit of the small stream applies
- * its operations one at a time, so a sample that cuts it between two of them names one. */
+ * its operations one at a time, so a sample that cuts it between two of them names one: with the
+ * defect the commit is flash operations 8 to 13 (the put of key 1 is 8 and 9, the put of key 2 is
+ * 10 and 11, the delete of key 1 is 12 and 13), and the recovered state is partial when the cut
+ * leaves operations 9 to 12 complete or tears one of operations 10 to 13. Of the 24 samples, 10
+ * do that: the clean cuts before operation 10 (sample 22) and before operation 11 (samples 5, 12
+ * and 15), the clean cuts after operation 9 (sample 19) and after operation 12 (samples 7 and 11),
+ * and the tears of operations 11, 12 and 13 (samples 3, 8 and 20). The other 14 cut before the
+ * first put of the commit has completed, or stay clear of the commit. */
 static void test_the_summary_counts_the_records_that_name_a_rule(void)
 {
     static char text[1U << 20];
@@ -1158,16 +1184,19 @@ static void test_the_summary_counts_the_records_that_name_a_rule(void)
 
     TEST_ASSERT_EQUAL_UINT64(24U, lines);
     TEST_ASSERT_EQUAL_UINT64(24U, summary.record_count);
-    TEST_ASSERT_EQUAL_UINT64(named, summary.violation_count);
-    ASSERT_CLASS_REACHED(named);
+    TEST_ASSERT_EQUAL_UINT64(10U, named);
+    TEST_ASSERT_EQUAL_UINT64(10U, summary.violation_count);
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
 /* Sample 1 draws from the driver seeded with 39 plus 2^32: cut 7, a program, then a tear (choice
- * 1). The choices that it records, replayed, give the same outcome. */
+ * 1), whose choices after the cut and the tear are 8 program units that complete, the states 0, 1
+ * and 2 of three eligible transitions, and 1 for the read of the one unstable bit: 7 choices in
+ * all. The choices that it records, replayed, give the same outcome. */
 static void test_a_sample_replays_from_its_recorded_choices(void)
 {
+    static const uint32_t recorded_choices[] = {6U, 1U, 8U, 0U, 1U, 2U, 1U};
     const struct maintenance_config config = small_config();
     struct maintenance_sample_outcome first;
     struct maintenance_sample_outcome second;
@@ -1182,8 +1211,8 @@ static void test_a_sample_replays_from_its_recorded_choices(void)
     TEST_ASSERT_EQUAL_UINT64(3U, first.interrupted_operation);
     TEST_ASSERT_NULL(first.rule);
     TEST_ASSERT_NOT_NULL(first.choices);
-    TEST_ASSERT_EQUAL_UINT32(6U, first.choices[0]);
-    TEST_ASSERT_EQUAL_UINT32(1U, first.choices[1]);
+    TEST_ASSERT_EQUAL_size_t(7U, first.choice_count);
+    TEST_ASSERT_EQUAL_UINT32_ARRAY(recorded_choices, first.choices, 7U);
     TEST_ASSERT_EQUAL(CHOICE_STATUS_OK,
                       choice_create_replay(first.choices, first.choice_count, &replay));
     TEST_ASSERT_EQUAL(MAINTENANCE_STATUS_OK,
