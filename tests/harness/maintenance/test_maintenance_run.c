@@ -4,11 +4,13 @@
  * defect violates, found by wrapping the flashkv target so that one callback is wrong; and the
  * statuses.
  *
- * The expected counts, and the operation at which each defect is first detected, were computed
- * outside the repository from the definition of the mixed stream in workload.h and of the run in
- * maintenance.h, over an independent implementation of the stream: a model of the committed state,
- * of the held snapshot and of the open transaction that walks the stream. The kinds are in the
- * order get, put, delete, restart, collect, snapshot check, begin, commit, abort.
+ * The expected counts, the refusals, the operation at which each defect is first detected and the
+ * operations counted when a callback fails are recomputed by
+ * tests/scripts/test_maintenance_run_expected_values.py (CTest `maintenance.run_expected_values`).
+ * It generates the mixed stream from the definition in workload.h, walks it with a model of the
+ * committed state, of the held snapshot and of the open transaction as maintenance.h defines the
+ * run, and compares the result with the literals of this file. The kinds are in the order get,
+ * put, delete, restart, collect, snapshot check, begin, commit, abort.
  *
  * Statuses that no test returns: NO_MEMORY, which comes only from host allocations that the tests
  * do not fail. */
@@ -153,9 +155,15 @@ static void test_flashkv_refuses_puts_and_commits_beyond_its_key_limit(void)
     expect_no_violation(&summary);
 }
 
-/* The same configuration gives the same summary. */
+/* The same configuration gives the same summary, and that summary holds the counts of the short
+ * stream on flashkv: 9 gets (operations 13, 14, 17, 18, 24, 25, 35, 36 and 39), 11 puts (2, 4, 5,
+ * 9, 10, 20, 23, 27, 29, 32 and 34), 4 deletes (7, 11, 28 and 37), 2 restarts (22 and 40), 3
+ * snapshot checks (1, 16 and 38), 5 begins (3, 8, 19, 26 and 31), 4 commits (6, 12, 21 and 33) and
+ * 1 abort (30). The collect of operation 15 is skipped, because flashkv has no collection. */
 static void test_the_same_configuration_gives_the_same_summary(void)
 {
+    static const uint64_t executed[KIND_COUNT] = {9U, 11U, 4U, 2U, 0U, 3U, 5U, 4U, 1U};
+    static const uint64_t skipped[KIND_COUNT] = {0U, 0U, 0U, 0U, 1U, 0U, 0U, 0U, 0U};
     struct maintenance_summary first;
     struct maintenance_summary second;
     const struct maintenance_config config = short_stream_config();
@@ -164,6 +172,11 @@ static void test_the_same_configuration_gives_the_same_summary(void)
                       maintenance_run(flashkv_scan_target(), &config, &first));
     TEST_ASSERT_EQUAL(MAINTENANCE_STATUS_OK,
                       maintenance_run(flashkv_scan_target(), &config, &second));
+    expect_counts(executed, first.executed_count);
+    expect_counts(skipped, first.skipped_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, first.refused_put_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, first.refused_commit_count);
+    expect_no_violation(&first);
     TEST_ASSERT_EQUAL_MEMORY(&first, &second, sizeof(first));
 }
 
