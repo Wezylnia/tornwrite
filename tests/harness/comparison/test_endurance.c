@@ -512,14 +512,32 @@ static void record_operation(void *context, uint64_t operation_index,
 }
 
 /* With an endurance of 2 erases a sector is worn from the second erase, which the first put of a
- * flashkv run reaches in a sector that formatting erased. The device then fails flash operations by
- * the end-of-life choice of the seeded driver. The observer of the library, called through the
- * measure's own, counts the failures, and the wrapper notes the operation in which the first one
- * happened and the erase counts when that operation ended; the event is that operation, with those
- * counts, and the count of failures is the observer's. A second run from the same seed gives the
- * same measure. */
+ * flashkv run reaches in a sector that formatting erased. The device then fails programs by the
+ * end-of-life choice of the seeded driver. The trace of the run, seed 2 over 4 keys, gives the
+ * values below:
+ * - Formatting is 14 header reads, the erase of each of the 16 sectors once, and the write and the
+ *   read of the anchor.
+ * - Operation 0, the first put, erases data sector 0, its second erase, and the program that
+ *   follows fails: that is the first failed flash operation. The library abandons each sector
+ *   whose program fails and moves to the next, so operation 0 passes through data sectors 0 to 6
+ *   with 7 failed programs and is acknowledged in sector 7, the 8 sectors at 2 erases.
+ * - Operation 1, the put that follows, fails in sector 7 and in sectors 8 to 13, 7 failed
+ *   programs, so 14 in all, one in each of the 14 data sectors (16 sectors, 2 of them anchors). No
+ *   data sector is left: the put answers with an I/O error, the first user-visible error, and
+ *   every data sector is at 2 erases.
+ * - The library is then closed, so operations 2 to 8 answer with an I/O error without a flash
+ *   operation. Operations 1 to 8 are the 8 consecutive errors that make the library unusable: the
+ *   run stops after operation 8, 9 operations in all.
+ * The observer of the library, called through the measure's own, counts the failures, and the
+ * wrapper notes the operation in which the first one happened and the erase counts when that
+ * operation ended; each equals the measure's. The payload is that of the one acknowledged put. A
+ * second run from the same seed gives the same measure. */
 static void test_the_first_failed_flash_operation_is_found_with_the_erase_counts(void)
 {
+    static const uint64_t counts_after_operation_0[SECTOR_COUNT] = {
+        2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U, 1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U};
+    static const uint64_t counts_after_operation_1[SECTOR_COUNT] = {
+        2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U, 1U, 1U};
     const struct comparison_config config = make_config(2U, 4U, 200U, 0U, 2U);
     struct comparison_library library = wrapped_library();
     struct comparison_endurance first;
@@ -531,7 +549,14 @@ static void test_the_first_failed_flash_operation_is_found_with_the_erase_counts
     if (!failure_seen) {
         TEST_FAIL_MESSAGE("no flash operation failed");
     }
-    TEST_ASSERT_TRUE(first.events[COMPARISON_ENDURANCE_EVENT_FAILED_FLASH_OPERATION].reached);
+    TEST_ASSERT_EQUAL_UINT64(9U, first.operations_run);
+    TEST_ASSERT_EQUAL_INT(COMPARISON_ENDURANCE_STOP_UNUSABLE, first.stop_reason);
+    TEST_ASSERT_EQUAL_UINT64(14U, first.failed_flash_operation_count);
+    TEST_ASSERT_EQUAL_UINT64(14U, observed_failures);
+    expect_event(&first, COMPARISON_ENDURANCE_EVENT_FAILED_FLASH_OPERATION, 0U, PAYLOAD_PER_PUT);
+    expect_event(&first, COMPARISON_ENDURANCE_EVENT_USER_VISIBLE_ERROR, 1U, PAYLOAD_PER_PUT);
+    expect_no_event(&first, COMPARISON_ENDURANCE_EVENT_LOST_ACKNOWLEDGEMENT);
+    expect_event(&first, COMPARISON_ENDURANCE_EVENT_STOP, 8U, PAYLOAD_PER_PUT);
     TEST_ASSERT_EQUAL_UINT64(
         failure_operation_index,
         first.events[COMPARISON_ENDURANCE_EVENT_FAILED_FLASH_OPERATION].operation_index);
@@ -540,7 +565,20 @@ static void test_the_first_failed_flash_operation_is_found_with_the_erase_counts
         &first.event_erase_counts[(size_t)COMPARISON_ENDURANCE_EVENT_FAILED_FLASH_OPERATION *
                                   SECTOR_COUNT],
         SECTOR_COUNT);
-    TEST_ASSERT_EQUAL_UINT64(observed_failures, first.failed_flash_operation_count);
+    TEST_ASSERT_EQUAL_UINT64_ARRAY(
+        counts_after_operation_0,
+        &first.event_erase_counts[(size_t)COMPARISON_ENDURANCE_EVENT_FAILED_FLASH_OPERATION *
+                                  SECTOR_COUNT],
+        SECTOR_COUNT);
+    TEST_ASSERT_EQUAL_UINT64_ARRAY(
+        counts_after_operation_1,
+        &first.event_erase_counts[(size_t)COMPARISON_ENDURANCE_EVENT_USER_VISIBLE_ERROR *
+                                  SECTOR_COUNT],
+        SECTOR_COUNT);
+    TEST_ASSERT_EQUAL_UINT64_ARRAY(
+        counts_after_operation_1,
+        &first.event_erase_counts[(size_t)COMPARISON_ENDURANCE_EVENT_STOP * SECTOR_COUNT],
+        SECTOR_COUNT);
     setUp();
     TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
                       comparison_measure_endurance(&config, &puts_mix, &library, &second));
@@ -556,7 +594,11 @@ static void test_the_first_failed_flash_operation_is_found_with_the_erase_counts
 }
 
 /* The library's observer receives every flash operation of the run, formatting included, as it
- * does in a measured run: the same configuration on the same library gives the same count. */
+ * does in a measured run: the same configuration on the same library gives the same count, 2254
+ * for seed 7 over 4 keys, 40 operations and a restart after every 10. The count is the 32
+ * operations of formatting (14 header reads, 16 erases, the write and the read of the anchor) and
+ * the 2222 that the simulator counts for the steps of the measured run, whose 3 restarts follow
+ * operations 9, 19 and 29: a restart is not due after the last operation. */
 static void test_the_observer_of_the_library_sees_the_operations_of_the_run(void)
 {
     const struct comparison_config config = make_config(7U, 4U, 40U, 10U, 0U);
@@ -572,10 +614,10 @@ static void test_the_observer_of_the_library_sees_the_operations_of_the_run(void
     endurance_operations = observed_operations;
     setUp();
     TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_measure_run(&config, &library, &run));
-    if (endurance_operations == 0U) {
-        TEST_FAIL_MESSAGE("the observer saw no flash operation");
-    }
-    TEST_ASSERT_EQUAL_UINT32(observed_operations, endurance_operations);
+    TEST_ASSERT_EQUAL_UINT32(2254U, endurance_operations);
+    TEST_ASSERT_EQUAL_UINT32(2254U, observed_operations);
+    TEST_ASSERT_EQUAL_UINT64(2222U, run.total.operation_count);
+    TEST_ASSERT_EQUAL_UINT64(3U, run.restart_count);
     comparison_run_destroy(&run);
     comparison_endurance_destroy(&endurance);
 }
