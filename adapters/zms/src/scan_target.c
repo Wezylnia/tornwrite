@@ -19,10 +19,15 @@ static const struct zms_scan_layout zms_scan_layouts[] = {
     {131072U, 7U},
 };
 
+/* The read and program units of every layout: one byte each. */
+#define ZMS_SCAN_READ_UNIT_BYTES    1U
+#define ZMS_SCAN_PROGRAM_UNIT_BYTES 1U
+
 static bool zms_scan_supports_geometry(const struct fsim_geometry *geometry)
 {
     const size_t layout_count = sizeof(zms_scan_layouts) / sizeof(zms_scan_layouts[0]);
-    if (geometry->read_unit_bytes != 1U || geometry->program_unit_bytes != 1U) {
+    if (geometry->read_unit_bytes != ZMS_SCAN_READ_UNIT_BYTES ||
+        geometry->program_unit_bytes != ZMS_SCAN_PROGRAM_UNIT_BYTES) {
         return false;
     }
     for (size_t index = 0U; index < layout_count; ++index) {
