@@ -605,6 +605,55 @@ static void test_put_into_a_full_partition_reports_no_space(void)
                                                          sizeof(output), &output_length));
 }
 
+/* Keys of four bytes are put with 64-byte values into the 16 Kbyte layout until the partition
+ * refuses one with NO_SPACE. The refused key stays absent. */
+static void test_put_into_a_full_16k_partition_reports_no_space(void)
+{
+    const struct fsim_geometry layout_16k = {.sector_size_bytes = 16384U,
+                                             .sector_count = 4U,
+                                             .read_unit_bytes = 1U,
+                                             .program_unit_bytes = 1U};
+    uint8_t key[4];
+    uint8_t value[64];
+    uint32_t stored = 0U;
+    bool refused = false;
+
+    memset(value, 0x6E, sizeof(value));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(&layout_16k, &fsim_profile_generic_nor, &test_device));
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = flashdb_kv_as_store(test_adapter);
+    for (uint32_t index = 0U; index < 4000U && !refused; ++index) {
+        key[0] = (uint8_t)(index >> 24U);
+        key[1] = (uint8_t)(index >> 16U);
+        key[2] = (uint8_t)(index >> 8U);
+        key[3] = (uint8_t)index;
+        const enum kv_status status =
+            store.put(store.context, key, sizeof(key), value, sizeof(value));
+        refused = status == KV_STATUS_NO_SPACE;
+        if (!refused) {
+            TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, status);
+            stored = index + 1U;
+        }
+    }
+    TEST_ASSERT_TRUE(refused);
+    /* Each record is 96 bytes, as on the 4,096-byte layout. A 16,384-byte sector has 16,368 bytes
+     * after its 16-byte header, and it takes another record only while more than 96 + 88 bytes
+     * remain (fdb_kvdb.c alloc_kv_cb, where 88 is FDB_SEC_REMAIN_THRESHOLD), so it holds 169
+     * records. FlashDB takes an empty sector only while more than one is left (fdb_kvdb.c alloc_kv,
+     * where one is FDB_GC_EMPTY_SEC_THRESHOLD), so 3 of the 4 sectors fill: 3 * 169 = 507 keys
+     * before the first NO_SPACE. */
+    TEST_ASSERT_EQUAL_UINT32(507U, stored);
+    key[0] = (uint8_t)(stored >> 24U);
+    key[1] = (uint8_t)(stored >> 16U);
+    key[2] = (uint8_t)(stored >> 8U);
+    key[3] = (uint8_t)stored;
+    size_t output_length = 0U;
+    uint8_t output[64];
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, key, sizeof(key), output,
+                                                         sizeof(output), &output_length));
+}
+
 /* Each seeded workload is checked against the reference model after every step, and it meets a get
  * and a delete of an absent key. The first seed's workload is long enough to erase a sector of the
  * partition, and the test asserts that erase. */
@@ -693,6 +742,7 @@ static const struct test_entry tests[] = {
     TEST_ENTRY(test_format_reports_device_error_when_an_erase_is_cut),
     TEST_ENTRY(test_get_after_a_power_cut_never_reports_a_stored_key_absent),
     TEST_ENTRY(test_put_into_a_full_partition_reports_no_space),
+    TEST_ENTRY(test_put_into_a_full_16k_partition_reports_no_space),
     TEST_ENTRY(test_seeded_workloads_match_reference_and_erase_sectors),
 };
 
