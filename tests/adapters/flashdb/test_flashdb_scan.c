@@ -13,66 +13,50 @@
 
 /* The recovery loss of the campaign for seed 0x20261018, as the scan writes it. */
 static const char recovery_loss_record[] =
-    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flash"
-    "db\",\"workload_seed\":539365400,\"cut_operation_index\":156,\"fault_m"
-    "odel\":\"torn_program\",\"choice_sequence\":[0,2,0,1,1,0,0],\"violatio"
-    "n_rule\":\"cut_partial_value\",\"details\":\"recovered state is neithe"
-    "r complete update state\"}\n";
+    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\","
+    "\"workload_seed\":539365400,\"cut_operation_index\":156,"
+    "\"fault_model\":\"torn_program\",\"choice_sequence\":[0,2,0,1,1,0,0],"
+    "\"violation_rule\":\"cut_partial_value\","
+    "\"details\":\"recovered state is neither complete update state\"}\n";
 
 /* The weak-sector loss of the same campaign, as the scan writes it. */
 static const char weak_sector_loss_record[] =
-    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flash"
-    "db\",\"workload_seed\":539365400,\"cut_operation_index\":338,\"fault_m"
-    "odel\":\"weak_sector\",\"choice_sequence\":[1,2,1,1,1,1,0,1,0,1,1,0,2"
-    ",1,2,1,1,0,0,0,1,2,0,0,0,2,0,2,0,2,2,1,0,2,2,2,0,1,0,1,2,2,1,1,0"
-    ",1,0,0,0,1,0,2,2,1,0,0,2,2,0,0,0,2,0,2,1,1,0,1,1,1,0,1,1,1,2,1,2"
-    ",1,1,2,1,1,1,2,0,2,0,1,0,0,2,1,0,0,0,1,0,1,0,1,1,2,0,0,1,1,1,0,2"
-    ",2,0,0,0,2,1,1,2,1,2,2,2,0,2,1,0,1,2,0,1,2,1,1,1,1,2,0,1,1,2,0,2"
-    ",0,1,0,2,0,1,1,0,2,0,2,0,2,2,2,1,2,0,2,0,2,1,0,1,1,0,2,2,2,1,0,1"
-    ",2,1,2,2,1,2,2,1,0,1,0,0,2,2,1,1,0,0,1,0,1,2,2,0,0,2,1,2,2,0,1,2"
-    ",0,1,0,2,1,2,2,0,2,0,0,0,0,0,0,2,2,2,0,0,0,1,1,2,0,2,0,0,1,0,0,0"
-    ",0,0,1,0,0,0,1,1,1,1,1,1,0,0,0,1,1,0,0,1,0,1,0,0,0,0,1,0,0,1,1,0"
-    ",1,1,0,1,0,0,0,1,1,0,1,1,0,0,1,1,0,0,1,0,1,1,1,0,1,1,1,1,1,0,0,0"
-    ",1,0,0,1,1,1,0,0,1,1,1,0,0,1,1,1,1,0,0,0,0,1,0,1,1,1,1,1,1,0,0,1"
-    ",1,0,0,0,0,0,0,0,0,1,1,1,0,0,1,0,1,0,0,1,0,0,0],\"violation_rule\""
-    ":\"confirmed_write_missing\",\"details\":\"committed update differs f"
-    "rom the expected state\"}\n";
+    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\","
+    "\"workload_seed\":539365400,\"cut_operation_index\":338,\"fault_model\":\"weak_sector\","
+    "\"choice_sequence\":[1,2,1,1,1,1,0,1,0,1,1,0,2,1,2,1,1,0,0,0,1,2,0,0,0,2,0,2,0,2,2,1,0,"
+    "2,2,2,0,1,0,1,2,2,1,1,0,1,0,0,0,1,0,2,2,1,0,0,2,2,0,0,0,2,0,2,1,1,0,1,1,1,0,1,1,1,2,1,2,"
+    "1,1,2,1,1,1,2,0,2,0,1,0,0,2,1,0,0,0,1,0,1,0,1,1,2,0,0,1,1,1,0,2,2,0,0,0,2,1,1,2,1,2,2,2,"
+    "0,2,1,0,1,2,0,1,2,1,1,1,1,2,0,1,1,2,0,2,0,1,0,2,0,1,1,0,2,0,2,0,2,2,2,1,2,0,2,0,2,1,0,1,"
+    "1,0,2,2,2,1,0,1,2,1,2,2,1,2,2,1,0,1,0,0,2,2,1,1,0,0,1,0,1,2,2,0,0,2,1,2,2,0,1,2,0,1,0,2,"
+    "1,2,2,0,2,0,0,0,0,0,0,2,2,2,0,0,0,1,1,2,0,2,0,0,1,0,0,0,0,0,1,0,0,0,1,1,1,1,1,1,0,0,0,1,"
+    "1,0,0,1,0,1,0,0,0,0,1,0,0,1,1,0,1,1,0,1,0,0,0,1,1,0,1,1,0,0,1,1,0,0,1,0,1,1,1,0,1,1,1,1,"
+    "1,0,0,0,1,0,0,1,1,1,0,0,1,1,1,0,0,1,1,1,1,0,0,0,0,1,0,1,1,1,1,1,1,0,0,1,1,0,0,0,0,0,0,0,"
+    "0,1,1,1,0,0,1,0,1,0,0,1,0,0,0],\"violation_rule\":\"confirmed_write_missing\","
+    "\"details\":\"committed update differs from the expected state\"}\n";
 
 /* The torn-program violations of the default campaigns on the two STM32F407 layouts, as the scan
  * writes them. A clean cut can share a cut index with a torn program, so each record is compared
  * whole. */
 static const char flashdb_16k_torn_record_0x20261019[] =
-    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\",\"workload_"
-    "seed\":"
-    "539365401,\"cut_operation_index\":47,\"fault_model\":\"torn_program\",\"choice_sequence\":[0,"
-    "2,0,"
-    "1,1,0,0,1,1,0,1,0],\"violation_rule\":\"cut_partial_value\",\"details\":\"recovered state is "
-    "neit"
-    "her complete update state\"}\n";
+    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\","
+    "\"workload_seed\":539365401,\"cut_operation_index\":47,\"fault_model\":\"torn_program\","
+    "\"choice_sequence\":[0,2,0,1,1,0,0,1,1,0,1,0],\"violation_rule\":\"cut_partial_value\","
+    "\"details\":\"recovered state is neither complete update state\"}\n";
 static const char flashdb_16k_torn_record_0x20261020[] =
-    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\",\"workload_"
-    "seed\":"
-    "539365408,\"cut_operation_index\":40,\"fault_model\":\"torn_program\",\"choice_sequence\":[0,"
-    "2,0,"
-    "1,1,0,0],\"violation_rule\":\"cut_partial_value\",\"details\":\"recovered state is neither "
-    "complete"
-    " update state\"}\n";
+    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\","
+    "\"workload_seed\":539365408,\"cut_operation_index\":40,\"fault_model\":\"torn_program\","
+    "\"choice_sequence\":[0,2,0,1,1,0,0],\"violation_rule\":\"cut_partial_value\","
+    "\"details\":\"recovered state is neither complete update state\"}\n";
 static const char flashdb_128k_torn_record_0x20261019[] =
-    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\",\"workload_"
-    "seed\":"
-    "539365401,\"cut_operation_index\":68,\"fault_model\":\"torn_program\",\"choice_sequence\":[0,"
-    "2,0,"
-    "1,1,0,0,1,1,0,1,0],\"violation_rule\":\"cut_partial_value\",\"details\":\"recovered state is "
-    "neit"
-    "her complete update state\"}\n";
+    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\","
+    "\"workload_seed\":539365401,\"cut_operation_index\":68,\"fault_model\":\"torn_program\","
+    "\"choice_sequence\":[0,2,0,1,1,0,0,1,1,0,1,0],\"violation_rule\":\"cut_partial_value\","
+    "\"details\":\"recovered state is neither complete update state\"}\n";
 static const char flashdb_128k_torn_record_0x20261020[] =
-    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\",\"workload_"
-    "seed\":"
-    "539365408,\"cut_operation_index\":61,\"fault_model\":\"torn_program\",\"choice_sequence\":[0,"
-    "2,0,"
-    "1,1,0,0],\"violation_rule\":\"cut_partial_value\",\"details\":\"recovered state is neither "
-    "complete"
-    " update state\"}\n";
+    "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\","
+    "\"workload_seed\":539365408,\"cut_operation_index\":61,\"fault_model\":\"torn_program\","
+    "\"choice_sequence\":[0,2,0,1,1,0,0],\"violation_rule\":\"cut_partial_value\","
+    "\"details\":\"recovered state is neither complete update state\"}\n";
 
 void setUp(void)
 {
