@@ -593,14 +593,62 @@ static void test_the_first_failed_flash_operation_is_found_with_the_erase_counts
     comparison_endurance_destroy(&first);
 }
 
+/* The flash operations of the steps of one kind. */
+static uint64_t operations_of_steps(const struct comparison_run *run,
+                                    enum comparison_step_kind kind)
+{
+    uint64_t operations = 0U;
+
+    for (size_t index = 0U; index < run->step_count; ++index) {
+        if (run->steps[index].kind == kind) {
+            operations += run->steps[index].work.operation_count;
+        }
+    }
+    return operations;
+}
+
+/* Copies the flash operations of the first `capacity` restart steps. */
+static void copy_restart_operations(const struct comparison_run *run, uint64_t *operations,
+                                    size_t capacity)
+{
+    size_t found = 0U;
+
+    for (size_t index = 0U; index < run->step_count && found < capacity; ++index) {
+        if (run->steps[index].kind == COMPARISON_STEP_RESTART) {
+            operations[found++] = run->steps[index].work.operation_count;
+        }
+    }
+}
+
 /* The library's observer receives every flash operation of the run, formatting included, as it
  * does in a measured run: the same configuration on the same library gives the same count, 2254
- * for seed 7 over 4 keys, 40 operations and a restart after every 10. The count is the 32
- * operations of formatting (14 header reads, 16 erases, the write and the read of the anchor) and
- * the 2222 that the simulator counts for the steps of the measured run, whose 3 restarts follow
- * operations 9, 19 and 29: a restart is not due after the last operation. */
+ * for seed 7 over 4 keys, 40 operations and a restart after every 10. The trace of the run gives
+ * the count:
+ * - Formatting is 32 operations: 14 header reads, 16 erases, and the write and the read of the
+ *   anchor.
+ * - The 12 gets take none: flashkv answers from its table in RAM.
+ * - The first put takes 7 operations: the erase of sector 0, the programs of its header, of the
+ *   commit of the empty snapshot and of an anchor slot, the read of that slot back, and the
+ *   programs of the put record and of its commit. The 16 other puts take 2 programs each, a
+ *   record and its commit, 32 in all, so the 17 puts take 39.
+ * - Of the 11 deletes, 8 are of present keys and take 2 programs each, 16 in all; the 3 of absent
+ *   keys, operations 1, 25 and 36, take none.
+ * - The 3 restarts follow operations 9, 19 and 29: a restart is not due after the last operation.
+ *   Each reads the 682 slots of the two anchor sectors (4096 bytes in slots of 12), the headers
+ *   of 2 data sectors, and the 2R + 1 reads of the R records of the active sector, each a header
+ *   and a payload, and of the end of its log. It then writes a snapshot: it erases a sector,
+ *   programs the header, a record for each of its k live keys, the commit and an anchor slot, and
+ *   reads the slot back. That is 690 + 2R + k operations. R is the put records and the commit
+ *   of the snapshot that the sector begins with, plus 2 records for each of the puts and deletes
+ *   of present keys since: R = 11 and k = 1 give 713, R = 16 and k = 3 give 725, and R = 18 and
+ *   k = 3 give 729, 2167 in all.
+ * Formatting 32, puts 39, deletes 16 and restarts 2167 are the 2254 operations of the observer
+ * and, without formatting, the 2222 that the simulator counts for the steps. */
 static void test_the_observer_of_the_library_sees_the_operations_of_the_run(void)
 {
+    static const uint64_t restart_operations[3] = {713U, 725U, 729U};
+    uint64_t found_restart_operations[3] = {0U};
+
     const struct comparison_config config = make_config(7U, 4U, 40U, 10U, 0U);
     struct comparison_library library = {.target = flashkv_scan_target(),
                                          .key_limit = FLASHKV_KEYS};
@@ -618,6 +666,12 @@ static void test_the_observer_of_the_library_sees_the_operations_of_the_run(void
     TEST_ASSERT_EQUAL_UINT32(2254U, observed_operations);
     TEST_ASSERT_EQUAL_UINT64(2222U, run.total.operation_count);
     TEST_ASSERT_EQUAL_UINT64(3U, run.restart_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, operations_of_steps(&run, COMPARISON_STEP_GET));
+    TEST_ASSERT_EQUAL_UINT64(39U, operations_of_steps(&run, COMPARISON_STEP_PUT));
+    TEST_ASSERT_EQUAL_UINT64(16U, operations_of_steps(&run, COMPARISON_STEP_DELETE));
+    TEST_ASSERT_EQUAL_UINT64(2167U, operations_of_steps(&run, COMPARISON_STEP_RESTART));
+    copy_restart_operations(&run, found_restart_operations, 3U);
+    TEST_ASSERT_EQUAL_UINT64_ARRAY(restart_operations, found_restart_operations, 3U);
     comparison_run_destroy(&run);
     comparison_endurance_destroy(&endurance);
 }
