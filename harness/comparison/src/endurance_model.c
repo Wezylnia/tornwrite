@@ -17,12 +17,14 @@ void endurance_key_init(struct endurance_key *key)
     memset(key, 0, sizeof(*key));
 }
 
-/* Fixes the key at a state: it becomes the base, and nothing has failed since. */
+/* Fixes the key at a state: it becomes the base, nothing has failed since, and every put seen so
+ * far is older than it. */
 static void endurance_key_certify(struct endurance_key *key, bool present, uint32_t generation)
 {
     endurance_key_clear_failures(key);
     key->present = present;
     key->generation = generation;
+    key->floor_generation = key->highest_put_generation;
 }
 
 /* Records an update that the library answered with an error. A put keeps the highest generation
@@ -39,9 +41,13 @@ static void endurance_key_update_failed(struct endurance_key *key, bool is_put, 
 
 void endurance_key_put(struct endurance_key *key, enum kv_status status, uint32_t generation)
 {
+    if (status == KV_STATUS_NO_SPACE) {
+        return;
+    }
+    key->highest_put_generation = generation;
     if (status == KV_STATUS_OK) {
         endurance_key_certify(key, true, generation);
-    } else if (status != KV_STATUS_NO_SPACE) {
+    } else {
         endurance_key_update_failed(key, true, generation);
     }
 }
@@ -79,7 +85,7 @@ static bool endurance_read_state(enum kv_status status, uint32_t key_id, const u
 
 /* Reports whether a failed update allows the state: absent when a delete failed, and a value that
  * a put of that generation left. After one failure the value is that of the failed put; after
- * several it is any generation above the base up to the highest that failed. */
+ * several it is any generation above the floor up to the highest that failed. */
 static bool endurance_failure_allows(const struct endurance_key *key, bool present,
                                      uint32_t generation)
 {
@@ -92,7 +98,7 @@ static bool endurance_failure_allows(const struct endurance_key *key, bool prese
     if (key->state == ENDURANCE_KEY_EITHER) {
         return generation == key->failed_put_generation;
     }
-    return generation > key->generation && generation <= key->failed_put_generation;
+    return generation > key->floor_generation && generation <= key->failed_put_generation;
 }
 
 /* Reports whether the key may hold the state: the base, or the state that a failure left. */

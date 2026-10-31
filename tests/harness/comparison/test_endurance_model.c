@@ -304,6 +304,64 @@ static void test_after_two_failed_puts_of_an_absent_key_the_range_starts_at_gene
     }
 }
 
+/* A delete answered OK makes generation 3 older than the key: after it, a failed put of generation
+ * 6 and one of generation 8 leave the key absent or holding a value of generation 4 to 8. The
+ * value of generation 3 cannot come back, and generation 9 was never put. */
+static void test_a_value_before_a_delete_answered_ok_is_lost_after_two_failed_puts(void)
+{
+    static const uint32_t explained[] = {4U, 8U};
+    static const uint32_t lost[] = {3U, 9U};
+    struct endurance_key key;
+
+    for (size_t index = 0U; index < sizeof(explained) / sizeof(explained[0]); ++index) {
+        endurance_key_init(&key);
+        endurance_key_put(&key, KV_STATUS_OK, 3U);
+        endurance_key_remove(&key, KV_STATUS_OK);
+        endurance_key_put(&key, KV_STATUS_IO_ERROR, 6U);
+        endurance_key_put(&key, KV_STATUS_IO_ERROR, 8U);
+        TEST_ASSERT_EQUAL_INT(ENDURANCE_OBSERVED_CONSISTENT, observe_value(&key, explained[index]));
+    }
+    for (size_t index = 0U; index < sizeof(lost) / sizeof(lost[0]); ++index) {
+        endurance_key_init(&key);
+        endurance_key_put(&key, KV_STATUS_OK, 3U);
+        endurance_key_remove(&key, KV_STATUS_OK);
+        endurance_key_put(&key, KV_STATUS_IO_ERROR, 6U);
+        endurance_key_put(&key, KV_STATUS_IO_ERROR, 8U);
+        TEST_ASSERT_EQUAL_INT(ENDURANCE_OBSERVED_LOST, observe_value(&key, lost[index]));
+    }
+}
+
+/* A read that finds the key absent, after a failed delete and a failed put of generation 5, makes
+ * generations 3 and 5 older than the key, although no update answered OK. Two failed puts of
+ * generations 9 and 11 then leave it absent or holding a value of generation 6 to 11. */
+static void test_values_before_a_read_that_found_the_key_absent_are_lost_after_two_failed_puts(void)
+{
+    static const uint32_t explained[] = {6U, 11U};
+    static const uint32_t lost[] = {3U, 5U, 12U};
+    struct endurance_key key;
+
+    for (size_t index = 0U; index < sizeof(explained) / sizeof(explained[0]); ++index) {
+        endurance_key_init(&key);
+        endurance_key_put(&key, KV_STATUS_OK, 3U);
+        endurance_key_remove(&key, KV_STATUS_IO_ERROR);
+        endurance_key_put(&key, KV_STATUS_IO_ERROR, 5U);
+        TEST_ASSERT_EQUAL_INT(ENDURANCE_OBSERVED_CONSISTENT, observe_absent(&key));
+        endurance_key_put(&key, KV_STATUS_IO_ERROR, 9U);
+        endurance_key_put(&key, KV_STATUS_IO_ERROR, 11U);
+        TEST_ASSERT_EQUAL_INT(ENDURANCE_OBSERVED_CONSISTENT, observe_value(&key, explained[index]));
+    }
+    for (size_t index = 0U; index < sizeof(lost) / sizeof(lost[0]); ++index) {
+        endurance_key_init(&key);
+        endurance_key_put(&key, KV_STATUS_OK, 3U);
+        endurance_key_remove(&key, KV_STATUS_IO_ERROR);
+        endurance_key_put(&key, KV_STATUS_IO_ERROR, 5U);
+        TEST_ASSERT_EQUAL_INT(ENDURANCE_OBSERVED_CONSISTENT, observe_absent(&key));
+        endurance_key_put(&key, KV_STATUS_IO_ERROR, 9U);
+        endurance_key_put(&key, KV_STATUS_IO_ERROR, 11U);
+        TEST_ASSERT_EQUAL_INT(ENDURANCE_OBSERVED_LOST, observe_value(&key, lost[index]));
+    }
+}
+
 /* An update answered OK forgets the failures before it. After a failed put of generation 6 and a
  * put of generation 7 answered OK, a failed put of generation 9 leaves the key at 7 or at 9, and
  * generation 8 is lost; a failed delete leaves it at 7 or absent, and generation 6 is lost; and
@@ -400,6 +458,8 @@ int main(void)
     RUN_TEST(test_a_value_that_is_not_the_keys_is_lost_in_every_state);
     RUN_TEST(test_after_one_failed_put_only_the_base_and_that_value_are_allowed);
     RUN_TEST(test_after_two_failed_puts_of_an_absent_key_the_range_starts_at_generation_one);
+    RUN_TEST(test_a_value_before_a_delete_answered_ok_is_lost_after_two_failed_puts);
+    RUN_TEST(test_values_before_a_read_that_found_the_key_absent_are_lost_after_two_failed_puts);
     RUN_TEST(test_an_update_answered_ok_forgets_the_failures_before_it);
     RUN_TEST(test_after_a_failed_delete_a_value_of_generation_zero_is_lost);
     RUN_TEST(test_a_read_with_another_status_is_lost);

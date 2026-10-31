@@ -171,9 +171,11 @@ operations, and records where the library first shows wear. It runs without powe
 - **The model of a key.** A put or a delete that the library answers with OK fixes the key at
   that state, which is the base. One that it answers with an error leaves the base or the state
   after it. After two or more errors before a read, the key holds the base; or absent, when a
-  delete failed; or the value of a put that failed, which is any generation after the base up to
-  the highest generation of a failed put. A put that the library refuses for lack of space changes
-  nothing. A get, a delete answered with NOT_FOUND and the read of every key after each restart
+  delete failed; or the value of a put that failed, which is any generation above the floor up to
+  the highest generation of a failed put. The floor is the highest generation of any put that was
+  answered with OK or an error before the base was fixed, by an update or by a read: a value that
+  old was overwritten or deleted and cannot come back. A put that the library refuses for lack of
+  space changes nothing. A get, a delete answered with NOT_FOUND and the read of every key after each restart
   are compared with the model: a read that no allowed state explains is a lost acknowledgement, and
   a read that an allowed state explains narrows the key to it. This finds the acknowledged write
   that reads back as another value, as an older generation or as absent, the acknowledged delete

@@ -14,7 +14,7 @@
  * EITHER: one update was answered with an error, which leaves the base or the state after it.
  * ANY: two or more updates were answered with an error before a read told which state they left.
  * The key then holds the base; or absent, when a delete failed; or the value of a put that failed,
- * which is any generation after the base up to the highest generation of a failed put.
+ * which is any generation above the floor up to the highest generation of a failed put.
  * A read that the allowed states explain narrows the key to the state that it found. */
 enum endurance_key_state {
     ENDURANCE_KEY_CERTAIN = 0,
@@ -25,13 +25,18 @@ enum endurance_key_state {
 /* The model of one key. `present` and `generation` are the base; `generation` is 0 for an absent
  * key. `failed_put_generation` is the highest generation of a put answered with an error since the
  * base, or 0 when none; `failed_delete` tells that a delete was answered with an error since the
- * base. */
+ * base. `highest_put_generation` is the generation of the latest put that was answered with OK or
+ * an error, or 0 when none. `floor_generation` is the value that it had when the base was fixed:
+ * a value of that generation or an older one was overwritten or deleted before the base and
+ * cannot be explained by a later failed put. */
 struct endurance_key {
     enum endurance_key_state state;
     bool present;
     uint32_t generation;
     uint32_t failed_put_generation;
     bool failed_delete;
+    uint32_t highest_put_generation;
+    uint32_t floor_generation;
 };
 
 /* The result of comparing a read with the allowed states. */
