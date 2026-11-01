@@ -50,6 +50,12 @@ bool scan_cli_parse_switch(const char *text, bool *value_out);
  * frees it. On failure, `*values_out` is NULL and `*count_out` is zero. */
 bool scan_cli_parse_choice_argument(const char *argument, uint32_t **values_out, size_t *count_out);
 
+/* Parses a list of exactly `count` weights: the syntax of scan_cli_parse_choice_argument, with the
+ * list of values or `@` and a file path. Returns false, leaving `weights_out` unchanged, for text
+ * that scan_cli_parse_choice_argument refuses and for a list of another length. `weights_out` holds
+ * `count` values; a `count` of zero accepts only the empty list. */
+bool scan_cli_parse_weights(const char *text, uint32_t *weights_out, size_t count);
+
 /* Parses the optional words of a tool: the arguments from index `first` to `argc` - 1. The
  * word "retry" turns the retry on, the word "preload" turns the preload on, and the word "units"
  * makes the deferred cases choose their completed units. A tool that does not take the word

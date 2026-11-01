@@ -227,6 +227,20 @@ bool scan_cli_parse_choice_argument(const char *argument, uint32_t **values_out,
     return parsed;
 }
 
+bool scan_cli_parse_weights(const char *text, uint32_t *weights_out, size_t count)
+{
+    uint32_t *values = NULL;
+    size_t value_count = 0U;
+    const bool parsed =
+        scan_cli_parse_choice_argument(text, &values, &value_count) && value_count == count;
+
+    if (parsed && count > 0U) {
+        memcpy(weights_out, values, count * sizeof(*weights_out));
+    }
+    free(values);
+    return parsed;
+}
+
 /* The optional words that a tool was given. */
 struct scan_cli_words {
     bool retry;

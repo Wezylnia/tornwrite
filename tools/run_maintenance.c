@@ -1,7 +1,6 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
 #include <maintenance/record.h>
 #include <maintenance/sample.h>
@@ -27,27 +26,12 @@ static bool print_summary(uint64_t records, uint64_t violations, uint64_t flash_
                   run->violation.rule != NULL ? run->violation.rule : "none") >= 0;
 }
 
-/* Parses the nine weights of the operation kinds, in the order of the record's `weights` object. */
-static bool parse_weights(const char *text, struct wl_mix *mix_out)
-{
-    uint32_t *values = NULL;
-    size_t count = 0U;
-    const bool parsed =
-        scan_cli_parse_choice_argument(text, &values, &count) && count == WL_OPERATION_KIND_COUNT;
-
-    if (parsed) {
-        memcpy(mix_out->weights, values, sizeof(mix_out->weights));
-    }
-    free(values);
-    return parsed;
-}
-
 static bool parse_config(char **argv, struct maintenance_config *config)
 {
     return scan_cli_parse_uint64(argv[4], &config->workload_seed) &&
            scan_cli_parse_uint32(argv[5], &config->key_count) &&
            scan_cli_parse_uint32(argv[6], &config->operation_count) &&
-           parse_weights(argv[7], &config->mix);
+           scan_cli_parse_weights(argv[7], config->mix.weights, WL_OPERATION_KIND_COUNT);
 }
 
 /* Runs the workload once without a cut and writes its record. */
