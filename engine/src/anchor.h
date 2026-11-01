@@ -6,7 +6,7 @@
 
 #include "format.h"
 
-/* The anchor records of format v2 (docs/disk-format.md, "Anchor sectors"). Each anchor names a
+/* The anchor records of format v3 (docs/disk-format.md, "Anchor sectors"). Each anchor names a
  * snapshot by its sequence number and its data sector index, so that the open can start its walk
  * there. */
 

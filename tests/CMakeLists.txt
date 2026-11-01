@@ -312,6 +312,9 @@ flash_durability_add_test(engine.anchor_sectors
 target_include_directories(test_anchor_sectors PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 flash_durability_add_test(engine.format_generated
     SOURCE engine/test_format_generated.c LIBRARIES flashkv)
+flash_durability_add_test(engine.operations_packing
+    SOURCE engine/test_operations_packing.c LIBRARIES flashkv_kv flashsim)
+target_include_directories(test_operations_packing PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_include_directories(test_format_generated PRIVATE ${PROJECT_SOURCE_DIR}/engine/src
     ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(engine.store

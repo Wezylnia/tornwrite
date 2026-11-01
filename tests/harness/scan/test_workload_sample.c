@@ -625,8 +625,9 @@ static void expect_no_work(const struct scan_flash_work *work)
 
 /* The workload erases four sectors: the first put's snapshot sector and three chain sectors, so the
  * chain stays within its limit of four and no write compacts. The largest write is then the first
- * put: an erase, the sector header (16 bytes), the COMMIT of the empty snapshot (16), the put's PUT
- * record (12 + 4 + 16) and its COMMIT (16), 4 programs of 80 bytes, and the program of the
+ * put: an erase, the sector header (16 bytes), the COMMIT of the empty snapshot (16), the put's
+ * OPERATIONS record (12 + 4 + 4 + 16 = 36 bytes) and its COMMIT (16), 4 programs of 84 bytes, and
+ * the program of the
  * snapshot's 12-byte anchor, which is read back once. A later write programs at most a header,
  * a record and a COMMIT. Without restarts there is no restart work. */
 static void test_workload_sampling_measures_the_workload_and_writes_one_record_per_sample(void)
@@ -649,9 +650,11 @@ static void test_workload_sampling_measures_the_workload_and_writes_one_record_p
     /* The snapshot of the write also programs its anchor: one program more than the write without
      * it. */
     TEST_ASSERT_EQUAL_UINT64(5U, summary.largest_write_work.program_count);
-    /* The snapshot anchor adds its 12-byte slot to the program bytes of the write, and the
-     * read-back of that slot is the write's one read. */
-    TEST_ASSERT_EQUAL_UINT64(92U, summary.largest_write_work.program_bytes);
+    /* The programs of the write are its header (16 bytes), the COMMIT of the empty snapshot (16),
+     * the operations record of the put (36 bytes: a 12-byte record header, a 4-byte entry header,
+     * a 4-byte key and a 16-byte value), its COMMIT (16) and the snapshot's anchor (12): 96 bytes.
+     * The read-back of the anchor slot is the write's one read. */
+    TEST_ASSERT_EQUAL_UINT64(96U, summary.largest_write_work.program_bytes);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.largest_write_work.read_count);
     TEST_ASSERT_EQUAL_UINT64(12U, summary.largest_write_work.read_bytes);
     expect_no_work(&summary.largest_restart_work);
@@ -718,8 +721,10 @@ static size_t most_live_keys_at_a_restart(void)
  * operations 50 to 550, not after the last. A replayed cut on the first flash operation of the
  * first restart, a read of the engine's mount, is clean; its phase choice 0 cuts before the read.
  * Each restart's open writes a snapshot of the live keys in a new sector: an erase, the header (16
- * bytes), a PUT record of 12 + 4 + 16 bytes per live key and a COMMIT (16). At most 15 keys are
- * live at a restart, so the largest restart programs 17 records of 512 bytes. */
+ * bytes), one operations record of 12 bytes plus 24 per live key (a 4-byte entry header, a 4-byte
+ * key and a 16-byte value), a COMMIT (16) and the anchor (12). At most 15 keys are live at a
+ * restart, so the largest restart programs 416 bytes in 4 slots: the header, a record of 372 bytes,
+ * the COMMIT and the anchor. */
 static void test_workload_sampling_restarts_after_every_interval_but_the_last(void)
 {
     struct scan_workload_config config = plain_config;
@@ -738,10 +743,13 @@ static void test_workload_sampling_restarts_after_every_interval_but_the_last(vo
     expect_largest_work(&summary);
     TEST_ASSERT_EQUAL_UINT(15U, most_live_keys_at_a_restart());
     TEST_ASSERT_EQUAL_UINT64(1U, summary.largest_restart_work.erase_count);
-    /* The open programs its snapshot and the anchor of the snapshot. */
-    TEST_ASSERT_EQUAL_UINT64(18U, summary.largest_restart_work.program_count);
-    /* The anchor of the open adds 12 bytes to its program bytes. */
-    TEST_ASSERT_EQUAL_UINT64(524U, summary.largest_restart_work.program_bytes);
+    /* The open programs its header, the operations record of its snapshot, the commit of the
+     * snapshot and the anchor of the snapshot: 4 programs, since the 15 live keys fit one record.
+     */
+    TEST_ASSERT_EQUAL_UINT64(4U, summary.largest_restart_work.program_count);
+    /* The open's bytes: its header, 16; its operations record, 12 + 4 * 15 + 300, where 300 is the
+     * keys and values of its 15 entries; its commit, 16; and the anchor, 12: 416 bytes. */
+    TEST_ASSERT_EQUAL_UINT64(416U, summary.largest_restart_work.program_bytes);
     TEST_ASSERT_EQUAL_UINT64(direct.flash_operation_count, summary.flash_operation_count);
     TEST_ASSERT_EQUAL_UINT64(2U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
@@ -800,8 +808,10 @@ static void test_workload_sampling_counts_no_get_as_a_write(void)
     /* The snapshot of the write also programs its anchor: one program more than the write without
      * it. */
     TEST_ASSERT_EQUAL_UINT64(5U, summary.largest_write_work.program_count);
-    /* The snapshot anchor adds its 12-byte slot to the program bytes of the write. */
-    TEST_ASSERT_EQUAL_UINT64(92U, summary.largest_write_work.program_bytes);
+    /* The operations record of the put is 36 bytes (a 12-byte record header, a 4-byte entry header,
+     * a 4-byte key and a 16-byte value), so the write programs 96 bytes with its header, its COMMIT
+     * and the snapshot's 12-byte anchor. */
+    TEST_ASSERT_EQUAL_UINT64(96U, summary.largest_write_work.program_bytes);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.largest_write_work.read_count);
     TEST_ASSERT_EQUAL_UINT64(12U, summary.largest_write_work.read_bytes);
     expect_no_work(&summary.largest_restart_work);

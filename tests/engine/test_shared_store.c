@@ -313,7 +313,8 @@ static void test_get_of_a_closed_shared_store_returns_not_open_under_one_hold(vo
 }
 
 /* A reader runs before every flash call of the put and sees the value before it. The put programs
- * its PUT record and its COMMIT record, two calls. After the put, the new value is read. */
+ * its operations record and its COMMIT record, two calls. After the put, the new value is
+ * read. */
 static void test_reader_inside_the_flash_calls_of_a_put_sees_the_value_before_the_put(void)
 {
     struct fkv_store store = {0};
@@ -333,8 +334,8 @@ static void test_reader_inside_the_flash_calls_of_a_put_sees_the_value_before_th
     expect_text(&store, "k", "2");
 }
 
-/* The commit of two puts changes the table under one hold: a reader inside its three flash calls,
- * the two PUT records and the COMMIT record, sees neither put, and the first get after it sees
+/* The commit of two puts changes the table under one hold: a reader inside its two flash calls,
+ * the operations record and the COMMIT record, sees neither put, and the first get after it sees
  * both. */
 static void test_commit_of_two_puts_changes_the_table_under_one_hold(void)
 {
@@ -352,8 +353,8 @@ static void test_commit_of_two_puts_changes_the_table_under_one_hold(void)
     test_port.reader_context = &reader;
     TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_commit(&store));
     test_port.reader = NULL;
-    TEST_ASSERT_EQUAL_size_t(3U, test_port.calls);
-    TEST_ASSERT_EQUAL_size_t(3U, reader.runs);
+    TEST_ASSERT_EQUAL_size_t(2U, test_port.calls);
+    TEST_ASSERT_EQUAL_size_t(2U, reader.runs);
     TEST_ASSERT_EQUAL_size_t(0U, test_port.calls_under_lock);
     /* Two gets per reader run, and one hold for the commit's table change. */
     expect_lock_counts(1U + (2U * reader.runs));

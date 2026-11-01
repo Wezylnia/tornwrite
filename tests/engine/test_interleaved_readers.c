@@ -220,8 +220,9 @@ static void commit_largest_transaction(struct fkv_store *store)
     TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_commit(store));
 }
 
-/* The commit writes its eight records and its COMMIT, nine flash calls that see "a" alone, and
- * applies all eight operations under one hold, whose release sees "b" to "h". */
+/* The commit writes one operations record of its eight operations and its COMMIT, two flash calls
+ * that see "a" alone, and applies all eight operations under one hold, whose release sees "b" to
+ * "h". */
 static void test_commit_of_the_largest_transaction_is_seen_whole_from_one_release(void)
 {
     struct interleaving_state before;
@@ -231,7 +232,7 @@ static void test_commit_of_the_largest_transaction_is_seen_whole_from_one_releas
 
     text_state(&before, keys_a, values_a, 1U);
     text_state(&after, transaction_keys, transaction_values, 7U);
-    expect_each_reader(&write, "FFFFFFFFFR", "BBBBBBBBBA");
+    expect_each_reader(&write, "FFR", "BBA");
 }
 
 /* Puts key "k" count times with a 64-byte value of fill. */
@@ -245,16 +246,16 @@ static void put_fill(struct fkv_store *store, size_t count, uint8_t fill)
     }
 }
 
-/* A put of "k" with a 64-byte value takes 93 bytes. The open's snapshot of "k" = "abc" takes 48
- * bytes of sector 1, and 43 puts fill it to byte 48 + 43 * 93 = 4047; each next sector of the chain
- * takes 43 puts after its header. After 172 puts the chain has 4 sectors, its limit on 16 sectors.
- */
+/* A put of "k" with a 64-byte value takes 97 bytes. The open's snapshot of "k" = "abc" takes 52
+ * bytes of sector 1, and 41 puts fill it to byte 52 + 41 * 97 = 4029; each next sector of the chain
+ * takes 42 puts after its header, to byte 16 + 42 * 97 = 4090. After 167 puts the chain has 4
+ * sectors, its limit on 16 sectors. */
 static void fill_chain_to_its_limit(struct fkv_store *store)
 {
-    put_fill(store, 43U, 0x41U);
-    put_fill(store, 43U, 0x42U);
-    put_fill(store, 43U, 0x43U);
-    put_fill(store, 43U, 0x44U);
+    put_fill(store, 41U, 0x41U);
+    put_fill(store, 42U, 0x42U);
+    put_fill(store, 42U, 0x43U);
+    put_fill(store, 42U, 0x44U);
 }
 
 static void put_fill_45(struct fkv_store *store)
@@ -262,9 +263,10 @@ static void put_fill_45(struct fkv_store *store)
     put_fill(store, 1U, 0x45U);
 }
 
-/* The 173rd put compacts the chain into sector 5 before its own records: the erase and header of
- * sector 5, the snapshot's PUT and COMMIT, the snapshot's anchor and its read-back, then the put's
- * PUT and COMMIT. All eight flash calls see the value of 0x44; the release sees 0x45. */
+/* The 168th put compacts the chain into sector 5 before its own records: the erase and header of
+ * sector 5, the snapshot's operations record and COMMIT, the snapshot's anchor and its read-back,
+ * then the put's operations record and COMMIT. All eight flash calls see the value of 0x44; the
+ * release sees 0x45. */
 static void test_put_that_compacts_is_seen_from_the_release_after_its_last_flash_call(void)
 {
     static const char *const keys_k[1] = {"k"};

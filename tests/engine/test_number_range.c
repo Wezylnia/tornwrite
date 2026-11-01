@@ -147,32 +147,33 @@ static void test_commit_after_the_largest_transaction_number_keeps_the_transacti
 }
 
 /* On five sectors, three of them data sectors, the chain limit is 1. The open writes the snapshot
- * of key k into sector 1, 48 bytes with its header, and 43 puts of key j with 64-byte values end at
- * byte 48 + 43 * 93 = 4047. A put of a 10-byte value takes 39 of the 49 bytes left and leaves 10,
- * fewer than a SEAL's 12. The image's transaction is UINT32_MAX - 45, so the snapshot takes
- * UINT32_MAX - 44 and the last put UINT32_MAX. The close must compact before its seal, the
+ * of key k into sector 1, 52 bytes with its header, and 41 puts of key j with 64-byte values, 97
+ * bytes each, end at byte 52 + 41 * 97 = 4029. A put of a 30-byte value, 63 bytes, fills all but 4
+ * bytes, fewer than a SEAL's 12. The image's transaction is UINT32_MAX - 43, so the snapshot takes
+ * UINT32_MAX - 42 and the last put UINT32_MAX. The close must compact before its seal, the
  * compaction needs a transaction number and none is left, so the close returns NO_SPACE before any
  * flash operation and the store stays open with both keys. */
 static void test_close_that_must_compact_without_a_transaction_number_is_refused(void)
 {
-    static const uint8_t value_ten[10] = {0x31U, 0x31U, 0x31U, 0x31U, 0x31U,
-                                          0x31U, 0x31U, 0x31U, 0x31U, 0x31U};
+    uint8_t value_thirty[30];
     uint8_t value_long[FKV_MAX_VALUE_BYTES];
     struct fkv_store store;
     uint64_t before = 0U;
 
     memset(value_long, 0x58, sizeof(value_long));
-    open_snapshot_on_sectors(&store, 5U, 1U, UINT32_MAX - 45U);
-    for (size_t index = 0U; index < 43U; ++index) {
+    memset(value_thirty, 0x31, sizeof(value_thirty));
+    open_snapshot_on_sectors(&store, 5U, 1U, UINT32_MAX - 43U);
+    for (size_t index = 0U; index < 41U; ++index) {
         TEST_ASSERT_EQUAL(FKV_OK,
                           fkv_put(&store, key_j, sizeof(key_j), value_long, sizeof(value_long)));
     }
-    TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_j, sizeof(key_j), value_ten, sizeof(value_ten)));
+    TEST_ASSERT_EQUAL(FKV_OK,
+                      fkv_put(&store, key_j, sizeof(key_j), value_thirty, sizeof(value_thirty)));
     before = fixture_operation_count(test_device);
     TEST_ASSERT_EQUAL(FKV_NO_SPACE, fkv_close(&store));
     TEST_ASSERT_EQUAL_UINT64(before, fixture_operation_count(test_device));
     fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
-    fixture_expect_value(&store, key_j, sizeof(key_j), value_ten, sizeof(value_ten));
+    fixture_expect_value(&store, key_j, sizeof(key_j), value_thirty, sizeof(value_thirty));
 }
 
 /* A sector header with sequence 0 is garbage, so a snapshot behind it is never read. */

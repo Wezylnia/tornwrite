@@ -504,27 +504,30 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t ex
 /* Each allocation erases the next data sector in cyclic order over the 14 data sectors
  * (sector_allocation_next_free), so after the format allocation k erases data sector k mod 14.
  * Sectors 14 and 15 are the anchor sectors: they are erased only when an anchor sector switches,
- * which these runs do not reach. The first run pins 61 allocations, 4 * 14 + 5, so sectors 0 to 4
- * are erased 5 times and sectors 5 to 13 4 times. The two other runs pin 19 allocations each,
- * 14 + 5, so sectors 0 to 4 are erased twice and sectors 5 to 13 once. */
+ * which these runs do not reach. The first run pins 64 allocations, 4 * 14 + 8, so sectors 0 to 7
+ * are erased 5 times and sectors 8 to 13 4 times. The second run pins 20 allocations, 14 + 6, so
+ * sectors 0 to 5 are erased twice and sectors 6 to 13 once. The third run pins 21 allocations,
+ * 14 + 7, so sectors 0 to 6 are erased twice and sectors 7 to 13 once. */
 static void test_seeded_workloads_with_reopens_match_reference_and_erase_sectors(void)
 {
-    static const uint64_t erases_of_61[FIXTURE_SECTOR_COUNT] = {5U, 5U, 5U, 5U, 5U, 4U, 4U, 4U,
+    static const uint64_t erases_of_64[FIXTURE_SECTOR_COUNT] = {5U, 5U, 5U, 5U, 5U, 5U, 5U, 5U,
                                                                 4U, 4U, 4U, 4U, 4U, 4U, 0U, 0U};
-    static const uint64_t erases_of_19[FIXTURE_SECTOR_COUNT] = {2U, 2U, 2U, 2U, 2U, 1U, 1U, 1U,
+    static const uint64_t erases_of_20[FIXTURE_SECTOR_COUNT] = {2U, 2U, 2U, 2U, 2U, 2U, 1U, 1U,
+                                                                1U, 1U, 1U, 1U, 1U, 1U, 0U, 0U};
+    static const uint64_t erases_of_21[FIXTURE_SECTOR_COUNT] = {2U, 2U, 2U, 2U, 2U, 2U, 2U, 1U,
                                                                 1U, 1U, 1U, 1U, 1U, 1U, 0U, 0U};
 
-    run_seeded_workload(UINT64_C(0x7A11CE), 10000U, 1667U, 1673U, erases_of_61);
-    run_seeded_workload(UINT64_C(0x20261018), 3000U, 467U, 523U, erases_of_19);
-    run_seeded_workload(UINT64_C(0x20261019), 3000U, 481U, 477U, erases_of_19);
+    run_seeded_workload(UINT64_C(0x7A11CE), 10000U, 1667U, 1673U, erases_of_64);
+    run_seeded_workload(UINT64_C(0x20261018), 3000U, 467U, 523U, erases_of_20);
+    run_seeded_workload(UINT64_C(0x20261019), 3000U, 481U, 477U, erases_of_21);
 }
 
-/* The run keeps one session open over all 10,000 operations and pins 55 allocations, 3 * 14 + 13.
- * By the cycle described above, sectors 0 to 12 are erased 4 times and sector 13 3 times. */
+/* The run keeps one session open over all 10,000 operations and pins 60 allocations, 4 * 14 + 4.
+ * By the cycle described above, sectors 0 to 3 are erased 5 times and sectors 4 to 13 4 times. */
 static void test_one_long_session_compacts_and_matches_the_reference(void)
 {
-    static const uint64_t expected_erases[FIXTURE_SECTOR_COUNT] = {4U, 4U, 4U, 4U, 4U, 4U, 4U, 4U,
-                                                                   4U, 4U, 4U, 4U, 4U, 3U, 0U, 0U};
+    static const uint64_t expected_erases[FIXTURE_SECTOR_COUNT] = {5U, 5U, 5U, 5U, 4U, 4U, 4U, 4U,
+                                                                   4U, 4U, 4U, 4U, 4U, 4U, 0U, 0U};
     const size_t operation_total = 10000U;
     uint64_t erases_before[FIXTURE_SECTOR_COUNT] = {0U};
 

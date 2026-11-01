@@ -577,16 +577,16 @@ static void expect_cut_recovers_a_complete_state(const struct maintenance_config
     maintenance_sample_outcome_destroy(&outcome);
 }
 
-/* The state of flash after a cut is complete whichever of the 11 operations the cut stops, and
+/* The state of flash after a cut is complete whichever of the 9 operations the cut stops, and
  * whether it is clean, before the operation or after it, or tears the operation: operation 1 is an
  * erase, so its tear is a torn erase, operation 5 is a read, which has no tear and whose second
  * choice is its phase, and the others are programs. A cut after an operation lets it complete, so
- * the put of step 3 is whole after operation 7 and the commit of step 9 after operation 11. */
+ * the put of step 3 is whole after operation 7 and the commit of step 9 after operation 9. */
 static void test_every_cut_of_the_small_stream_recovers_a_complete_state(void)
 {
     const struct maintenance_config config = small_config();
 
-    for (uint32_t cut = 1U; cut <= 11U; ++cut) {
+    for (uint32_t cut = 1U; cut <= 9U; ++cut) {
         const bool is_read = cut == 5U;
         const uint32_t before[] = {cut - 1U, 0U};
         const uint32_t after[] = {cut - 1U, is_read ? 1U : 0U, 1U};
@@ -645,21 +645,23 @@ static void test_every_cut_of_a_stream_of_puts_and_deletes_recovers_a_complete_s
     ASSERT_CLASS_REACHED(delete_cuts);
 }
 
-/* In the stream of seed 5 over 3 keys, 1500 puts, the erases of the log's first 14 sectors are
- * flash operations 1, 174, 346 and so on, 172 operations apart, up to operation 2238, and operation
- * 2410 erases sector 0 again, which holds programmed records. A cut that tears that erase with
- * every bit choice 0 leaves the sector erased: its first byte, read at the first mount after the
- * cut, is 0xFF. A torn erase of another sector would leave the records of sector 0 in place. */
+/* In the stream of seed 5 over 3 keys, 1500 puts, the erases of the log are flash operations 1,
+ * 162, 320 and so on, 158 operations apart. The first sector's cycle is 161 operations: its erase,
+ * its header, its commit, its anchor, the read-back of the anchor and 78 puts of 2 operations each.
+ * Each later cycle is its erase, its header and 78 puts. Operation 2216 is the 15th erase, which
+ * erases sector 0 again and holds programmed records. A cut that tears that erase with every bit
+ * choice 0 leaves the sector erased: its first byte, read at the first mount after the cut, is
+ * 0xFF. A torn erase of another sector would leave the records of sector 0 in place. */
 static void test_a_torn_erase_tears_the_sector_that_the_flash_operation_erases(void)
 {
     const struct maintenance_config config = make_config(5U, 3U, 1500U, puts_mix);
-    const uint32_t torn[] = {2409U, 1U};
+    const uint32_t torn[] = {2215U, 1U};
     struct maintenance_sample_outcome outcome;
 
     observe_sector_zero = true;
     run_values(&wrapped_target, &config, torn, 2U, &outcome);
     observe_sector_zero = false;
-    TEST_ASSERT_EQUAL_UINT64(2410U, outcome.cut_operation_index);
+    TEST_ASSERT_EQUAL_UINT64(2216U, outcome.cut_operation_index);
     TEST_ASSERT_EQUAL_INT(MAINTENANCE_FAULT_TORN_ERASE, outcome.fault_model);
     TEST_ASSERT_NULL(outcome.rule);
     TEST_ASSERT_EQUAL_HEX8(0xFFU, sector_zero_first_byte);
@@ -688,13 +690,14 @@ static void test_a_recovered_store_that_lost_a_committed_key_is_a_missing_write(
 
 /* In the stream of the small configuration the get of step 1 and each read of a snapshot touch
  * flash in this library, and the oracle's reads too. The measured run counts the operations of the
- * workload alone, which are the 11 of the commit and the put plus the one read of the get; a sample
- * numbers them the same way, so its last cut is the last operation of the commit of step 9. */
+ * workload alone: the 7 of the put of step 3, the 2 of the commit of step 9 (an operations record
+ * and its commit), and the one read of the get, 10 in all. A sample numbers them the same way, so
+ * its last cut is the last operation of the commit of step 9. */
 static void test_a_sample_numbers_the_flash_operations_of_the_workload_alone(void)
 {
     const struct maintenance_config config = small_config();
     const struct expected_outcome expected = {
-        12U, MAINTENANCE_FAULT_CLEAN_CUT, 9U, WL_OPERATION_TRANSACTION_COMMIT, NULL, PASS_DETAILS};
+        10U, MAINTENANCE_FAULT_CLEAN_CUT, 9U, WL_OPERATION_TRANSACTION_COMMIT, NULL, PASS_DETAILS};
     struct maintenance_sampling_summary summary;
     FILE *stream = tmpfile();
 
@@ -703,22 +706,22 @@ static void test_a_sample_numbers_the_flash_operations_of_the_workload_alone(voi
     TEST_ASSERT_EQUAL(MAINTENANCE_STATUS_OK,
                       maintenance_run_sampling(&wrapped_target, &config, 1U, stream, &summary));
     test_defect = DEFECT_NONE;
-    TEST_ASSERT_EQUAL_UINT64(12U, summary.flash_operation_count);
+    TEST_ASSERT_EQUAL_UINT64(10U, summary.flash_operation_count);
     expect_defect_cut(DEFECT_READS_TOUCH_FLASH, &config, &expected);
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
-/* In the stream of the restart test the restart of step 8 is operations 12 to 716, reads of the
- * log, and the commit of step 5 is operations 1 to 9. A cut inside the restart, and one before the
- * last operation of the commit, leave the committed state. */
+/* In the stream of the restart test the restart of step 8 begins at operation 8 and reads the log,
+ * and the commit of step 5 is operations 1 to 7. A cut inside the restart (cut 400) and a cut at
+ * the last operation of the commit leave the committed state. */
 static void test_a_cut_in_a_restart_or_before_the_commit_marker_leaves_the_committed_state(void)
 {
     const struct maintenance_config config = make_config(61U, 3U, 12U, standard_mix);
     const struct expected_outcome restart = {
         400U, MAINTENANCE_FAULT_CLEAN_CUT, 8U, WL_OPERATION_RESTART, NULL, PASS_DETAILS};
     const struct expected_outcome commit = {
-        9U, MAINTENANCE_FAULT_CLEAN_CUT, 5U, WL_OPERATION_TRANSACTION_COMMIT, NULL, PASS_DETAILS};
+        7U, MAINTENANCE_FAULT_CLEAN_CUT, 5U, WL_OPERATION_TRANSACTION_COMMIT, NULL, PASS_DETAILS};
     struct maintenance_sample_outcome outcome;
 
     run_cut(flashkv_scan_target(), &config, restart.cut, 0U, &outcome);
@@ -778,17 +781,17 @@ static void test_a_refused_commit_that_applied_its_operations_violates_the_abort
     expect_defect_cut(DEFECT_REFUSED_COMMIT_APPLIES_THE_TRANSACTION, &config, &after_one_put);
 }
 
-/* The abort of step 14 applies its two puts after it aborts: they are operations 12 to 15, the put
- * of key 2 is 12 and 13 and the put of key 1 is 14 and 15, after the commit of operations 8 to 11.
+/* The abort of step 14 applies its two puts after it aborts: they are operations 10 to 13, the put
+ * of key 2 is 10 and 11 and the put of key 1 is 12 and 13, after the commit of operations 8 and 9.
  * A cut before the first leaves the committed state; a cut after the first put leaves a value that
  * the aborted transaction wrote. */
 static void test_an_abort_that_applies_its_operations_violates_its_rule(void)
 {
     const struct maintenance_config config = small_config();
     const struct expected_outcome before = {
-        12U, MAINTENANCE_FAULT_CLEAN_CUT, 14U, WL_OPERATION_TRANSACTION_ABORT, NULL, PASS_DETAILS};
+        10U, MAINTENANCE_FAULT_CLEAN_CUT, 14U, WL_OPERATION_TRANSACTION_ABORT, NULL, PASS_DETAILS};
     const struct expected_outcome after_one_put = {
-        14U,
+        12U,
         MAINTENANCE_FAULT_CLEAN_CUT,
         14U,
         WL_OPERATION_TRANSACTION_ABORT,
@@ -1080,20 +1083,28 @@ static void test_a_refused_put_that_wrote_its_value_leaves_a_ghost_value(void)
 #define SMALL_RECORD_SUFFIX                                                                        \
     ",\"violation_rule\":null,\"violation_operation\":null,\"details\":\"" PASS_DETAILS "\"}\n"
 
-/* The campaign of four samples on the small stream. Sample i draws from the driver seeded with 39
- * plus i times 2^32, which gives the choices 1, 0, 0 for sample 0 (cut 2, a program, a clean cut
- * that does not start the operation), 6, 1 and a tear for sample 1, 10, 1 and a tear for sample 2,
- * and 4, 1 for sample 3 (cut 5, a read, which has no second choice, and a clean cut that lets the
- * read complete). All four records are compared whole; each carries the counts of the
+/* The campaign of four samples on the small stream, whose flash operations after formatting number
+ * 9. Sample i draws from the driver seeded with 39 plus i times 2^32, which gives the choices 7, 0
+ * and 0 for sample 0 (cut 8, the operations record of the commit of step 9, a clean cut that does
+ * not start the operation), 8, 1 and a tear for sample 1, 6, 1 and a tear for sample 2, and 5, 1
+ * and a tear for sample 3. All four records are compared whole; each carries the counts of the
  * uninterrupted run. The tears follow the rule of the torn program in docs/fault-model.md:
- * - Sample 1, cut 7, tears a program. After the cut and the tear its choices are 8, the program
- *   units that complete, then 0, 1 and 2, the old, programmed and unstable states of the three
- *   eligible transitions of the interrupted unit, then 1, the fresh draw of the one read of the
- *   unstable bit.
- * - Sample 2, cut 11, tears a program of the commit, interrupted operation 9. After the cut and
- *   the tear its choices are 1, the unit that completes, then 0, 0, 2, 1, 1, 0, 0 and 2 for the
- *   eight transitions of the interrupted unit, then 0 and 0, the draws of the reads of its two
- *   unstable bits. */
+ * - Sample 1, cut 9, tears the commit marker of the commit of step 9, operation 9, a program of 16
+ *   bytes. After the cut and the tear its choices are 8, the program units that complete, then 0, 1
+ *   and 2, the old, programmed and unstable states of the three eligible transitions of the
+ *   interrupted unit, then 1, the fresh draw of the one read of the unstable bit.
+ * - Sample 2, cut 7, tears the commit marker of the put of step 3, interrupted operation 3. After
+ * the cut and the tear its choices are 1, the unit that completes (byte 0 of the COMMIT, the type
+ * 0x03), then 0, 0, 2, 1, 1, 0, 0 and 2 for the eight transitions of the interrupted unit (byte 1,
+ * the key length 0x00, which clears eight bits), then 0 and 0, the draws of the reads of its two
+ * unstable bits.
+ * - Sample 3, cut 6, tears the operations record of the put of step 3, operation 6, at address 32.
+ *   The record is 36 bytes: a 12-byte header and a payload of 24. After the cut and the tear its
+ *   choices are 2, the two units that complete (byte 0, the type 0x05, and byte 1, the key length
+ *   0), then 2, 2, 2, 0, 0 and 1, the states of the six eligible transitions of the interrupted
+ * unit (byte 2, the low byte of the payload length 24 = 0x18 = 0b00011000, which clears six bits of
+ *   0xFF: three unstable, two old and one programmed), then 1, 0 and 1, the draws of the one read
+ * of its three unstable bits. */
 static void test_the_campaign_writes_one_record_for_each_sample(void)
 {
     const struct maintenance_config config = small_config();
@@ -1107,7 +1118,7 @@ static void test_the_campaign_writes_one_record_for_each_sample(void)
         maintenance_run_sampling(flashkv_scan_target(), &config, 4U, stream, &summary));
     TEST_ASSERT_EQUAL_UINT64(4U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
-    TEST_ASSERT_EQUAL_UINT64(11U, summary.flash_operation_count);
+    TEST_ASSERT_EQUAL_UINT64(9U, summary.flash_operation_count);
     TEST_ASSERT_NULL(summary.run.violation.rule);
     TEST_ASSERT_EQUAL_INT(0, fflush(stream));
     TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
@@ -1117,24 +1128,24 @@ static void test_the_campaign_writes_one_record_for_each_sample(void)
     TEST_ASSERT_NULL(fgets(lines[4], sizeof(lines[4]), stream));
     TEST_ASSERT_EQUAL_STRING(
         SMALL_RECORD_PREFIX
-        "\"fault_model\":\"clean_cut\",\"cut_operation_index\":2,"
-        "\"interrupted_operation\":3,\"choice_sequence\":[1,0,0]" SMALL_RECORD_SUFFIX,
+        "\"fault_model\":\"clean_cut\",\"cut_operation_index\":8,"
+        "\"interrupted_operation\":9,\"choice_sequence\":[7,0,0]" SMALL_RECORD_SUFFIX,
         lines[0]);
     TEST_ASSERT_EQUAL_STRING(
         SMALL_RECORD_PREFIX
-        "\"fault_model\":\"torn_program\",\"cut_operation_index\":7,"
-        "\"interrupted_operation\":3,\"choice_sequence\":[6,1,8,0,1,2,1]" SMALL_RECORD_SUFFIX,
+        "\"fault_model\":\"torn_program\",\"cut_operation_index\":9,"
+        "\"interrupted_operation\":9,\"choice_sequence\":[8,1,8,0,1,2,1]" SMALL_RECORD_SUFFIX,
         lines[1]);
     TEST_ASSERT_EQUAL_STRING(SMALL_RECORD_PREFIX
-                             "\"fault_model\":\"torn_program\",\"cut_operation_index\":11,"
-                             "\"interrupted_operation\":9,\"choice_sequence\":[10,1,1,0,0,2,1,1,0,"
-                             "0,2,0,0]" SMALL_RECORD_SUFFIX,
+                             "\"fault_model\":\"torn_program\",\"cut_operation_index\":7,"
+                             "\"interrupted_operation\":3,\"choice_sequence\":[6,1,1,0,0,2,1,1,0,0,"
+                             "2,0,0]" SMALL_RECORD_SUFFIX,
                              lines[2]);
-    TEST_ASSERT_EQUAL_STRING(
-        SMALL_RECORD_PREFIX
-        "\"fault_model\":\"clean_cut\",\"cut_operation_index\":5,"
-        "\"interrupted_operation\":3,\"choice_sequence\":[4,1]" SMALL_RECORD_SUFFIX,
-        lines[3]);
+    TEST_ASSERT_EQUAL_STRING(SMALL_RECORD_PREFIX
+                             "\"fault_model\":\"torn_program\",\"cut_operation_index\":6,"
+                             "\"interrupted_operation\":3,\"choice_sequence\":[5,1,2,2,2,2,0,0,1,1,"
+                             "0,1]" SMALL_RECORD_SUFFIX,
+                             lines[3]);
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
@@ -1189,13 +1200,14 @@ static void test_the_summary_counts_the_records_that_name_a_rule(void)
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
-/* Sample 1 draws from the driver seeded with 39 plus 2^32: cut 7, a program, then a tear (choice
- * 1), whose choices after the cut and the tear are 8 program units that complete, the states 0, 1
- * and 2 of three eligible transitions, and 1 for the read of the one unstable bit: 7 choices in
- * all. The choices that it records, replayed, give the same outcome. */
+/* Sample 1 draws from the driver seeded with 39 plus 2^32: cut 9, the commit marker of the commit
+ * of step 9 (operation 9, a program of 16 bytes), then a tear (choice 1), whose choices after the
+ * cut and the tear are 8 program units that complete, the states 0, 1 and 2 of three eligible
+ * transitions, and 1 for the read of the one unstable bit: 7 choices in all. The choices that it
+ * records, replayed, give the same outcome. */
 static void test_a_sample_replays_from_its_recorded_choices(void)
 {
-    static const uint32_t recorded_choices[] = {6U, 1U, 8U, 0U, 1U, 2U, 1U};
+    static const uint32_t recorded_choices[] = {8U, 1U, 8U, 0U, 1U, 2U, 1U};
     const struct maintenance_config config = small_config();
     struct maintenance_sample_outcome first;
     struct maintenance_sample_outcome second;
@@ -1205,9 +1217,9 @@ static void test_a_sample_replays_from_its_recorded_choices(void)
     TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_random(39U + (UINT64_C(1) << 32), &random));
     TEST_ASSERT_EQUAL(MAINTENANCE_STATUS_OK,
                       maintenance_run_sample(flashkv_scan_target(), &config, random, &first));
-    TEST_ASSERT_EQUAL_UINT64(7U, first.cut_operation_index);
+    TEST_ASSERT_EQUAL_UINT64(9U, first.cut_operation_index);
     TEST_ASSERT_EQUAL_INT(MAINTENANCE_FAULT_TORN_PROGRAM, first.fault_model);
-    TEST_ASSERT_EQUAL_UINT64(3U, first.interrupted_operation);
+    TEST_ASSERT_EQUAL_UINT64(9U, first.interrupted_operation);
     TEST_ASSERT_NULL(first.rule);
     TEST_ASSERT_NOT_NULL(first.choices);
     TEST_ASSERT_EQUAL_size_t(7U, first.choice_count);
@@ -1400,11 +1412,14 @@ static void expect_replayed_record(const uint32_t *choices, size_t choice_count,
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
-/* The three records of the campaign of four samples on the small stream that are replayed here are
- * the ones pinned in test_the_campaign_writes_one_record_for_each_sample, with the same choices:
- * sample 0 (a clean cut at operation 2), sample 1 (a torn program at operation 7, with its tear)
- * and sample 2 (a torn program of the commit at operation 11). A replay writes each of them byte
- * for byte, with the counts of the uninterrupted run. */
+/* The replays below write records of the small stream from their choices. The choices 1, 0, 0 cut
+ * at flash operation 2 after the format, a clean cut that starts no operation. The choices 6, 1, 8,
+ * 0, 1, 2, 1 and 6, 1, 1, 0, 0, 2, 1, 1, 0, 0, 2, 0, 0 cut at operation 7, the COMMIT of the put of
+ * step 3: after the format, the first put writes its erase, header, COMMIT of the empty snapshot,
+ * anchor, read-back, 36-byte operations record and COMMIT as operations 1 to 7, so operation k
+ * after the format is operation 32 + k of the device. The second list is sample 2 of
+ * test_the_campaign_writes_one_record_for_each_sample. A replay writes each record byte for byte,
+ * with the counts of the uninterrupted run. */
 static void test_a_replay_writes_the_record_of_a_clean_cut_sample_whole(void)
 {
     static const uint32_t choices[] = {1U, 0U, 0U};
@@ -1429,12 +1444,12 @@ static void test_a_replay_writes_the_record_of_a_torn_program_sample_whole(void)
 
 static void test_a_replay_writes_the_record_of_a_torn_commit_sample_whole(void)
 {
-    static const uint32_t choices[] = {10U, 1U, 1U, 0U, 0U, 2U, 1U, 1U, 0U, 0U, 2U, 0U, 0U};
+    static const uint32_t choices[] = {6U, 1U, 1U, 0U, 0U, 2U, 1U, 1U, 0U, 0U, 2U, 0U, 0U};
 
     expect_replayed_record(choices, 13U,
                            SMALL_RECORD_PREFIX
-                           "\"fault_model\":\"torn_program\",\"cut_operation_index\":11,"
-                           "\"interrupted_operation\":9,\"choice_sequence\":[10,1,1,0,0,2,1,1,0,"
+                           "\"fault_model\":\"torn_program\",\"cut_operation_index\":7,"
+                           "\"interrupted_operation\":3,\"choice_sequence\":[6,1,1,0,0,2,1,1,0,"
                            "0,2,0,0]" SMALL_RECORD_SUFFIX);
 }
 

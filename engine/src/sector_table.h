@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "anchor.h"
 #include "flashkv/flashkv.h"
@@ -13,10 +14,13 @@
 struct sector_table {
     bool valid[FKV_MAX_SECTORS];
     struct fkv_sector_header headers[FKV_MAX_SECTORS];
-    /* Indexes of the valid sectors in ascending order of (sequence, index). */
-    size_t order[FKV_MAX_SECTORS];
+    /* Indexes of the valid sectors in ascending order of (sequence, index). A sector index fits a
+     * byte, since the sector count is at most FKV_MAX_SECTORS. */
+    uint8_t order[FKV_MAX_SECTORS];
     size_t valid_count;
 };
+
+_Static_assert(FKV_MAX_SECTORS <= UINT8_MAX, "sector indexes of the table fit a byte");
 
 /* Reads the header of every data sector of the store's port once and fills table. A sector whose
  * header is not valid is marked invalid. Returns FLASH_ERROR when a read fails, and leaves table

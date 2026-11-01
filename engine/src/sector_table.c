@@ -32,7 +32,7 @@ static void insert_sorted(struct sector_table *table, size_t sector)
         table->order[position] = table->order[position - 1U];
         --position;
     }
-    table->order[position] = sector;
+    table->order[position] = (uint8_t)sector;
     table->valid_count += 1U;
 }
 
@@ -105,7 +105,7 @@ enum fkv_status sector_table_read_walk(const struct fkv_store *store,
         }
         table->headers[sector] = header;
         table->valid[sector] = true;
-        table->order[table->valid_count] = sector;
+        table->order[table->valid_count] = (uint8_t)sector;
         table->valid_count += 1U;
         expected_sequence = (uint64_t)header.sequence + 1U;
         sector = (sector + 1U) % data_sectors;

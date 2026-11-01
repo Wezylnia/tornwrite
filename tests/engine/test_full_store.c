@@ -9,8 +9,9 @@
  * longer, which moves to the next sector. The writes at the chain limit are in test_compaction.c.
  * With 4096-byte sectors programmed one byte at a time, the first write after a format puts 32
  * bytes after the start of its sector: the 16-byte sector header and the 16-byte COMMIT of the
- * empty snapshot. A put of the one-byte key "k" with an n-byte value then takes 12 + 1 + n bytes of
- * PUT and 16 bytes of COMMIT, so a 64-byte value takes 93 bytes. A SEAL takes 12 bytes. */
+ * empty snapshot. A put of the one-byte key "k" with an n-byte value then takes an operations
+ * record of 12 + 4 + 1 + n bytes and a 16-byte COMMIT, so a 64-byte value takes 97 bytes. A SEAL
+ * takes 12 bytes. */
 
 static struct fsim_device *test_device;
 
@@ -38,13 +39,13 @@ static void put_values(struct fkv_store *store, size_t count, uint8_t fill, size
     }
 }
 
-/* Fills sector 0 of a formatted store to its last byte: after the 32 bytes of the first write, 43
- * puts of 64-byte values end at byte 32 + 43 * 93 = 4031, and a put of a 36-byte value takes the
- * 65 bytes left. Key k then holds 36 bytes of 0x59. */
+/* Fills sector 0 of a formatted store to its last byte: after the 32 bytes of the first write, 41
+ * puts of 64-byte values end at byte 32 + 41 * 97 = 4009, and a put of a 54-byte value takes the
+ * 87 bytes left, since 12 + 4 + 1 + 54 + 16 = 87. Key k then holds 54 bytes of 0x59. */
 static void fill_sector_zero(struct fkv_store *store)
 {
-    put_values(store, 43U, 0x58U, 64U);
-    put_values(store, 1U, 0x59U, 36U);
+    put_values(store, 41U, 0x58U, 64U);
+    put_values(store, 1U, 0x59U, 54U);
 }
 
 static void expect_key_k_filled(const struct fkv_store *store, uint8_t fill, size_t value_length)
@@ -65,43 +66,43 @@ static void expect_sector_erased(size_t sector)
     TEST_ASSERT_EQUAL(FKV_SECTOR_ERASED, fkv_sector_header_parse(bytes, &header));
 }
 
-/* The put of the 36-byte value needs exactly the 65 bytes left in sector 0, so it stays there: its
- * PUT starts at byte 4031 and its COMMIT of one operation ends at byte 4095. Sector 1 stays erased.
- */
+/* The put of the 54-byte value needs exactly the 87 bytes left in sector 0, so it stays there: its
+ * operations record starts at byte 4009 and its COMMIT of one record ends at byte 4095. Sector 1
+ * stays erased. */
 static void test_put_that_ends_at_the_sector_end_stays_in_the_sector(void)
 {
-    static const uint8_t put_start[4] = {0x01U, 0x01U, 0x24U, 0x00U};
+    static const uint8_t put_start[4] = {0x05U, 0x00U, 0x3BU, 0x00U};
     static const uint8_t commit_start[4] = {0x03U, 0x00U, 0x04U, 0x00U};
     static const uint8_t count_one[4] = {0x01U, 0x00U, 0x00U, 0x00U};
     struct fkv_store store;
 
     test_device = fixture_create_formatted_device(FIXTURE_SECTOR_COUNT, &store);
     fill_sector_zero(&store);
-    fixture_expect_flash(test_device, 4031U, put_start, sizeof(put_start));
+    fixture_expect_flash(test_device, 4009U, put_start, sizeof(put_start));
     fixture_expect_flash(test_device, 4080U, commit_start, sizeof(commit_start));
     fixture_expect_flash(test_device, 4092U, count_one, sizeof(count_one));
     expect_sector_erased(1U);
-    expect_key_k_filled(&store, 0x59U, 36U);
+    expect_key_k_filled(&store, 0x59U, 54U);
 }
 
-/* A 37-byte value needs 66 bytes, one more than sector 0 has left, so the put goes to sector 1 with
- * sequence 2, right after its header, and byte 4031 of sector 0 stays erased. */
+/* A 55-byte value needs 88 bytes, one more than sector 0 has left, so the put goes to sector 1 with
+ * sequence 2, right after its header, and byte 4009 of sector 0 stays erased. */
 static void test_put_one_byte_longer_than_the_room_moves_to_the_next_sector(void)
 {
-    static const uint8_t put_start[4] = {0x01U, 0x01U, 0x25U, 0x00U};
+    static const uint8_t put_start[4] = {0x05U, 0x00U, 0x3CU, 0x00U};
     struct fkv_store store;
 
     test_device = fixture_create_formatted_device(FIXTURE_SECTOR_COUNT, &store);
-    put_values(&store, 43U, 0x58U, 64U);
-    put_values(&store, 1U, 0x59U, 37U);
-    fixture_expect_flash(test_device, 4031U, erased_byte, 1U);
+    put_values(&store, 41U, 0x58U, 64U);
+    put_values(&store, 1U, 0x59U, 55U);
+    fixture_expect_flash(test_device, 4009U, erased_byte, 1U);
     fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 1U, 2U, false);
     fixture_expect_flash(test_device, 4096U + 16U, put_start, sizeof(put_start));
-    expect_key_k_filled(&store, 0x59U, 37U);
+    expect_key_k_filled(&store, 0x59U, 55U);
 }
 
-/* A put of a 24-byte value after byte 4031 takes 53 bytes and leaves the 12 bytes of a SEAL, so the
- * close writes the SEAL at byte 4084 of sector 0, and sector 1 stays erased. */
+/* A put of a 42-byte value takes 75 bytes and leaves the 12 bytes of a SEAL, so the close writes
+ * the SEAL at byte 4084 of sector 0, and sector 1 stays erased. */
 static void test_seal_that_fits_exactly_stays_in_the_active_sector(void)
 {
     static const uint8_t seal_start[4] = {0x04U, 0x00U, 0x00U, 0x00U};
@@ -109,17 +110,18 @@ static void test_seal_that_fits_exactly_stays_in_the_active_sector(void)
     struct fkv_store reopened;
 
     test_device = fixture_create_formatted_device(FIXTURE_SECTOR_COUNT, &store);
-    put_values(&store, 43U, 0x58U, 64U);
-    put_values(&store, 1U, 0x59U, 24U);
+    put_values(&store, 41U, 0x58U, 64U);
+    put_values(&store, 1U, 0x59U, 42U);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
     fixture_expect_flash(test_device, 4084U, seal_start, sizeof(seal_start));
     expect_sector_erased(1U);
     TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &reopened));
-    expect_key_k_filled(&reopened, 0x59U, 24U);
+    expect_key_k_filled(&reopened, 0x59U, 42U);
 }
 
-/* A 25-byte value leaves 11 bytes, one fewer than a SEAL needs, so the close writes the SEAL into
- * sector 1 with sequence 2, right after its header. The next open finds the seal and the value. */
+/* A 43-byte value takes 76 bytes and leaves 11, one fewer than a SEAL needs, so the close writes
+ * the SEAL into sector 1 with sequence 2, right after its header. The next open finds the seal and
+ * the value. */
 static void test_seal_without_room_moves_to_the_next_sector(void)
 {
     static const uint8_t seal_start[4] = {0x04U, 0x00U, 0x00U, 0x00U};
@@ -127,14 +129,14 @@ static void test_seal_without_room_moves_to_the_next_sector(void)
     struct fkv_store reopened;
 
     test_device = fixture_create_formatted_device(FIXTURE_SECTOR_COUNT, &store);
-    put_values(&store, 43U, 0x58U, 64U);
-    put_values(&store, 1U, 0x59U, 25U);
+    put_values(&store, 41U, 0x58U, 64U);
+    put_values(&store, 1U, 0x59U, 43U);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
     fixture_expect_flash(test_device, 4085U, erased_byte, 1U);
     fixture_expect_sector_header(test_device, FIXTURE_SECTOR_SIZE_BYTES, 1U, 2U, false);
     fixture_expect_flash(test_device, 4096U + 16U, seal_start, sizeof(seal_start));
     TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &reopened));
-    expect_key_k_filled(&reopened, 0x59U, 25U);
+    expect_key_k_filled(&reopened, 0x59U, 43U);
 }
 
 int main(void)

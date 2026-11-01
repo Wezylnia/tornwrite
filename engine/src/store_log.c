@@ -11,11 +11,26 @@
 
 /* Program units are at most this long, so every slot buffer has a fixed size. */
 #define FKV_MAX_PROGRAM_UNIT_BYTES 32U
-/* A slot holds one record padded to the program unit; the largest record is a put of the longest
- * key and value. */
+/* A slot holds one record padded to its program unit. The largest record is an operations record of
+ * the largest payload. Its padding to any unit that divides FKV_MAX_PROGRAM_UNIT_BYTES fits in the
+ * next multiple of that bound. */
 #define FKV_SLOT_BUFFER_BYTES                                                                      \
-    (FKV_RECORD_HEADER_BYTES + FKV_MAX_KEY_BYTES + FKV_MAX_VALUE_BYTES +                           \
-     FKV_MAX_PROGRAM_UNIT_BYTES - 1U)
+    ((FKV_MAX_RECORD_BYTES + FKV_MAX_PROGRAM_UNIT_BYTES - 1U) / FKV_MAX_PROGRAM_UNIT_BYTES *       \
+     FKV_MAX_PROGRAM_UNIT_BYTES)
+/* A commit is the largest record that append_record writes: its header and count, with room for the
+ * padding to the program unit. */
+#define FKV_CONTROL_SLOT_BUFFER_BYTES                                                              \
+    (FKV_RECORD_HEADER_BYTES + FKV_COMMIT_VALUE_BYTES + FKV_MAX_PROGRAM_UNIT_BYTES - 1U)
+/* The sector header, with room for the padding to the program unit. */
+#define FKV_HEADER_SLOT_BUFFER_BYTES (FKV_SECTOR_HEADER_BYTES + FKV_MAX_PROGRAM_UNIT_BYTES - 1U)
+
+/* The entries that one write holds: the operations of a transaction, or, when operations is NULL,
+ * the live entries of the table, which a snapshot writes as puts. */
+struct entry_source {
+    const struct fkv_store *store;
+    const struct fkv_operation *operations;
+    size_t count;
+};
 
 /* Programs through the port. A failed program is reported; the caller marks its sector failed. */
 static enum fkv_status port_program(const struct fkv_store *store, size_t address_bytes,
@@ -37,21 +52,14 @@ enum fkv_status store_log_erase_sector(struct fkv_store *store, size_t sector_in
     return FKV_OK;
 }
 
+static size_t slot_bytes(const struct fkv_store *store, size_t size_bytes)
+{
+    return fkv_round_up(size_bytes, store->port.program_unit_bytes);
+}
+
 static size_t header_slot_bytes(const struct fkv_store *store)
 {
-    return fkv_round_up(FKV_SECTOR_HEADER_BYTES, store->port.program_unit_bytes);
-}
-
-static size_t record_slot_bytes(const struct fkv_store *store, const struct fkv_record *record)
-{
-    return fkv_round_up(fkv_record_size_bytes(record->key_length, record->value_length),
-                        store->port.program_unit_bytes);
-}
-
-static size_t commit_slot_bytes(const struct fkv_store *store)
-{
-    return fkv_round_up(fkv_record_size_bytes(0U, FKV_COMMIT_VALUE_BYTES),
-                        store->port.program_unit_bytes);
+    return slot_bytes(store, FKV_SECTOR_HEADER_BYTES);
 }
 
 void store_log_clear_sector_marks(struct fkv_store *store)
@@ -72,7 +80,7 @@ static void mark_failed(struct fkv_store *store, size_t sector)
  * have written share it. Returns false when the erase or the header program fails. */
 static bool prepare_sector(struct fkv_store *store, size_t sector, bool snapshot)
 {
-    uint8_t slot[FKV_SLOT_BUFFER_BYTES];
+    uint8_t slot[FKV_HEADER_SLOT_BUFFER_BYTES];
     struct fkv_sector_header header = {store->next_sequence, snapshot};
     enum fkv_status status = FKV_OK;
 
@@ -158,35 +166,101 @@ static enum fkv_status allocate_sector(struct fkv_store *store, bool snapshot, b
     return no_sector_left(store);
 }
 
-static enum fkv_status program_record(const struct fkv_store *store, size_t address_bytes,
-                                      const struct fkv_record *record)
+/* Reads the entry at index of source into entry_out. */
+static void entry_at(const struct entry_source *source, size_t index,
+                     struct fkv_entry_ref *entry_out)
 {
-    uint8_t slot[FKV_SLOT_BUFFER_BYTES];
-    enum fkv_status status;
+    if (source->operations == NULL) {
+        const struct fkv_entry *entry = &source->store->table.entries[index];
+
+        entry_out->key = entry->key;
+        entry_out->value = entry->value;
+        entry_out->key_length = entry->key_length;
+        entry_out->value_length = entry->value_length;
+        entry_out->is_delete = false;
+        return;
+    }
+    entry_out->key = source->operations[index].key;
+    entry_out->value = source->operations[index].value;
+    entry_out->key_length = source->operations[index].key_length;
+    entry_out->value_length = source->operations[index].value_length;
+    entry_out->is_delete = source->operations[index].is_delete;
+}
+
+/* Returns the index after the last entry of the record that starts at first, and sets payload_out
+ * to the payload bytes of that record. A record takes entries while its payload stays within
+ * FKV_OPERATIONS_MAX_PAYLOAD_BYTES. The first entry always fits, since one entry is at most the
+ * payload cap (a static assertion in format.h), so the returned index is above first. */
+static size_t record_end(const struct entry_source *source, size_t first, size_t *payload_out)
+{
+    size_t payload = 0U;
+    size_t index = first;
+
+    while (index < source->count) {
+        struct fkv_entry_ref entry = {0};
+        size_t size = 0U;
+
+        entry_at(source, index, &entry);
+        size = fkv_entry_size_bytes(entry.key_length, entry.value_length);
+        if (payload + size > FKV_OPERATIONS_MAX_PAYLOAD_BYTES) {
+            break;
+        }
+        payload += size;
+        index += 1U;
+    }
+    *payload_out = payload;
+    return index;
+}
+
+/* Returns the bytes of the slots of the records of source and of its commit. */
+static size_t transaction_bytes(const struct fkv_store *store, const struct entry_source *source)
+{
+    size_t total = slot_bytes(store, fkv_record_size_bytes(0U, FKV_COMMIT_VALUE_BYTES));
+    size_t first = 0U;
+
+    while (first < source->count) {
+        size_t payload = 0U;
+        size_t end = record_end(source, first, &payload);
+
+        total += slot_bytes(store, FKV_RECORD_HEADER_BYTES + payload);
+        first = end;
+    }
+    return total;
+}
+
+static enum fkv_status append_slot(struct fkv_store *store, const uint8_t *slot,
+                                   size_t slot_length_bytes, bool is_seal)
+{
+    size_t address =
+        (store->active_sector * store->port.sector_size_bytes) + store->active_offset_bytes;
+    enum fkv_status status = port_program(store, address, slot, slot_length_bytes);
+
+    if (status == FKV_OK) {
+        store->active_offset_bytes += slot_length_bytes;
+        store->last_record_is_seal = is_seal;
+    }
+    return status;
+}
+
+/* Writes a record that needs no entries, a commit or a seal, into the active sector. */
+static enum fkv_status append_record(struct fkv_store *store, const struct fkv_record *record)
+{
+    uint8_t slot[FKV_CONTROL_SLOT_BUFFER_BYTES];
+    enum fkv_status status = FKV_OK;
 
     fkv_fill_bytes(slot, FKV_ERASED_BYTE, sizeof(slot));
     status = fkv_record_encode(record, slot);
     if (status != FKV_OK) {
         return status;
     }
-    return port_program(store, address_bytes, slot, record_slot_bytes(store, record));
-}
-
-static enum fkv_status append_record(struct fkv_store *store, const struct fkv_record *record)
-{
-    size_t address =
-        (store->active_sector * store->port.sector_size_bytes) + store->active_offset_bytes;
-    enum fkv_status status = program_record(store, address, record);
-
-    if (status == FKV_OK) {
-        store->active_offset_bytes += record_slot_bytes(store, record);
-        store->last_record_is_seal = record->type == FKV_RECORD_SEAL;
-    }
-    return status;
+    return append_slot(
+        store, slot,
+        slot_bytes(store, fkv_record_size_bytes(record->key_length, record->value_length)),
+        record->type == FKV_RECORD_SEAL);
 }
 
 static enum fkv_status append_commit(struct fkv_store *store, uint32_t transaction,
-                                     size_t operation_count)
+                                     size_t record_count)
 {
     uint8_t count[FKV_COMMIT_VALUE_BYTES];
     struct fkv_record commit = {.type = FKV_RECORD_COMMIT,
@@ -194,30 +268,63 @@ static enum fkv_status append_commit(struct fkv_store *store, uint32_t transacti
                                 .value_length = FKV_COMMIT_VALUE_BYTES,
                                 .value = count};
 
-    fkv_store_u32(count, (uint32_t)operation_count);
+    fkv_store_u32(count, (uint32_t)record_count);
     return append_record(store, &commit);
+}
+
+/* Writes the entries of [first, end) as one operations record of transaction, with the payload of
+ * payload_bytes bytes, into the active sector. */
+static enum fkv_status append_operations(struct fkv_store *store, const struct entry_source *source,
+                                         size_t first, size_t end, size_t payload_bytes,
+                                         uint32_t transaction)
+{
+    uint8_t slot[FKV_SLOT_BUFFER_BYTES];
+    size_t offset = FKV_RECORD_HEADER_BYTES;
+
+    fkv_fill_bytes(slot, FKV_ERASED_BYTE, sizeof(slot));
+    for (size_t index = first; index < end; ++index) {
+        struct fkv_entry_ref entry = {0};
+        size_t size = 0U;
+
+        entry_at(source, index, &entry);
+        size = fkv_entry_encode(&entry, &slot[offset]);
+        if (size == 0U) {
+            return FKV_INVALID_ARGUMENT;
+        }
+        offset += size;
+    }
+    fkv_operations_record_finish(transaction, (uint16_t)payload_bytes, slot);
+    return append_slot(store, slot, slot_bytes(store, offset), false);
+}
+
+/* Writes the entries of source as operations records, then the commit, which counts the records. */
+static enum fkv_status write_records(struct fkv_store *store, const struct entry_source *source,
+                                     uint32_t transaction)
+{
+    size_t first = 0U;
+    size_t record_count = 0U;
+    enum fkv_status status = FKV_OK;
+
+    while (status == FKV_OK && first < source->count) {
+        size_t payload = 0U;
+        size_t end = record_end(source, first, &payload);
+
+        status = append_operations(store, source, first, end, payload, transaction);
+        record_count += 1U;
+        first = end;
+    }
+    if (status == FKV_OK) {
+        status = append_commit(store, transaction, record_count);
+    }
+    return status;
 }
 
 /* Writes the records of a snapshot of the live entries into the active sector. */
 static enum fkv_status write_snapshot_records(struct fkv_store *store, uint32_t transaction)
 {
-    enum fkv_status status = FKV_OK;
+    struct entry_source source = {store, NULL, store->table.entry_count};
 
-    for (size_t index = 0U; status == FKV_OK && index < store->table.entry_count; ++index) {
-        const struct fkv_entry *entry = &store->table.entries[index];
-        struct fkv_record put = {.type = FKV_RECORD_PUT,
-                                 .transaction = transaction,
-                                 .key_length = entry->key_length,
-                                 .value_length = entry->value_length,
-                                 .key = entry->key,
-                                 .value = entry->value};
-
-        status = append_record(store, &put);
-    }
-    if (status == FKV_OK) {
-        status = append_commit(store, transaction, store->table.entry_count);
-    }
-    return status;
+    return write_records(store, &source, transaction);
 }
 
 /* The snapshot that an open writes of the recovered state, and the snapshot of a write or a close,
@@ -299,17 +406,6 @@ enum fkv_status store_log_write_snapshot(struct fkv_store *store)
     return write_snapshot(store, SNAPSHOT_OF_OPEN);
 }
 
-static size_t transaction_bytes(const struct fkv_store *store, const struct fkv_record *operations,
-                                size_t operation_count)
-{
-    size_t total = commit_slot_bytes(store);
-
-    for (size_t index = 0U; index < operation_count; ++index) {
-        total += record_slot_bytes(store, &operations[index]);
-    }
-    return total;
-}
-
 static bool fits_in_active_sector(const struct fkv_store *store, size_t length_bytes)
 {
     return length_bytes <= store->port.sector_size_bytes - store->active_offset_bytes;
@@ -335,35 +431,17 @@ static enum fkv_status allocate_chain_sector(struct fkv_store *store, bool *chai
     return status;
 }
 
-/* Writes the records of a transaction and its commit into the active sector. */
-static enum fkv_status write_transaction_records(struct fkv_store *store,
-                                                 const struct fkv_record *operations,
-                                                 size_t operation_count, uint32_t transaction)
-{
-    enum fkv_status status = FKV_OK;
-
-    for (size_t index = 0U; status == FKV_OK && index < operation_count; ++index) {
-        struct fkv_record operation = operations[index];
-
-        operation.transaction = transaction;
-        status = append_record(store, &operation);
-    }
-    if (status == FKV_OK) {
-        status = append_commit(store, transaction, operation_count);
-    }
-    return status;
-}
-
 /* One attempt of a transaction: a snapshot first when the session has not started, when the chain
  * is at its limit, or when compact asks for it after a failed attempt; then a new sector when the
  * records do not fit; then the records. redo_out tells whether the write must be redone after a
  * compaction: a record failed in the active sector, which is marked failed and whose transaction
  * number is used up, or a sector of the chain could not be prepared. */
 static enum fkv_status write_transaction_once(struct fkv_store *store,
-                                              const struct fkv_record *operations,
+                                              const struct fkv_operation *operations,
                                               size_t operation_count, bool compact, bool *redo_out)
 {
-    size_t length_bytes = transaction_bytes(store, operations, operation_count);
+    const struct entry_source source = {store, operations, operation_count};
+    size_t length_bytes = transaction_bytes(store, &source);
     bool snapshot_first =
         compact || !store->session_started || compacts_before(store, length_bytes);
     uint32_t transaction;
@@ -384,7 +462,7 @@ static enum fkv_status write_transaction_once(struct fkv_store *store,
         return status;
     }
     transaction = store->next_transaction;
-    status = write_transaction_records(store, operations, operation_count, transaction);
+    status = write_records(store, &source, transaction);
     store->next_transaction = fkv_next_number(transaction);
     if (status == FKV_FLASH_ERROR) {
         mark_failed(store, store->active_sector);
@@ -394,7 +472,7 @@ static enum fkv_status write_transaction_once(struct fkv_store *store,
 }
 
 enum fkv_status store_log_write_transaction(struct fkv_store *store,
-                                            const struct fkv_record *operations,
+                                            const struct fkv_operation *operations,
                                             size_t operation_count)
 {
     bool redo = false;
@@ -426,7 +504,7 @@ static uint32_t last_transaction(const struct fkv_store *store)
 static enum fkv_status write_seal_once(struct fkv_store *store, bool compact, bool *redo_out)
 {
     struct fkv_record seal = {.type = FKV_RECORD_SEAL};
-    size_t length_bytes = record_slot_bytes(store, &seal);
+    size_t length_bytes = slot_bytes(store, fkv_record_size_bytes(0U, 0U));
     bool compacts = compact || compacts_before(store, length_bytes);
     enum fkv_status status = FKV_OK;
 

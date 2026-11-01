@@ -38,22 +38,35 @@ PREFIX = (
 SUFFIX = (',"violation_rule":null,"violation_operation":null,"details":"recovered store passes the '
           'state check, mount determinism and the probe"}')
 
-# Sample 0 draws the choices 1, 0, 0: cut 2, a clean cut, the operation does not start. Sample 1
-# draws 6, 1 and a tear: cut 7, a program, which completes 8 units, with the states 0, 1 and 2 of
-# its three eligible transitions and the fresh draw 1 of the one unstable bit.
+# The choices 1, 0, 0 cut at flash operation 2 after the format, a clean cut that starts no operation.
+# The choices 6, 1, 8, 0, 1, 2, 1 cut at operation 7, the COMMIT of the put of step 3, which a
+# program tears after 8 units complete, with the states 0, 1 and 2 of its three eligible transitions
+# and the fresh draw 1 of the one unstable bit. Operation k after the format is operation 32 + k of
+# the device: the first put writes operations 1 to 7 after the format, its erase, header, COMMIT of
+# the empty snapshot, anchor, read-back, 36-byte operations record and COMMIT.
 CLEAN_CUT_LINE = (PREFIX + '"fault_model":"clean_cut","cut_operation_index":2,'
                   '"interrupted_operation":3,"choice_sequence":[1,0,0]' + SUFFIX)
 TORN_PROGRAM_LINE = (PREFIX + '"fault_model":"torn_program","cut_operation_index":7,'
                      '"interrupted_operation":3,"choice_sequence":[6,1,8,0,1,2,1]' + SUFFIX)
 
 
-# Sample 2 draws 10, 1, a tear and the draws of the eight transitions and two unstable bits of the
-# commit's program: cut 11, interrupted operation 9, the choices below. Sample 3 draws 4, 1: cut 5,
-# the read of an operation, which has no second choice, and a clean cut that lets the read complete.
-TORN_COMMIT_LINE = (PREFIX + '"fault_model":"torn_program","cut_operation_index":11,'
-                    '"interrupted_operation":9,"choice_sequence":[10,1,1,0,0,2,1,1,0,0,2,0,0]' + SUFFIX)
-READ_LINE = (PREFIX + '"fault_model":"clean_cut","cut_operation_index":5,'
-             '"interrupted_operation":3,"choice_sequence":[4,1]' + SUFFIX)
+# The campaign of four samples on the small stream, which the sampler writes for seed 39 with the
+# choices of SAMPLE_CHOICES. Sample 0 cuts at operation 8, a clean cut that does not start the
+# operation of step 9. Sample 1 cuts at operation 9, a torn program of the commit of step 9. Sample 2
+# cuts at operation 7, a torn program of the COMMIT of the put of step 3. Sample 3 cuts at operation 6,
+# a torn program of the operations record of that put, which is programmed at address 32.
+SAMPLE_CLEAN_CUT_LINE = (PREFIX + '"fault_model":"clean_cut","cut_operation_index":8,'
+                         '"interrupted_operation":9,"choice_sequence":[7,0,0]' + SUFFIX)
+SAMPLE_TORN_COMMIT_STEP_9_LINE = (PREFIX + '"fault_model":"torn_program","cut_operation_index":9,'
+                                  '"interrupted_operation":9,"choice_sequence":[8,1,8,0,1,2,1]'
+                                  + SUFFIX)
+SAMPLE_TORN_COMMIT_STEP_3_LINE = (PREFIX + '"fault_model":"torn_program","cut_operation_index":7,'
+                                  '"interrupted_operation":3,'
+                                  '"choice_sequence":[6,1,1,0,0,2,1,1,0,0,2,0,0]' + SUFFIX)
+SAMPLE_TORN_RECORD_LINE = (PREFIX + '"fault_model":"torn_program","cut_operation_index":6,'
+                           '"interrupted_operation":3,"choice_sequence":[5,1,2,2,2,2,0,0,1,1,0,1]'
+                           + SUFFIX)
+SAMPLE_CHOICES = ["7,0,0", "8,1,8,0,1,2,1", "6,1,1,0,0,2,1,1,0,0,2,0,0", "5,1,2,2,2,2,0,0,1,1,0,1"]
 
 
 class ReplayMaintenanceTest(unittest.TestCase):
@@ -103,9 +116,9 @@ class ReplayMaintenanceTest(unittest.TestCase):
                                   "4"], capture_output=True, text=True, check=False)
         self.assertEqual(sampled.returncode, 0)
         lines = output.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(lines, [CLEAN_CUT_LINE, TORN_PROGRAM_LINE, TORN_COMMIT_LINE, READ_LINE])
-        choices = ["1,0,0", "6,1,8,0,1,2,1", "10,1,1,0,0,2,1,1,0,0,2,0,0", "4,1"]
-        for line, text in zip(lines, choices):
+        self.assertEqual(lines, [SAMPLE_CLEAN_CUT_LINE, SAMPLE_TORN_COMMIT_STEP_9_LINE,
+                                 SAMPLE_TORN_COMMIT_STEP_3_LINE, SAMPLE_TORN_RECORD_LINE])
+        for line, text in zip(lines, SAMPLE_CHOICES):
             self.assertEqual(self.replay(text).stdout, line + "\n")
 
     def test_the_record_is_the_same_with_and_without_a_trace(self):
@@ -128,7 +141,9 @@ class ReplayMaintenanceTest(unittest.TestCase):
         self.assertEqual(len(interrupted), 1)
         self.assertEqual(interrupted[0]["operation_index"], 39)
         self.assertEqual(interrupted[0]["operation"], "program")
-        self.assertEqual(interrupted[0]["address_bytes"], 64)
+        # The COMMIT of the put of step 3 follows the 16-byte sector header, the 16-byte COMMIT of the
+        # empty snapshot and the 36-byte operations record of the put, which starts at address 32.
+        self.assertEqual(interrupted[0]["address_bytes"], 68)
         self.assertEqual(interrupted[0]["length_bytes"], 16)
 
     def test_a_trace_of_a_clean_cut_that_starts_no_operation_has_no_interrupted_operation(self):

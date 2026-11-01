@@ -45,7 +45,7 @@ static void flip_stored_bit(size_t address_bytes, unsigned int bit_index)
 
 /* The sector holds a committed put of k and a committed put of j. The first value byte of j is
  * 0x78. Its record starts after the committed put of k and its commit, and the value starts after
- * the record header and the one-byte key. Bit 0 inverted gives 0x79. */
+ * the record header, the entry header and the one-byte key. Bit 0 inverted gives 0x79. */
 static void test_open_drops_a_put_whose_stored_value_bit_flipped(void)
 {
     static const uint8_t flipped_value_byte[1] = {0x79U};
@@ -62,7 +62,8 @@ static void test_open_drops_a_put_whose_stored_value_bit_flipped(void)
     image_put(&image, 2U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
     image_commit(&image, 2U, 1U);
     fixture_program_sector(test_device, 0U, &image);
-    value_address_bytes = second_put_start + FKV_RECORD_HEADER_BYTES + sizeof(key_j);
+    value_address_bytes =
+        second_put_start + FKV_RECORD_HEADER_BYTES + FKV_ENTRY_HEADER_BYTES + sizeof(key_j);
     flip_stored_bit(value_address_bytes, 0U);
 
     fixture_expect_flash(test_device, value_address_bytes, value_xyz, 1U);
@@ -89,7 +90,7 @@ static void test_open_drops_a_put_whose_stored_key_bit_flipped(void)
     image_put(&image, 2U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
     image_commit(&image, 2U, 1U);
     fixture_program_sector(test_device, 0U, &image);
-    key_address_bytes = put_start + FKV_RECORD_HEADER_BYTES;
+    key_address_bytes = put_start + FKV_RECORD_HEADER_BYTES + FKV_ENTRY_HEADER_BYTES;
     flip_stored_bit(key_address_bytes, 0U);
 
     fixture_expect_flash(test_device, key_address_bytes, key_j, 1U);

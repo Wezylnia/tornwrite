@@ -511,14 +511,12 @@ static void record_operation(void *context, uint64_t operation_index,
     observed_failures += status == FSIM_STATUS_OPERATION_FAILED ? 1U : 0U;
 }
 
-/* Checks the erase counts of the events of the wear run: those that the wrapper noted when the
- * first failure ended its operation, and the literal counts after operations 0 and 1 that the
- * trace gives. */
+/* Checks the erase counts of the events of the wear run: the counts that the wrapper noted when
+ * the first failure ended its operation, and the counts after operation 0 that the trace gives for
+ * the other events, since operations 1 to 7 erase nothing. */
 static void expect_wear_run_erase_counts(const struct comparison_endurance *first)
 {
     static const uint64_t counts_after_operation_0[SECTOR_COUNT] = {2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U,
-                                                                    1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U};
-    static const uint64_t counts_after_operation_1[SECTOR_COUNT] = {2U, 2U, 2U, 2U, 2U, 2U, 2U, 2U,
                                                                     2U, 2U, 2U, 2U, 2U, 2U, 1U, 1U};
 
     TEST_ASSERT_EQUAL_UINT64_ARRAY(
@@ -532,12 +530,12 @@ static void expect_wear_run_erase_counts(const struct comparison_endurance *firs
                                    SECTOR_COUNT],
         SECTOR_COUNT);
     TEST_ASSERT_EQUAL_UINT64_ARRAY(
-        counts_after_operation_1,
+        counts_after_operation_0,
         &first->event_erase_counts[(size_t)COMPARISON_ENDURANCE_EVENT_USER_VISIBLE_ERROR *
                                    SECTOR_COUNT],
         SECTOR_COUNT);
     TEST_ASSERT_EQUAL_UINT64_ARRAY(
-        counts_after_operation_1,
+        counts_after_operation_0,
         &first->event_erase_counts[(size_t)COMPARISON_ENDURANCE_EVENT_STOP * SECTOR_COUNT],
         SECTOR_COUNT);
 }
@@ -561,21 +559,18 @@ static void expect_same_measure(const struct comparison_endurance *first,
  * values below:
  * - Formatting is 14 header reads, the erase of each of the 16 sectors once, and the write and the
  *   read of the anchor.
- * - Operation 0, the first put, erases data sector 0, its second erase, and the program that
- *   follows fails: that is the first failed flash operation. The library abandons each sector
- *   whose program fails and moves to the next, so operation 0 passes through data sectors 0 to 6
- *   with 7 failed programs and is acknowledged in sector 7, the 8 sectors at 2 erases.
- * - Operation 1, the put that follows, fails in sector 7 and in sectors 8 to 13, 7 failed
- *   programs, so 14 in all, one in each of the 14 data sectors (16 sectors, 2 of them anchors). No
- *   data sector is left: the put answers with an I/O error, the first user-visible error, and
- *   every data sector is at 2 erases.
- * - The library is then closed, so operations 2 to 8 answer with an I/O error without a flash
- *   operation. Operations 1 to 8 are the 8 consecutive errors that make the library unusable: the
- *   run stops after operation 8, 9 operations in all.
+ * - Operation 0, the first put, erases each of the 14 data sectors once more, to 2 erases, and its
+ *   program fails in every one of them. The library abandons each sector whose program fails and
+ *   moves to the next, so the put answers with an I/O error: that is the first failed flash
+ *   operation, 14 failed programs in all, and the first user-visible error. No put succeeded, so
+ *   the payload is 0.
+ * - The library is then closed, so operations 1 to 7 answer with an I/O error without a flash
+ *   operation. Operations 0 to 7 are the 8 consecutive errors that make the library unusable: the
+ *   run stops after operation 7, 8 operations in all.
  * The observer of the library, called through the measure's own, counts the failures, and the
  * wrapper notes the operation in which the first one happened and the erase counts when that
- * operation ended; each equals the measure's. The payload is that of the one acknowledged put. A
- * second run from the same seed gives the same measure. */
+ * operation ended; each equals the measure's. A second run from the same seed gives the same
+ * measure. */
 static void test_the_first_failed_flash_operation_is_found_with_the_erase_counts(void)
 {
     const struct comparison_config config = make_config(2U, 4U, 200U, 0U, 2U);
@@ -589,14 +584,14 @@ static void test_the_first_failed_flash_operation_is_found_with_the_erase_counts
     if (!failure_seen) {
         TEST_FAIL_MESSAGE("no flash operation failed");
     }
-    TEST_ASSERT_EQUAL_UINT64(9U, first.operations_run);
+    TEST_ASSERT_EQUAL_UINT64(8U, first.operations_run);
     TEST_ASSERT_EQUAL_INT(COMPARISON_ENDURANCE_STOP_UNUSABLE, first.stop_reason);
     TEST_ASSERT_EQUAL_UINT64(14U, first.failed_flash_operation_count);
     TEST_ASSERT_EQUAL_UINT64(14U, observed_failures);
-    expect_event(&first, COMPARISON_ENDURANCE_EVENT_FAILED_FLASH_OPERATION, 0U, PAYLOAD_PER_PUT);
-    expect_event(&first, COMPARISON_ENDURANCE_EVENT_USER_VISIBLE_ERROR, 1U, PAYLOAD_PER_PUT);
+    expect_event(&first, COMPARISON_ENDURANCE_EVENT_FAILED_FLASH_OPERATION, 0U, 0U);
+    expect_event(&first, COMPARISON_ENDURANCE_EVENT_USER_VISIBLE_ERROR, 0U, 0U);
     expect_no_event(&first, COMPARISON_ENDURANCE_EVENT_LOST_ACKNOWLEDGEMENT);
-    expect_event(&first, COMPARISON_ENDURANCE_EVENT_STOP, 8U, PAYLOAD_PER_PUT);
+    expect_event(&first, COMPARISON_ENDURANCE_EVENT_STOP, 7U, 0U);
     TEST_ASSERT_EQUAL_UINT64(
         failure_operation_index,
         first.events[COMPARISON_ENDURANCE_EVENT_FAILED_FLASH_OPERATION].operation_index);
@@ -637,7 +632,7 @@ static void copy_restart_operations(const struct comparison_run *run, uint64_t *
 }
 
 /* The library's observer receives every flash operation of the run, formatting included, as it
- * does in a measured run: the same configuration on the same library gives the same count, 2254
+ * does in a measured run: the same configuration on the same library gives the same count, 2246
  * for seed 7 over 4 keys, 40 operations and a restart after every 10. The trace of the run gives
  * the count:
  * - Formatting is 32 operations: 14 header reads, 16 erases, and the write and the read of the
@@ -653,16 +648,20 @@ static void copy_restart_operations(const struct comparison_run *run, uint64_t *
  *   Each reads the 682 slots of the two anchor sectors (4096 bytes in slots of 12), the headers
  *   of 2 data sectors, and the 2R + 1 reads of the R records of the active sector, each a header
  *   and a payload, and of the end of its log. It then writes a snapshot: it erases a sector,
- *   programs the header, a record for each of its k live keys, the commit and an anchor slot, and
- *   reads the slot back. That is 690 + 2R + k operations. R is the put records and the commit
- *   of the snapshot that the sector begins with, plus 2 records for each of the puts and deletes
- *   of present keys since: R = 11 and k = 1 give 713, R = 16 and k = 3 give 725, and R = 18 and
- *   k = 3 give 729, 2167 in all.
- * Formatting 32, puts 39, deletes 16 and restarts 2167 are the 2254 operations of the observer
- * and, without formatting, the 2222 that the simulator counts for the steps. */
+ *   programs the header, one operations record for its live keys, the commit and an anchor slot,
+ *   and reads the slot back. That is 691 + 2R operations. R is the number of records of the active
+ *   sector that the restart reads: the snapshot it reads back, and two records, a record and its
+ *   commit, per put and delete since that snapshot. The first restart reads the commit of the empty
+ *   snapshot of the format, 1 record, and 5 puts and deletes of operations 1 to 9:
+ *   R = 1 + 2 x 5 = 11. The restarts after operations 19 and 29 read an operations record for the
+ *   live keys and its commit, 2 records, and 7 puts and deletes each: R = 2 + 2 x 7 = 16. The live
+ *   keys fit one operations record, so R does not depend on how many there are. The restarts are
+ *   713, 723 and 723 operations, 2159 in all.
+ * Formatting 32, puts 39, deletes 16 and restarts 2159 are the 2246 operations of the observer
+ * and, without formatting, the 2214 that the simulator counts for the steps. */
 static void test_the_observer_of_the_library_sees_the_operations_of_the_run(void)
 {
-    static const uint64_t restart_operations[3] = {713U, 725U, 729U};
+    static const uint64_t restart_operations[3] = {713U, 723U, 723U};
     uint64_t found_restart_operations[3] = {0U};
 
     const struct comparison_config config = make_config(7U, 4U, 40U, 10U, 0U);
@@ -678,14 +677,14 @@ static void test_the_observer_of_the_library_sees_the_operations_of_the_run(void
     endurance_operations = observed_operations;
     setUp();
     TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_measure_run(&config, &library, &run));
-    TEST_ASSERT_EQUAL_UINT32(2254U, endurance_operations);
-    TEST_ASSERT_EQUAL_UINT32(2254U, observed_operations);
-    TEST_ASSERT_EQUAL_UINT64(2222U, run.total.operation_count);
+    TEST_ASSERT_EQUAL_UINT32(2246U, endurance_operations);
+    TEST_ASSERT_EQUAL_UINT32(2246U, observed_operations);
+    TEST_ASSERT_EQUAL_UINT64(2214U, run.total.operation_count);
     TEST_ASSERT_EQUAL_UINT64(3U, run.restart_count);
     TEST_ASSERT_EQUAL_UINT64(0U, operations_of_steps(&run, COMPARISON_STEP_GET));
     TEST_ASSERT_EQUAL_UINT64(39U, operations_of_steps(&run, COMPARISON_STEP_PUT));
     TEST_ASSERT_EQUAL_UINT64(16U, operations_of_steps(&run, COMPARISON_STEP_DELETE));
-    TEST_ASSERT_EQUAL_UINT64(2167U, operations_of_steps(&run, COMPARISON_STEP_RESTART));
+    TEST_ASSERT_EQUAL_UINT64(2159U, operations_of_steps(&run, COMPARISON_STEP_RESTART));
     copy_restart_operations(&run, found_restart_operations, 3U);
     TEST_ASSERT_EQUAL_UINT64_ARRAY(restart_operations, found_restart_operations, 3U);
     comparison_run_destroy(&run);

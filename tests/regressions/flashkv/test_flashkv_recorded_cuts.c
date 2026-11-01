@@ -7,16 +7,13 @@
 #include <unity.h>
 
 /* Replays of a flashkv workload sample of the durability comparison, seed 0x5A88D1C3: 24 keys, 2000
- * operations, a cold restart every 50, on 16 sectors of 4096 bytes. Its cut is a torn program at
- * flash operation 19324, in the restart after workload operation 1100. That program is the anchor
- * of the open's snapshot, in slot 45 of the first anchor sector: the open that was cut had skipped
- * slot 44 after its last used slot, 43. The torn program completes no unit before its first byte,
- * and that byte has two zero bits to program: the recorded sample leaves both unstable (choices 2,
- * 2), and each later read of them draws 0 or 1 (docs/fault-model.md, "Torn program" and "Unstable
- * read"). The next open skips slot 44 again and programs its anchor into slot 45, which then does
- * not read back. After the cut, each read of slot 45 draws once for each unstable bit: the scan of
- * the open, the read-back of the anchor that the open programs over it, and the scan of the second
- * cold mount of the oracle. The sequences below hold every draw of the replay. */
+ * operations, a cold restart every 50, on 16 sectors of 4096 bytes. The restart after workload
+ * operation 1100 covers the cuts 17807 to 18605. Its torn-program cuts are 18601 to 18604, and each
+ * replay cuts at the last of them, flash operation 18604. The fault choice 1 selects a torn
+ * program, and the next choice, 0, completes no program unit before the interrupted one. Each
+ * eligible 1 to 0 transition of that unit then draws old, programmed or unstable
+ * (docs/fault-model.md, "Torn program"), and each later read of an unstable bit draws 0 or 1
+ * (docs/fault-model.md, "Unstable read"). The sequences below hold every draw of their replay. */
 
 static const struct scan_workload_config sample_config = {
     .flash_geometry = {.sector_size_bytes = 4096U,
@@ -51,7 +48,7 @@ static void expect_recovered(const uint32_t *choices, size_t choice_count)
     TEST_ASSERT_EQUAL_INT(
         SCAN_STATUS_OK,
         scan_run_workload_sample(flashkv_scan_target(), &sample_config, driver, &outcome));
-    TEST_ASSERT_EQUAL_UINT64(19324U, outcome.cut_operation_index);
+    TEST_ASSERT_EQUAL_UINT64(18604U, outcome.cut_operation_index);
     TEST_ASSERT_EQUAL_INT(SCAN_FAULT_TORN_PROGRAM, outcome.fault_model);
     TEST_ASSERT_EQUAL_UINT64(1100U, outcome.interrupted_operation);
     TEST_ASSERT_EQUAL_INT(SCAN_WORKLOAD_STEP_RESTART, outcome.interrupted_step);
@@ -63,32 +60,30 @@ static void expect_recovered(const uint32_t *choices, size_t choice_count)
     choice_driver_destroy(driver);
 }
 
-/* The recorded sample: both bits unstable, read as 1, 1 by the open's scan, so slot 45 reads
- * erased, and as 0, 1 by the read-back of the anchor programmed over it. The open switches to the
- * second anchor sector and recovers the state before the restart; the second cold mount reads them
- * as 0, 0, so slot 45 reads as a torn anchor there. */
+/* Both zero bits of the first byte are unstable (choices 2, 2). The later draws 1, 1, 0, 1, 0, 0
+ * are the reads of those bits, and the replay recovers the state before the interrupted restart. */
 static void test_torn_anchor_with_two_unstable_bits_is_recovered(void)
 {
-    const uint32_t choices[11] = {19323U, 1U, 0U, 2U, 2U, 1U, 1U, 0U, 1U, 0U, 0U};
+    const uint32_t choices[11] = {18603U, 1U, 0U, 2U, 2U, 1U, 1U, 0U, 1U, 0U, 0U};
 
     expect_recovered(choices, 11U);
 }
 
-/* One unstable bit is enough: the first bit keeps its old state, the second is unstable and reads
- * as 1 in the open's scan and in the read-back, where the anchor holds 0, and as 0 in the second
- * cold mount. */
+/* The first bit keeps its old state (choice 0) and the second is unstable (choice 2). The later
+ * draws 1, 1, 0 are the reads of that bit, and the replay recovers the state before the interrupted
+ * restart. */
 static void test_torn_anchor_with_one_unstable_bit_is_recovered(void)
 {
-    const uint32_t choices[8] = {19323U, 1U, 0U, 0U, 2U, 1U, 1U, 0U};
+    const uint32_t choices[8] = {18603U, 1U, 0U, 0U, 2U, 1U, 1U, 0U};
 
     expect_recovered(choices, 8U);
 }
 
-/* The neighbour without an unstable bit: both bits programmed, so slot 45 reads as a torn anchor,
- * the open writes its anchor after it, and no read draws. */
+/* Both bits are programmed (choices 1, 1), so no bit is unstable and no read draws. The replay
+ * recovers the state before the interrupted restart. */
 static void test_torn_anchor_without_an_unstable_bit_is_recovered(void)
 {
-    const uint32_t choices[5] = {19323U, 1U, 0U, 1U, 1U};
+    const uint32_t choices[5] = {18603U, 1U, 0U, 1U, 1U};
 
     expect_recovered(choices, 5U);
 }

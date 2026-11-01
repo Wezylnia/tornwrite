@@ -28,9 +28,9 @@
 #define TEST_SECTOR_COUNT     16U
 #define TEST_OPERATION_COUNT  60U
 #define TEST_RESTART_INTERVAL 50U
-/* The open writes the session's snapshot into a new sector, so the probe put appends its PUT record
- * and its COMMIT there: two program calls and no read (docs/disk-format.md, "Write protocol",
- * points 1 and 3). */
+/* The open writes the session's snapshot into a new sector, so the probe put appends its
+ * OPERATIONS record and its COMMIT there: two program calls and no read
+ * (docs/disk-format.md, "Write protocol", points 1 and 3). */
 #define TEST_PROBE_OPERATION_COUNT 2U
 /* More flash operations than the whole measured run does. */
 #define TEST_OPERATIONS_PAST_THE_RUN UINT64_C(1000000)

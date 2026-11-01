@@ -152,11 +152,11 @@ static void test_open_of_a_sealed_store_writes_a_snapshot_of_its_state(void)
 }
 
 /* An open of a session left without a seal writes the same five writes: the erase of sector 1, its
- * header with sequence 12, the put of key k, the commit and the anchor. The session has then
- * started, so a put appends its record and commit to sector 1, eight writes in all with the close,
- * which seals it there. The next open writes its own snapshot into sector 2, with sequence 12 plus
- * the span 10 plus 1 = 23: the erase, the header, the puts of keys k and j, the commit and the
- * anchor, six writes, so the count is 14. */
+ * header with sequence 12, the operations record of key k, its commit and the anchor. The session
+ * has then started, so a put appends its record and commit to sector 1, eight writes in all with
+ * the close, which seals it there. The next open writes its own snapshot into sector 2, with
+ * sequence 12 plus the span 10 plus 1 = 23: the erase, the header, the operations record of keys k
+ * and j, its commit and the anchor, five writes, so the count is 13. */
 static void test_open_of_an_unsealed_store_writes_a_snapshot_that_its_session_continues(void)
 {
     struct fkv_store session;
@@ -175,7 +175,7 @@ static void test_open_of_an_unsealed_store_writes_a_snapshot_that_its_session_co
     expect_sector_erased(2U);
 
     TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &reopened));
-    TEST_ASSERT_EQUAL_UINT64(14U, test_writes.count);
+    TEST_ASSERT_EQUAL_UINT64(13U, test_writes.count);
     expect_sector_header(2U, 23U, true);
     fixture_expect_value(&reopened, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
     fixture_expect_value(&reopened, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
@@ -281,10 +281,10 @@ static void test_open_snapshot_keeps_the_chain_that_a_later_open_reads_again(voi
 }
 
 /* The open of an unsealed session makes five writes, counted from its first write, the erase of
- * sector 1: its header, the snapshot's PUT and COMMIT, and the snapshot's anchor. Offset 5 is the
- * read-back of that anchor, which is not a write. A clean cut at any of the five writes, with the
- * write unstarted (choice 0) or completed (choice 1), fails the open, and the next open recovers
- * key k. */
+ * sector 1: its header, the snapshot's OPERATIONS record and COMMIT, and the snapshot's anchor.
+ * Offset 5 is the read-back of that anchor, which is not a write. A clean cut at any of the five
+ * writes, with the write unstarted (choice 0) or completed (choice 1), fails the open, and the next
+ * open recovers key k. */
 static void test_cut_at_each_write_of_the_open_snapshot_leaves_the_recovered_state(void)
 {
     static const uint64_t write_offsets[5] = {0U, 1U, 2U, 3U, 4U};

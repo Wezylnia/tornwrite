@@ -183,6 +183,62 @@ static void test_open_discards_puts_when_a_later_transaction_starts(void)
     fixture_expect_value(&store, key_l, sizeof(key_l), value_xyz, sizeof(value_xyz));
 }
 
+/* Appends one operations record of transaction that holds the entries, in order. */
+static void image_operations_record(struct sector_image *image, uint32_t transaction,
+                                    const struct fkv_entry_ref *entries,
+                                    const size_t *expected_bytes, size_t entry_count)
+{
+    uint8_t payload[FKV_OPERATIONS_MAX_PAYLOAD_BYTES];
+    size_t payload_bytes = 0U;
+    struct fkv_record record = {.transaction = transaction, .type = FKV_RECORD_OPERATIONS};
+
+    for (size_t index = 0U; index < entry_count; ++index) {
+        const size_t entry_bytes = fkv_entry_encode(&entries[index], &payload[payload_bytes]);
+
+        TEST_ASSERT_EQUAL_size_t(expected_bytes[index], entry_bytes);
+        payload_bytes += entry_bytes;
+    }
+    record.value = payload;
+    record.value_length = (uint16_t)payload_bytes;
+    image_append(image, &record);
+}
+
+/* A starting sector that is not a snapshot: its one operations record holds a put of key a, a
+ * delete of key a and a put of key b, and its commit counts that one record. The delete ends the
+ * candidate, so the sector is not accepted. The put of key a goes with the candidate, and the put
+ * of key b is never applied, so the open recovers no key. */
+static void test_open_refuses_a_starting_sector_whose_record_holds_a_delete(void)
+{
+    const struct fkv_entry_ref entries[3] = {
+        {.key = key_a,
+         .key_length = (uint8_t)sizeof(key_a),
+         .value = value_abc,
+         .value_length = (uint16_t)sizeof(value_abc),
+         .is_delete = false},
+        {.key = key_a, .key_length = (uint8_t)sizeof(key_a), .is_delete = true},
+        {.key = key_b,
+         .key_length = (uint8_t)sizeof(key_b),
+         .value = value_xyz,
+         .value_length = (uint16_t)sizeof(value_xyz),
+         .is_delete = false},
+    };
+    /* The encoded entries: a put of key a and value abc is 4 + 1 + 3 bytes, a delete of key a is
+     * 4 + 1 bytes, and a put of key b and value xyz is 4 + 1 + 3 bytes. */
+    const size_t entry_sizes[3] = {8U, 5U, 8U};
+    struct sector_image image;
+    struct fkv_store store;
+
+    create_test_device();
+    image_begin(&image, 1U, true);
+    image_operations_record(&image, 1U, entries, entry_sizes, 3U);
+    image_commit(&image, 1U, 1U);
+    program_sector(0U, &image);
+
+    TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
+    fixture_expect_absent(&store, key_a, sizeof(key_a));
+    fixture_expect_absent(&store, key_b, sizeof(key_b));
+}
+
 /* A transaction lies in one sector. Sector 0 ends after a put of key j in transaction 2 without its
  * commit, and sector 1, the next sector of the chain, starts with a commit of transaction 2 for one
  * operation. The end of sector 0 discards the put, so that commit counts no operation and key j
@@ -457,6 +513,60 @@ static void test_open_reports_a_read_failure_and_stays_closed(void)
                       fkv_get(&store, key_k, sizeof(key_k), value, sizeof(value), &length));
 }
 
+/* An open leaves the undecided put of key j in the queue of the open, which is kept in the store's
+ * transaction buffer. A transaction that begins after the open writes its own entries there, so its
+ * commit holds exactly the key l, and key j stays absent. */
+static void test_a_transaction_after_an_open_with_undecided_puts_commits_only_its_entries(void)
+{
+    struct sector_image image;
+    struct fkv_store store;
+
+    create_test_device();
+    image_begin(&image, 1U, true);
+    image_put(&image, 1U, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    image_commit(&image, 1U, 1U);
+    image_put(&image, 2U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+    program_sector(0U, &image);
+
+    TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_begin(&store));
+    TEST_ASSERT_EQUAL(
+        FKV_OK, fkv_transaction_put(&store, key_l, sizeof(key_l), value_abc, sizeof(value_abc)));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_commit(&store));
+    fixture_expect_absent(&store, key_j, sizeof(key_j));
+    fixture_expect_value(&store, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    fixture_expect_value(&store, key_l, sizeof(key_l), value_abc, sizeof(value_abc));
+}
+
+/* A store that an open over one device left with undecided puts in its transaction buffer, once
+ * closed, opens the next device to the state of that device alone. */
+static void test_an_open_over_the_next_device_ignores_the_buffer_of_the_previous_open(void)
+{
+    struct sector_image image;
+    struct fkv_store store;
+
+    create_test_device();
+    image_begin(&image, 1U, true);
+    image_put(&image, 1U, key_k, sizeof(key_k), value_abc, sizeof(value_abc));
+    image_commit(&image, 1U, 1U);
+    image_put(&image, 2U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+    program_sector(0U, &image);
+    TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&store));
+
+    fsim_device_destroy(test_device);
+    test_device = NULL;
+    create_test_device();
+    image_begin(&image, 1U, true);
+    image_put(&image, 1U, key_l, sizeof(key_l), value_xyz, sizeof(value_xyz));
+    image_commit(&image, 1U, 1U);
+    program_sector(0U, &image);
+    TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
+    fixture_expect_absent(&store, key_j, sizeof(key_j));
+    fixture_expect_absent(&store, key_k, sizeof(key_k));
+    fixture_expect_value(&store, key_l, sizeof(key_l), value_xyz, sizeof(value_xyz));
+}
+
 /* With no acknowledged snapshot the store opens empty: a sector without a snapshot is no base for
  * the transactions after it. */
 static void test_open_without_an_acknowledged_snapshot_opens_empty(void)
@@ -568,11 +678,11 @@ static void count_reads(void *context, uint64_t operation_index,
 
 /* Opening reads each sector header once and each record once, at its exact size. The one other read
  * is the 12-byte probe at the end of each scanned sector, which finds the erased slot that ends it.
- * Sector 0 holds a snapshot with one put and its commit; sector 1 holds the next transaction. The
- * open first reads the 682 slots of the two anchor sectors, all erased on this image: 682 * 12 =
- * 8184 bytes. The data headers are 14 of 16 bytes, the records 2 of 16 bytes in each of the 2
- * sectors, and the probes 2 of 12 bytes: 224 + 2 * 32 + 2 * 12 = 312 bytes, so 8184 + 312 = 8496
- * bytes. */
+ * Sector 0 holds a snapshot with one operations record of one put and its commit; sector 1 holds
+ * the next transaction in the same form. The open first reads the 682 slots of the two anchor
+ * sectors, all erased on this image: 682 * 12 = 8184 bytes. The data headers are 14 of 16 bytes,
+ * the records 20 and 16 bytes in each of the 2 sectors, and the probes 2 of 12 bytes: 224 + 2 * 36
+ * + 2 * 12 = 320 bytes, so 8184 + 320 = 8504 bytes. */
 static void test_open_reads_each_record_once_and_each_header_once(void)
 {
     struct sector_image image;
@@ -593,11 +703,11 @@ static void test_open_reads_each_record_once_and_each_header_once(void)
                                               test_device, count_reads, &test_read_counter));
     /* The open reads the two sectors and writes its own snapshot, since the chain does not end in a
      * seal. The open appends the one anchor of its snapshot, which is read back by one call of 12
-     * bytes: 8496 + 12 = 8508 bytes. The open's scan read the
-     * first slot of the first anchor sector as erased, and the read-back reads that slot again, so
-     * the 12 bytes of the read-back overlap the scan. */
+     * bytes: 8504 + 12 = 8516 bytes. The open's scan read the first slot of the first anchor sector
+     * as erased, and the read-back reads that slot again, so the 12 bytes of the read-back overlap
+     * the scan. */
     TEST_ASSERT_EQUAL(FKV_OK, open_store(&store));
-    TEST_ASSERT_EQUAL_UINT64(8508U, test_read_counter.bytes);
+    TEST_ASSERT_EQUAL_UINT64(8516U, test_read_counter.bytes);
     TEST_ASSERT_EQUAL_UINT64(12U, test_read_counter.overlapping_bytes);
 }
 
@@ -659,6 +769,7 @@ int main(void)
     RUN_TEST(test_open_stops_reading_a_sector_at_the_first_torn_record);
     RUN_TEST(test_open_discards_puts_without_a_commit);
     RUN_TEST(test_open_discards_puts_when_a_later_transaction_starts);
+    RUN_TEST(test_open_refuses_a_starting_sector_whose_record_holds_a_delete);
     RUN_TEST(test_open_discards_puts_without_a_commit_at_the_end_of_their_sector);
     RUN_TEST(test_open_refuses_a_commit_whose_count_does_not_match);
     RUN_TEST(test_open_takes_the_newest_acknowledged_snapshot);
@@ -675,6 +786,8 @@ int main(void)
     RUN_TEST(test_open_refuses_recovered_state_beyond_the_key_limit);
     RUN_TEST(test_open_reports_a_read_failure_and_stays_closed);
     RUN_TEST(test_open_reads_each_record_once_and_each_header_once);
+    RUN_TEST(test_a_transaction_after_an_open_with_undecided_puts_commits_only_its_entries);
+    RUN_TEST(test_an_open_over_the_next_device_ignores_the_buffer_of_the_previous_open);
     RUN_TEST(test_open_without_an_acknowledged_snapshot_opens_empty);
     RUN_TEST(test_chain_stops_at_a_gap_in_sequence_numbers);
     RUN_TEST(test_chain_stops_after_a_sector_that_ends_torn);

@@ -10,21 +10,25 @@
 #include "sector_allocation.h"
 #include "sector_table.h"
 
-/* Operations of a chain transaction, held until its commit is read. The puts of a snapshot are not
- * held: they are applied as they are read, so the queue needs room only for one transaction. */
+/* Operations of a chain transaction, held until its commit is read. The entries of a snapshot are
+ * not held: they are applied as they are read, so the queue needs room only for one transaction. */
 #define FKV_PENDING_CAPACITY FKV_MAX_TRANSACTION_OPERATIONS
-/* The largest record: a put of the longest key and value. */
-#define FKV_MAX_RECORD_BYTES (FKV_RECORD_HEADER_BYTES + FKV_MAX_KEY_BYTES + FKV_MAX_VALUE_BYTES)
 
 /* The sectors that one recovery walk reads, and what it has read from them: the sectors in the
- * order of the walk, the operations of the open transaction, the largest transaction number,
- * whether the last valid record of the chain is a seal, and, once a snapshot is acknowledged, the
- * starting sector of the live chain and whether the chain ends in a torn record. */
+ * order of the walk, the entries and the operations records of the open transaction, the largest
+ * transaction number, whether the last valid record of the chain is a seal, and, once a snapshot is
+ * acknowledged, the starting sector of the live chain and whether the chain ends in a torn record.
+ */
 struct scan_context {
     struct fkv_store *store;
     struct sector_table table;
-    struct fkv_operation pending[FKV_PENDING_CAPACITY];
+    /* The queue of the open transaction, held in the store's transaction buffer. The open runs on a
+     * closed store, and reset_state zeroes the transaction's operation count before the scan, so no
+     * transaction holds the buffer while the open does. The bytes that the open leaves in it are
+     * overwritten by a transaction before that transaction reads them. */
+    struct fkv_operation *pending;
     size_t pending_count;
+    size_t pending_records;
     uint32_t pending_transaction;
     uint32_t largest_transaction;
     bool candidate_applied;
@@ -96,43 +100,33 @@ static enum fkv_status read_slot(const struct fkv_store *store, size_t address_b
     return status;
 }
 
-/* Drops the operations of the open transaction. The puts of an undecided candidate are removed from
- * the entry table too, since no commit has acknowledged them. */
+static void clear_pending(struct scan_context *context)
+{
+    context->pending_count = 0U;
+    context->pending_records = 0U;
+}
+
+/* Drops the operations of the open transaction. The entries of an undecided candidate are removed
+ * from the entry table too, since no commit has acknowledged them. */
 static void discard_candidate(struct scan_context *context)
 {
     if (context->candidate_applied) {
         entries_clear(&context->store->table);
         context->candidate_applied = false;
     }
-    context->pending_count = 0U;
+    clear_pending(context);
 }
 
-/* Queues a put or delete. The record is copied, because the slot buffer is reused by the next read.
- * A record of another transaction discards the queued operations first. */
-static enum fkv_status queue_recovered_operation(struct scan_context *context,
-                                                 const struct fkv_record *record)
+/* Starts an operations record of transaction. The operations queued for another transaction are
+ * discarded first, since a transaction lies in one sector. */
+static void start_record(struct scan_context *context, uint32_t transaction)
 {
-    struct fkv_operation *operation = NULL;
-
-    if (context->pending_count > 0U && context->pending_transaction != record->transaction) {
+    if (context->pending_records > 0U && context->pending_transaction != transaction) {
         discard_candidate(context);
     }
-    if (context->pending_count == FKV_PENDING_CAPACITY) {
-        return FKV_CAPACITY;
+    if (context->pending_records == 0U) {
+        context->pending_transaction = transaction;
     }
-    if (context->pending_count == 0U) {
-        context->pending_transaction = record->transaction;
-    }
-    operation = &context->pending[context->pending_count];
-    operation->is_delete = record->type == FKV_RECORD_DELETE;
-    operation->key_length = record->key_length;
-    fkv_copy_bytes(operation->key, record->key, record->key_length);
-    operation->value_length = record->value_length;
-    if (record->value_length > 0U) {
-        fkv_copy_bytes(operation->value, record->value, record->value_length);
-    }
-    context->pending_count += 1U;
-    return FKV_OK;
 }
 
 /* Puts a key and its value into the entry table. A new key is refused when the table is full. */
@@ -170,16 +164,16 @@ static enum fkv_status apply_pending(struct scan_context *context)
     return FKV_OK;
 }
 
-/* Reads a commit. Its transaction is acknowledged when its count equals the number of operations of
- * that transaction read so far. An acknowledged transaction is applied when its sector applies. The
- * queue is cleared either way. */
+/* Reads a commit. Its transaction is acknowledged when its count equals the number of operations
+ * records of that transaction read so far. An acknowledged transaction is applied when its sector
+ * applies. The queue is cleared either way. */
 static enum fkv_status read_commit(struct scan_context *context, struct sector_scan *scan,
                                    const struct fkv_record *commit)
 {
     bool same_transaction =
-        context->pending_count > 0U && context->pending_transaction == commit->transaction;
-    size_t operations_read = same_transaction ? context->pending_count : 0U;
-    bool acknowledged = fkv_load_u32(commit->value) == (uint32_t)operations_read;
+        context->pending_records > 0U && context->pending_transaction == commit->transaction;
+    size_t records_read = same_transaction ? context->pending_records : 0U;
+    bool acknowledged = fkv_load_u32(commit->value) == (uint32_t)records_read;
     enum fkv_status status = FKV_OK;
 
     if (!same_transaction) {
@@ -194,38 +188,90 @@ static enum fkv_status read_commit(struct scan_context *context, struct sector_s
         } else {
             discard_candidate(context);
         }
-        context->pending_count = 0U;
+        clear_pending(context);
         return FKV_OK;
     }
     if (acknowledged && scan->apply && same_transaction) {
         status = apply_pending(context);
     }
-    context->pending_count = 0U;
+    clear_pending(context);
     return status;
 }
 
-/* Reads a put of an undecided candidate. The put is applied to the entry table as it is read, and
- * the table keeps it until the commit decides the candidate. The count of the puts is kept, so that
- * the commit can be compared with it. */
+/* Reads an entry put of an undecided candidate. The put is applied to the entry table as it is
+ * read, and the table keeps it until the commit decides the candidate. */
 static enum fkv_status read_candidate_put(struct scan_context *context,
-                                          const struct fkv_record *record)
+                                          const struct fkv_entry_ref *entry)
 {
-    enum fkv_status status = FKV_OK;
+    enum fkv_status status =
+        apply_put(context->store, entry->key, entry->key_length, entry->value, entry->value_length);
 
-    if (context->pending_count > 0U && context->pending_transaction != record->transaction) {
-        discard_candidate(context);
-    }
-    if (context->pending_count == 0U) {
-        context->pending_transaction = record->transaction;
-    }
-    status = apply_put(context->store, record->key, record->key_length, record->value,
-                       record->value_length);
     if (status != FKV_OK) {
         return status;
     }
     context->candidate_applied = true;
     context->pending_count += 1U;
     return FKV_OK;
+}
+
+/* Queues an entry of the open transaction. The operation is copied, because the slot buffer is
+ * reused by the next read. */
+static enum fkv_status queue_entry(struct scan_context *context, const struct fkv_entry_ref *entry)
+{
+    struct fkv_operation *operation = NULL;
+
+    if (context->pending_count == FKV_PENDING_CAPACITY) {
+        return FKV_CAPACITY;
+    }
+    operation = &context->pending[context->pending_count];
+    operation->is_delete = entry->is_delete;
+    operation->key_length = entry->key_length;
+    fkv_copy_bytes(operation->key, entry->key, entry->key_length);
+    operation->value_length = entry->value_length;
+    fkv_copy_bytes(operation->value, entry->value, entry->value_length);
+    context->pending_count += 1U;
+    return FKV_OK;
+}
+
+/* Reads one entry of an operations record. An undecided candidate takes puts only: a delete ends it
+ * as a snapshot, so it is not accepted. */
+static enum fkv_status read_entry(struct scan_context *context, struct sector_scan *scan,
+                                  const struct fkv_entry_ref *entry)
+{
+    if (!scan->undecided) {
+        return queue_entry(context, entry);
+    }
+    if (entry->is_delete) {
+        discard_candidate(context);
+        scan->undecided = false;
+        scan->accepted = false;
+        return FKV_OK;
+    }
+    return read_candidate_put(context, entry);
+}
+
+/* Reads the entries of an operations record in order. The payload was checked when the record was
+ * read, so every entry parses and the offset advances. */
+static enum fkv_status read_operations(struct scan_context *context, struct sector_scan *scan,
+                                       const struct fkv_record *record)
+{
+    size_t offset = 0U;
+    enum fkv_status status = FKV_OK;
+
+    start_record(context, record->transaction);
+    context->pending_records += 1U;
+    while (status == FKV_OK && offset < record->value_length) {
+        struct fkv_entry_ref entry = {0};
+        size_t extent =
+            fkv_entry_parse(&record->value[offset], record->value_length - offset, &entry);
+
+        if (extent == 0U) {
+            return FKV_FLASH_ERROR;
+        }
+        offset += extent;
+        status = read_entry(context, scan, &entry);
+    }
+    return status;
 }
 
 static enum fkv_status read_record(struct scan_context *context, struct sector_scan *scan,
@@ -241,16 +287,7 @@ static enum fkv_status read_record(struct scan_context *context, struct sector_s
         discard_candidate(context);
         return FKV_OK;
     }
-    if (scan->undecided && record->type == FKV_RECORD_PUT) {
-        return read_candidate_put(context, record);
-    }
-    if (scan->undecided) {
-        discard_candidate(context);
-        scan->undecided = false;
-        scan->accepted = false;
-        return FKV_OK;
-    }
-    return queue_recovered_operation(context, record);
+    return read_operations(context, scan, record);
 }
 
 /* Reads the records of a sector in order, up to its first empty slot, its end, or its first torn
@@ -267,7 +304,7 @@ static enum fkv_status scan_sector(struct scan_context *context, size_t sector,
     enum fkv_status status = FKV_OK;
     bool sector_ended = false;
 
-    context->pending_count = 0U;
+    clear_pending(context);
     outcome->ended_torn = false;
     while (!sector_ended && status == FKV_OK && offset < port->sector_size_bytes) {
         struct fkv_record record = {0};
@@ -373,6 +410,13 @@ static enum fkv_status recover_live_chain(struct scan_context *context)
     return join_chain(context, &start);
 }
 
+/* Starts a recovery walk in context: the table is empty, no operation is queued, and the queue is
+ * the store's transaction buffer. Every walk starts here, so no walk runs with an unset queue. */
+static void scan_context_start(struct scan_context *context, struct fkv_store *store)
+{
+    *context = (struct scan_context){.store = store, .pending = store->operations};
+}
+
 /* Reads the walk of anchor into context and recovers the live chain from it. */
 static enum fkv_status recover_from_walk(const struct fkv_store *store,
                                          const struct fkv_anchor *anchor,
@@ -395,7 +439,7 @@ static enum fkv_status recover_from_anchors(struct fkv_store *store,
     enum fkv_status status = recover_from_walk(store, &anchors->newest, context);
 
     if (status == FKV_OK && !context->found && anchors->previous_found) {
-        *context = (struct scan_context){.store = store};
+        scan_context_start(context, store);
         status = recover_from_walk(store, &anchors->previous, context);
     }
     return status;
@@ -436,10 +480,11 @@ static bool walks_reach_the_initial_anchor(const struct anchor_scan *anchors)
 enum fkv_status recovery_run(struct fkv_store *store)
 {
     struct anchor_scan anchors;
-    struct scan_context context = {.store = store};
+    struct scan_context context;
     enum fkv_status status = anchor_log_scan(store, &anchors);
     bool settled = false;
 
+    scan_context_start(&context, store);
     if (status != FKV_OK) {
         return status;
     }
@@ -456,7 +501,7 @@ enum fkv_status recovery_run(struct fkv_store *store)
         settled = status == FKV_OK && (context.found || walks_reach_the_initial_anchor(&anchors));
     }
     if (status == FKV_OK && !settled) {
-        context = (struct scan_context){.store = store};
+        scan_context_start(&context, store);
         status = recover_full_scan(store, &context);
     }
     if (status == FKV_OK && settled) {

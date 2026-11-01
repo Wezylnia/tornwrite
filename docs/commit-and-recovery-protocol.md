@@ -185,7 +185,9 @@ for calls in which no flash call fails.
 | `u` | program unit |
 | `R(x)` | `x` rounded up to `u` |
 | `H` | `R(16)`, the sector header slot |
-| `P` | `R(12 + FKV_MAX_KEY_BYTES + FKV_MAX_VALUE_BYTES)`, the largest PUT slot |
+| `E` | `FKV_ENTRY_MAX_BYTES`, the largest entry of an operations record: 84 bytes |
+| `G` | `12 + u - 1`, the bound of one operations record header, as `fkv_operations_bytes_max` takes it |
+| `Q` | `⌈K / T⌉`, the most operations records of a snapshot of `K` keys (`fkv_operations_max_records`) |
 | `C` | `R(16)`, the COMMIT slot |
 | `S` | `R(12)`, the SEAL slot and the smallest record slot |
 | `A` | `R(12)`, the anchor slot |
@@ -196,32 +198,32 @@ for calls in which no flash call fails.
 | `L` | chain limit (disk format, "Geometry validation") |
 | `W` | sequence span: `min(2L + 2, D - 1)` |
 | `B` | sector size |
-| `r` | reserve: 1 when `H + K·P + C + T·P + C <= B`, and 2 otherwise |
+| `r` | reserve: 1 when `H + (K + T)·E + (Q + 1)·G + 2·C <= B`, and 2 otherwise |
 
 ### Formulas
 
 | Cost | Erases | Programs | Program bytes | Reads | Read bytes |
 |---|---|---|---|---|---|
-| write | `r + 1` | `r + K + T + 3` | `r·H + (K + T)·P + 2·C + A` | 1 | `A` |
-| close | `r + 1` | `r + K + 3` | `r·H + K·P + C + S + A` | 1 | `A` |
-| open | 3 | `K + 4` | `H + K·P + C + 2·A` | `2·⌊B / A⌋ + 2·(W + 1)·(1 + 2·⌈(B − H) / S⌉) + 2` | `2·A·⌊B / A⌋ + 2·(W + 1)·B + 2·A` |
-| open on any content | 3 | `K + 4` | `H + K·P + C + 2·A` | open reads `+ D·(1 + 2·⌈(B − H) / S⌉)` | open read bytes `+ D·B` |
+| write | `r + 1` | `r + Q + 4` | `r·H + (K + T)·E + (Q + 1)·G + 2·C + A` | 1 | `A` |
+| close | `r + 1` | `r + Q + 3` | `r·H + K·E + Q·G + C + S + A` | 1 | `A` |
+| open | 3 | `Q + 4` | `H + K·E + Q·G + C + 2·A` | `2·⌊B / A⌋ + 2·(W + 1)·(1 + 2·⌈(B − H) / S⌉) + 2` | `2·A·⌊B / A⌋ + 2·(W + 1)·B + 2·A` |
+| open on any content | 3 | `Q + 4` | `H + K·E + Q·G + C + 2·A` | open reads `+ D·(1 + 2·⌈(B − H) / S⌉)` | open read bytes `+ D·B` |
 
 ### Derivation
 
 1. **The write.** The most expensive write compacts, or is the first write after a format: it
-   allocates a snapshot sector (one erase, one header program of `H` bytes), writes at most `K` PUT
-   records and a COMMIT, appends the snapshot's anchor, then writes the transaction, at most `T`
-   records and a COMMIT. The one anchor sector switch of the call is the extra erase. The anchor is
+   allocates a snapshot sector (one erase, one header program of `H` bytes), writes the snapshot's
+   operations records, at most `Q` of them, and a COMMIT, appends the snapshot's anchor, then writes
+   the transaction, one operations record of at most `T` entries, and a COMMIT. The one anchor sector switch of the call is the extra erase. The anchor is
    read back by one call of `A` bytes. With a reserve of 1 the transaction fits in the snapshot's sector; with a reserve of 2 it may
    take one more sector, one more erase and header. A write never writes two snapshots (write protocol
    8), and it reads nothing, since the entries are in RAM.
 2. **The close.** The same snapshot and its anchor, then the SEAL of `S` bytes, in the snapshot's sector
    or, with a reserve of 2, in one more.
-3. **The open's writes.** One snapshot in one sector, its header, at most `K` PUT records and its COMMIT,
+3. **The open's writes.** One snapshot in one sector, its header, at most `Q` operations records and its COMMIT,
    with the snapshot's anchor and one anchor sector switch. When that anchor does not read back, the
    open switches the anchor sector once more and programs the anchor again (anchors 2): three erases
-   and `K + 4` programs.
+   and `Q + 4` programs.
 4. **The open's reads.** Recovery reads every slot of both anchor sectors, `2·⌊B / A⌋` calls of `A`
    bytes. Each data sector that a walk or the full scan reads costs at most its header, 16 bytes, then
    its record slots, at most `⌈(B − H) / S⌉` of them, each in two read calls, from its first record slot
@@ -240,11 +242,11 @@ unit of 1:
 
 | Geometry | Reserve | Write | Close | Open writes | Open reads | Open reads on any content |
 |---|---|---|---|---|---|---|
-| 16 × 4096 | 1 | 2 erases, 44 programs, 3740 bytes | 2 erases, 36 programs, 3000 bytes | 3 erases, 36 programs, 3000 bytes | 15666 calls, 98320 bytes | 25200 calls, 155664 bytes |
-| 64 × 4096 | 1 | 2 erases, 44 programs, 3740 bytes | 2 erases, 36 programs, 3000 bytes | 3 erases, 36 programs, 3000 bytes | 15666 calls, 98320 bytes | 57888 calls, 352272 bytes |
-| 8 × 4096 | 1 | 2 erases, 44 programs, 3740 bytes | 2 erases, 36 programs, 3000 bytes | 3 erases, 36 programs, 3000 bytes | 8856 calls, 57360 bytes | 12942 calls, 81936 bytes |
-| 5 × 4096 | 1 | 2 erases, 44 programs, 3740 bytes | 2 erases, 36 programs, 3000 bytes | 3 erases, 36 programs, 3000 bytes | 4770 calls, 32784 bytes | 6813 calls, 45072 bytes |
-| 7 × 2976 | 2 | 3 erases, 45 programs, 3756 bytes | 3 erases, 37 programs, 3016 bytes | 3 erases, 36 programs, 3000 bytes | 5448 calls, 35736 bytes | 7923 calls, 50616 bytes |
+| 16 × 4096 | 1 | 2 erases, 9 programs, 3480 bytes | 2 erases, 8 programs, 2792 bytes | 3 erases, 8 programs, 2792 bytes | 15666 calls, 98320 bytes | 25200 calls, 155664 bytes |
+| 64 × 4096 | 1 | 2 erases, 9 programs, 3480 bytes | 2 erases, 8 programs, 2792 bytes | 3 erases, 8 programs, 2792 bytes | 15666 calls, 98320 bytes | 57888 calls, 352272 bytes |
+| 8 × 4096 | 1 | 2 erases, 9 programs, 3480 bytes | 2 erases, 8 programs, 2792 bytes | 3 erases, 8 programs, 2792 bytes | 8856 calls, 57360 bytes | 12942 calls, 81936 bytes |
+| 5 × 4096 | 1 | 2 erases, 9 programs, 3480 bytes | 2 erases, 8 programs, 2792 bytes | 3 erases, 8 programs, 2792 bytes | 4770 calls, 32784 bytes | 6813 calls, 45072 bytes |
+| 7 × 2976 | 2 | 3 erases, 10 programs, 3496 bytes | 3 erases, 9 programs, 2808 bytes | 3 erases, 8 programs, 2792 bytes | 5448 calls, 35736 bytes | 7923 calls, 50616 bytes |
 
 The open's reads on 64 sectors equal those on 16: both have a chain limit of 4 and a span of 10.
 
@@ -261,12 +263,14 @@ bytes times the program time per byte, plus its read bytes times the read time p
 
 The store of a board has 64 sectors, the most that `FKV_MAX_SECTORS` allows by default. The store's data
 pool is then 62 sectors, and its two anchor sectors are the last two. `tests/engine/test_board_worst_case_time.c`
-derives these times from the boards' timing and asserts them; a change to a formula moves them.
+derives these times from the boards' timing and asserts them; a change to a formula moves them. The
+nRF52 has a program unit of 4 bytes, which pads each operations record header up to the unit: its
+write programs 3495 bytes, and its close and open 2804 bytes.
 
 | Board | Write | Close | Open | Open on any content |
 |---|---|---|---|---|
-| nRF52: erase 85,000,000 ns per sector, program 10,250 ns per byte, read 0 ns per byte | 208,335,000 ns | 200,750,000 ns | 285,750,000 ns | 285,750,000 ns |
-| ESP32: erase 400,000,000 ns per sector, program 11,719 ns per byte, read 160 ns per byte | 843,830,980 ns | 835,158,920 ns | 1,250,888,200 ns | 1,291,520,520 ns |
+| nRF52: erase 85,000,000 ns per sector, program 10,250 ns per byte, read 0 ns per byte | 205,823,750 ns | 198,741,000 ns | 283,741,000 ns | 283,741,000 ns |
+| ESP32: erase 400,000,000 ns per sector, program 11,719 ns per byte, read 160 ns per byte | 840,784,040 ns | 832,721,368 ns | 1,248,450,648 ns | 1,289,082,968 ns |
 
 The ESP32 part has pages of 256 bytes, and the port splits a program at each page boundary. The timing
 model charges per byte, so the split adds no time here. A chip whose page program has its own setup time
@@ -277,7 +281,7 @@ adds that time per page to these figures.
 The capacities of `flashkv/config.h` set the latency budget. Each may be redefined before the header
 is included:
 - `FKV_MAX_KEYS`, `FKV_MAX_KEY_BYTES`, `FKV_MAX_VALUE_BYTES` and `FKV_MAX_TRANSACTION_OPERATIONS`
-  set `K`, `P` and `T`, and so the write, close and open costs;
+  set `K`, `E` and `T`, and so the write, close and open costs;
 - `FKV_MAX_CHAIN_SECTORS` sets how often a write compacts, against the sectors that an open reads:
   the span `W = min(2L + 2, D - 1)` bounds each walk.
 

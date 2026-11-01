@@ -25,13 +25,13 @@ FKV_WARN_UNUSED_RESULT enum fkv_status store_log_write_snapshot(struct fkv_store
 /* Marks every sector as outside the live chain. */
 void store_log_clear_sector_marks(struct fkv_store *store);
 
-/* Writes operation_count records and the commit that ends their transaction. The first write after
- * a format, which starts no session, writes the snapshot before them, and a write that needs a
- * sector when the chain is at its limit compacts it first. Returns NO_SPACE, writing nothing, when
- * the transaction numbers do not cover the snapshot and the transaction. operations must hold the
- * keys and values to write. */
+/* Writes the operations of a transaction, packed into operations records, and the commit that
+ * counts them. The first write after a format, which starts no session, writes the snapshot before
+ * them, and a write that needs a sector when the chain is at its limit compacts it first. Returns
+ * NO_SPACE, writing nothing, when the transaction numbers do not cover the snapshot and the
+ * transaction. operations must hold the keys and values to write. */
 FKV_WARN_UNUSED_RESULT enum fkv_status
-store_log_write_transaction(struct fkv_store *store, const struct fkv_record *operations,
+store_log_write_transaction(struct fkv_store *store, const struct fkv_operation *operations,
                             size_t operation_count);
 
 /* Writes the seal that closes a session: a seal record after the last record, in the active sector

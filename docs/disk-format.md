@@ -1,4 +1,4 @@
-# flashkv Disk Format v2
+# flashkv Disk Format v3
 
 > Status: specification of the format implemented by the `flashkv` engine.
 
@@ -27,7 +27,7 @@ Each record and each anchor record is written with one program call.
 | Offset | Size | Field | Value |
 |---|---|---|---|
 | 0 | 4 | magic | `46 4B 56 31` (`FKV1`) |
-| 4 | 1 | format version | `2` |
+| 4 | 1 | format version | `3` |
 | 5 | 1 | flags | bit 0: snapshot sector; other bits `0` |
 | 6 | 2 | padding | `00 00` |
 | 8 | 4 | sector sequence number | at least 1 |
@@ -76,52 +76,99 @@ No valid anchor is ever erased.
 `format` ends by appending the **initial anchor**: sequence `0`, data sector `0`. Its 12 bytes are
 `00 00 00 00 00 00 00 00 8A B2 28 8C`.
 
-## Record (12-byte header, then key and value)
+## Record (12-byte header, then the payload)
 
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 1 | record type |
-| 1 | 1 | key length |
-| 2 | 2 | value length |
+| 1 | 1 | key length (0 for every record type of version 3) |
+| 2 | 2 | value length, or payload length (u16) |
 | 4 | 4 | transaction number (at least 1) |
-| 8 | 4 | record CRC32C over bytes 0 to 7, then the key, then the value |
-| 12 | key length | key bytes |
-| 12 + key length | value length | value bytes |
+| 8 | 4 | record CRC32C over bytes 0 to 7, then the payload |
+| 12 | value length | payload: the entries of an operations record, the count of a commit, or nothing |
 
 Record types:
 
-| Type | Code | Key length | Value length | Value |
+| Type | Code | Key length | Value length | Payload |
 |---|---|---|---|---|
-| PUT | `0x01` | 1 to `FKV_MAX_KEY_BYTES` | 0 to `FKV_MAX_VALUE_BYTES` | user data |
-| DELETE | `0x02` | 1 to `FKV_MAX_KEY_BYTES` | 0 | none |
-| COMMIT | `0x03` | 0 | 4 | number of PUT and DELETE records of the transaction in this sector (u32) |
+| OPERATIONS | `0x05` | 0 | 5 to `FKV_OPERATIONS_MAX_PAYLOAD_BYTES` (672) | one or more entries, see "Operations records" |
+| COMMIT | `0x03` | 0 | 4 | number of OPERATIONS records of the transaction in this sector (u32) |
 | SEAL | `0x04` | 0 | 0 | none; the transaction number is that of the last committed transaction |
+
+The codes `0x01` and `0x02` of version 2 (PUT and DELETE) are not defined in version 3, so a record
+with either code is torn.
 
 A slot whose first 12 bytes are `0xFF` is **empty**: the clean end of the log. A slot with fewer than
 12 bytes left in the sector is empty when all of those bytes are `0xFF`, and torn otherwise.
 
 A record is **valid** when all of these hold: its type is defined; its lengths are within the limits
-of its type; its transaction number is at least 1; it fits in the sector; its CRC matches. Any other
-record is **torn**: the unclean end of the log.
+of its type; its transaction number is at least 1; it fits in the sector; its CRC matches; and, for an
+operations record, its payload is a sequence of valid entries that fills it exactly. Any other record
+is **torn**: the unclean end of the log.
+
+### Operations records
+
+An operations record holds the operations of a write as entries. Each entry is one operation:
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 1 | kind: `0x01` put, `0x02` delete |
+| 1 | 1 | key length, 1 to `FKV_MAX_KEY_BYTES` (16) |
+| 2 | 2 | value length, little-endian: 0 to `FKV_MAX_VALUE_BYTES` (64) for a put, 0 for a delete |
+| 4 | key length | key bytes |
+| 4 + key length | value length | value bytes |
+
+The kinds `0x01` and `0x02` are entry codes inside an OPERATIONS payload. They are not record types:
+the record types of version 3 are the three in the table above, so a record whose type byte is `0x01`
+or `0x02` is torn.
+
+An entry is `4 + key length + value length` bytes long, and the largest one is 84 bytes. The payload
+of an operations record is its entries in order. A kind other than `0x01` and `0x02`, a key length
+outside 1 to 16, a value length above 64, a delete with a value, or an entry that runs past the end of
+the payload makes the record torn.
+
+The payload holds at most `FKV_OPERATIONS_MAX_PAYLOAD_BYTES` bytes, which is the entries of one
+largest transaction: 8 × 84 = 672 bytes. A record of 12 + 672 bytes is the largest record of the
+format.
+
+### Packing
+
+A write packs its entries, in order, into operations records. A record takes the next entries while
+its payload stays within the largest payload; the entry that would exceed it starts the next record.
+The records of one transaction or snapshot are written into one sector, followed by its COMMIT: the
+write checks that all of them fit in the active sector and otherwise takes a new sector, as the write
+protocol says.
+
+A record that is not last has a payload above the largest payload less the largest entry, which is
+588 bytes, so it holds at least `FKV_MAX_TRANSACTION_OPERATIONS` (8) entries. Hence `n` entries take at
+most `ceil(n / 8)` records (`fkv_operations_max_records`), and their bytes are at most each record's
+header plus at most `unit_bytes - 1` bytes of padding, and the largest size of all entries
+(`fkv_operations_bytes_max`).
+
+Example at a 16-byte program unit: eight puts, each with an 8-byte key and a 4-byte value, are one
+record of 12 + 8 × 16 = 140 bytes, programmed as 144 bytes, and a COMMIT of 16 bytes. The transaction
+takes 160 bytes in 2 program calls.
 
 ## Transactions and commit
 
-A transaction is a sequence of PUT and DELETE records followed by one COMMIT, all in one sector. A
+A transaction is a sequence of OPERATIONS records followed by one COMMIT, all in one sector. A
 transaction is **committed** when a valid COMMIT with the same transaction number is read and its count
-equals the number of valid records of that transaction read before it. A record whose transaction
+equals the number of valid OPERATIONS records of that transaction read before it. A snapshot with no
+live key holds no OPERATIONS record, and its COMMIT counts zero. A record whose transaction
 number differs from the following records, or any unread tail of the sector, discards the pending
 records.
 
 ## Write protocol
 
-1. A transaction fits in one sector. Its PUT and DELETE records are written in order, then its COMMIT.
+1. A transaction fits in one sector. Its operations are packed into OPERATIONS records ("Packing"),
+   which are written in order, then its COMMIT.
    If the active sector has no room, a new sector is allocated first; when the live chain already has
    as many sectors as the chain limit, the write compacts the chain first (point 8).
 2. The call that writes the COMMIT returns success only after the COMMIT program call succeeds and,
    for a snapshot, after its anchor is appended and read back ("Anchors"). That is the durability
    point.
-3. A session starts with a snapshot in a newly allocated sector: every live key as a PUT record in
-   ascending key-byte order, then a COMMIT. `open` writes it ("Durable decision on open"), and later
+3. A session starts with a snapshot in a newly allocated sector: every live key as an entry, in
+   ascending key-byte order, packed into OPERATIONS records, then a COMMIT. `open` writes it ("Durable decision on open"), and later
    writes append to its sector. `format` starts no session, so the first write after it starts with
    that snapshot, and the requested transaction follows. No program call ever targets a sector that a
    previous session wrote.
@@ -221,17 +268,17 @@ Anchors are appended to the active anchor sector. These rules govern them.
    The acknowledged transactions of the chain are applied to RAM in sequence order, and in record order
    within a sector. Verified bytes are copied into RAM; flash is not read again.
 6. **Acknowledgement.** A transaction is acknowledged when its COMMIT is read and the count in the COMMIT
-   equals the number of PUT and DELETE records of that transaction read so far. A record of another
+   equals the number of OPERATIONS records of that transaction read so far. A record of another
    transaction, a SEAL, or the end of the sector discards the records read without a COMMIT. While the
-   search of point 4 tests a snapshot sector, its PUT records are applied to the entry table as they
+   search of point 4 tests a snapshot sector, its entries are applied to the entry table as they
    are read. When the first COMMIT of that sector does not match, or the sector ends before one, the
    entry table is cleared and the search goes on with the next older snapshot sector.
 7. **Numbering.** An open that walks from an anchor numbers the next sequence number as the newest
    anchor's sequence plus `W + 1`. A full scan numbers it as the largest valid header sequence plus one. The next
    transaction number is one more than the largest transaction number of the records read.
 8. Garbage sectors count as free and are erased before use. With no valid sector, the store opens empty.
-9. `open` returns `CAPACITY` and leaves the store closed when a chain transaction holds more PUT and
-   DELETE records than `FKV_MAX_TRANSACTION_OPERATIONS`, or when the recovered state holds more than
+9. `open` returns `CAPACITY` and leaves the store closed when a chain transaction holds more entries
+   than `FKV_MAX_TRANSACTION_OPERATIONS`, or when the recovered state holds more than
    `FKV_MAX_KEYS` keys. The engine's own writes never produce either.
 10. Recovery itself only reads. What `open` writes after it is described in the next section.
 11. Each anchor slot is read once. A walk reads at most `W + 1` headers, and each sector that joins
@@ -252,8 +299,8 @@ differently. `open` therefore records its reading on cleanly programmed flash be
 1. `open` writes a snapshot of the recovered state into a newly allocated sector (write protocol 3
    and 4), appends its anchor, and returns only after the COMMIT is written and the anchor reads
    back. The snapshot's sector is then the whole live chain, and the session has started: the next
-   write appends to that sector, and `close` seals it. An empty store gets a snapshot with no PUT
-   record.
+   write appends to that sector, and `close` seals it. An empty store gets a snapshot with no
+   OPERATIONS record.
 2. The snapshot's sequence number is the newest anchor's sequence plus `W + 1` (recovery 7), above
    every number that the span allowed since that anchor. The anchor of the snapshot names it, so the
    walk of the next open starts at it.
@@ -279,10 +326,12 @@ full scan, which finds the old state or the empty store.
 - `program_unit_bytes` is 1, 2, 4, 8, 16 or 32;
 - `sector_size_bytes` is a multiple of `program_unit_bytes`;
 - `2 <= sector_count <= FKV_MAX_SECTORS`;
-- a full snapshot (header, `FKV_MAX_KEYS` largest PUT records, and a COMMIT) and the largest
-  transaction (`FKV_MAX_TRANSACTION_OPERATIONS` largest records, and a COMMIT) each fit in one sector
-  together with the sector header. They do not have to fit together: when they do not, a
-  transaction that does not fit after the session's snapshot goes into a new sector;
+- a full snapshot (header, the OPERATIONS records of `FKV_MAX_KEYS` largest entries, and a COMMIT) and
+  the largest transaction (the OPERATIONS records of `FKV_MAX_TRANSACTION_OPERATIONS` largest entries,
+  and a COMMIT) each fit in one sector together with the sector header. With the default capacities
+  the full snapshot takes 4 records of 684 bytes, so it fits in 2768 bytes with the header and
+  COMMIT. The two need not fit in one sector together: when they do not, a transaction that does not
+  fit after the session's snapshot goes into a new sector;
 - the chain limit is not below the reserve: the chain limit is computed on the data pool of `N - 2`
   sectors (write protocol 8), so a geometry with a reserve of 1 needs at least 5 sectors, and one with a
   reserve of 2 at least 7.
@@ -290,7 +339,7 @@ full scan, which finds the old state or the empty store.
 The chain limit is at most half the data pool, rounded up, minus 1, so the data pool is always more than
 twice the chain limit. The walk of "Recovery" point 2 relies on that.
 
-With the default capacities, 4096-byte sectors are accepted from 5 to 64 sectors, and 2976-byte sectors,
+With the default capacities, 4096-byte sectors are accepted from 5 to 64 sectors, and 2768-byte sectors,
 which need a reserve of 2, from 7 to 64. Fewer sectors are refused, since their chain limit is below the
 reserve, and 65 sectors are refused, since they are above `FKV_MAX_SECTORS`.
 

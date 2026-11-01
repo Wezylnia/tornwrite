@@ -19,7 +19,6 @@
 /* The slots of one geometry, each rounded up to the program unit. */
 struct slot_sizes {
     size_t header;
-    size_t put;
     size_t commit;
     size_t seal;
     size_t anchor;
@@ -34,7 +33,6 @@ static struct slot_sizes measure_slots(const struct fkv_flash_port *port)
 {
     struct slot_sizes sizes = {
         .header = slot_bytes(port, FKV_SECTOR_HEADER_BYTES),
-        .put = slot_bytes(port, fkv_record_size_bytes(FKV_MAX_KEY_BYTES, FKV_MAX_VALUE_BYTES)),
         .commit = slot_bytes(port, fkv_record_size_bytes(0U, FKV_COMMIT_VALUE_BYTES)),
         .seal = slot_bytes(port, fkv_record_size_bytes(0U, 0U)),
         .anchor = slot_bytes(port, FKV_ANCHOR_RECORD_BYTES)};
@@ -51,13 +49,15 @@ static void add_sectors(const struct slot_sizes *sizes, size_t count,
     cost->program_bytes += count * sizes->header;
 }
 
-/* Adds a transaction of operation_count puts of the longest key and value, and its commit. A
- * snapshot is such a transaction of FKV_MAX_KEYS puts. */
-static void add_transaction(const struct slot_sizes *sizes, size_t operation_count,
-                            struct fkv_operation_cost *cost)
+/* Adds a transaction of operation_count entries of the largest size, packed into operations
+ * records, and its commit. A snapshot is such a transaction of FKV_MAX_KEYS entries. Its records
+ * are at most fkv_operations_max_records, and its bytes at most fkv_operations_bytes_max. */
+static void add_transaction(const struct fkv_flash_port *port, const struct slot_sizes *sizes,
+                            size_t operation_count, struct fkv_operation_cost *cost)
 {
-    cost->program_count += operation_count + 1U;
-    cost->program_bytes += (operation_count * sizes->put) + sizes->commit;
+    cost->program_count += fkv_operations_max_records(operation_count) + 1U;
+    cost->program_bytes +=
+        fkv_operations_bytes_max(operation_count, port->program_unit_bytes) + sizes->commit;
 }
 
 /* Adds the programs of anchor_count anchors, the read-back of each, and the anchor sector switch
@@ -122,20 +122,20 @@ void worst_case_cost_compute(const struct fkv_flash_port *port, struct fkv_worst
 
     cost_out->write = no_cost;
     add_sectors(&sizes, reserve, &cost_out->write);
-    add_transaction(&sizes, FKV_MAX_KEYS, &cost_out->write);
-    add_transaction(&sizes, FKV_MAX_TRANSACTION_OPERATIONS, &cost_out->write);
+    add_transaction(port, &sizes, FKV_MAX_KEYS, &cost_out->write);
+    add_transaction(port, &sizes, FKV_MAX_TRANSACTION_OPERATIONS, &cost_out->write);
     add_anchors(&sizes, FKV_ANCHORS_PER_CALL, &cost_out->write);
 
     cost_out->close = no_cost;
     add_sectors(&sizes, reserve, &cost_out->close);
-    add_transaction(&sizes, FKV_MAX_KEYS, &cost_out->close);
+    add_transaction(port, &sizes, FKV_MAX_KEYS, &cost_out->close);
     cost_out->close.program_count += 1U;
     cost_out->close.program_bytes += sizes.seal;
     add_anchors(&sizes, FKV_ANCHORS_PER_CALL, &cost_out->close);
 
     cost_out->open = no_cost;
     add_sectors(&sizes, 1U, &cost_out->open);
-    add_transaction(&sizes, FKV_MAX_KEYS, &cost_out->open);
+    add_transaction(port, &sizes, FKV_MAX_KEYS, &cost_out->open);
     add_anchor_reads(port, &sizes, &cost_out->open);
     add_walk_reads(port, &sizes, &cost_out->open);
     add_anchors(&sizes, FKV_ANCHORS_PER_CALL, &cost_out->open);

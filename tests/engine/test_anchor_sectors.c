@@ -112,6 +112,38 @@ static void test_open_falls_back_to_the_previous_anchor_when_the_newest_names_an
     TEST_ASSERT_EQUAL_UINT(111U, reopened.next_sequence);
 }
 
+/* The newest anchor names sector 5, which stays erased, so its walk reaches no snapshot and the
+ * open takes the previous anchor. That walk starts at the snapshot of the put and joins sector 1,
+ * whose only transaction is a put of key j with no commit. The put is queued in the open's
+ * transaction buffer and dropped when its sector ends, so the open recovers the snapshot's value
+ * and no value for key j. */
+static void test_open_falls_back_to_the_previous_anchor_and_drops_its_uncommitted_put(void)
+{
+    const struct fkv_anchor newest = {.sequence = 99U, .sector_index = 5U};
+    const uint8_t key[1] = {0x6BU};
+    const uint8_t value[3] = {0x61U, 0x62U, 0x63U};
+    const uint8_t key_j[1] = {0x6AU};
+    const uint8_t value_xyz[3] = {0x78U, 0x79U, 0x7AU};
+    uint8_t slot[ANCHOR_RECORD_BYTES];
+    struct sector_image later;
+    struct fkv_store store;
+    struct fkv_store reopened;
+    const size_t slot_address = ((size_t)ANCHOR_SECTOR_FIRST * FIXTURE_SECTOR_SIZE_BYTES) +
+                                (2U * (size_t)ANCHOR_RECORD_BYTES);
+
+    TEST_ASSERT_EQUAL(FKV_OK, format_device(FIXTURE_SECTOR_COUNT, &store));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key, sizeof(key), value, sizeof(value)));
+    image_begin(&later, 2U, false);
+    image_put(&later, 2U, key_j, sizeof(key_j), value_xyz, sizeof(value_xyz));
+    fixture_program_sector(test_device, 1U, &later);
+    fkv_anchor_encode(&newest, slot);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_program(test_device, slot_address, slot, sizeof(slot)));
+    TEST_ASSERT_EQUAL(FKV_OK, fixture_open(test_device, &reopened));
+    fixture_expect_value(&reopened, key, sizeof(key), value, sizeof(value));
+    fixture_expect_absent(&reopened, key_j, sizeof(key_j));
+}
+
 /* Anchor records that one anchor sector of 4096 bytes holds: 4096 / 12, rounded down. */
 #define ANCHOR_SLOTS_PER_SECTOR 341U
 
@@ -329,6 +361,7 @@ int main(void)
     RUN_TEST(test_format_leaves_the_second_anchor_sector_erased);
     RUN_TEST(test_first_snapshot_is_anchored_after_its_commit);
     RUN_TEST(test_open_falls_back_to_the_previous_anchor_when_the_newest_names_an_erased_sector);
+    RUN_TEST(test_open_falls_back_to_the_previous_anchor_and_drops_its_uncommitted_put);
     RUN_TEST(test_anchor_append_whose_slot_does_not_read_back_keeps_the_anchored_sequence);
     RUN_TEST(test_switch_erases_the_active_sector_in_place_when_it_holds_no_newest_anchor);
     RUN_TEST(test_open_whose_anchor_does_not_read_back_anchors_in_the_other_sector);

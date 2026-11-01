@@ -230,11 +230,25 @@ enum fkv_status fkv_get(const struct fkv_store *store, const uint8_t *key, size_
     return status;
 }
 
+/* Sets operation to a put, or to a delete when is_delete is set, with copies of the key and the
+ * value. */
+static void set_operation(struct fkv_operation *operation, bool is_delete, const uint8_t *key,
+                          size_t key_length, const uint8_t *value, size_t value_length)
+{
+    operation->is_delete = is_delete;
+    operation->key_length = (uint8_t)key_length;
+    fkv_copy_bytes(operation->key, key, key_length);
+    operation->value_length = (uint16_t)value_length;
+    if (value_length > 0U) {
+        fkv_copy_bytes(operation->value, value, value_length);
+    }
+}
+
 enum fkv_status fkv_put(struct fkv_store *store, const uint8_t *key, size_t key_length,
                         const uint8_t *value, size_t value_length)
 {
     enum fkv_status status = check_key_access(store, key, key_length);
-    struct fkv_record operation;
+    struct fkv_operation operation;
 
     if (status != FKV_OK) {
         return status;
@@ -249,11 +263,7 @@ enum fkv_status fkv_put(struct fkv_store *store, const uint8_t *key, size_t key_
         store->table.entry_count == FKV_MAX_KEYS) {
         return FKV_CAPACITY;
     }
-    operation = (struct fkv_record){.type = FKV_RECORD_PUT,
-                                    .key_length = (uint8_t)key_length,
-                                    .value_length = (uint16_t)value_length,
-                                    .key = key,
-                                    .value = value};
+    set_operation(&operation, false, key, key_length, value, value_length);
     status = store_log_write_transaction(store, &operation, 1U);
     if (status == FKV_OK) {
         store_lock_acquire(store);
@@ -269,7 +279,7 @@ enum fkv_status fkv_delete(struct fkv_store *store, const uint8_t *key, size_t k
     enum fkv_status status = check_key_access(store, key, key_length);
     bool found = false;
     size_t position;
-    struct fkv_record operation;
+    struct fkv_operation operation;
 
     if (status != FKV_OK) {
         return status;
@@ -281,8 +291,7 @@ enum fkv_status fkv_delete(struct fkv_store *store, const uint8_t *key, size_t k
     if (!found) {
         return FKV_NOT_FOUND;
     }
-    operation = (struct fkv_record){
-        .type = FKV_RECORD_DELETE, .key_length = (uint8_t)key_length, .key = key};
+    set_operation(&operation, true, key, key_length, NULL, 0U);
     status = store_log_write_transaction(store, &operation, 1U);
     if (status == FKV_OK) {
         store_lock_acquire(store);
@@ -311,15 +320,8 @@ static bool present_after(const struct fkv_store *store, size_t operations_befor
 static void queue_operation(struct fkv_store *store, bool is_delete, const uint8_t *key,
                             size_t key_length, const uint8_t *value, size_t value_length)
 {
-    struct fkv_operation *operation = &store->operations[store->operation_count];
-
-    operation->is_delete = is_delete;
-    operation->key_length = (uint8_t)key_length;
-    fkv_copy_bytes(operation->key, key, key_length);
-    operation->value_length = (uint16_t)value_length;
-    if (value_length > 0U) {
-        fkv_copy_bytes(operation->value, value, value_length);
-    }
+    set_operation(&store->operations[store->operation_count], is_delete, key, key_length, value,
+                  value_length);
     store->operation_count += 1U;
 }
 
@@ -344,20 +346,6 @@ static bool transaction_fits_key_limit(const struct fkv_store *store)
         }
     }
     return true;
-}
-
-/* Describes the queued operations as records. The keys and values point into the queue. */
-static void queued_records(const struct fkv_store *store, struct fkv_record *records)
-{
-    for (size_t index = 0U; index < store->operation_count; ++index) {
-        const struct fkv_operation *operation = &store->operations[index];
-
-        records[index].type = (uint8_t)(operation->is_delete ? FKV_RECORD_DELETE : FKV_RECORD_PUT);
-        records[index].key_length = operation->key_length;
-        records[index].value_length = operation->value_length;
-        records[index].key = operation->key;
-        records[index].value = operation->value;
-    }
 }
 
 enum fkv_status fkv_transaction_begin(struct fkv_store *store)
@@ -419,7 +407,6 @@ enum fkv_status fkv_transaction_delete(struct fkv_store *store, const uint8_t *k
 
 enum fkv_status fkv_transaction_commit(struct fkv_store *store)
 {
-    struct fkv_record records[FKV_MAX_TRANSACTION_OPERATIONS] = {0};
     enum fkv_status status = check_open(store);
 
     if (status != FKV_OK) {
@@ -435,8 +422,7 @@ enum fkv_status fkv_transaction_commit(struct fkv_store *store)
     if (!transaction_fits_key_limit(store)) {
         return FKV_CAPACITY;
     }
-    queued_records(store, records);
-    status = store_log_write_transaction(store, records, store->operation_count);
+    status = store_log_write_transaction(store, store->operations, store->operation_count);
     if (status != FKV_OK) {
         return status;
     }

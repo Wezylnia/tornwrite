@@ -19,8 +19,8 @@
  * into sector 1 with sequence 1 + 10 + 1 = 12 and anchors it. A write after the open appends its
  * records to sector 1. A failed record marks sector 1 failed, and the write is redone after a
  * compaction into sector 2 with sequence 13, within the span of the open's anchor: the erase, the
- * header, the snapshot's PUT of key k and its COMMIT, the snapshot's anchor and its read-back, six
- * calls, then the records of the write again. */
+ * header, the snapshot's operations record of key k and its COMMIT, the snapshot's anchor and its
+ * read-back, six calls, then the records of the write again. */
 
 static const uint8_t key_k[1] = {0x6BU};
 static const uint8_t key_j[1] = {0x6AU};
@@ -30,7 +30,8 @@ static const uint8_t value_def[3] = {0x64U, 0x65U, 0x66U};
 /* The reads of the open of the unsealed store, which the open test derives. */
 #define OPEN_READ_CALLS 691U
 /* The calls of the snapshot that an open or a redo writes, before any record of the write: the
- * erase, the header, the snapshot's PUT and COMMIT, its anchor and the anchor's read-back. */
+ * erase, the header, the snapshot's operations record and COMMIT, its anchor and the anchor's
+ * read-back. */
 #define SNAPSHOT_CALLS 6U
 
 void setUp(void)
@@ -94,8 +95,8 @@ static void reopen_and_expect_both_puts(struct fsim_device *device)
 }
 
 /* Fails the put of "def" at its flash call fail_call and checks the redo: the failed call, the six
- * calls of the redo's snapshot and the put's PUT and COMMIT, fail_call + 8 calls in all. The store
- * holds "def", and so does a reopen. */
+ * calls of the redo's snapshot and the put's operations record and its COMMIT, fail_call + 8
+ * calls in all. The store holds "def", and so does a reopen. */
 static void expect_put_redone_at_call(size_t fail_call)
 {
     struct failing_port_state state = {0};
@@ -111,9 +112,9 @@ static void expect_put_redone_at_call(size_t fail_call)
     fsim_device_destroy(device);
 }
 
-/* A put after the open writes its PUT and its COMMIT into sector 1, two calls. When either call
- * fails, the put is redone after a compaction into sector 2, returns OK, and the store holds
- * "def". */
+/* A put after the open writes its operations record and its COMMIT into sector 1, two calls.
+ * When either call fails, the put is redone after a compaction into sector 2, returns OK, and the
+ * store holds "def". */
 static void test_put_failing_at_any_flash_call_is_redone_in_the_next_sector(void)
 {
     struct failing_port_state state = {0};
@@ -131,8 +132,8 @@ static void test_put_failing_at_any_flash_call_is_redone_in_the_next_sector(void
 }
 
 /* Fails the commit of two puts at its flash call fail_call and checks the redo: the failed call,
- * the six calls of the redo's snapshot and the two PUTs with their COMMIT, fail_call + 9 calls in
- * all. The commit applies both puts and leaves no transaction to abort. */
+ * the six calls of the redo's snapshot and the operations record of the two PUTs with its COMMIT,
+ * fail_call + 8 calls in all. The commit applies both puts and leaves no transaction to abort. */
 static void expect_commit_redone_at_call(size_t fail_call)
 {
     struct failing_port_state state = {0};
@@ -147,15 +148,15 @@ static void expect_commit_redone_at_call(size_t fail_call)
     state.calls = 0U;
     state.fail_call_number = fail_call;
     TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_commit(&store));
-    TEST_ASSERT_EQUAL_UINT(fail_call + SNAPSHOT_CALLS + 3U, state.calls);
+    TEST_ASSERT_EQUAL_UINT(fail_call + SNAPSHOT_CALLS + 2U, state.calls);
     TEST_ASSERT_EQUAL(FKV_TRANSACTION_STATE, fkv_transaction_abort(&store));
     reopen_and_expect_both_puts(device);
     fsim_device_destroy(device);
 }
 
-/* A transaction of two puts after the open writes its two PUTs and its COMMIT into sector 1, three
- * calls. When any of them fails, the commit is redone after a compaction into sector 2 and applies
- * both puts. */
+/* A transaction of two puts after the open writes one operations record with its two PUTs and its
+ * COMMIT into sector 1, two calls. When either call fails, the commit is redone after a compaction
+ * into sector 2 and applies both puts. */
 static void test_commit_failing_at_any_flash_call_is_redone_and_applies_both_puts(void)
 {
     struct failing_port_state state = {0};
@@ -169,17 +170,17 @@ static void test_commit_failing_at_any_flash_call_is_redone_and_applies_both_put
         FKV_OK, fkv_transaction_put(&store, key_j, sizeof(key_j), value_def, sizeof(value_def)));
     state.calls = 0U;
     TEST_ASSERT_EQUAL(FKV_OK, fkv_transaction_commit(&store));
-    TEST_ASSERT_EQUAL_UINT(3U, state.calls);
+    TEST_ASSERT_EQUAL_UINT(2U, state.calls);
     fsim_device_destroy(device);
 
-    for (size_t fail_call = 1U; fail_call <= 3U; ++fail_call) {
+    for (size_t fail_call = 1U; fail_call <= 2U; ++fail_call) {
         expect_commit_redone_at_call(fail_call);
     }
 }
 
 /* Fails the delete of key k at its flash call fail_call and checks the redo: the failed call, the
- * six calls of the redo's snapshot and the DELETE with its COMMIT, fail_call + 8 calls in all. The
- * key is absent after the delete and after a reopen. */
+ * six calls of the redo's snapshot and the operations record of the delete with its COMMIT,
+ * fail_call + 8 calls in all. The key is absent after the delete and after a reopen. */
 static void expect_delete_redone_at_call(size_t fail_call)
 {
     struct failing_port_state state = {0};
@@ -197,8 +198,9 @@ static void expect_delete_redone_at_call(size_t fail_call)
     fsim_device_destroy(device);
 }
 
-/* A delete after the open writes its DELETE and its COMMIT into sector 1, two calls. When either
- * call fails, the delete is redone after a compaction into sector 2, and the key is absent. */
+/* A delete after the open writes its operations record and its COMMIT into sector 1, two calls.
+ * When either call fails, the delete is redone after a compaction into sector 2, and the key is
+ * absent. */
 static void test_delete_failing_at_any_flash_call_is_redone_and_removes_the_key(void)
 {
     struct failing_port_state state = {0};
@@ -236,9 +238,9 @@ static size_t count_calls_of_open_of_unsealed_store(void)
  * closed, and the acknowledged value survives on the flash. The open makes 697 calls in all: the
  * 691 reads and the 6 calls of its snapshot. Recovery reads the 682 slots of the two anchor
  * sectors, then the 2 headers of the walk from the anchor of sequence 1, sectors 0 and 1, then 7
- * times in sector 0: the COMMIT of the empty snapshot that began the session, the PUT and its
- * COMMIT, each as its 12-byte record header and then its 4 other bytes, and the 12-byte empty slot
- * that ends the log. That is 682 + 2 + 7 = 691 reads. */
+ * times in sector 0: the COMMIT of the empty snapshot that began the session, the operations record
+ * of the put and its COMMIT, each read as its 12-byte record header and then its other bytes, and
+ * the 12-byte empty slot that ends the log. That is 682 + 2 + 7 = 691 reads. */
 static void test_open_failing_at_any_read_returns_flash_error_and_keeps_the_acknowledged_value(void)
 {
     struct failing_port_state state = {0};
@@ -261,11 +263,11 @@ static void test_open_failing_at_any_read_returns_flash_error_and_keeps_the_ackn
     }
 }
 
-/* The open's snapshot makes six calls after the reads: the erase of sector 1, the header, the PUT
- * and the COMMIT, then the anchor and its read-back. When one of the first four fails, the open
- * marks sector 1 failed and makes the six calls again in sector 2, so it ends at fail_call + 6 and
- * returns OK. When the anchor's program or its read-back fails, the open returns FLASH_ERROR and
- * the store stays closed. The acknowledged value survives either way. */
+/* The open's snapshot makes six calls after the reads: the erase of sector 1, the header, the
+ * operations record and the COMMIT, then the anchor and its read-back. When one of the first four
+ * fails, the open marks sector 1 failed and makes the six calls again in sector 2, so it ends at
+ * fail_call + 6 and returns OK. When the anchor's program or its read-back fails, the open returns
+ * FLASH_ERROR and the store stays closed. The acknowledged value survives either way. */
 static void test_open_failing_at_any_write_of_its_snapshot_keeps_the_acknowledged_value(void)
 {
     struct failing_port_state state = {0};
@@ -296,7 +298,8 @@ static void test_open_failing_at_any_write_of_its_snapshot_keeps_the_acknowledge
 }
 
 /* A close whose seal fails compacts into the next sector and writes the seal there: the erase, the
- * header, the snapshot's PUT and COMMIT, the snapshot's anchor and its read-back, and the SEAL,
+ * header, the snapshot's operations record and COMMIT, the snapshot's anchor and its read-back,
+ * and the SEAL,
  * seven calls after the failed one. The close returns OK, and the acknowledged put survives it. */
 static void test_close_failing_at_any_flash_call_is_redone_after_a_compaction(void)
 {

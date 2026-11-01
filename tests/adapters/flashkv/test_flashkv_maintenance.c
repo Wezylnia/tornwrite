@@ -18,9 +18,10 @@
 #include <flashsim/flashsim.h>
 #include <unity.h>
 
-#define VALUE_BYTES              3U
-#define KEY_BASE                 0x41U
-#define COMMIT_RECORD_OPERATIONS 1U
+#define VALUE_BYTES                  3U
+#define KEY_BASE                     0x41U
+#define COMMIT_RECORD_OPERATIONS     1U
+#define OPERATIONS_RECORD_OPERATIONS 1U
 
 static struct fsim_device *test_device;
 static struct flashkv_kv *test_adapter;
@@ -140,7 +141,8 @@ static void test_the_store_offers_transactions_and_snapshots_and_no_collection(v
 }
 
 /* Key a holds value one. A transaction that puts b, removes a and puts c queues without a flash
- * operation, and its commit is its three records and the commit record: 4 flash operations. */
+ * operation, and its commit is one operations record of its three operations and the commit record:
+ * 2 flash operations. */
 static void test_committed_transaction_applies_its_operations_after_one_commit(void)
 {
     const struct kv_store store = create_formatted_store();
@@ -158,7 +160,8 @@ static void test_committed_transaction_applies_its_operations_after_one_commit(v
     expect_live_value(&store, key_a, value_one);
     expect_live_absent(&store, key_b);
     TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, maintenance->transaction_commit(store.context));
-    TEST_ASSERT_EQUAL_UINT64(before + 3U + COMMIT_RECORD_OPERATIONS, operation_count());
+    TEST_ASSERT_EQUAL_UINT64(before + OPERATIONS_RECORD_OPERATIONS + COMMIT_RECORD_OPERATIONS,
+                             operation_count());
     expect_live_absent(&store, key_a);
     expect_live_value(&store, key_b, value_two);
     expect_live_value(&store, key_c, value_three);

@@ -35,16 +35,19 @@ SAMPLE_DETAILS = "recovered store passes the state check, mount determinism and 
 UNCUT_LINE = (PREFIX + '"fault_model":"none","cut_operation_index":null,'
               '"interrupted_operation":null,"choice_sequence":[]' + SUFFIX % UNCUT_DETAILS)
 
-# Sample 0 draws the choices 1, 0, 0: cut 2, a clean cut, the operation does not start. Sample 3
-# draws 4, 1: cut 5, a read, which lets the read complete.
-FIRST_SAMPLE_LINE = (PREFIX + '"fault_model":"clean_cut","cut_operation_index":2,'
-                     '"interrupted_operation":3,"choice_sequence":[1,0,0]' + SUFFIX % SAMPLE_DETAILS)
-FOURTH_SAMPLE_LINE = (PREFIX + '"fault_model":"clean_cut","cut_operation_index":5,'
-                      '"interrupted_operation":3,"choice_sequence":[4,1]' + SUFFIX % SAMPLE_DETAILS)
+# Sample 0 draws the choices 7, 0, 0: cut 8, a clean cut before the operations record of the commit
+# of step 9, which does not start. Sample 3 draws 5, 1 and a tear: cut 6, a torn program of the
+# operations record of the put of step 3.
+FIRST_SAMPLE_LINE = (PREFIX + '"fault_model":"clean_cut","cut_operation_index":8,'
+                     '"interrupted_operation":9,"choice_sequence":[7,0,0]'
+                     + SUFFIX % SAMPLE_DETAILS)
+FOURTH_SAMPLE_LINE = (PREFIX + '"fault_model":"torn_program","cut_operation_index":6,'
+                      '"interrupted_operation":3,'
+                      '"choice_sequence":[5,1,2,2,2,2,0,0,1,1,0,1]' + SUFFIX % SAMPLE_DETAILS)
 
 UNCUT_SUMMARY = ("records=1 violations=0 flash_operations=0 refused_puts=0 refused_commits=0 "
                  "uncut_rule=none\n")
-SAMPLED_SUMMARY = ("records=4 violations=0 flash_operations=11 refused_puts=0 refused_commits=0 "
+SAMPLED_SUMMARY = ("records=4 violations=0 flash_operations=9 refused_puts=0 refused_commits=0 "
                    "uncut_rule=none\n")
 
 

@@ -8,20 +8,19 @@ static size_t unit_bytes(const struct fkv_flash_port *port, size_t length_bytes)
     return fkv_round_up(length_bytes, port->program_unit_bytes);
 }
 
-/* The records of a full snapshot: FKV_MAX_KEYS puts of the longest key and value, and a commit. */
+/* The records of a full snapshot: FKV_MAX_KEYS entries packed into operations records, and a
+ * commit. */
 static size_t full_snapshot_record_bytes(const struct fkv_flash_port *port)
 {
-    return (FKV_MAX_KEYS *
-            unit_bytes(port, fkv_record_size_bytes(FKV_MAX_KEY_BYTES, FKV_MAX_VALUE_BYTES))) +
+    return fkv_operations_bytes_max(FKV_MAX_KEYS, port->program_unit_bytes) +
            unit_bytes(port, fkv_record_size_bytes(0U, FKV_COMMIT_VALUE_BYTES));
 }
 
-/* The records of the largest transaction: FKV_MAX_TRANSACTION_OPERATIONS puts of the longest key
- * and value, and a commit. */
+/* The records of the largest transaction: FKV_MAX_TRANSACTION_OPERATIONS entries packed into
+ * operations records, and a commit. */
 static size_t largest_transaction_record_bytes(const struct fkv_flash_port *port)
 {
-    return (FKV_MAX_TRANSACTION_OPERATIONS *
-            unit_bytes(port, fkv_record_size_bytes(FKV_MAX_KEY_BYTES, FKV_MAX_VALUE_BYTES))) +
+    return fkv_operations_bytes_max(FKV_MAX_TRANSACTION_OPERATIONS, port->program_unit_bytes) +
            unit_bytes(port, fkv_record_size_bytes(0U, FKV_COMMIT_VALUE_BYTES));
 }
 

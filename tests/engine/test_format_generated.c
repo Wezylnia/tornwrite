@@ -26,8 +26,8 @@ void tearDown(void)
 static const uint64_t seeds[] = {UINT64_C(0x4), UINT64_C(0xF0A3A7), UINT64_C(0xD15C0)};
 #define SEED_COUNT (sizeof(seeds) / sizeof(seeds[0]))
 
-/* The longest record: a 12-byte header, a 16-byte key and a 64-byte value. */
-#define LONGEST_RECORD_BYTES 92U
+/* The longest record: its header and the largest payload. */
+#define LONGEST_RECORD_BYTES FKV_MAX_RECORD_BYTES
 
 static void case_message(char *message, size_t message_bytes, size_t seed_index,
                          unsigned int case_index)
@@ -83,7 +83,7 @@ static uint32_t draw_number(struct input_generator *generator, unsigned int case
 static void expect_header_matches_the_model(const struct fkv_sector_header *header,
                                             size_t flipped_bit, const char *message)
 {
-    uint8_t model[FKV_SECTOR_HEADER_BYTES] = {0x46U, 0x4BU, 0x56U, 0x31U, 0x02U};
+    uint8_t model[FKV_SECTOR_HEADER_BYTES] = {0x46U, 0x4BU, 0x56U, 0x31U, 0x03U};
     uint8_t bytes[FKV_SECTOR_HEADER_BYTES];
     struct fkv_sector_header parsed = {0U, false};
 
@@ -137,31 +137,89 @@ static void test_sector_header_matches_the_model_on_generated_headers(void)
     ASSERT_CLASS_REACHED(high_byte_sequences);
 }
 
-/* Draws a record of a type and lengths that the type allows, with payload bytes in payload. */
-static struct fkv_record draw_record(struct input_generator *generator, unsigned int case_index,
-                                     uint8_t *payload)
-{
-    static const uint8_t types[4] = {FKV_RECORD_PUT, FKV_RECORD_DELETE, FKV_RECORD_COMMIT,
-                                     FKV_RECORD_SEAL};
-    struct fkv_record record = {.key_length = 0U, .value_length = 0U};
+/* The classes that the generated entries and records reach. */
+struct entry_counts {
+    size_t deletes;
+    size_t longest_keys;
+    size_t longest_values;
+    size_t empty_put_values;
+};
 
-    record.type = types[input_generator_below(generator, 4U)];
-    record.transaction = draw_number(generator, case_index);
-    if (record.type == FKV_RECORD_PUT || record.type == FKV_RECORD_DELETE) {
-        record.key_length = (uint8_t)(1U + input_generator_below(generator, FKV_MAX_KEY_BYTES));
+/* Writes one entry to payload and returns its size: a put or a delete, with a key and a value
+ * within the limits of docs/disk-format.md. longest makes a put of the largest key and value. */
+static size_t draw_entry(struct input_generator *generator, bool longest, uint8_t *payload,
+                         struct entry_counts *counts)
+{
+    const bool is_delete = !longest && input_generator_below(generator, 2U) == 1U;
+    const uint8_t key_length =
+        longest ? (uint8_t)FKV_MAX_KEY_BYTES
+                : (uint8_t)(1U + input_generator_below(generator, FKV_MAX_KEY_BYTES));
+    uint16_t value_length = 0U;
+
+    if (!is_delete) {
+        value_length = longest
+                           ? (uint16_t)FKV_MAX_VALUE_BYTES
+                           : (uint16_t)input_generator_below(generator, FKV_MAX_VALUE_BYTES + 1U);
     }
-    if (record.type == FKV_RECORD_PUT) {
-        record.value_length = (uint16_t)input_generator_below(generator, FKV_MAX_VALUE_BYTES + 1U);
-    }
-    if (record.type == FKV_RECORD_COMMIT) {
-        record.value_length = 4U;
-    }
-    for (size_t index = 0U; index < (size_t)record.key_length + record.value_length; ++index) {
+    const size_t size_bytes = (size_t)FKV_ENTRY_HEADER_BYTES + key_length + value_length;
+
+    payload[0] = is_delete ? 0x02U : 0x01U;
+    payload[1] = key_length;
+    model_store_u16(&payload[2], value_length);
+    for (size_t index = 4U; index < size_bytes; ++index) {
         payload[index] = (uint8_t)input_generator_next(generator);
     }
+    counts->deletes += is_delete ? 1U : 0U;
+    counts->longest_keys += key_length == FKV_MAX_KEY_BYTES ? 1U : 0U;
+    counts->longest_values += !is_delete && value_length == FKV_MAX_VALUE_BYTES ? 1U : 0U;
+    counts->empty_put_values += !is_delete && value_length == 0U ? 1U : 0U;
+    return size_bytes;
+}
+
+/* Draws a record of a type that the format defines, with its payload in payload. An operations
+ * record holds one to FKV_MAX_TRANSACTION_OPERATIONS entries; every fifth case holds that many of
+ * the largest puts, so that the largest payload is reached. */
+static struct fkv_record draw_record(struct input_generator *generator, unsigned int case_index,
+                                     uint8_t *payload, struct entry_counts *counts)
+{
+    static const uint8_t types[3] = {FKV_RECORD_OPERATIONS, FKV_RECORD_COMMIT, FKV_RECORD_SEAL};
+    const bool longest = case_index % 5U == 0U;
+    struct fkv_record record = {.key_length = 0U, .value_length = 0U};
+    size_t payload_bytes = 0U;
+
+    record.type = types[input_generator_below(generator, 3U)];
+    record.transaction = draw_number(generator, case_index);
+    if (record.type == FKV_RECORD_OPERATIONS) {
+        const size_t entry_count =
+            longest ? FKV_MAX_TRANSACTION_OPERATIONS
+                    : 1U + (size_t)input_generator_below(generator, FKV_MAX_TRANSACTION_OPERATIONS);
+
+        for (size_t entry = 0U; entry < entry_count; ++entry) {
+            payload_bytes += draw_entry(generator, longest, &payload[payload_bytes], counts);
+        }
+    }
+    if (record.type == FKV_RECORD_COMMIT) {
+        payload_bytes = FKV_COMMIT_VALUE_BYTES;
+        for (size_t index = 0U; index < payload_bytes; ++index) {
+            payload[index] = (uint8_t)input_generator_next(generator);
+        }
+    }
+    record.value_length = (uint16_t)payload_bytes;
     record.key = payload;
-    record.value = payload + record.key_length;
+    record.value = payload;
     return record;
+}
+
+static size_t type_index(uint8_t type)
+{
+    switch (type) {
+    case FKV_RECORD_OPERATIONS:
+        return 0U;
+    case FKV_RECORD_COMMIT:
+        return 1U;
+    default:
+        return 2U;
+    }
 }
 
 /* Writes the bytes of record as docs/disk-format.md defines them and returns their count. */
@@ -199,16 +257,14 @@ static void expect_record_parses_back(const uint8_t *bytes, size_t size_bytes,
 }
 
 /* A record must hold the model's bytes and parse back to its fields. Its size and the extent of its
- * header are 12 bytes plus its key and value, and with one byte fewer left in the sector it is
- * torn. The records must reach each type, a 16-byte key, a 64-byte value, an empty PUT value and a
- * transaction number above 2^24 - 1. */
+ * header are 12 bytes plus its payload, and with one byte fewer left in the sector it is torn. The
+ * records must reach each type, a payload of the largest size, a 16-byte key, a 64-byte value, an
+ * empty put value, a delete and a transaction number above 2^24 - 1. */
 static void test_record_matches_the_model_on_generated_records(void)
 {
-    size_t type_counts[4] = {0U, 0U, 0U, 0U};
-    size_t longest_keys = 0U;
-    size_t longest_values = 0U;
-    size_t empty_put_values = 0U;
+    size_t type_counts[3] = {0U, 0U, 0U};
     size_t high_byte_transactions = 0U;
+    struct entry_counts counts = {0U, 0U, 0U, 0U};
 
     for (size_t seed_index = 0U; seed_index < SEED_COUNT; ++seed_index) {
         struct input_generator generator = {seeds[seed_index]};
@@ -219,14 +275,10 @@ static void test_record_matches_the_model_on_generated_records(void)
             uint8_t model[LONGEST_RECORD_BYTES];
             uint8_t bytes[LONGEST_RECORD_BYTES];
             struct fkv_record parsed;
-            const struct fkv_record record = draw_record(&generator, case_index, payload);
+            const struct fkv_record record = draw_record(&generator, case_index, payload, &counts);
             const size_t size_bytes = model_record(&record, model);
 
-            type_counts[record.type - FKV_RECORD_PUT] += 1U;
-            longest_keys += record.key_length == FKV_MAX_KEY_BYTES ? 1U : 0U;
-            longest_values += record.value_length == FKV_MAX_VALUE_BYTES ? 1U : 0U;
-            empty_put_values +=
-                record.type == FKV_RECORD_PUT && record.value_length == 0U ? 1U : 0U;
+            type_counts[type_index(record.type)] += 1U;
             high_byte_transactions += record.transaction > 16777215U ? 1U : 0U;
             case_message(message, sizeof(message), seed_index, case_index);
             memset(bytes, 0xA5, sizeof(bytes));
@@ -240,23 +292,23 @@ static void test_record_matches_the_model_on_generated_records(void)
                                       fkv_record_parse(bytes, size_bytes - 1U, &parsed), message);
         }
     }
-    for (size_t type = 0U; type < 4U; ++type) {
+    for (size_t type = 0U; type < 3U; ++type) {
         ASSERT_CLASS_REACHED(type_counts[type]);
     }
-    ASSERT_CLASS_REACHED(longest_keys);
-    ASSERT_CLASS_REACHED(longest_values);
-    ASSERT_CLASS_REACHED(empty_put_values);
+    ASSERT_CLASS_REACHED(counts.deletes);
+    ASSERT_CLASS_REACHED(counts.longest_keys);
+    ASSERT_CLASS_REACHED(counts.longest_values);
+    ASSERT_CLASS_REACHED(counts.empty_put_values);
     ASSERT_CLASS_REACHED(high_byte_transactions);
 }
 
-/* The length limits of each record type in the table of docs/disk-format.md. */
+/* The length limits of each record type in the table of docs/disk-format.md. The payload of an
+ * operations record is checked by its entries, which the record tests of test_format.c cover. */
 static bool model_lengths_are_valid(uint8_t type, uint8_t key_length, uint16_t value_length)
 {
     switch (type) {
-    case 0x01U:
-        return key_length >= 1U && key_length <= 16U && value_length <= 64U;
-    case 0x02U:
-        return key_length >= 1U && key_length <= 16U && value_length == 0U;
+    case 0x05U:
+        return key_length == 0U && value_length >= 5U && value_length <= 672U;
     case 0x03U:
         return key_length == 0U && value_length == 4U;
     case 0x04U:
@@ -273,27 +325,28 @@ static void test_record_lengths_match_the_model_at_every_length_near_the_limits(
     static const uint8_t types[7] = {0x00U, 0x01U, 0x02U, 0x03U, 0x04U, 0x05U, 0xFFU};
     size_t valid_cases = 0U;
 
-    for (size_t type_index = 0U; type_index < sizeof(types); ++type_index) {
+    for (size_t type_slot = 0U; type_slot < sizeof(types); ++type_slot) {
         for (uint8_t key_length = 0U; key_length <= 17U; ++key_length) {
             for (uint32_t value_length = 0U; value_length <= 66U; ++value_length) {
                 const uint16_t value = value_length == 66U ? UINT16_MAX : (uint16_t)value_length;
-                const bool expected = model_lengths_are_valid(types[type_index], key_length, value);
+                const bool expected = model_lengths_are_valid(types[type_slot], key_length, value);
                 char message[64];
 
                 valid_cases += expected ? 1U : 0U;
                 /* The message holds three small numbers, which fit its 64 bytes, so the length
                  * that snprintf returns is not checked. */
                 (void)snprintf(message, sizeof(message), "type %u, key %u, value %u",
-                               (unsigned int)types[type_index], (unsigned int)key_length,
+                               (unsigned int)types[type_slot], (unsigned int)key_length,
                                (unsigned int)value);
                 TEST_ASSERT_EQUAL_MESSAGE(
-                    expected, fkv_record_lengths_are_valid(types[type_index], key_length, value),
+                    expected, fkv_record_lengths_are_valid(types[type_slot], key_length, value),
                     message);
             }
         }
     }
-    /* PUT: 16 keys times 65 values; DELETE: 16 keys; COMMIT and SEAL: one each. */
-    TEST_ASSERT_EQUAL_UINT(1058U, valid_cases);
+    /* OPERATIONS: no key and a payload of 5 to 65 bytes, 61 lengths, since 66 is passed as
+     * UINT16_MAX; COMMIT and SEAL: one each. */
+    TEST_ASSERT_EQUAL_UINT(63U, valid_cases);
 }
 
 /* The number after each number is the next one, and after UINT32_MAX the exhausted marker 0. The

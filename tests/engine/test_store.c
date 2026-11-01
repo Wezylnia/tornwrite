@@ -29,26 +29,28 @@ static const uint8_t value_xyz[3] = {0x78U, 0x79U, 0x7AU};
 static const uint8_t erased_byte[1] = {0xFFU};
 
 /* Bytes that the first put writes to an empty store: the snapshot sector's header, a commit of no
- * keys in transaction 1, the put of "k" in transaction 2 and its commit. The CRC bytes were
- * computed outside the engine. */
-static const uint8_t first_put_sector[64] = {
-    0x46U, 0x4BU, 0x56U, 0x31U, 0x02U, 0x01U, 0x00U, 0x00U, 0x01U, 0x00U, 0x00U, 0x00U, 0x3FU,
-    0x2CU, 0x86U, 0xC7U, 0x03U, 0x00U, 0x04U, 0x00U, 0x01U, 0x00U, 0x00U, 0x00U, 0xADU, 0xC1U,
-    0xA3U, 0x12U, 0x00U, 0x00U, 0x00U, 0x00U, 0x01U, 0x01U, 0x03U, 0x00U, 0x02U, 0x00U, 0x00U,
-    0x00U, 0x82U, 0xABU, 0xC4U, 0xF9U, 0x6BU, 0x61U, 0x62U, 0x63U, 0x03U, 0x00U, 0x04U, 0x00U,
-    0x02U, 0x00U, 0x00U, 0x00U, 0x7CU, 0xECU, 0xA2U, 0x14U, 0x01U, 0x00U, 0x00U, 0x00U};
+ * keys in transaction 1, the operation "put k abc" in transaction 2 in an operations record, and
+ * its commit. The CRC bytes were computed outside the engine. */
+static const uint8_t first_put_sector[68] = {
+    0x46U, 0x4BU, 0x56U, 0x31U, 0x03U, 0x01U, 0x00U, 0x00U, 0x01U, 0x00U, 0x00U, 0x00U,
+    0x18U, 0x51U, 0xBAU, 0x8EU, 0x03U, 0x00U, 0x04U, 0x00U, 0x01U, 0x00U, 0x00U, 0x00U,
+    0xADU, 0xC1U, 0xA3U, 0x12U, 0x00U, 0x00U, 0x00U, 0x00U, 0x05U, 0x00U, 0x08U, 0x00U,
+    0x02U, 0x00U, 0x00U, 0x00U, 0x06U, 0x73U, 0x30U, 0x14U, 0x01U, 0x01U, 0x03U, 0x00U,
+    0x6BU, 0x61U, 0x62U, 0x63U, 0x03U, 0x00U, 0x04U, 0x00U, 0x02U, 0x00U, 0x00U, 0x00U,
+    0x7CU, 0xECU, 0xA2U, 0x14U, 0x01U, 0x00U, 0x00U, 0x00U};
 
-/* The second put of the session writes no snapshot: its put and commit in transaction 3. */
-static const uint8_t second_put_records[32] = {
-    0x01U, 0x01U, 0x03U, 0x00U, 0x03U, 0x00U, 0x00U, 0x00U, 0x97U, 0x81U, 0x90U,
-    0xA3U, 0x6BU, 0x78U, 0x79U, 0x7AU, 0x03U, 0x00U, 0x04U, 0x00U, 0x03U, 0x00U,
-    0x00U, 0x00U, 0x5BU, 0x91U, 0x9EU, 0x5DU, 0x01U, 0x00U, 0x00U, 0x00U};
+/* The second put of the session writes no snapshot: its operations record and its commit in
+ * transaction 3. */
+static const uint8_t second_put_records[36] = {
+    0x05U, 0x00U, 0x08U, 0x00U, 0x03U, 0x00U, 0x00U, 0x00U, 0x04U, 0xF0U, 0x29U, 0x36U,
+    0x01U, 0x01U, 0x03U, 0x00U, 0x6BU, 0x78U, 0x79U, 0x7AU, 0x03U, 0x00U, 0x04U, 0x00U,
+    0x03U, 0x00U, 0x00U, 0x00U, 0x5BU, 0x91U, 0x9EU, 0x5DU, 0x01U, 0x00U, 0x00U, 0x00U};
 
-/* The delete of "k" in transaction 4: the delete record and its commit. */
-static const uint8_t delete_records[29] = {0x02U, 0x01U, 0x00U, 0x00U, 0x04U, 0x00U, 0x00U, 0x00U,
-                                           0x0CU, 0x49U, 0x42U, 0x07U, 0x6BU, 0x03U, 0x00U, 0x04U,
-                                           0x00U, 0x04U, 0x00U, 0x00U, 0x00U, 0x5FU, 0x94U, 0xC7U,
-                                           0xA7U, 0x01U, 0x00U, 0x00U, 0x00U};
+/* The delete of "k" in transaction 4: its operations record and its commit. */
+static const uint8_t delete_records[33] = {
+    0x05U, 0x00U, 0x05U, 0x00U, 0x04U, 0x00U, 0x00U, 0x00U, 0xB8U, 0x36U, 0x48U,
+    0x05U, 0x02U, 0x01U, 0x00U, 0x00U, 0x6BU, 0x03U, 0x00U, 0x04U, 0x00U, 0x04U,
+    0x00U, 0x00U, 0x00U, 0x5FU, 0x94U, 0xC7U, 0xA7U, 0x01U, 0x00U, 0x00U, 0x00U};
 
 /* The bytes of the last program of the dummy port, kept up to the capacity. A read of the same
  * address and length returns them, so a read-back of a program succeeds; every other read returns
@@ -177,13 +179,13 @@ static void test_store_that_was_never_opened_refuses_every_call(void)
 
 /* Each refused geometry breaks one limit: a program unit of 3 or 0 bytes, a program unit of 64
  * bytes even in 8192-byte sectors that would hold its slots, a sector size that is not a multiple
- * of the unit, 2, 1, 0 or 65 sectors, 4 sectors of 2976 bytes, and sectors of 0, 256 or 2975
- * bytes. A sector must hold a full snapshot: its 16-byte header, 32 PUTs of a 16-byte key and a
- * 64-byte value at 92 bytes each, and a 16-byte COMMIT, 2976 bytes. The two last sectors are the
- * anchor sectors, so the data pool is the sector count less 2. The chain limit, the data pool less
- * 1 less the reserve, must not be below the reserve: 4096-byte sectors hold a full snapshot and the
- * largest transaction together, a reserve of 1, so 2 and 4 sectors are too few; 2976-byte sectors
- * do not, a reserve of 2, so 4 and 6 sectors are too few. */
+ * of the unit, 2, 1, 0 or 65 sectors, 4 sectors of 2768 bytes, and sectors of 0, 256 or 2767
+ * bytes. A sector must hold a full snapshot: its 16-byte header, the operations records of 32
+ * largest entries (4 records of 12 + 672 bytes), and a 16-byte COMMIT, 2768 bytes. The two last
+ * sectors are the anchor sectors, so the data pool is the sector count less 2. The chain limit, the
+ * data pool less 1 less the reserve, must not be below the reserve: 4096-byte sectors hold a full
+ * snapshot and the largest transaction together, a reserve of 1, so 2 and 4 sectors are too few;
+ * 2768-byte sectors do not, a reserve of 2, so 4 and 6 sectors are too few. */
 static void test_geometry_outside_the_engine_limits_is_refused(void)
 {
     struct fkv_store store;
@@ -199,7 +201,7 @@ static void test_geometry_outside_the_engine_limits_is_refused(void)
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
     port = dummy_port(0U, 16U, 1U);
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
-    port = dummy_port(2975U, 16U, 1U);
+    port = dummy_port(2767U, 16U, 1U);
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
     port = dummy_port(4095U, 16U, 2U);
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
@@ -207,11 +209,11 @@ static void test_geometry_outside_the_engine_limits_is_refused(void)
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
     port = dummy_port(4096U, 1U, 1U);
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
-    port = dummy_port(2976U, 4U, 1U);
+    port = dummy_port(2768U, 4U, 1U);
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
     port = dummy_port(4096U, 4U, 1U);
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
-    port = dummy_port(2976U, 6U, 1U);
+    port = dummy_port(2768U, 6U, 1U);
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
     port = dummy_port(4096U, 65U, 1U);
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_open(&store, &port));
@@ -413,7 +415,7 @@ static void test_first_put_writes_the_snapshot_then_the_transaction(void)
     test_device = fixture_create_formatted_device(16U, &store);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, 1U, value_abc, 3U));
     fixture_expect_flash(test_device, 0U, first_put_sector, sizeof(first_put_sector));
-    fixture_expect_flash(test_device, 64U, erased_byte, 1U);
+    fixture_expect_flash(test_device, 68U, erased_byte, 1U);
 }
 
 static void test_second_put_in_a_session_writes_no_snapshot(void)
@@ -425,7 +427,7 @@ static void test_second_put_in_a_session_writes_no_snapshot(void)
     test_device = fixture_create_formatted_device(16U, &store);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, 1U, value_abc, 3U));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, 1U, value_xyz, 3U));
-    fixture_expect_flash(test_device, 64U, second_put_records, sizeof(second_put_records));
+    fixture_expect_flash(test_device, 68U, second_put_records, sizeof(second_put_records));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_get(&store, key_k, 1U, value, sizeof(value), &length));
     TEST_ASSERT_EQUAL_UINT(3U, length);
     TEST_ASSERT_EQUAL_HEX8_ARRAY(value_xyz, value, 3U);
@@ -442,7 +444,7 @@ static void test_delete_writes_a_delete_record_and_then_the_key_is_absent(void)
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, 1U, value_abc, 3U));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_put(&store, key_k, 1U, value_xyz, 3U));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_delete(&store, key_k, 1U));
-    fixture_expect_flash(test_device, 96U, delete_records, sizeof(delete_records));
+    fixture_expect_flash(test_device, 104U, delete_records, sizeof(delete_records));
     TEST_ASSERT_EQUAL(FKV_NOT_FOUND, fkv_get(&store, key_k, 1U, value, sizeof(value), &length));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &before));
     TEST_ASSERT_EQUAL(FKV_NOT_FOUND, fkv_delete(&store, key_k, 1U));
@@ -489,8 +491,9 @@ static void test_get_takes_a_const_store(void)
     TEST_ASSERT_EQUAL_UINT(3U, length);
 }
 
-/* With 64-byte values a sector holds 43 transactions after its snapshot, so the 44th put must move
- * to the next sector. That sector's header has the next sequence number and no snapshot flag. */
+/* With 64-byte values a sector holds 41 transactions after its snapshot, each of an operations
+ * record of 81 bytes and a commit of 16 bytes, so the 42nd put must move to the next sector. That
+ * sector's header has the next sequence number and no snapshot flag. */
 static void test_put_moves_to_the_next_sector_when_the_active_sector_is_full(void)
 {
     struct fkv_store store;

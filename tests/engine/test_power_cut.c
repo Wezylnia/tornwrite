@@ -358,9 +358,10 @@ static void test_clean_cut_at_each_operation_of_a_put_leaves_before_or_after(voi
 /* The open of a sealed session makes 698 operations: 692 reads, then the 6 operations of its
  * snapshot. It reads the 682 slots of the two anchor sectors, the headers of sectors 0 and 1 on the
  * walk from the anchor of sequence 1, and 8 times in sector 0: the COMMIT of the empty snapshot
- * that began the session, the PUT of key k and its COMMIT, each as its 12-byte record header and
- * then its 4 other bytes, the SEAL, whose 12 bytes are the whole record, and the empty slot that
- * ends the log. Its snapshot erases sector 1, programs the header, the PUT of key k and the COMMIT,
+ * that began the session, the operations record of key k and its COMMIT, each read as its 12-byte
+ * record header and then its other bytes, the SEAL, whose 12 bytes are the whole record, and the
+ * empty slot that ends the log. Its snapshot erases sector 1, programs the header, the operations
+ * record of key k and the COMMIT,
  * then the anchor, and reads the anchor back. The open changes no key, so a cut at any of its
  * operations, unstarted or completed, leaves key k alone. */
 static void test_clean_cut_at_each_operation_of_an_open_leaves_the_same_keys(void)
@@ -369,15 +370,15 @@ static void test_clean_cut_at_each_operation_of_an_open_leaves_the_same_keys(voi
                                               KEY_SET_K);
 }
 
-/* A three-operation transaction is written only at its commit: its three records, then the commit.
- * The store holds key k before the transaction, and keys b and l only once the commit completes. */
+/* A three-operation transaction is written only at its commit: one operations record of its three
+ * operations, then the commit. The store holds key k before the transaction, and keys b and l only
+ * once the commit completes. */
 static void test_clean_cut_at_each_operation_of_a_transaction_leaves_before_or_after(void)
 {
-    static const unsigned expected_keys[8] = {
-        KEY_SET_K, KEY_SET_K, KEY_SET_K, KEY_SET_K,
-        KEY_SET_K, KEY_SET_K, KEY_SET_K, KEY_SET_B | KEY_SET_L};
+    static const unsigned expected_keys[4] = {KEY_SET_K, KEY_SET_K, KEY_SET_K,
+                                              KEY_SET_B | KEY_SET_L};
 
-    expect_clean_cut_at_each_operation(populate_open_session, transaction_without_k, 4U,
+    expect_clean_cut_at_each_operation(populate_open_session, transaction_without_k, 2U,
                                        expected_keys);
 }
 

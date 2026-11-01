@@ -66,28 +66,40 @@ static inline void image_append(struct sector_image *image, const struct fkv_rec
     image->length += fkv_record_size_bytes(record->key_length, record->value_length);
 }
 
+/* Appends an operations record of one entry, a put, of transaction. The entry is encoded by the
+ * engine's encoder, whose byte layout test_format checks. */
+static inline void image_operation(struct sector_image *image, uint32_t transaction,
+                                   const struct fkv_entry_ref *entry)
+{
+    uint8_t payload[FKV_ENTRY_MAX_BYTES];
+    size_t payload_bytes = fkv_entry_encode(entry, payload);
+    struct fkv_record record = {.transaction = transaction,
+                                .value = payload,
+                                .value_length = (uint16_t)payload_bytes,
+                                .type = FKV_RECORD_OPERATIONS};
+
+    TEST_ASSERT_TRUE(payload_bytes > 0U);
+    image_append(image, &record);
+}
+
 static inline void image_put(struct sector_image *image, uint32_t transaction, const uint8_t *key,
                              size_t key_length, const uint8_t *value, size_t value_length)
 {
-    struct fkv_record record = {.key = key,
-                                .value = value,
-                                .transaction = transaction,
-                                .value_length = (uint16_t)value_length,
-                                .type = FKV_RECORD_PUT,
-                                .key_length = (uint8_t)key_length};
+    struct fkv_entry_ref entry = {.key = key,
+                                  .value = value,
+                                  .key_length = (uint8_t)key_length,
+                                  .value_length = (uint16_t)value_length,
+                                  .is_delete = false};
 
-    image_append(image, &record);
+    image_operation(image, transaction, &entry);
 }
 
 static inline void image_delete(struct sector_image *image, uint32_t transaction,
                                 const uint8_t *key, size_t key_length)
 {
-    struct fkv_record record = {.key = key,
-                                .transaction = transaction,
-                                .type = FKV_RECORD_DELETE,
-                                .key_length = (uint8_t)key_length};
+    struct fkv_entry_ref entry = {.key = key, .key_length = (uint8_t)key_length, .is_delete = true};
 
-    image_append(image, &record);
+    image_operation(image, transaction, &entry);
 }
 
 static inline void image_commit(struct sector_image *image, uint32_t transaction,

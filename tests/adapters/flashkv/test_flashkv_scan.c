@@ -64,7 +64,12 @@ static void test_scan_target_supports_only_the_comparison_geometry(void)
  * update and the checks of the case. The update commits, so the campaign reports no violation.
  *
  * The nested recovery case cuts the update at operation 40, unstarted, and then the first mount at
- * its first operation, again 40, unstarted. The next mount recovers a complete update state. */
+ * its first operation, again 40, unstarted. The next mount recovers a complete update state.
+ * Operation 40 of the update programs its operations record and operation 41 its commit, so the
+ * torn program at 40 tears the record and the one at 41 tears the commit. The record of operation
+ * 40 is 36 bytes (12 + 4 + 4 + 16), so its completed bytes are drawn below 36: the first choice of
+ * the torn program at 40, 35, completes all but the last byte, and the next two choices, 2 and 0,
+ * are the states of the two bits that the program clears in that byte. */
 static const char *const expected_rows[8] = {
     "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashkv\",\"work"
     "load_seed\":539365400,\"cut_operation_index\":40,\"fault_model\":\"clean_cut\",\"cho"
@@ -76,7 +81,7 @@ static const char *const expected_rows[8] = {
     "omplete update state\"}\n",
     "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashkv\",\"work"
     "load_seed\":539365400,\"cut_operation_index\":40,\"fault_model\":\"torn_program\",\""
-    "choice_sequence\":[3,2,0,1,2,2,0,2,0,0,0,0,1],\"violation_rule\":null,\"details\":\""
+    "choice_sequence\":[35,2,0],\"violation_rule\":null,\"details\":\""
     "recovered state matches a complete update state\"}\n",
     "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashkv\",\"work"
     "load_seed\":539365400,\"cut_operation_index\":41,\"fault_model\":\"clean_cut\",\"cho"

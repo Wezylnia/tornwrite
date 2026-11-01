@@ -28,6 +28,12 @@ enum {
     FKV_RECORD_CRC_OFFSET = 8
 };
 
+enum {
+    FKV_ENTRY_KIND_OFFSET = 0,
+    FKV_ENTRY_KEY_LENGTH_OFFSET = 1,
+    FKV_ENTRY_VALUE_LENGTH_OFFSET = 2
+};
+
 /* The CRC covers every header byte before the CRC field. */
 static uint32_t sector_header_crc(const uint8_t *bytes)
 {
@@ -83,14 +89,76 @@ enum fkv_sector_class fkv_sector_header_parse(const uint8_t *bytes,
     return FKV_SECTOR_VALID;
 }
 
+size_t fkv_entry_size_bytes(uint8_t key_length, uint16_t value_length)
+{
+    return (size_t)FKV_ENTRY_HEADER_BYTES + (size_t)key_length + (size_t)value_length;
+}
+
+/* Reports whether an entry of this kind may have these key and value lengths: a key of 1 to
+ * FKV_MAX_KEY_BYTES bytes, and a value of up to FKV_MAX_VALUE_BYTES for a put or none for a delete.
+ */
+static bool entry_lengths_are_valid(bool is_delete, uint8_t key_length, uint16_t value_length)
+{
+    if (key_length < 1U || key_length > FKV_MAX_KEY_BYTES) {
+        return false;
+    }
+    return is_delete ? value_length == 0U : value_length <= FKV_MAX_VALUE_BYTES;
+}
+
+size_t fkv_entry_encode(const struct fkv_entry_ref *entry, uint8_t *bytes)
+{
+    if (!entry_lengths_are_valid(entry->is_delete, entry->key_length, entry->value_length)) {
+        return 0U;
+    }
+    bytes[FKV_ENTRY_KIND_OFFSET] = entry->is_delete ? FKV_ENTRY_DELETE : FKV_ENTRY_PUT;
+    bytes[FKV_ENTRY_KEY_LENGTH_OFFSET] = entry->key_length;
+    fkv_store_u16(&bytes[FKV_ENTRY_VALUE_LENGTH_OFFSET], entry->value_length);
+    fkv_copy_bytes(&bytes[FKV_ENTRY_HEADER_BYTES], entry->key, entry->key_length);
+    fkv_copy_bytes(&bytes[FKV_ENTRY_HEADER_BYTES + entry->key_length], entry->value,
+                   entry->value_length);
+    return fkv_entry_size_bytes(entry->key_length, entry->value_length);
+}
+
+size_t fkv_entry_parse(const uint8_t *bytes, size_t available_bytes,
+                       struct fkv_entry_ref *entry_out)
+{
+    uint8_t kind = 0U;
+    bool is_delete = false;
+    uint8_t key_length = 0U;
+    uint16_t value_length = 0U;
+    size_t extent = 0U;
+
+    if (available_bytes < FKV_ENTRY_HEADER_BYTES) {
+        return 0U;
+    }
+    kind = bytes[FKV_ENTRY_KIND_OFFSET];
+    if (kind != FKV_ENTRY_PUT && kind != FKV_ENTRY_DELETE) {
+        return 0U;
+    }
+    is_delete = kind == FKV_ENTRY_DELETE;
+    key_length = bytes[FKV_ENTRY_KEY_LENGTH_OFFSET];
+    value_length = fkv_load_u16(&bytes[FKV_ENTRY_VALUE_LENGTH_OFFSET]);
+    if (!entry_lengths_are_valid(is_delete, key_length, value_length)) {
+        return 0U;
+    }
+    extent = fkv_entry_size_bytes(key_length, value_length);
+    if (extent > available_bytes) {
+        return 0U;
+    }
+    entry_out->key = &bytes[FKV_ENTRY_HEADER_BYTES];
+    entry_out->value = &bytes[FKV_ENTRY_HEADER_BYTES + key_length];
+    entry_out->key_length = key_length;
+    entry_out->value_length = value_length;
+    entry_out->is_delete = is_delete;
+    return extent;
+}
+
 bool fkv_record_lengths_are_valid(uint8_t type, uint8_t key_length, uint16_t value_length)
 {
     switch (type) {
-    case FKV_RECORD_PUT:
-        return key_length >= 1U && key_length <= FKV_MAX_KEY_BYTES &&
-               value_length <= FKV_MAX_VALUE_BYTES;
-    case FKV_RECORD_DELETE:
-        return key_length >= 1U && key_length <= FKV_MAX_KEY_BYTES && value_length == 0U;
+    case FKV_RECORD_OPERATIONS:
+        return key_length == 0U && value_length >= FKV_ENTRY_MIN_BYTES &&
+               value_length <= FKV_OPERATIONS_MAX_PAYLOAD_BYTES;
     case FKV_RECORD_COMMIT:
         return key_length == 0U && value_length == FKV_COMMIT_VALUE_BYTES;
     case FKV_RECORD_SEAL:
@@ -127,11 +195,33 @@ static uint32_t record_checksum(const uint8_t *bytes, size_t payload_bytes)
     return fkv_crc32c_finish(running);
 }
 
+/* Reports whether the payload of payload_bytes bytes is a sequence of valid entries that fills it
+ * exactly. */
+static bool operations_payload_is_valid(const uint8_t *payload, size_t payload_bytes)
+{
+    size_t offset = 0U;
+
+    while (offset < payload_bytes) {
+        struct fkv_entry_ref entry = {0};
+        size_t extent = fkv_entry_parse(&payload[offset], payload_bytes - offset, &entry);
+
+        if (extent == 0U) {
+            return false;
+        }
+        offset += extent;
+    }
+    return true;
+}
+
 enum fkv_status fkv_record_encode(const struct fkv_record *record, uint8_t *bytes)
 {
     size_t payload_bytes = (size_t)record->key_length + (size_t)record->value_length;
 
     if (!fkv_record_lengths_are_valid(record->type, record->key_length, record->value_length)) {
+        return FKV_INVALID_ARGUMENT;
+    }
+    if (record->type == FKV_RECORD_OPERATIONS &&
+        !operations_payload_is_valid(record->value, record->value_length)) {
         return FKV_INVALID_ARGUMENT;
     }
     bytes[FKV_RECORD_TYPE_OFFSET] = record->type;
@@ -147,6 +237,30 @@ enum fkv_status fkv_record_encode(const struct fkv_record *record, uint8_t *byte
     }
     fkv_store_u32(&bytes[FKV_RECORD_CRC_OFFSET], record_checksum(bytes, payload_bytes));
     return FKV_OK;
+}
+
+void fkv_operations_record_finish(uint32_t transaction, uint16_t payload_bytes, uint8_t *bytes)
+{
+    bytes[FKV_RECORD_TYPE_OFFSET] = FKV_RECORD_OPERATIONS;
+    bytes[FKV_RECORD_KEY_LENGTH_OFFSET] = 0U;
+    fkv_store_u16(&bytes[FKV_RECORD_VALUE_LENGTH_OFFSET], payload_bytes);
+    fkv_store_u32(&bytes[FKV_RECORD_TRANSACTION_OFFSET], transaction);
+    fkv_store_u32(&bytes[FKV_RECORD_CRC_OFFSET], record_checksum(bytes, payload_bytes));
+}
+
+size_t fkv_operations_max_records(size_t operation_count)
+{
+    if (operation_count == 0U) {
+        return 0U;
+    }
+    return ((operation_count - 1U) / FKV_MAX_TRANSACTION_OPERATIONS) + 1U;
+}
+
+size_t fkv_operations_bytes_max(size_t operation_count, size_t unit_bytes)
+{
+    return (fkv_operations_max_records(operation_count) *
+            (FKV_RECORD_HEADER_BYTES + unit_bytes - 1U)) +
+           (operation_count * FKV_ENTRY_MAX_BYTES);
 }
 
 /* A slot is empty when every byte it has, up to the header size, is erased. A slot shorter than a
@@ -166,7 +280,7 @@ static bool slot_is_erased(const uint8_t *bytes, size_t available_bytes)
 
 /* Checks the record at bytes in the order that keeps every read inside the available bytes: the
  * type, lengths and transaction number first, then the fit in the sector, then the CRC over the
- * payload. */
+ * payload, then the entries of an operations payload. */
 static bool record_is_valid(const uint8_t *bytes, size_t available_bytes)
 {
     uint8_t type = bytes[FKV_RECORD_TYPE_OFFSET];
@@ -174,10 +288,14 @@ static bool record_is_valid(const uint8_t *bytes, size_t available_bytes)
     uint16_t value_length = fkv_load_u16(&bytes[FKV_RECORD_VALUE_LENGTH_OFFSET]);
     size_t payload_bytes = (size_t)key_length + (size_t)value_length;
 
-    return fkv_record_lengths_are_valid(type, key_length, value_length) &&
-           fkv_load_u32(&bytes[FKV_RECORD_TRANSACTION_OFFSET]) >= FKV_FIRST_NUMBER &&
-           FKV_RECORD_HEADER_BYTES + payload_bytes <= available_bytes &&
-           fkv_load_u32(&bytes[FKV_RECORD_CRC_OFFSET]) == record_checksum(bytes, payload_bytes);
+    if (!fkv_record_lengths_are_valid(type, key_length, value_length) ||
+        fkv_load_u32(&bytes[FKV_RECORD_TRANSACTION_OFFSET]) < FKV_FIRST_NUMBER ||
+        FKV_RECORD_HEADER_BYTES + payload_bytes > available_bytes ||
+        fkv_load_u32(&bytes[FKV_RECORD_CRC_OFFSET]) != record_checksum(bytes, payload_bytes)) {
+        return false;
+    }
+    return type != FKV_RECORD_OPERATIONS ||
+           operations_payload_is_valid(&bytes[FKV_RECORD_HEADER_BYTES], payload_bytes);
 }
 
 static void record_fill(const uint8_t *bytes, struct fkv_record *record_out)
