@@ -426,6 +426,24 @@ These rules are not applied in a run, with the reason:
 | `cut_partial_value`, `transaction_partial`, `mount_divergence`, `recovery_not_writable`, `recovery_mount_failed` in the uninterrupted run | They need a cut or a restart, which the uninterrupted run takes only as steps of the workload |
 | `deleted_key_resurrected` | Applied through the models: a deleted key that holds a value is reported as `ghost_value` or `cut_partial_value`, as in the sampling of multi-key workloads |
 
+### Replaying a maintenance record
+
+The `replay_maintenance` executable replays one sample of a record and prints the record that it
+gets.
+
+```sh
+build/gcc/tools/replay_maintenance flashkv 16x4096-prog1 39 3 14 2,3,1,0,0,2,3,3,1 6,1,8,0,1,2,1
+```
+
+The arguments are the library, the geometry, the workload seed, the key count, the operation
+count, the nine weights and the record's `choice_sequence`, as comma-separated values, the empty
+string for no choices, or `@` and the path of a file that holds them. The record that it prints is
+the one that `run_maintenance` wrote for that sample: the fault model, the cut, the interrupted
+operation, the choices and the outcome, with the counts of the uninterrupted run, so a replay of a
+record prints that record again. The tool exits with 0 whenever the replay ran, whatever rule the
+record names, and with 1, printing nothing, for arguments that it refuses, choices that name no cut
+of the workload, and a workload whose uninterrupted run violates a rule, which has no sample.
+
 ## Tracing one case
 
 The optional word pair `trace <file>` makes `replay_scan` write the flash operations of the replayed

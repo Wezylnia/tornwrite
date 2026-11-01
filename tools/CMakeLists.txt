@@ -37,6 +37,10 @@ add_executable(run_maintenance run_maintenance.c)
 target_link_libraries(run_maintenance PRIVATE maintenance scan_cli)
 flash_durability_enable_warnings(run_maintenance)
 
+add_executable(replay_maintenance replay_maintenance.c)
+target_link_libraries(replay_maintenance PRIVATE maintenance scan_cli)
+flash_durability_enable_warnings(replay_maintenance)
+
 add_executable(sample_cuts sample_cuts.c)
 target_link_libraries(sample_cuts PRIVATE scan_cli explore)
 flash_durability_enable_warnings(sample_cuts)

@@ -1,0 +1,118 @@
+"""Tests of tools/replay_maintenance: the record that it prints, and its diagnostics, on the flashkv
+run of tests/harness/maintenance/test_maintenance_sample.c, whose comments derive the counts and
+the choices of the records. The path of the tool is the first argument and the path of
+run_maintenance the second; a replay of each record that run_maintenance writes prints that record
+again."""
+
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+TOOL = sys.argv.pop(1) if len(sys.argv) > 1 else ""
+SAMPLER = sys.argv.pop(1) if len(sys.argv) > 1 else ""
+
+GEOMETRY = "16x4096-prog1"
+WEIGHTS = "2,3,1,0,0,2,3,3,1"
+
+# The configuration of every record: seed 39, 3 keys and 14 operations, with the counts of the
+# uninterrupted run.
+PREFIX = (
+    '{"schema_version":1,"record_type":"maintenance_result","library":"flashkv",'
+    '"sector_size_bytes":4096,"sector_count":16,"read_unit_bytes":1,"program_unit_bytes":1,'
+    '"workload_seed":39,"key_count":3,"operation_count":14,'
+    '"weights":{"get":2,"put":3,"delete":1,"restart":0,"collect":0,"snapshot_check":2,'
+    '"transaction_begin":3,"transaction_commit":3,"transaction_abort":1},'
+    '"executed_count":{"get":1,"put":5,"delete":2,"restart":0,"collect":0,"snapshot_check":2,'
+    '"transaction_begin":2,"transaction_commit":1,"transaction_abort":1},'
+    '"skipped_count":{"get":0,"put":0,"delete":0,"restart":0,"collect":0,"snapshot_check":0,'
+    '"transaction_begin":0,"transaction_commit":0,"transaction_abort":0},'
+    '"refused_put_count":0,"refused_commit_count":0,'
+)
+SUFFIX = (',"violation_rule":null,"violation_operation":null,"details":"recovered store passes the '
+          'state check, mount determinism and the probe"}')
+
+# Sample 0 draws the choices 1, 0, 0: cut 2, a clean cut, the operation does not start. Sample 1
+# draws 6, 1 and a tear: cut 7, a program, which completes 8 units, with the states 0, 1 and 2 of
+# its three eligible transitions and the fresh draw 1 of the one unstable bit.
+CLEAN_CUT_LINE = (PREFIX + '"fault_model":"clean_cut","cut_operation_index":2,'
+                  '"interrupted_operation":3,"choice_sequence":[1,0,0]' + SUFFIX)
+TORN_PROGRAM_LINE = (PREFIX + '"fault_model":"torn_program","cut_operation_index":7,'
+                     '"interrupted_operation":3,"choice_sequence":[6,1,8,0,1,2,1]' + SUFFIX)
+
+
+class ReplayMaintenanceTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def replay(self, choices, library="flashkv", weights=WEIGHTS, seed="39", keys="3"):
+        return subprocess.run([TOOL, library, GEOMETRY, seed, keys, "14", weights, choices],
+                              capture_output=True, text=True, check=False)
+
+    def assert_refused(self, run):
+        self.assertEqual(run.returncode, 1)
+        self.assertEqual(run.stdout, "")
+        self.assertNotEqual(run.stderr, "")
+
+    def test_a_clean_cut_sample_is_replayed_whole(self):
+        run = self.replay("1,0,0")
+        self.assertEqual(run.returncode, 0)
+        self.assertEqual(run.stdout, CLEAN_CUT_LINE + "\n")
+        self.assertEqual(run.stderr, "")
+
+    def test_a_torn_program_sample_is_replayed_whole(self):
+        run = self.replay("6,1,8,0,1,2,1")
+        self.assertEqual(run.returncode, 0)
+        self.assertEqual(run.stdout, TORN_PROGRAM_LINE + "\n")
+        self.assertEqual(run.stderr, "")
+
+    def test_choices_in_a_file_replay_as_the_same_choices_on_the_command_line(self):
+        path = Path(self.directory.name) / "choices.txt"
+        path.write_text("6,1,8,0,1,2,1\n", encoding="utf-8")
+        run = self.replay("@" + str(path))
+        self.assertEqual(run.returncode, 0)
+        self.assertEqual(run.stdout, TORN_PROGRAM_LINE + "\n")
+
+    def test_every_record_of_a_sampled_run_is_replayed_from_its_choices(self):
+        output = Path(self.directory.name) / "maintenance.jsonl"
+        sampled = subprocess.run([SAMPLER, "flashkv", GEOMETRY, str(output), "39", "3", "14", WEIGHTS,
+                                  "4"], capture_output=True, text=True, check=False)
+        self.assertEqual(sampled.returncode, 0)
+        lines = output.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), 4)
+        choices = ["1,0,0", "6,1,8,0,1,2,1", "10,1,1,0,0,2,1,1,0,0,2,0,0", "4,1"]
+        for line, text in zip(lines, choices):
+            self.assertIn('"choice_sequence":[' + text + ']', line)
+            self.assertEqual(self.replay(text).stdout, line + "\n")
+
+    def test_a_wrong_number_of_arguments_is_refused(self):
+        for words in ([], ["flashkv", GEOMETRY, "39", "3", "14", WEIGHTS],
+                      ["flashkv", GEOMETRY, "39", "3", "14", WEIGHTS, "1,0,0", "extra"]):
+            run = subprocess.run([TOOL, *words], capture_output=True, text=True, check=False)
+            self.assert_refused(run)
+
+    def test_an_unknown_library_or_geometry_is_refused(self):
+        self.assert_refused(self.replay("1,0,0", library="no-such-library"))
+        run = subprocess.run([TOOL, "flashkv", "no-such-geometry", "39", "3", "14", WEIGHTS, "1,0,0"],
+                             capture_output=True, text=True, check=False)
+        self.assert_refused(run)
+
+    def test_a_malformed_seed_key_count_weights_or_choices_are_refused(self):
+        self.assert_refused(self.replay("1,0,0", seed="thirty-nine"))
+        self.assert_refused(self.replay("1,0,0", keys="three"))
+        self.assert_refused(self.replay("1,0,0", weights="2,3,1"))
+        self.assert_refused(self.replay("1,,0"))
+        self.assert_refused(self.replay("@" + str(Path(self.directory.name) / "missing.txt")))
+
+    def test_choices_that_name_no_cut_are_refused(self):
+        # The workload has the 11 flash operations 1 to 11, so the cut draw is from 0 to 10.
+        self.assert_refused(self.replay("11"))
+        self.assert_refused(self.replay(""))
+
+
+if __name__ == "__main__":
+    unittest.main()
