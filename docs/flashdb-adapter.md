@@ -80,7 +80,8 @@ operations. Each seed has one weak-sector violation, at cut 629 on `4x16384-prog
 `7x131072-prog1`. Seeds `0x20261019` and `0x20261020` also have a torn program that leaves
 `cut_partial_value`: at cuts 47 and 40 on `4x16384-prog1`, and at cuts 68 and 61 on `7x131072-prog1`.
 The shortest choice sequences of the torn programs, `0,2,0,0,0,0,0,1,0,0,0,0` (seed `0x20261019`)
-and `0,2,0,0,1,0,0` (seed `0x20261020`), replay to the same outcome on both layouts with `replay_scan`.
+and `0,2,0,0,1,0,0` (seed `0x20261020`), replay to the same outcome on both layouts with
+`replay_scan`, and `tests/regressions/flashdb/test_flashdb_recorded_cuts.c` pins them on both layouts.
 
 ## Recovery decisions on separate status reads
 
