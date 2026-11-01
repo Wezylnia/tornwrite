@@ -1377,6 +1377,104 @@ static void test_choices_that_name_no_cut_and_missing_sample_arguments_are_refus
     choice_driver_destroy(empty);
 }
 
+/* Replays `choices` on the small stream with the flashkv target and asserts that exactly one
+ * record is written, equal to `expected`. */
+static void expect_replayed_record(const uint32_t *choices, size_t choice_count,
+                                   const char *expected)
+{
+    const struct maintenance_config config = small_config();
+    char line[2048] = {0};
+    char extra[2048] = {0};
+    FILE *stream = tmpfile();
+
+    TEST_ASSERT_NOT_NULL(stream);
+    TEST_ASSERT_EQUAL(
+        MAINTENANCE_STATUS_OK,
+        maintenance_replay_record(flashkv_scan_target(), &config, choices, choice_count, stream));
+    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
+    TEST_ASSERT_NOT_NULL(fgets(line, sizeof(line), stream));
+    TEST_ASSERT_NULL(fgets(extra, sizeof(extra), stream));
+    TEST_ASSERT_EQUAL_STRING(expected, line);
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* The three records of the campaign of four samples on the small stream that are replayed here are
+ * the ones pinned in test_the_campaign_writes_one_record_for_each_sample, with the same choices:
+ * sample 0 (a clean cut at operation 2), sample 1 (a torn program at operation 7, with its tear)
+ * and sample 2 (a torn program of the commit at operation 11). A replay writes each of them byte
+ * for byte, with the counts of the uninterrupted run. */
+static void test_a_replay_writes_the_record_of_a_clean_cut_sample_whole(void)
+{
+    static const uint32_t choices[] = {1U, 0U, 0U};
+
+    expect_replayed_record(
+        choices, 3U,
+        SMALL_RECORD_PREFIX
+        "\"fault_model\":\"clean_cut\",\"cut_operation_index\":2,"
+        "\"interrupted_operation\":3,\"choice_sequence\":[1,0,0]" SMALL_RECORD_SUFFIX);
+}
+
+static void test_a_replay_writes_the_record_of_a_torn_program_sample_whole(void)
+{
+    static const uint32_t choices[] = {6U, 1U, 8U, 0U, 1U, 2U, 1U};
+
+    expect_replayed_record(
+        choices, 7U,
+        SMALL_RECORD_PREFIX
+        "\"fault_model\":\"torn_program\",\"cut_operation_index\":7,"
+        "\"interrupted_operation\":3,\"choice_sequence\":[6,1,8,0,1,2,1]" SMALL_RECORD_SUFFIX);
+}
+
+static void test_a_replay_writes_the_record_of_a_torn_commit_sample_whole(void)
+{
+    static const uint32_t choices[] = {10U, 1U, 1U, 0U, 0U, 2U, 1U, 1U, 0U, 0U, 2U, 0U, 0U};
+
+    expect_replayed_record(choices, 13U,
+                           SMALL_RECORD_PREFIX
+                           "\"fault_model\":\"torn_program\",\"cut_operation_index\":11,"
+                           "\"interrupted_operation\":9,\"choice_sequence\":[10,1,1,0,0,2,1,1,0,"
+                           "0,2,0,0]" SMALL_RECORD_SUFFIX);
+}
+
+/* Asserts that a replay refused with INVALID_ARGUMENT and wrote no byte. */
+static void expect_replay_refused(const struct scan_target *target,
+                                  const struct maintenance_config *config, const uint32_t *choices,
+                                  size_t choice_count, FILE *stream)
+{
+    TEST_ASSERT_EQUAL(MAINTENANCE_STATUS_INVALID_ARGUMENT,
+                      maintenance_replay_record(target, config, choices, choice_count, stream));
+    if (stream != NULL) {
+        TEST_ASSERT_EQUAL_INT(0, fflush(stream));
+        TEST_ASSERT_EQUAL_INT64(0, ftell(stream));
+    }
+}
+
+/* Every refusal of a replay: NULL arguments, choices that are missing or exhausted, a cut draw of
+ * 11 where the workload has the 11 flash operations 1 to 11 (the draw is from 0 to 10), and a
+ * workload whose uninterrupted run violates a rule, which has no sample. Nothing is written. */
+static void test_a_replay_refuses_what_has_no_sample_and_writes_nothing(void)
+{
+    static const uint32_t choices[] = {1U, 0U, 0U};
+    static const uint32_t no_cut[] = {11U};
+    const struct maintenance_config config = small_config();
+    FILE *stream = tmpfile();
+
+    TEST_ASSERT_NOT_NULL(stream);
+    expect_replay_refused(NULL, &config, choices, 3U, stream);
+    expect_replay_refused(flashkv_scan_target(), NULL, choices, 3U, stream);
+    expect_replay_refused(flashkv_scan_target(), &config, choices, 3U, NULL);
+    expect_replay_refused(flashkv_scan_target(), &config, NULL, 3U, stream);
+    expect_replay_refused(flashkv_scan_target(), &config, no_cut, 1U, stream);
+    expect_replay_refused(flashkv_scan_target(), &config, NULL, 0U, stream);
+    test_defect = DEFECT_PUT_DROPPED;
+    expect_replay_refused(&wrapped_target, &config, choices, 3U, stream);
+    test_defect = DEFECT_NONE;
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -1411,5 +1509,9 @@ int main(void)
     RUN_TEST(test_a_workload_whose_reads_contradict_the_model_is_refused);
     RUN_TEST(test_invalid_campaign_arguments_are_refused);
     RUN_TEST(test_choices_that_name_no_cut_and_missing_sample_arguments_are_refused);
+    RUN_TEST(test_a_replay_writes_the_record_of_a_clean_cut_sample_whole);
+    RUN_TEST(test_a_replay_writes_the_record_of_a_torn_program_sample_whole);
+    RUN_TEST(test_a_replay_writes_the_record_of_a_torn_commit_sample_whole);
+    RUN_TEST(test_a_replay_refuses_what_has_no_sample_and_writes_nothing);
     return UNITY_END();
 }

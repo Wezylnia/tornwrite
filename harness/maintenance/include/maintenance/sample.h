@@ -85,6 +85,19 @@ maintenance_run_sample(const struct scan_target *target, const struct maintenanc
                        struct choice_driver *choices,
                        struct maintenance_sample_outcome *outcome_out);
 
+/* Replays the sample that `choices` record, `choice_count` values as the record of a sampled run
+ * holds them, and writes its maintenance_result record to `results_stream`: the record that
+ * maintenance_run_sampling wrote for that sample, with the counts of the uninterrupted run of
+ * `config`. Returns INVALID_ARGUMENT for NULL arguments (`choices` may be NULL only for a
+ * `choice_count` of zero), for choices that do not name a cut of the workload, and for a workload
+ * whose uninterrupted run violates a rule, which has no sample; COUNTER_OVERFLOW when the workload
+ * has more flash operations than a choice can draw; IO_ERROR and DEVICE_ERROR as maintenance_run
+ * does for the uninterrupted workload, and IO_ERROR when the record cannot be written;
+ * NO_MEMORY. A failure other than IO_ERROR writes no byte. */
+MAINTENANCE_WARN_UNUSED_RESULT enum maintenance_status
+maintenance_replay_record(const struct scan_target *target, const struct maintenance_config *config,
+                          const uint32_t *choices, size_t choice_count, FILE *results_stream);
+
 /* Releases the choices of an outcome. Accepts an outcome whose choices are NULL. */
 void maintenance_sample_outcome_destroy(struct maintenance_sample_outcome *outcome);
 

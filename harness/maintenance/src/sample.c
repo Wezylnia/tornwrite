@@ -322,6 +322,28 @@ enum maintenance_status maintenance_run_sample(const struct scan_target *target,
     return status;
 }
 
+/* Writes the record of the sample of `config` that `outcome` describes, with the counts of the
+ * uninterrupted run `run`. */
+static enum maintenance_status sample_write_record(const struct scan_target *target,
+                                                   const struct maintenance_config *config,
+                                                   const struct maintenance_summary *run,
+                                                   const struct maintenance_sample_outcome *outcome,
+                                                   FILE *stream)
+{
+    const struct maintenance_record record = {
+        .library = target->name,
+        .config = config,
+        .summary = run,
+        .fault_model = outcome->fault_model,
+        .cut_operation_index = outcome->cut_operation_index,
+        .interrupted_operation = outcome->interrupted_operation,
+        .choices = outcome->choices,
+        .choice_count = outcome->choice_count,
+        .violation = {.rule = outcome->rule, .operation = 0U, .details = outcome->details}};
+
+    return maintenance_record_write(stream, &record);
+}
+
 /* Runs sample `index` with its seeded driver, writes its record and counts it. */
 static enum maintenance_status sample_run_one(const struct scan_target *target,
                                               const struct maintenance_config *config,
@@ -338,18 +360,7 @@ static enum maintenance_status sample_run_one(const struct scan_target *target,
     }
     enum maintenance_status status = sample_run(target, config, measure, choices, &outcome);
     if (status == MAINTENANCE_STATUS_OK) {
-        const struct maintenance_record record = {
-            .library = target->name,
-            .config = config,
-            .summary = &summary->run,
-            .fault_model = outcome.fault_model,
-            .cut_operation_index = outcome.cut_operation_index,
-            .interrupted_operation = outcome.interrupted_operation,
-            .choices = outcome.choices,
-            .choice_count = outcome.choice_count,
-            .violation = {.rule = outcome.rule, .operation = 0U, .details = outcome.details}};
-
-        status = maintenance_record_write(stream, &record);
+        status = sample_write_record(target, config, &summary->run, &outcome, stream);
     }
     if (status == MAINTENANCE_STATUS_OK) {
         ++summary->record_count;
@@ -407,5 +418,51 @@ enum maintenance_status maintenance_run_sampling(const struct scan_target *targe
         status = sample_run_one(target, config, &measure, results_stream, index, summary_out);
     }
     maintenance_measure_destroy(&measure);
+    return status;
+}
+
+/* Maps the failure of the construction of a replay driver to the status of a replay. */
+static enum maintenance_status sample_replay_driver_status(enum choice_status status)
+{
+    switch (status) {
+    case CHOICE_STATUS_OK:
+        return MAINTENANCE_STATUS_OK;
+    case CHOICE_STATUS_NO_MEMORY:
+        return MAINTENANCE_STATUS_NO_MEMORY;
+    case CHOICE_STATUS_COUNTER_OVERFLOW:
+        return MAINTENANCE_STATUS_COUNTER_OVERFLOW;
+    default:
+        return MAINTENANCE_STATUS_INVALID_ARGUMENT;
+    }
+}
+
+enum maintenance_status maintenance_replay_record(const struct scan_target *target,
+                                                  const struct maintenance_config *config,
+                                                  const uint32_t *choices, size_t choice_count,
+                                                  FILE *results_stream)
+{
+    struct maintenance_summary run;
+    struct maintenance_sample_outcome outcome = {0};
+    struct choice_driver *driver = NULL;
+
+    if (!sample_config_is_valid(target, config) || results_stream == NULL ||
+        (choices == NULL && choice_count > 0U)) {
+        return MAINTENANCE_STATUS_INVALID_ARGUMENT;
+    }
+    enum maintenance_status status = maintenance_run(target, config, &run);
+    if (status == MAINTENANCE_STATUS_OK && run.violation.rule != NULL) {
+        status = MAINTENANCE_STATUS_INVALID_ARGUMENT;
+    }
+    if (status == MAINTENANCE_STATUS_OK) {
+        status = sample_replay_driver_status(choice_create_replay(choices, choice_count, &driver));
+    }
+    if (status == MAINTENANCE_STATUS_OK) {
+        status = maintenance_run_sample(target, config, driver, &outcome);
+    }
+    if (status == MAINTENANCE_STATUS_OK) {
+        status = sample_write_record(target, config, &run, &outcome, results_stream);
+    }
+    maintenance_sample_outcome_destroy(&outcome);
+    choice_driver_destroy(driver);
     return status;
 }
