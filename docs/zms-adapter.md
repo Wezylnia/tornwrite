@@ -135,3 +135,27 @@ Three behaviours of `subsys/kvss/zms/zms.c` give the violations outside the weak
 The weak-sector case marks every sector weak at once, a state that one power cut does not produce,
 so its outcome is a stress-case outcome: ZMS does not read back what it programs, and the accepted
 update holds other bytes (`confirmed_write_missing`).
+
+### What the maintenance workload finds
+
+A maintenance run with no power cut names `confirmed_write_missing` on ZMS after a mount, when the
+open sector holds one particular state. `subsys/kvss/zms/zms.c` gives it:
+
+- **A data write address of 0 after a mount.** A sector switch copies the live entries of the
+  collected sector into the new active sector, newest first, and the gc-done ATE after them records
+  the data write address (`zms_gc`). The mount passes the address of the open sector's close ATE to
+  `zms_recover_last_ate`, which steps back two ATEs before it reads (`zms.c:636`). The step is meant
+  to skip the empty and close ATEs, so the first entry slot, the third ATE from the sector end, is
+  never read. When that slot holds the only ATE with data outside the ATE, the recovered data write
+  address is the start of the sector, and the next put with such data programs it over the copied
+  record. A NOR program leaves old AND new, and ZMS keeps no data CRC by default, so both keys read
+  back the AND of the two values.
+- **Two ways reach the state, and no power cut takes part.** The collection (`zms_sector_use_next`)
+  copies the one live record of the collected sector. A put that closes a sector does the same when
+  it holds its data inside its ATE, or is a delete, and so adds no ATE with data outside the ATE. A
+  switch that copies a second record leaves the address right, since the mount reads the second
+  slot, and a put that follows the switch without a restart is stored after the copy, since the
+  library keeps the address in RAM.
+
+`tests/regressions/zms/test_zms_remount_data_address.c` pins the flash state of both ways byte by
+byte, and the two cases that stay right.

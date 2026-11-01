@@ -249,6 +249,9 @@ flash_durability_add_test(regressions.zephyr_nvs.recorded_cuts
 flash_durability_add_test(regressions.zms.recovery_state
     SOURCE regressions/zms/test_zms_recovery_state.c
     LIBRARIES zms_kv workload choice flashsim)
+flash_durability_add_test(regressions.zms.remount_data_address
+    SOURCE regressions/zms/test_zms_remount_data_address.c
+    LIBRARIES zms_kv kvapi flashsim)
 flash_durability_add_test(regressions.esp_idf_nvs.recorded_cuts
     SOURCE regressions/esp_idf_nvs/test_esp_idf_nvs_recorded_cuts.c
     LIBRARIES scan esp_idf_nvs_scan_target esp_idf_nvs_kv workload choice flashsim)
