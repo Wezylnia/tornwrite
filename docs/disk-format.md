@@ -343,5 +343,40 @@ With the default capacities, 4096-byte sectors are accepted from 5 to 64 sectors
 which need a reserve of 2, from 7 to 64. Fewer sectors are refused, since their chain limit is below the
 reserve, and 65 sectors are refused, since they are above `FKV_MAX_SECTORS`.
 
+## Time-series store
+
+The time-series store is a separate store with its own flash port and geometry, so it never shares a
+sector with the key-value store. It uses the checksum and the byte order of this document. Its sectors
+are used in cyclic order. This section specifies the layout; the store itself is not implemented yet.
+
+### Sector header (16 bytes)
+
+| Offset | Size | Field | Value |
+|---|---|---|---|
+| 0 | 4 | magic | `46 4B 53 31` (`FKS1`) |
+| 4 | 1 | format version | `1` |
+| 5 | 1 | flags | `0` |
+| 6 | 2 | padding | `00 00` |
+| 8 | 4 | sector sequence number | at least 1 |
+| 12 | 4 | header CRC32C | over bytes 0 to 11 |
+
+A sector header is erased when all 16 bytes are `0xFF`. It is valid when the magic, the version, the
+padding, the flags, the sequence number and the CRC all match, and garbage otherwise.
+
+### Record (18-byte header, then the data)
+
+| Offset | Size | Field | Value |
+|---|---|---|---|
+| 0 | 4 | sequence number | at least 1 |
+| 4 | 8 | timestamp | milliseconds, unsigned |
+| 12 | 2 | data length | 0 to 64 |
+| 14 | 4 | record CRC32C | over bytes 0 to 13, then the data |
+| 18 | data length | data | the record's data |
+
+A slot is the record rounded up to the program unit, and the padding is passed to the program call as
+`0xFF`. With a program unit of 1 byte and 64 bytes of data, a slot is 82 bytes. A 4096-byte sector holds
+49 slots after its 16-byte header. A store of N sectors keeps at least (N − 1) × 49 records, which is
+735 for 16 sectors.
+
 The engine reads byte ranges at any offset, without alignment to a read unit. The `flashsim` port
 (`flashkv_port_from_device`) therefore refuses a device whose read unit is not one byte.
