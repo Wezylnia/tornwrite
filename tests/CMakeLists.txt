@@ -525,3 +525,6 @@ add_test(NAME tools.run_endurance
 add_test(NAME maintenance.run_expected_values
     COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_maintenance_run_expected_values.py)
+add_test(NAME check.quick_changed_files
+    COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_quick_changed_files.py)

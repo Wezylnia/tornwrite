@@ -28,9 +28,11 @@
 #   powercut  three seeded power cuts of the workload on QEMU each recover the state of the last
 #             acknowledged operation or of the one in progress (emulation/qemu/run-power-cut.sh)
 #
-# The quick mode (`check.sh quick`) runs format, tidy, cppcheck and assertions on the files that
-# differ from HEAD, and on the new files. It fixes the format of those files in place first, and
-# builds nothing. Header files take part in the format step only; tidy and cppcheck read the .c
+# The quick mode (`check.sh quick`) lists the files that differ from HEAD and the new files with
+# scripts/quick-changed-files.sh, and prints their number and their names. It then runs format,
+# tidy, cppcheck and assertions on those files, fixing their format in place first, and builds
+# nothing. If git cannot list the files, the run fails. With no changed file, the steps pass with
+# nothing to check. Header files take part in the format step only; tidy and cppcheck read the .c
 # files that include them. The sources that build only in a Zephyr application need its build, so
 # the zephyr step analyses them, and the quick mode formats them only.
 #
@@ -132,17 +134,11 @@ test_sources() {
     project_files | grep '\.c$' | grep '^\./tests/' | grep -v '^\./tests/platforms/zephyr/' || true
 }
 
-# Writes the changed and new project files of a quick run to CHANGED_FILES_LIST: the files that
-# differ from HEAD, and the untracked ones, that exist and are not vendored.
+# Writes the changed and new project files of a quick run to CHANGED_FILES_LIST and prints them.
+# Fails when git cannot list them.
 write_changed_files() {
     mkdir -p build
-    { git diff --name-only HEAD; git ls-files --others --exclude-standard; } |
-        grep -E '\.(c|h)$' | grep -v -E '^(third_party|build)/' | sort -u |
-        while IFS= read -r file; do
-            if [ -f "${file}" ]; then
-                printf './%s\n' "${file}"
-            fi
-        done > "${CHANGED_FILES_LIST}"
+    bash scripts/quick-changed-files.sh "${CHANGED_FILES_LIST}"
 }
 
 configure_and_build() {
@@ -413,7 +409,10 @@ main() {
     if [ "${#steps[@]}" -eq 1 ] && [ "${steps[0]}" = quick ]; then
         steps=("${QUICK_STEPS[@]}")
         export CHECK_QUICK=1
-        write_changed_files
+        if ! write_changed_files; then
+            echo "=== failed: quick"
+            return 1
+        fi
     fi
     if [ "${#steps[@]}" -eq 0 ]; then
         steps=("${ALL_STEPS[@]}")
