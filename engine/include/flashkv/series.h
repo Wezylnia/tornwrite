@@ -27,9 +27,10 @@ struct fkv_series {
  * its last record. A sector whose header is torn is erased. The next append skips one slot after
  * the last non-empty slot of the active sector, and a valid last record is copied past the skipped
  * slot. When the active sector has no room for both, the next sector is started first. The
- * arguments must not be NULL. Returns FKV_INVALID_ARGUMENT when the program unit is 0 or above 16
- * bytes, or when the device has fewer than two sectors with a record slot. Returns FKV_FLASH_ERROR
- * when a read, an erase or a program fails. */
+ * arguments must not be NULL. Returns FKV_INVALID_ARGUMENT, and writes nothing, when the program
+ * unit is 0 or above 16 bytes, when the device has fewer than two sectors with a record slot, or
+ * when the clock port has no clock function. Returns FKV_FLASH_ERROR when a read, an erase or a
+ * program fails. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_series_open(struct fkv_series *series,
                                                        const struct fkv_flash_port *port,
                                                        const struct fkv_time_port *time_port);

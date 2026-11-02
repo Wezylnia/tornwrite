@@ -368,6 +368,9 @@ enum fkv_status fkv_series_open(struct fkv_series *series, const struct fkv_flas
     if (fkv_series_guaranteed_capacity(port->sector_count, slots_per_sector) == 0U) {
         return FKV_INVALID_ARGUMENT;
     }
+    if (time_port->now_ms == NULL) {
+        return FKV_INVALID_ARGUMENT;
+    }
     series->port = *port;
     series->time = *time_port;
     series->slots_per_sector = slots_per_sector;

@@ -215,6 +215,22 @@ static void test_series_open_refuses_one_sector(void)
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, open_series(&series, &time));
 }
 
+static void test_series_open_refuses_a_port_without_a_clock_and_writes_nothing(void)
+{
+    /* The header has the magic of a series sector and a CRC that does not match, so the open would
+     * erase it if it went on. */
+    const uint8_t torn_header[16] = {0x46U, 0x4BU, 0x53U, 0x31U, 0x01U, 0x00U, 0x00U, 0x00U,
+                                     0x01U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U};
+    const struct fkv_time_port time = {NULL, NULL};
+    struct fkv_series series;
+
+    create_device(4U, 1U);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_program(test_device, 0U, torn_header, sizeof(torn_header)));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, open_series(&series, &time));
+    fixture_expect_flash(test_device, 0U, torn_header, sizeof(torn_header));
+}
+
 static void test_series_open_refuses_a_program_unit_of_zero_bytes(void)
 {
     const struct fkv_time_port time = {NULL, fixed_clock};
@@ -751,6 +767,7 @@ int main(void)
     RUN_TEST(test_series_append_returns_flash_error_when_its_header_or_slot_program_fails);
     RUN_TEST(test_series_open_accepts_two_sectors_as_the_smallest_ring);
     RUN_TEST(test_series_open_refuses_one_sector);
+    RUN_TEST(test_series_open_refuses_a_port_without_a_clock_and_writes_nothing);
     RUN_TEST(test_series_open_refuses_a_program_unit_of_zero_bytes);
     RUN_TEST(test_series_open_accepts_a_program_unit_of_sixteen_bytes);
     RUN_TEST(test_series_open_refuses_a_program_unit_above_sixteen_bytes);
