@@ -79,37 +79,6 @@ static void test_series_time_append_compares_the_full_range_of_the_time(void)
     TEST_ASSERT_EQUAL(FKV_OK, fkv_series_time_check_append(UINT64_MAX, UINT64_MAX));
 }
 
-static void test_series_time_retention_cutoff_is_the_time_less_the_period(void)
-{
-    TEST_ASSERT_EQUAL_UINT64(UINT64_C(4000),
-                             fkv_series_time_retention_cutoff(UINT64_C(5000), UINT64_C(1000)));
-    TEST_ASSERT_EQUAL_UINT64(UINT64_C(1),
-                             fkv_series_time_retention_cutoff(UINT64_C(5000), UINT64_C(4999)));
-    TEST_ASSERT_EQUAL_UINT64(
-        UINT64_C(1729996400123),
-        fkv_series_time_retention_cutoff(UINT64_C(1730000000123), UINT64_C(3600000)));
-}
-
-static void test_series_time_retention_cutoff_is_zero_when_retention_is_off(void)
-{
-    TEST_ASSERT_EQUAL_UINT64(UINT64_C(0),
-                             fkv_series_time_retention_cutoff(UINT64_C(5000), UINT64_C(0)));
-}
-
-static void test_series_time_retention_cutoff_is_zero_when_the_period_reaches_time_zero(void)
-{
-    TEST_ASSERT_EQUAL_UINT64(UINT64_C(0),
-                             fkv_series_time_retention_cutoff(UINT64_C(5000), UINT64_C(5000)));
-    TEST_ASSERT_EQUAL_UINT64(UINT64_C(0),
-                             fkv_series_time_retention_cutoff(UINT64_C(5000), UINT64_C(5001)));
-}
-
-static void test_series_time_retention_cutoff_at_the_top_of_the_range(void)
-{
-    TEST_ASSERT_EQUAL_UINT64(UINT64_MAX - 1U,
-                             fkv_series_time_retention_cutoff(UINT64_MAX, UINT64_C(1)));
-}
-
 int main(void)
 {
     UNITY_BEGIN();
@@ -120,9 +89,5 @@ int main(void)
     RUN_TEST(test_series_time_append_accepts_a_later_time);
     RUN_TEST(test_series_time_append_refuses_a_time_one_millisecond_before_the_newest);
     RUN_TEST(test_series_time_append_compares_the_full_range_of_the_time);
-    RUN_TEST(test_series_time_retention_cutoff_is_the_time_less_the_period);
-    RUN_TEST(test_series_time_retention_cutoff_is_zero_when_retention_is_off);
-    RUN_TEST(test_series_time_retention_cutoff_is_zero_when_the_period_reaches_time_zero);
-    RUN_TEST(test_series_time_retention_cutoff_at_the_top_of_the_range);
     return UNITY_END();
 }

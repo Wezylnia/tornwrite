@@ -2,6 +2,8 @@
 
 #include <stddef.h>
 
+#include "flashkv/series.h"
+
 enum fkv_status fkv_series_time_now(const struct fkv_time_port *port, uint64_t *time_ms_out)
 {
     uint64_t now = 0U;

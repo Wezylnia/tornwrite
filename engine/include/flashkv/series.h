@@ -77,4 +77,10 @@ fkv_series_read_next(const struct fkv_series *series, struct fkv_series_cursor *
                      uint64_t cutoff_ms, struct fkv_series_entry *entry_out, uint8_t *data_out,
                      size_t data_capacity);
 
+/* Returns the retention cutoff for a read at now_ms with a retention period of retention_ms. A read
+ * keeps a record when its timestamp is at least the cutoff, so the caller passes the cutoff as
+ * cutoff_ms of fkv_series_read_next. Returns 0, which keeps every record, when retention_ms is 0
+ * and when the period reaches back past time 0. */
+uint64_t fkv_series_time_retention_cutoff(uint64_t now_ms, uint64_t retention_ms);
+
 #endif

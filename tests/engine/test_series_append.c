@@ -757,6 +757,37 @@ static void test_series_read_next_returns_flash_error_at_any_read(void)
     }
 }
 
+static void test_series_time_retention_cutoff_is_the_time_less_the_period(void)
+{
+    TEST_ASSERT_EQUAL_UINT64(UINT64_C(4000),
+                             fkv_series_time_retention_cutoff(UINT64_C(5000), UINT64_C(1000)));
+    TEST_ASSERT_EQUAL_UINT64(UINT64_C(1),
+                             fkv_series_time_retention_cutoff(UINT64_C(5000), UINT64_C(4999)));
+    TEST_ASSERT_EQUAL_UINT64(
+        UINT64_C(1729996400123),
+        fkv_series_time_retention_cutoff(UINT64_C(1730000000123), UINT64_C(3600000)));
+}
+
+static void test_series_time_retention_cutoff_is_zero_when_retention_is_off(void)
+{
+    TEST_ASSERT_EQUAL_UINT64(UINT64_C(0),
+                             fkv_series_time_retention_cutoff(UINT64_C(5000), UINT64_C(0)));
+}
+
+static void test_series_time_retention_cutoff_is_zero_when_the_period_reaches_time_zero(void)
+{
+    TEST_ASSERT_EQUAL_UINT64(UINT64_C(0),
+                             fkv_series_time_retention_cutoff(UINT64_C(5000), UINT64_C(5000)));
+    TEST_ASSERT_EQUAL_UINT64(UINT64_C(0),
+                             fkv_series_time_retention_cutoff(UINT64_C(5000), UINT64_C(5001)));
+}
+
+static void test_series_time_retention_cutoff_at_the_top_of_the_range(void)
+{
+    TEST_ASSERT_EQUAL_UINT64(UINT64_MAX - 1U,
+                             fkv_series_time_retention_cutoff(UINT64_MAX, UINT64_C(1)));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -794,5 +825,9 @@ int main(void)
     RUN_TEST(test_series_append_refuses_a_time_before_the_newest_and_writes_nothing);
     RUN_TEST(test_series_append_moves_to_the_next_sector_when_the_active_sector_is_full);
     RUN_TEST(test_series_append_wraps_to_the_first_sector_and_erases_its_records);
+    RUN_TEST(test_series_time_retention_cutoff_is_the_time_less_the_period);
+    RUN_TEST(test_series_time_retention_cutoff_is_zero_when_retention_is_off);
+    RUN_TEST(test_series_time_retention_cutoff_is_zero_when_the_period_reaches_time_zero);
+    RUN_TEST(test_series_time_retention_cutoff_at_the_top_of_the_range);
     return UNITY_END();
 }
