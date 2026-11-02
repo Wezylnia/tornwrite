@@ -223,3 +223,115 @@ enum sample_iot_status sample_iot_count_events(const struct fkv_store *store, si
     *count_out = count;
     return SAMPLE_IOT_STATUS_OK;
 }
+
+/* The expected readings of the cycles below SAMPLE_IOT_CYCLE_COUNT, in hundredths of a degree. They
+ * are derived by hand from the formula of temperature_of: 2000 + (sequence * 37) mod 500. */
+static const uint32_t expected_centi_c[SAMPLE_IOT_CYCLE_COUNT] = {
+    2000U, 2037U, 2074U, 2111U, 2148U, 2185U, 2222U, 2259U, 2296U, 2333U, 2370U, 2407U,
+    2444U, 2481U, 2018U, 2055U, 2092U, 2129U, 2166U, 2203U, 2240U, 2277U, 2314U, 2351U};
+
+/* Finds the readings that the store holds from sequence 0 up to the first absent one. Each
+ * recovered reading must equal its expected value, and no reading may follow the first absent one.
+ * Writes the number of recovered readings into readings_out. */
+static enum sample_iot_status check_reading_prefix(const struct fkv_store *store,
+                                                   size_t *readings_out)
+{
+    size_t readings = 0U;
+    uint32_t temperature_centi_c = 0U;
+    enum sample_iot_status status;
+
+    while (readings < SAMPLE_IOT_CYCLE_COUNT) {
+        status = sample_iot_read_reading(store, (uint32_t)readings, &temperature_centi_c);
+        if (status == SAMPLE_IOT_STATUS_NOT_FOUND) {
+            break;
+        }
+        if (status != SAMPLE_IOT_STATUS_OK) {
+            return status;
+        }
+        if (temperature_centi_c != expected_centi_c[readings]) {
+            return SAMPLE_IOT_STATUS_CORRUPT;
+        }
+        ++readings;
+    }
+    for (size_t sequence = readings; sequence < SAMPLE_IOT_CYCLE_COUNT; ++sequence) {
+        status = sample_iot_read_reading(store, (uint32_t)sequence, &temperature_centi_c);
+        if (status == SAMPLE_IOT_STATUS_OK) {
+            return SAMPLE_IOT_STATUS_CORRUPT;
+        }
+        if (status != SAMPLE_IOT_STATUS_NOT_FOUND) {
+            return status;
+        }
+    }
+    *readings_out = readings;
+    return SAMPLE_IOT_STATUS_OK;
+}
+
+/* Checks the events of the recovered readings: the event of each fourth sequence number below
+ * readings must hold the text, except that the event of the last recovered reading may be absent.
+ * Writes the number of events found into events_out and whether the last event is absent into
+ * last_missing_out. */
+static enum sample_iot_status check_events(const struct fkv_store *store, size_t readings,
+                                           size_t *events_out, bool *last_missing_out)
+{
+    uint8_t key[FKV_MAX_KEY_BYTES];
+    uint8_t value[SAMPLE_IOT_VALUE_MAX_BYTES];
+    const size_t prefix_length = SAMPLE_IOT_PREFIX_LENGTH(event_prefix);
+    const size_t text_length = SAMPLE_IOT_PREFIX_LENGTH(event_text);
+    size_t events = 0U;
+    bool last_missing = false;
+
+    for (size_t sequence = 0U; sequence < readings; sequence += SAMPLE_IOT_EVENT_PERIOD_CYCLES) {
+        size_t length = 0U;
+        put_sequence_key(event_prefix, prefix_length, (uint32_t)sequence, key);
+        const enum fkv_status status = fkv_get(
+            store, key, prefix_length + SAMPLE_IOT_SEQUENCE_DIGITS, value, sizeof(value), &length);
+        if (status == FKV_NOT_FOUND && sequence == readings - 1U) {
+            last_missing = true;
+            continue;
+        }
+        if (status == FKV_NOT_FOUND || status == FKV_BUFFER_TOO_SMALL) {
+            return SAMPLE_IOT_STATUS_CORRUPT;
+        }
+        if (status != FKV_OK) {
+            return status_of_engine(status);
+        }
+        if (length != text_length || memcmp(value, event_text, text_length) != 0) {
+            return SAMPLE_IOT_STATUS_CORRUPT;
+        }
+        ++events;
+    }
+    *events_out = events;
+    *last_missing_out = last_missing;
+    return SAMPLE_IOT_STATUS_OK;
+}
+
+enum sample_iot_status sample_iot_check_start_up(const struct fkv_store *store,
+                                                 struct sample_iot_start_up_report *report_out)
+{
+    if (store == NULL || report_out == NULL) {
+        return SAMPLE_IOT_STATUS_INVALID_ARGUMENT;
+    }
+    struct sample_iot_start_up_report report = {0U, 0U, false};
+    size_t stored_events = 0U;
+    enum sample_iot_status status = check_reading_prefix(store, &report.readings_recovered);
+    if (status == SAMPLE_IOT_STATUS_OK) {
+        status = check_events(store, report.readings_recovered, &report.events_recovered,
+                              &report.last_event_missing);
+    }
+    if (status == SAMPLE_IOT_STATUS_OK) {
+        status = sample_iot_count_events(store, &stored_events);
+    }
+    if (status != SAMPLE_IOT_STATUS_OK) {
+        return status;
+    }
+    if (stored_events != report.events_recovered) {
+        return SAMPLE_IOT_STATUS_CORRUPT;
+    }
+    *report_out = report;
+    return SAMPLE_IOT_STATUS_OK;
+}
+
+uint32_t sample_iot_resume_sequence(const struct sample_iot_start_up_report *report)
+{
+    return report->readings_recovered > 0U ? (uint32_t)(report->readings_recovered - 1U) : 0U;
+}

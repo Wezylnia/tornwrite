@@ -131,6 +131,128 @@ static void test_record_cycle_with_no_store_is_invalid_argument(void)
     TEST_ASSERT_EQUAL_INT(SAMPLE_IOT_STATUS_INVALID_ARGUMENT, sample_iot_record_cycle(NULL, 0U));
 }
 
+/* The keys and values that the start-up tests write or remove by hand. The altered reading is the
+ * value 2112, 0x0840, of sequence 3, whose expected value is 2111 (0x083F). */
+static const char missing_event_key[] = "event/00000004";
+static const char stray_event_key[] = "event/00000020";
+static const char reading_three_key[] = "sensor/00000003";
+static const uint8_t altered_reading[] = {0x40U, 0x08U, 0x00U, 0x00U};
+
+static void record_cycles_below(uint32_t count)
+{
+    for (uint32_t sequence = 0U; sequence < count; ++sequence) {
+        TEST_ASSERT_EQUAL_INT(SAMPLE_IOT_STATUS_OK, sample_iot_record_cycle(&store, sequence));
+    }
+}
+
+static void test_start_up_check_of_empty_store_finds_no_readings(void)
+{
+    struct sample_iot_start_up_report report = {7U, 7U, true};
+
+    TEST_ASSERT_EQUAL_INT(SAMPLE_IOT_STATUS_OK, sample_iot_check_start_up(&store, &report));
+    TEST_ASSERT_EQUAL_UINT64(0U, report.readings_recovered);
+    TEST_ASSERT_EQUAL_UINT64(0U, report.events_recovered);
+    TEST_ASSERT_FALSE(report.last_event_missing);
+}
+
+static void test_start_up_check_of_complete_run_finds_all_readings_and_events(void)
+{
+    struct sample_iot_start_up_report report = {0U, 0U, true};
+
+    record_cycles_below(SAMPLE_IOT_CYCLE_COUNT);
+    TEST_ASSERT_EQUAL_INT(SAMPLE_IOT_STATUS_OK, sample_iot_check_start_up(&store, &report));
+    TEST_ASSERT_EQUAL_UINT64(24U, report.readings_recovered);
+    TEST_ASSERT_EQUAL_UINT64(6U, report.events_recovered);
+    TEST_ASSERT_FALSE(report.last_event_missing);
+}
+
+static void test_start_up_check_with_missing_last_event_reports_it(void)
+{
+    struct sample_iot_start_up_report report = {0U, 0U, false};
+
+    record_cycles_below(5U);
+    TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_delete(&store, (const uint8_t *)missing_event_key,
+                                             sizeof(missing_event_key) - 1U));
+    TEST_ASSERT_EQUAL_INT(SAMPLE_IOT_STATUS_OK, sample_iot_check_start_up(&store, &report));
+    TEST_ASSERT_EQUAL_UINT64(5U, report.readings_recovered);
+    TEST_ASSERT_EQUAL_UINT64(1U, report.events_recovered);
+    TEST_ASSERT_TRUE(report.last_event_missing);
+}
+
+static void test_start_up_check_with_altered_reading_is_corrupt(void)
+{
+    struct sample_iot_start_up_report report = {0U, 0U, false};
+
+    record_cycles_below(4U);
+    TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_put(&store, (const uint8_t *)reading_three_key,
+                                          sizeof(reading_three_key) - 1U, altered_reading,
+                                          sizeof(altered_reading)));
+    TEST_ASSERT_EQUAL_INT(SAMPLE_IOT_STATUS_CORRUPT, sample_iot_check_start_up(&store, &report));
+}
+
+static void test_start_up_check_with_reading_after_a_gap_is_corrupt(void)
+{
+    struct sample_iot_start_up_report report = {0U, 0U, false};
+
+    record_cycles_below(3U);
+    TEST_ASSERT_EQUAL_INT(SAMPLE_IOT_STATUS_OK, sample_iot_record_cycle(&store, 5U));
+    TEST_ASSERT_EQUAL_INT(SAMPLE_IOT_STATUS_CORRUPT, sample_iot_check_start_up(&store, &report));
+}
+
+static void test_start_up_check_with_missing_earlier_event_is_corrupt(void)
+{
+    struct sample_iot_start_up_report report = {0U, 0U, false};
+
+    record_cycles_below(9U);
+    TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_delete(&store, (const uint8_t *)missing_event_key,
+                                             sizeof(missing_event_key) - 1U));
+    TEST_ASSERT_EQUAL_INT(SAMPLE_IOT_STATUS_CORRUPT, sample_iot_check_start_up(&store, &report));
+}
+
+static void test_start_up_check_with_stray_event_is_corrupt(void)
+{
+    struct sample_iot_start_up_report report = {0U, 0U, false};
+
+    record_cycles_below(4U);
+    TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_put(&store, (const uint8_t *)stray_event_key,
+                                          sizeof(stray_event_key) - 1U,
+                                          (const uint8_t *)"sample recorded", 15U));
+    TEST_ASSERT_EQUAL_INT(SAMPLE_IOT_STATUS_CORRUPT, sample_iot_check_start_up(&store, &report));
+}
+
+static void test_start_up_check_of_closed_store_is_store_error(void)
+{
+    struct sample_iot_start_up_report report = {0U, 0U, false};
+
+    TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_close(&store));
+    TEST_ASSERT_EQUAL_INT(SAMPLE_IOT_STATUS_STORE_ERROR,
+                          sample_iot_check_start_up(&store, &report));
+    TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_open(&store, &port));
+}
+
+static void test_start_up_check_with_no_store_or_no_report_is_invalid_argument(void)
+{
+    struct sample_iot_start_up_report report = {0U, 0U, false};
+
+    TEST_ASSERT_EQUAL_INT(SAMPLE_IOT_STATUS_INVALID_ARGUMENT,
+                          sample_iot_check_start_up(NULL, &report));
+    TEST_ASSERT_EQUAL_INT(SAMPLE_IOT_STATUS_INVALID_ARGUMENT,
+                          sample_iot_check_start_up(&store, NULL));
+}
+
+static void test_resume_sequence_is_last_recovered_reading_or_zero(void)
+{
+    const struct sample_iot_start_up_report nothing = {0U, 0U, false};
+    const struct sample_iot_start_up_report one = {1U, 1U, false};
+    const struct sample_iot_start_up_report five = {5U, 1U, true};
+    const struct sample_iot_start_up_report complete = {24U, 6U, false};
+
+    TEST_ASSERT_EQUAL_UINT32(0U, sample_iot_resume_sequence(&nothing));
+    TEST_ASSERT_EQUAL_UINT32(0U, sample_iot_resume_sequence(&one));
+    TEST_ASSERT_EQUAL_UINT32(4U, sample_iot_resume_sequence(&five));
+    TEST_ASSERT_EQUAL_UINT32(23U, sample_iot_resume_sequence(&complete));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -142,5 +264,15 @@ int main(void)
     RUN_TEST(test_readings_and_events_survive_close_and_reopen);
     RUN_TEST(test_reading_of_an_absent_sequence_is_not_found);
     RUN_TEST(test_record_cycle_with_no_store_is_invalid_argument);
+    RUN_TEST(test_start_up_check_of_empty_store_finds_no_readings);
+    RUN_TEST(test_start_up_check_of_complete_run_finds_all_readings_and_events);
+    RUN_TEST(test_start_up_check_with_missing_last_event_reports_it);
+    RUN_TEST(test_start_up_check_with_altered_reading_is_corrupt);
+    RUN_TEST(test_start_up_check_with_reading_after_a_gap_is_corrupt);
+    RUN_TEST(test_start_up_check_with_missing_earlier_event_is_corrupt);
+    RUN_TEST(test_start_up_check_with_stray_event_is_corrupt);
+    RUN_TEST(test_start_up_check_of_closed_store_is_store_error);
+    RUN_TEST(test_start_up_check_with_no_store_or_no_report_is_invalid_argument);
+    RUN_TEST(test_resume_sequence_is_last_recovered_reading_or_zero);
     return UNITY_END();
 }
