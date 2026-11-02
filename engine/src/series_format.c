@@ -2,6 +2,7 @@
 
 #include "codec.h"
 #include "crc32c.h"
+#include "format.h"
 
 /* Byte offsets of the sector header: the magic, the format version, the flags, the padding, the
  * sequence number and the CRC32C. */
@@ -121,6 +122,30 @@ bool fkv_series_sector_header_is_erased(const uint8_t *bytes)
 size_t fkv_series_record_size_bytes(size_t data_length)
 {
     return FKV_SERIES_RECORD_HEADER_BYTES + data_length;
+}
+
+size_t fkv_series_slot_bytes(size_t program_unit_bytes)
+{
+    return fkv_round_up(fkv_series_record_size_bytes(FKV_SERIES_MAX_DATA_BYTES),
+                        program_unit_bytes);
+}
+
+size_t fkv_series_slots_per_sector(size_t sector_bytes, size_t program_unit_bytes)
+{
+    const size_t header_bytes = fkv_round_up(FKV_SERIES_SECTOR_HEADER_BYTES, program_unit_bytes);
+
+    if (sector_bytes <= header_bytes) {
+        return 0U;
+    }
+    return (sector_bytes - header_bytes) / fkv_series_slot_bytes(program_unit_bytes);
+}
+
+size_t fkv_series_guaranteed_capacity(size_t sector_count, size_t slots_per_sector)
+{
+    if (sector_count == 0U) {
+        return 0U;
+    }
+    return (sector_count - 1U) * slots_per_sector;
 }
 
 enum fkv_status fkv_series_record_encode(const struct fkv_series_record *record, uint8_t *bytes)

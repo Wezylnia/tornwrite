@@ -154,6 +154,43 @@ static void test_series_record_cut_short_of_its_data_is_refused(void)
     TEST_ASSERT_FALSE(fkv_series_record_parse(bytes, sizeof(bytes) - 1U, &parsed));
 }
 
+static void test_series_slot_bytes_rounds_the_record_up_to_the_program_unit(void)
+{
+    /* A record of the largest data is 18 + 64 = 82 bytes. */
+    TEST_ASSERT_EQUAL_size_t(82U, fkv_series_slot_bytes(1U));
+    TEST_ASSERT_EQUAL_size_t(84U, fkv_series_slot_bytes(4U));
+    TEST_ASSERT_EQUAL_size_t(96U, fkv_series_slot_bytes(16U));
+}
+
+static void test_series_slots_per_sector_counts_whole_slots_after_the_header(void)
+{
+    /* A 4096-byte sector holds 4096 - 16 = 4080 bytes after its header: 4080 / 82 is 49 for a
+     * program unit of 1 byte, 4080 / 84 is 48 for 4 bytes, and 4080 / 96 is 42 for 16 bytes. */
+    TEST_ASSERT_EQUAL_size_t(49U, fkv_series_slots_per_sector(4096U, 1U));
+    TEST_ASSERT_EQUAL_size_t(48U, fkv_series_slots_per_sector(4096U, 4U));
+    TEST_ASSERT_EQUAL_size_t(42U, fkv_series_slots_per_sector(4096U, 16U));
+}
+
+static void test_series_slots_per_sector_at_the_bounds_of_one_slot(void)
+{
+    /* One slot of 82 bytes fits after the 16-byte header in 98 bytes and not in 97. A sector that
+     * is no longer than its header holds no slot. */
+    TEST_ASSERT_EQUAL_size_t(1U, fkv_series_slots_per_sector(98U, 1U));
+    TEST_ASSERT_EQUAL_size_t(0U, fkv_series_slots_per_sector(97U, 1U));
+    TEST_ASSERT_EQUAL_size_t(0U, fkv_series_slots_per_sector(16U, 1U));
+    TEST_ASSERT_EQUAL_size_t(0U, fkv_series_slots_per_sector(10U, 1U));
+}
+
+static void test_series_guaranteed_capacity_counts_all_sectors_but_one(void)
+{
+    /* The ring erases one sector to make room, so the guarantee covers the other N - 1 sectors:
+     * 15 * 49 = 735 records for 16 sectors of 49 slots. */
+    TEST_ASSERT_EQUAL_size_t(735U, fkv_series_guaranteed_capacity(16U, 49U));
+    TEST_ASSERT_EQUAL_size_t(49U, fkv_series_guaranteed_capacity(2U, 49U));
+    TEST_ASSERT_EQUAL_size_t(0U, fkv_series_guaranteed_capacity(1U, 49U));
+    TEST_ASSERT_EQUAL_size_t(0U, fkv_series_guaranteed_capacity(0U, 49U));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -167,5 +204,9 @@ int main(void)
     RUN_TEST(test_series_record_parses_back_what_it_encoded);
     RUN_TEST(test_series_record_with_a_damaged_data_byte_is_refused);
     RUN_TEST(test_series_record_cut_short_of_its_data_is_refused);
+    RUN_TEST(test_series_slot_bytes_rounds_the_record_up_to_the_program_unit);
+    RUN_TEST(test_series_slots_per_sector_counts_whole_slots_after_the_header);
+    RUN_TEST(test_series_slots_per_sector_at_the_bounds_of_one_slot);
+    RUN_TEST(test_series_guaranteed_capacity_counts_all_sectors_but_one);
     return UNITY_END();
 }
