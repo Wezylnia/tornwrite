@@ -542,3 +542,6 @@ set_tests_properties(demo.sample_iot_output PROPERTIES
     PASS_REGULAR_EXPRESSION "sensor readings: 24, events: 6")
 set_tests_properties(demo.unstable_bit PROPERTIES
     PASS_REGULAR_EXPRESSION "flashdb cut 156: cut_triggered=1 violation_rule=cut_partial_value")
+flash_durability_add_test(demo.unstable_bit_compare
+    SOURCE demo/unstable_bit/test_unstable_bit_compare.c
+    LIBRARIES unstable_bit_compare scan)

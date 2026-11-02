@@ -1,8 +1,9 @@
-/* The unstable-bit demo. A torn program that leaves one unstable bit is replayed on the FlashDB
- * target and on the flashkv engine target, with the same seed, geometry and choice sequence. The
- * FlashDB replay is the recorded case of the scan at its cut. The engine's operation at that cut is
- * not a program, so the engine is replayed at the first program operation of its own update
- * instead. The program prints both outcomes; it does not decide whether the engine survived. */
+/* The unstable-bit demo. The same workload and fault model are run on FlashDB and on the flashkv
+ * engine: the default campaign of the scan for seed 0x20261018 and the 16x4096-prog1 geometry,
+ * which covers every cut of each update, with torn programs drawn from the seeded choices. The
+ * program prints the violating records of FlashDB, the counts of both targets, and the replay in
+ * detail of the FlashDB torn program at cut 156 with its recorded choice sequence. Its counts cover
+ * only the cuts of that workload; they are not a proof for every state. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -11,11 +12,10 @@
 #include <string.h>
 
 #include <flashdb_kv/scan_target.h>
-#include <flashkv_kv/scan_target.h>
-#include <scan/deferred_case.h>
 #include <scan/replay.h>
 #include <scan/scan.h>
 #include <scan/target.h>
+#include <unstable_bit/unstable_bit_compare.h>
 
 #define UNSTABLE_BIT_DEMO_FLASHDB_CUT_OPERATION_INDEX 156U
 
@@ -28,6 +28,27 @@ static const struct scan_config demo_config = {
 };
 
 static const uint32_t demo_choices[] = {0U, 2U, 0U, 1U, 1U, 0U, 0U};
+
+/* Returns the position after key in record, or NULL when the key is absent. */
+static const char *field_start(const char *record, const char *key)
+{
+    const char *found = strstr(record, key);
+    return found == NULL ? NULL : found + strlen(key);
+}
+
+/* Prints one violating FlashDB record as its cut, its fault model and its violation rule. */
+static void print_violation(const char *record)
+{
+    const char *cut = field_start(record, "\"cut_operation_index\":");
+    const char *model = field_start(record, "\"fault_model\":\"");
+    const char *rule = field_start(record, "\"violation_rule\":\"");
+    if (cut == NULL || model == NULL || rule == NULL) {
+        printf("flashdb violation: unreadable record\n");
+        return;
+    }
+    printf("flashdb violation: cut %llu %.*s %.*s\n", strtoull(cut, NULL, 10),
+           (int)strcspn(model, "\""), model, (int)strcspn(rule, "\""), rule);
+}
 
 /* Prints one replay outcome on one line: the target, the cut, whether it triggered, and the rule
  * and details of the violation, or "none" when the recovered state is complete. */
@@ -42,32 +63,30 @@ static void print_outcome(const char *target, uint64_t cut_operation_index,
 
 int main(void)
 {
-    struct scan_replay_result flashdb_result = {0};
-    struct scan_replay_result engine_result = {0};
-    uint64_t *program_indices = NULL;
-    size_t program_count = 0U;
-    const size_t choice_count = sizeof(demo_choices) / sizeof(demo_choices[0]);
+    static struct unstable_bit_comparison comparison;
+    struct scan_replay_result replay = {0};
 
+    if (unstable_bit_compare(&demo_config, &comparison) != UNSTABLE_BIT_STATUS_OK) {
+        /* The exit status reports the failure, so the message is best effort. */
+        (void)fprintf(stderr, "the campaigns of the comparison failed\n");
+        return 1;
+    }
+    printf("seed 0x20261018, geometry 16x4096-prog1, default campaign of each target\n");
+    printf("flashdb: %llu records, %llu violations\n",
+           (unsigned long long)comparison.flashdb.record_count,
+           (unsigned long long)comparison.flashdb.violation_count);
+    for (size_t index = 0U; index < comparison.flashdb.kept_record_count; ++index) {
+        print_violation(comparison.flashdb.kept_records[index]);
+    }
+    printf("flashkv: %llu records, %llu violations\n",
+           (unsigned long long)comparison.engine.record_count,
+           (unsigned long long)comparison.engine.violation_count);
     if (scan_replay_case(flashdb_scan_target(), &demo_config, SCAN_FAULT_TORN_PROGRAM,
-                         UNSTABLE_BIT_DEMO_FLASHDB_CUT_OPERATION_INDEX, demo_choices, choice_count,
-                         &flashdb_result) != SCAN_STATUS_OK) {
+                         UNSTABLE_BIT_DEMO_FLASHDB_CUT_OPERATION_INDEX, demo_choices,
+                         sizeof(demo_choices) / sizeof(demo_choices[0]),
+                         &replay) != SCAN_STATUS_OK) {
         return 1;
     }
-    if (scan_list_program_targets(flashkv_scan_target(), &demo_config, &program_indices,
-                                  &program_count) != SCAN_STATUS_OK ||
-        program_count == 0U) {
-        free(program_indices);
-        return 1;
-    }
-    const uint64_t engine_cut_operation_index = program_indices[0];
-    const enum scan_status engine_status =
-        scan_replay_case(flashkv_scan_target(), &demo_config, SCAN_FAULT_TORN_PROGRAM,
-                         engine_cut_operation_index, demo_choices, choice_count, &engine_result);
-    free(program_indices);
-    if (engine_status != SCAN_STATUS_OK) {
-        return 1;
-    }
-    print_outcome("flashdb", UNSTABLE_BIT_DEMO_FLASHDB_CUT_OPERATION_INDEX, &flashdb_result);
-    print_outcome("flashkv", engine_cut_operation_index, &engine_result);
+    print_outcome("flashdb", UNSTABLE_BIT_DEMO_FLASHDB_CUT_OPERATION_INDEX, &replay);
     return 0;
 }
