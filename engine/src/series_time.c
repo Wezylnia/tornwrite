@@ -17,3 +17,8 @@ enum fkv_status fkv_series_time_now(const struct fkv_time_port *port, uint64_t *
     *time_ms_out = now;
     return FKV_OK;
 }
+
+enum fkv_status fkv_series_time_check_append(uint64_t newest_time_ms, uint64_t time_ms)
+{
+    return time_ms < newest_time_ms ? FKV_OUT_OF_ORDER : FKV_OK;
+}

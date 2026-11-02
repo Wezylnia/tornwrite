@@ -12,4 +12,10 @@
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_series_time_now(const struct fkv_time_port *port,
                                                            uint64_t *time_ms_out);
 
+/* Checks that a record appended at time_ms keeps the series in time order. Returns FKV_OUT_OF_ORDER
+ * when time_ms is below newest_time_ms, the time of the newest record, and FKV_OK otherwise. Equal
+ * times are accepted. */
+FKV_WARN_UNUSED_RESULT enum fkv_status fkv_series_time_check_append(uint64_t newest_time_ms,
+                                                                    uint64_t time_ms);
+
 #endif
