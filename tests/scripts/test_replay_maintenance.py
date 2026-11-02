@@ -15,6 +15,10 @@ TOOL = sys.argv.pop(1) if len(sys.argv) > 1 else ""
 SAMPLER = sys.argv.pop(1) if len(sys.argv) > 1 else ""
 
 GEOMETRY = "16x4096-prog1"
+USAGE = ("Usage: %s <library> <geometry> <seed> <keys> <operations> <weights> <choices, "
+         "comma-separated, empty for none, or @file holding them> [trace <file>]\n")
+INVALID_ARGUMENTS = "Invalid seed, key count, operation count, weights or choices\n"
+REPLAY_FAILED = "Maintenance replay failed (status=-1)\n"
 WEIGHTS = "2,3,1,0,0,2,3,3,1"
 
 # The configuration of every record: seed 39, 3 keys and 14 operations, with the counts of the
@@ -43,6 +47,15 @@ TORN_PROGRAM_LINE = (PREFIX + '"fault_model":"torn_program","cut_operation_index
                      '"interrupted_operation":3,"choice_sequence":[6,1,8,0,1,2,1]' + SUFFIX)
 
 
+# Sample 2 draws 10, 1, a tear and the draws of the eight transitions and two unstable bits of the
+# commit's program: cut 11, interrupted operation 9, the choices below. Sample 3 draws 4, 1: cut 5,
+# the read of an operation, which has no second choice, and a clean cut that lets the read complete.
+TORN_COMMIT_LINE = (PREFIX + '"fault_model":"torn_program","cut_operation_index":11,'
+                    '"interrupted_operation":9,"choice_sequence":[10,1,1,0,0,2,1,1,0,0,2,0,0]' + SUFFIX)
+READ_LINE = (PREFIX + '"fault_model":"clean_cut","cut_operation_index":5,'
+             '"interrupted_operation":3,"choice_sequence":[4,1]' + SUFFIX)
+
+
 class ReplayMaintenanceTest(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -60,10 +73,10 @@ class ReplayMaintenanceTest(unittest.TestCase):
         operations = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
         return run, operations
 
-    def assert_refused(self, run):
+    def assert_refused(self, run, diagnostic):
         self.assertEqual(run.returncode, 1)
         self.assertEqual(run.stdout, "")
-        self.assertNotEqual(run.stderr, "")
+        self.assertEqual(run.stderr, diagnostic)
 
     def test_a_clean_cut_sample_is_replayed_whole(self):
         run = self.replay("1,0,0")
@@ -90,10 +103,9 @@ class ReplayMaintenanceTest(unittest.TestCase):
                                   "4"], capture_output=True, text=True, check=False)
         self.assertEqual(sampled.returncode, 0)
         lines = output.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(len(lines), 4)
+        self.assertEqual(lines, [CLEAN_CUT_LINE, TORN_PROGRAM_LINE, TORN_COMMIT_LINE, READ_LINE])
         choices = ["1,0,0", "6,1,8,0,1,2,1", "10,1,1,0,0,2,1,1,0,0,2,0,0", "4,1"]
         for line, text in zip(lines, choices):
-            self.assertIn('"choice_sequence":[' + text + ']', line)
             self.assertEqual(self.replay(text).stdout, line + "\n")
 
     def test_the_record_is_the_same_with_and_without_a_trace(self):
@@ -126,39 +138,45 @@ class ReplayMaintenanceTest(unittest.TestCase):
 
     def test_a_trace_word_without_a_path_or_another_word_is_refused(self):
         for words in (["trace"], ["trace", ""]):
-            self.assert_refused(self.replay("1,0,0", "flashkv", WEIGHTS, "39", "3", *words))
+            self.assert_refused(self.replay("1,0,0", "flashkv", WEIGHTS, "39", "3", *words),
+                                USAGE % TOOL)
         extra = ["tracing", str(Path(self.directory.name) / "trace.jsonl")]
-        self.assert_refused(self.replay("1,0,0", "flashkv", WEIGHTS, "39", "3", *extra))
+        self.assert_refused(self.replay("1,0,0", "flashkv", WEIGHTS, "39", "3", *extra), USAGE % TOOL)
 
     def test_a_trace_file_that_cannot_be_written_fails_the_tool(self):
         missing = Path(self.directory.name) / "missing" / "trace.jsonl"
         run = self.replay("1,0,0", "flashkv", WEIGHTS, "39", "3", "trace", str(missing))
+        # The record is printed before the trace file is opened.
         self.assertEqual(run.returncode, 1)
-        self.assertIn("Could not open the trace file", run.stderr)
+        self.assertEqual(run.stdout, CLEAN_CUT_LINE + "\n")
+        self.assertEqual(run.stderr, "Could not open the trace file: No such file or directory\n"
+                                     "Maintenance replay failed (status=-4)\n")
 
     def test_a_wrong_number_of_arguments_is_refused(self):
         for words in ([], ["flashkv", GEOMETRY, "39", "3", "14", WEIGHTS],
                       ["flashkv", GEOMETRY, "39", "3", "14", WEIGHTS, "1,0,0", "extra"]):
             run = subprocess.run([TOOL, *words], capture_output=True, text=True, check=False)
-            self.assert_refused(run)
+            self.assert_refused(run, USAGE % TOOL)
 
     def test_an_unknown_library_or_geometry_is_refused(self):
-        self.assert_refused(self.replay("1,0,0", library="no-such-library"))
+        self.assert_refused(self.replay("1,0,0", library="no-such-library"),
+                            "Unknown library or geometry: no-such-library 16x4096-prog1\n")
         run = subprocess.run([TOOL, "flashkv", "no-such-geometry", "39", "3", "14", WEIGHTS, "1,0,0"],
                              capture_output=True, text=True, check=False)
-        self.assert_refused(run)
+        self.assert_refused(run, "Unknown library or geometry: flashkv no-such-geometry\n")
 
     def test_a_malformed_seed_key_count_weights_or_choices_are_refused(self):
-        self.assert_refused(self.replay("1,0,0", seed="thirty-nine"))
-        self.assert_refused(self.replay("1,0,0", keys="three"))
-        self.assert_refused(self.replay("1,0,0", weights="2,3,1"))
-        self.assert_refused(self.replay("1,,0"))
-        self.assert_refused(self.replay("@" + str(Path(self.directory.name) / "missing.txt")))
+        self.assert_refused(self.replay("1,0,0", seed="thirty-nine"), INVALID_ARGUMENTS)
+        self.assert_refused(self.replay("1,0,0", keys="three"), INVALID_ARGUMENTS)
+        self.assert_refused(self.replay("1,0,0", weights="2,3,1"), INVALID_ARGUMENTS)
+        self.assert_refused(self.replay("1,,0"), INVALID_ARGUMENTS)
+        self.assert_refused(self.replay("@" + str(Path(self.directory.name) / "missing.txt")),
+                            INVALID_ARGUMENTS)
 
     def test_choices_that_name_no_cut_are_refused(self):
         # The workload has the 11 flash operations 1 to 11, so the cut draw is from 0 to 10.
-        self.assert_refused(self.replay("11"))
-        self.assert_refused(self.replay(""))
+        self.assert_refused(self.replay("11"), REPLAY_FAILED)
+        self.assert_refused(self.replay(""), REPLAY_FAILED)
 
 
 if __name__ == "__main__":

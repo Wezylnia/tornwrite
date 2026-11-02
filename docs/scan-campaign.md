@@ -441,8 +441,10 @@ string for no choices, or `@` and the path of a file that holds them. The record
 the one that `run_maintenance` wrote for that sample: the fault model, the cut, the interrupted
 operation, the choices and the outcome, with the counts of the uninterrupted run, so a replay of a
 record prints that record again. The tool exits with 0 whenever the replay ran, whatever rule the
-record names, and with 1, printing nothing, for arguments that it refuses, choices that name no cut
-of the workload, and a workload whose uninterrupted run violates a rule, which has no sample.
+record names, and with 1, printing no record and one diagnostic line to standard error, for
+arguments that it refuses, choices that name no cut of the workload, and a workload whose
+uninterrupted run violates a rule, which has no sample.
+A trace file that cannot be written also gives the status 1, after the record is printed.
 
 With the words `trace <file>` after the choices, the tool also writes the flash operations of the
 replayed sample's device to the file, as `flash_operation` records. The device's trace holds the
