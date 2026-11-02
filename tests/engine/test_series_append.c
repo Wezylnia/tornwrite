@@ -38,6 +38,18 @@ static const uint8_t record_sequence_2_at_1000[21] = {
 static const uint8_t record_sequence_2_at_1001[21] = {
     0x02U, 0x00U, 0x00U, 0x00U, 0xE9U, 0x03U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U,
     0x00U, 0x03U, 0x00U, 0x10U, 0x63U, 0xCFU, 0x89U, 0x61U, 0x62U, 0x63U};
+static const uint8_t header_sequence_2[16] = {0x46U, 0x4BU, 0x53U, 0x31U, 0x01U, 0x00U,
+                                              0x00U, 0x00U, 0x02U, 0x00U, 0x00U, 0x00U,
+                                              0x85U, 0x00U, 0xD8U, 0xFEU};
+static const uint8_t header_sequence_3[16] = {0x46U, 0x4BU, 0x53U, 0x31U, 0x01U, 0x00U,
+                                              0x00U, 0x00U, 0x03U, 0x00U, 0x00U, 0x00U,
+                                              0x3DU, 0xAAU, 0x9DU, 0x23U};
+static const uint8_t record_sequence_50_at_2000[21] = {
+    0x32U, 0x00U, 0x00U, 0x00U, 0xD0U, 0x07U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U,
+    0x00U, 0x03U, 0x00U, 0x17U, 0x56U, 0x42U, 0xCBU, 0x61U, 0x62U, 0x63U};
+static const uint8_t record_sequence_99_at_2000[21] = {
+    0x63U, 0x00U, 0x00U, 0x00U, 0xD0U, 0x07U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U,
+    0x00U, 0x03U, 0x00U, 0x8AU, 0xDAU, 0xC3U, 0xC6U, 0x61U, 0x62U, 0x63U};
 static const uint8_t data_abc[3] = {0x61U, 0x62U, 0x63U};
 
 void setUp(void)
@@ -293,10 +305,10 @@ static void test_series_append_refuses_a_time_before_the_newest_and_writes_nothi
     fixture_expect_flash(test_device, 98U, erased_record, sizeof(erased_record));
 }
 
-static void test_series_append_returns_no_space_when_the_active_sector_has_no_free_slot(void)
+static void test_series_append_moves_to_the_next_sector_when_the_active_sector_is_full(void)
 {
-    /* A sector of 4096 bytes holds (4096 - 16) / 82 = 49 slots. The 50th slot would start at
-     * offset 16 + 49 * 82 = 4034, so that append returns FKV_NO_SPACE and writes nothing. */
+    /* A sector of 4096 bytes holds (4096 - 16) / 82 = 49 slots. The 50th record starts the second
+     * sector, whose header takes sector sequence 2 and whose first slot is at offset 4096 + 16. */
     const struct fkv_time_port time = {NULL, fixed_clock};
     struct fkv_series series;
 
@@ -307,8 +319,32 @@ static void test_series_append_returns_no_space_when_the_active_sector_has_no_fr
         TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
     }
     now_ms = UINT64_C(2000);
-    TEST_ASSERT_EQUAL(FKV_NO_SPACE, fkv_series_append(&series, data_abc, sizeof(data_abc)));
-    fixture_expect_flash(test_device, 4034U, erased_record, sizeof(erased_record));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    fixture_expect_flash(test_device, 4096U, header_sequence_2, sizeof(header_sequence_2));
+    fixture_expect_flash(test_device, 4112U, record_sequence_50_at_2000,
+                         sizeof(record_sequence_50_at_2000));
+}
+
+static void test_series_append_wraps_to_the_first_sector_and_erases_its_records(void)
+{
+    /* Two sectors hold 98 records. The 99th record erases the first sector, whose header takes
+     * sector sequence 3, and its record goes into slot 0. The record of slot 1, sequence 2, is
+     * gone. */
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+
+    create_device(2U, 1U);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    for (size_t index = 0U; index < 98U; ++index) {
+        now_ms = UINT64_C(1000) + (uint64_t)index;
+        TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    }
+    now_ms = UINT64_C(2000);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    fixture_expect_flash(test_device, 0U, header_sequence_3, sizeof(header_sequence_3));
+    fixture_expect_flash(test_device, 16U, record_sequence_99_at_2000,
+                         sizeof(record_sequence_99_at_2000));
+    fixture_expect_flash(test_device, 98U, erased_record, sizeof(erased_record));
 }
 
 int main(void)
@@ -329,6 +365,7 @@ int main(void)
     RUN_TEST(test_series_append_writes_each_record_into_the_next_slot_of_the_active_sector);
     RUN_TEST(test_series_append_accepts_a_time_equal_to_the_newest);
     RUN_TEST(test_series_append_refuses_a_time_before_the_newest_and_writes_nothing);
-    RUN_TEST(test_series_append_returns_no_space_when_the_active_sector_has_no_free_slot);
+    RUN_TEST(test_series_append_moves_to_the_next_sector_when_the_active_sector_is_full);
+    RUN_TEST(test_series_append_wraps_to_the_first_sector_and_erases_its_records);
     return UNITY_END();
 }

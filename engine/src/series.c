@@ -137,6 +137,22 @@ static enum fkv_status program_slot(const struct fkv_series *series, const uint8
         series->port.program(series->port.context, address_bytes, slot, slot_bytes));
 }
 
+/* Erases the sector after the active one of the ring and makes it the active sector. The erased
+ * sector held the oldest records, and its header takes the next sector sequence number when it is
+ * started. */
+static enum fkv_status rotate_to_next_sector(struct fkv_series *series)
+{
+    const size_t next_sector = (series->active_sector + 1U) % series->port.sector_count;
+    enum fkv_status status = status_of_port(series->port.erase(series->port.context, next_sector));
+
+    if (status != FKV_OK) {
+        return status;
+    }
+    series->active_sector = next_sector;
+    series->has_active_sector = false;
+    return FKV_OK;
+}
+
 enum fkv_status fkv_series_append(struct fkv_series *series, const uint8_t *data,
                                   size_t data_length)
 {
@@ -156,7 +172,10 @@ enum fkv_status fkv_series_append(struct fkv_series *series, const uint8_t *data
         return status;
     }
     if (series->has_active_sector && series->next_slot == series->slots_per_sector) {
-        return FKV_NO_SPACE;
+        status = rotate_to_next_sector(series);
+        if (status != FKV_OK) {
+            return status;
+        }
     }
     if (!series->has_active_sector) {
         status = start_sector(series);

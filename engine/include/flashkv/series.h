@@ -35,9 +35,10 @@ FKV_WARN_UNUSED_RESULT enum fkv_status fkv_series_open(struct fkv_series *series
  * record goes into the next slot of the active sector, and the first sector starts when no sector
  * is active. Returns FKV_INVALID_ARGUMENT, and writes nothing, when data_length is above 64 bytes.
  * Returns the clock's error, and writes nothing, when the clock fails. Returns FKV_OUT_OF_ORDER,
- * and writes nothing, when the time is below the time of the newest record. Returns FKV_NO_SPACE,
- * and writes nothing, when the active sector has no free slot. Returns FKV_FLASH_ERROR when a
- * program fails; the programs before the failed one stay on flash. */
+ * and writes nothing, when the time is below the time of the newest record. When the active sector
+ * has no free slot, the next sector of the ring is erased and becomes the active sector. Returns
+ * FKV_FLASH_ERROR when a program or that erase fails; the programs before the failed one stay on
+ * flash. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_series_append(struct fkv_series *series,
                                                          const uint8_t *data, size_t data_length);
 
