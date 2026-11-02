@@ -18,4 +18,9 @@ FKV_WARN_UNUSED_RESULT enum fkv_status fkv_series_time_now(const struct fkv_time
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_series_time_check_append(uint64_t newest_time_ms,
                                                                     uint64_t time_ms);
 
+/* Returns the cutoff of the retention filter for a read at now_ms with a period of retention_ms: a
+ * record is kept when its timestamp is at least the cutoff. Returns 0, which keeps every record,
+ * when retention_ms is 0 and when the period reaches back past time 0. */
+uint64_t fkv_series_time_retention_cutoff(uint64_t now_ms, uint64_t retention_ms);
+
 #endif

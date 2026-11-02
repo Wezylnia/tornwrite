@@ -22,3 +22,11 @@ enum fkv_status fkv_series_time_check_append(uint64_t newest_time_ms, uint64_t t
 {
     return time_ms < newest_time_ms ? FKV_OUT_OF_ORDER : FKV_OK;
 }
+
+uint64_t fkv_series_time_retention_cutoff(uint64_t now_ms, uint64_t retention_ms)
+{
+    if (retention_ms == 0U || retention_ms >= now_ms) {
+        return 0U;
+    }
+    return now_ms - retention_ms;
+}
