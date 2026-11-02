@@ -537,5 +537,8 @@ flash_durability_add_test(demo.sample_iot
     SOURCE demo/sample_iot/test_sample_iot.c
     LIBRARIES sample_iot flashkv_kv flashsim)
 add_test(NAME demo.unstable_bit COMMAND $<TARGET_FILE:unstable_bit_demo>)
+add_test(NAME demo.sample_iot_output COMMAND $<TARGET_FILE:sample_iot_demo>)
+set_tests_properties(demo.sample_iot_output PROPERTIES
+    PASS_REGULAR_EXPRESSION "sensor readings: 24, events: 6")
 set_tests_properties(demo.unstable_bit PROPERTIES
     PASS_REGULAR_EXPRESSION "flashdb cut 156: cut_triggered=1 violation_rule=cut_partial_value")
