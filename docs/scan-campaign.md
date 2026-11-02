@@ -444,6 +444,14 @@ record prints that record again. The tool exits with 0 whenever the replay ran, 
 record names, and with 1, printing nothing, for arguments that it refuses, choices that name no cut
 of the workload, and a workload whose uninterrupted run violates a rule, which has no sample.
 
+With the words `trace <file>` after the choices, the tool also writes the flash operations of the
+replayed sample's device to the file, as `flash_operation` records. The device's trace holds the
+operations of the format and mount, then the workload's operations numbered after them, with the
+operation that a torn cut interrupted carrying the result -10, and then the operations of the
+recovery that follows the cut: the mounts and the write probe. The index of workload operation `c`
+is `c` plus the number of operations of the format and mount. The record printed is the same with
+and without the trace.
+
 ## Tracing one case
 
 The optional word pair `trace <file>` makes `replay_scan` write the flash operations of the replayed

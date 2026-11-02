@@ -4,6 +4,7 @@ the choices of the records. The path of the tool is the first argument and the p
 run_maintenance the second; a replay of each record that run_maintenance writes prints that record
 again."""
 
+import json
 import subprocess
 import sys
 import tempfile
@@ -49,9 +50,15 @@ class ReplayMaintenanceTest(unittest.TestCase):
     def tearDown(self):
         self.directory.cleanup()
 
-    def replay(self, choices, library="flashkv", weights=WEIGHTS, seed="39", keys="3"):
-        return subprocess.run([TOOL, library, GEOMETRY, seed, keys, "14", weights, choices],
+    def replay(self, choices, library="flashkv", weights=WEIGHTS, seed="39", keys="3", *trace):
+        return subprocess.run([TOOL, library, GEOMETRY, seed, keys, "14", weights, choices, *trace],
                               capture_output=True, text=True, check=False)
+
+    def trace_of(self, choices):
+        path = Path(self.directory.name) / "trace.jsonl"
+        run = self.replay(choices, "flashkv", WEIGHTS, "39", "3", "trace", str(path))
+        operations = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        return run, operations
 
     def assert_refused(self, run):
         self.assertEqual(run.returncode, 1)
@@ -88,6 +95,46 @@ class ReplayMaintenanceTest(unittest.TestCase):
         for line, text in zip(lines, choices):
             self.assertIn('"choice_sequence":[' + text + ']', line)
             self.assertEqual(self.replay(text).stdout, line + "\n")
+
+    def test_the_record_is_the_same_with_and_without_a_trace(self):
+        run, _ = self.trace_of("6,1,8,0,1,2,1")
+        self.assertEqual(run.returncode, 0)
+        self.assertEqual(run.stdout, self.replay("6,1,8,0,1,2,1").stdout)
+        self.assertEqual(run.stderr, "")
+
+    def test_a_trace_numbers_the_operations_of_the_sample_device_and_marks_the_torn_one(self):
+        # The trace holds the flash operations of the sample's device: the 32 of the format and
+        # mount, the workload's operations 1 to 7 (the torn program is the seventh), and then the
+        # operations of the recovery that follows the cut. The torn program is the one operation
+        # that the power cut interrupted, with the status -10, and is at index 32 + 7 = 39.
+        run, operations = self.trace_of("6,1,8,0,1,2,1")
+        self.assertEqual(run.returncode, 0)
+        self.assertEqual([record["operation_index"] for record in operations],
+                         list(range(1, len(operations) + 1)))
+        self.assertEqual({record["record_type"] for record in operations}, {"flash_operation"})
+        interrupted = [record for record in operations if record["result"] == -10]
+        self.assertEqual(len(interrupted), 1)
+        self.assertEqual(interrupted[0]["operation_index"], 39)
+        self.assertEqual(interrupted[0]["operation"], "program")
+        self.assertEqual(interrupted[0]["address_bytes"], 64)
+        self.assertEqual(interrupted[0]["length_bytes"], 16)
+
+    def test_a_trace_of_a_clean_cut_that_starts_no_operation_has_no_interrupted_operation(self):
+        run, operations = self.trace_of("1,0,0")
+        self.assertEqual(run.returncode, 0)
+        self.assertEqual([record["result"] for record in operations if record["result"] != 0], [])
+
+    def test_a_trace_word_without_a_path_or_another_word_is_refused(self):
+        for words in (["trace"], ["trace", ""]):
+            self.assert_refused(self.replay("1,0,0", "flashkv", WEIGHTS, "39", "3", *words))
+        extra = ["tracing", str(Path(self.directory.name) / "trace.jsonl")]
+        self.assert_refused(self.replay("1,0,0", "flashkv", WEIGHTS, "39", "3", *extra))
+
+    def test_a_trace_file_that_cannot_be_written_fails_the_tool(self):
+        missing = Path(self.directory.name) / "missing" / "trace.jsonl"
+        run = self.replay("1,0,0", "flashkv", WEIGHTS, "39", "3", "trace", str(missing))
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("Could not open the trace file", run.stderr)
 
     def test_a_wrong_number_of_arguments_is_refused(self):
         for words in ([], ["flashkv", GEOMETRY, "39", "3", "14", WEIGHTS],
