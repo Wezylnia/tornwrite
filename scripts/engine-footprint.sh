@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Builds the flashkv engine for a Cortex-M3 with arm-none-eabi-gcc -Os and measures its footprint
 # against its targets: the ROM of the engine's text and data at most 16 KiB,
-# and the RAM of sizeof(struct fkv_store) plus the deepest stack of the public calls at most 6 KiB.
+# and the RAM at most 6 KiB. The RAM is the sum of sizeof(struct fkv_store), sizeof(struct fkv_series)
+# and the deepest stack of the public calls of flashkv.h and series.h. The caller holds the context of
+# each store, so an application that keeps sensor records and settings holds both.
 # It also reports whether any function recurses (the no-recursion rule),
 # and the size of struct fkv_snapshot, which each reader task that takes snapshots allocates beside
 # the store; that size has no target.
@@ -48,10 +50,11 @@ readonly SUPPORT_BUILD="${BUILD}/support"
 rm -rf "${BUILD}"
 mkdir -p "${ENGINE_BUILD}" "${SUPPORT_BUILD}"
 
-# The public functions of the engine: the names of the prototypes of flashkv.h.
-readonly ENTRIES=$(grep -E '^[^ /*#].*\bfkv_[a-z_]+\(' engine/include/flashkv/flashkv.h |
-    grep -oE 'fkv_[a-z_]+\(' | tr -d '(' | sort -u | paste -sd, -)
-[ -n "${ENTRIES}" ] || die "no public function found in engine/include/flashkv/flashkv.h"
+# The public functions of the engine: the names of the prototypes of flashkv.h and series.h.
+readonly ENTRIES=$(grep -hE '^[^ /*#].*\bfkv_[a-z_]+\(' engine/include/flashkv/flashkv.h \
+    engine/include/flashkv/series.h | grep -oE 'fkv_[a-z_]+\(' | tr -d '(' | sort -u |
+    paste -sd, -)
+[ -n "${ENTRIES}" ] || die "no public function found in engine/include/flashkv"
 readonly FIRST_ENTRY=${ENTRIES%%,*}
 
 # The engine's objects, with one .su file of frame sizes each.
@@ -68,7 +71,7 @@ size_of() {
     local type=$1
     local probe=$2
     local hex
-    printf '#include <flashkv/flashkv.h>\nchar %s[sizeof(%s)] __attribute__((used));\n' \
+    printf '#include <flashkv/flashkv.h>\n#include <flashkv/series.h>\nchar %s[sizeof(%s)] __attribute__((used));\n' \
         "${probe}" "${type}" >"${SUPPORT_BUILD}/${probe}.c"
     arm-none-eabi-gcc "${CROSS_FLAGS[@]}" -std=c11 -Iengine/include "${CAPACITY_FLAGS[@]}" \
         -c "${SUPPORT_BUILD}/${probe}.c" -o "${SUPPORT_BUILD}/${probe}.o"
@@ -78,6 +81,7 @@ size_of() {
     echo $((16#${hex}))
 }
 readonly STORE_BYTES=$(size_of "struct fkv_store" fkv_store_probe)
+readonly SERIES_BYTES=$(size_of "struct fkv_series" fkv_series_probe)
 readonly SNAPSHOT_BYTES=$(size_of "struct fkv_snapshot" fkv_snapshot_probe)
 
 # Memory functions for the link. The engine calls them, and the call graph does not follow them.
@@ -158,10 +162,11 @@ readonly DEEPEST_ENTRY=$(awk '$1 == "deepest_entry" { print $2 }' <<<"${DEPTH_OU
 readonly DEEPEST_STACK_BYTES=$(awk '$1 == "deepest_stack_bytes" { print $2 }' <<<"${DEPTH_OUTPUT}")
 readonly RECURSION_CYCLES=$(awk '$1 == "recursion_cycles" { print $2 }' <<<"${DEPTH_OUTPUT}")
 readonly LARGEST_FRAME=$(awk '$1 == "largest_frame" { print $2, $3 }' <<<"${DEPTH_OUTPUT}")
-readonly RAM_BYTES=$((STORE_BYTES + DEEPEST_STACK_BYTES))
+readonly RAM_BYTES=$((STORE_BYTES + SERIES_BYTES + DEEPEST_STACK_BYTES))
 
 echo "rom_bytes ${ROM_BYTES} target ${TARGET_ROM_BYTES}"
 echo "store_bytes ${STORE_BYTES}"
+echo "series_bytes ${SERIES_BYTES}"
 echo "snapshot_bytes ${SNAPSHOT_BYTES}"
 echo "deepest_entry ${DEEPEST_ENTRY} stack_bytes ${DEEPEST_STACK_BYTES}"
 echo "ram_bytes ${RAM_BYTES} target ${TARGET_RAM_BYTES}"

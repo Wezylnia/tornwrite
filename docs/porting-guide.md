@@ -250,7 +250,7 @@ the process exits with status 0.
 | `renode` | Both programs pass on Renode |
 | `zephyr` | The tests of the flash area port and the store-and-recover program pass on `native_sim`, and clang-tidy and cppcheck report nothing in the Zephyr sources |
 | `powercut` | Three seeded power cuts on QEMU each recover the state of the last acknowledged operation or of the one in progress |
-| `footprint` | The engine, compiled for Cortex-M3 with `-Os`, stays within 16384 bytes of ROM and 6144 bytes of RAM, and no function recurses ([engine-footprint.sh](../scripts/engine-footprint.sh)) |
+| `footprint` | The engine, compiled for Cortex-M3 with `-Os`, stays within 16384 bytes of ROM and 6144 bytes of RAM, where the RAM is the context of the key-value store, the context of the time-series store and the deepest stack of their public calls, and no function recurses ([engine-footprint.sh](../scripts/engine-footprint.sh)) |
 | `misra` | The engine sources pass the MISRA C:2012 addon of cppcheck, except for rules 8.7, 12.1 and 15.5 ([misra-deviations.md](misra-deviations.md)) |
 | `tidy`, `cppcheck` | Every source under `platforms/`, with the flags of the `mps2-an385` configuration (section 5) |
 
