@@ -1,0 +1,3 @@
+add_executable(unstable_bit_demo src/unstable_bit_demo.c)
+target_link_libraries(unstable_bit_demo PRIVATE scan flashdb_scan_target flashkv_scan_target)
+flash_durability_enable_warnings(unstable_bit_demo)

@@ -536,3 +536,6 @@ add_test(NAME check.quick_changed_files
 flash_durability_add_test(demo.sample_iot
     SOURCE demo/sample_iot/test_sample_iot.c
     LIBRARIES sample_iot flashkv_kv flashsim)
+add_test(NAME demo.unstable_bit COMMAND $<TARGET_FILE:unstable_bit_demo>)
+set_tests_properties(demo.unstable_bit PROPERTIES
+    PASS_REGULAR_EXPRESSION "flashdb cut 156: cut_triggered=1 violation_rule=cut_partial_value")
