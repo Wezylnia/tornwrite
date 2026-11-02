@@ -156,6 +156,35 @@ of `third_party/spiffs/src/spiffs_nucleus.c`.
   `0xff` takes the block for one that a cut stopped during its erase (lines 372 to 375) and erases it
   (lines 408 to 414), and the retried value is lost.
 
+## A cut in a page move
+
+With the maintenance workload of seed `0x5A88D1C3` (24 keys, 300 operations, the weights
+`6,6,3,2,2,3,4,3,1`), the sample `3951,0,0`, a clean cut before flash operation 3952, a program that
+does not start, leaves a page that holds a header and whose lookup entry is free. The third put of
+key 4 opens its slot file `/04000000.a` for truncation. `spiffs_object_truncate` updates the object
+index header (`spiffs_nucleus.c` 1919 to 1922), and `spiffs_page_move` programs the new header page
+(837 to 842) before it programs the page's lookup entry (849 to 854). The cut falls between the two
+programs. `spiffs_obj_lu_find_free` takes a page as free by its lookup entry alone (449 to 480), so
+the write probe's `spiffs_object_create` programs a new header over the page without an erase (925
+to 955): the probe's put returns OK and its get returns `NOT_FOUND`, which the campaign records as
+`recovery_not_writable`. A torn program of the page leaves the same state. The same cut with the
+program of the lookup entry completed reports no violation.
+
+`SPIFFS_check` mends the state. Its lookup consistency check finds a page whose lookup entry is free
+and whose header is used, and deletes an index page whose object has another index page
+(`spiffs_check.c` 182 to 241). With it run on the recovered file system before the probe, the sample
+reports no violation.
+
+The library leaves that call to the user. `spiffs.h` 596 to 604 ties `SPIFFS_check` to `SPIFFS_info`
+reporting more used than total bytes. The wiki FAQ of the library
+(<https://github.com/pellepl/spiffs/wiki/FAQ>) says that the mount no longer runs the integrity
+check and that the user invokes it ("How does spiffs handle powerlosses?"), for example at start-up
+after a detected power loss ("When should I run SPIFFS_check?"). In this state `SPIFFS_info` reports
+7,781 used bytes of 52,961 (24 keys), and the probe's get returns `NOT_FOUND`, which is not one of
+the error codes that the FAQ lists. The adapter never calls `SPIFFS_check` (see "Scan target"), so
+the scan and maintenance campaigns measure the default mount path of the library and report this
+state.
+
 ## Tests
 
 - `tests/adapters/spiffs/test_spiffs_collect.c`: the collection: nothing erased on a fresh store, one
@@ -176,3 +205,9 @@ of `third_party/spiffs/src/spiffs_nucleus.c`.
   with `scan_run_deferred_case`, each with every field of its outcome, beside a sequence of the same
   cut that reports no violation: the size byte left unchanged, or every read of the unstable byte
   giving 0.
+- `tests/regressions/spiffs/test_spiffs_page_move_cut.c`: the sample above, replayed with the
+  maintenance harness through a hook that reads the recovered flash at the write probe: the exact
+  outcome, the free lookup entry and the header page, the probe's OK put and `NOT_FOUND` get; the
+  same sample with `SPIFFS_check` before the probe, with no violation, the value of key 4 before
+  and after it and the probe's read-back value as literals; and the neighbour that completes the
+  lookup entry.

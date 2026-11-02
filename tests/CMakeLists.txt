@@ -266,6 +266,11 @@ flash_durability_add_test(regressions.spiffs.recorded_cuts
 flash_durability_add_test(regressions.spiffs.explored_cuts
     SOURCE regressions/spiffs/test_spiffs_explored_cuts.c
     LIBRARIES scan spiffs_scan_target choice)
+flash_durability_add_test(regressions.spiffs.page_move_cut
+    SOURCE regressions/spiffs/test_spiffs_page_move_cut.c
+    LIBRARIES maintenance spiffs_scan_target spiffs_kv workload choice flashsim)
+target_include_directories(test_spiffs_page_move_cut PRIVATE
+    ${PROJECT_SOURCE_DIR}/adapters/spiffs/src)
 flash_durability_add_test(regressions.esp_idf_nvs.explored_cuts
     SOURCE regressions/esp_idf_nvs/test_esp_idf_nvs_explored_cuts.c
     LIBRARIES scan esp_idf_nvs_scan_target choice)
