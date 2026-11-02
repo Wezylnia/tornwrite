@@ -50,6 +50,21 @@ static const uint8_t record_sequence_50_at_2000[21] = {
 static const uint8_t record_sequence_99_at_2000[21] = {
     0x63U, 0x00U, 0x00U, 0x00U, 0xD0U, 0x07U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U,
     0x00U, 0x03U, 0x00U, 0x8AU, 0xDAU, 0xC3U, 0xC6U, 0x61U, 0x62U, 0x63U};
+static const uint8_t record_sequence_3_at_1002[21] = {
+    0x03U, 0x00U, 0x00U, 0x00U, 0xEAU, 0x03U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U,
+    0x00U, 0x03U, 0x00U, 0xE0U, 0xF7U, 0x5DU, 0x87U, 0x61U, 0x62U, 0x63U};
+static const uint8_t record_sequence_2_at_1002[21] = {
+    0x02U, 0x00U, 0x00U, 0x00U, 0xEAU, 0x03U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U,
+    0x00U, 0x03U, 0x00U, 0xBFU, 0x2BU, 0xB9U, 0xD8U, 0x61U, 0x62U, 0x63U};
+static const uint8_t record_sequence_49_at_1048[21] = {
+    0x31U, 0x00U, 0x00U, 0x00U, 0x18U, 0x04U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U,
+    0x00U, 0x03U, 0x00U, 0x6BU, 0x64U, 0x64U, 0xEFU, 0x61U, 0x62U, 0x63U};
+static const uint8_t record_sequence_51_at_2001[21] = {
+    0x33U, 0x00U, 0x00U, 0x00U, 0xD1U, 0x07U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U,
+    0x00U, 0x03U, 0x00U, 0x2DU, 0xB2U, 0x74U, 0xA4U, 0x61U, 0x62U, 0x63U};
+static const uint8_t record_sequence_49_at_2000[21] = {
+    0x31U, 0x00U, 0x00U, 0x00U, 0xD0U, 0x07U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U,
+    0x00U, 0x03U, 0x00U, 0xF6U, 0x32U, 0x6FU, 0x2BU, 0x61U, 0x62U, 0x63U};
 static const uint8_t data_abc[3] = {0x61U, 0x62U, 0x63U};
 
 void setUp(void)
@@ -230,16 +245,147 @@ static void test_series_open_refuses_a_program_unit_above_sixteen_bytes(void)
     TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, open_series(&series, &time));
 }
 
-static void test_series_open_refuses_a_device_whose_sector_holds_a_header(void)
+/* Creates the test device and appends the records of times 1000 and 1001 to a series on it. */
+static void create_two_records(void)
 {
     const struct fkv_time_port time = {NULL, fixed_clock};
     struct fkv_series series;
 
     create_device(4U, 1U);
-    /* Sector 2 starts at byte 8192 of the device, whose sectors are 4096 bytes. */
+    now_ms = UINT64_C(1000);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    now_ms = UINT64_C(1001);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+}
+
+static void test_series_open_resumes_in_a_sector_that_holds_only_a_header(void)
+{
+    /* Sector 2 starts at byte 8192 of the device, whose sectors are 4096 bytes. Its header is valid
+     * and no slot is programmed, so the first record goes into its slot 0, at offset 8192 + 16. */
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+
+    create_device(4U, 1U);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(test_device, 8192U, header_sequence_1,
                                                        sizeof(header_sequence_1)));
-    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, open_series(&series, &time));
+    now_ms = UINT64_C(1000);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    fixture_expect_flash(test_device, 8208U, record_sequence_1, sizeof(record_sequence_1));
+}
+
+static void test_series_open_copies_the_last_valid_record_past_the_skipped_slot(void)
+{
+    /* The second record is the last non-empty slot. The open skips slot 2, at offset 180, and
+     * copies the second record into slot 3, at offset 262. The next record takes slot 4, at offset
+     * 344. */
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+
+    create_two_records();
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    fixture_expect_flash(test_device, 180U, erased_record, sizeof(erased_record));
+    fixture_expect_flash(test_device, 262U, record_sequence_2_at_1001,
+                         sizeof(record_sequence_2_at_1001));
+    now_ms = UINT64_C(1002);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    fixture_expect_flash(test_device, 344U, record_sequence_3_at_1002,
+                         sizeof(record_sequence_3_at_1002));
+}
+
+static void test_series_open_resumes_after_a_torn_record_past_the_skipped_slot(void)
+{
+    /* The second record is torn: its first 10 bytes are programmed at offset 98, and its data
+     * length is still erased, so the slot does not parse. The open skips slot 2, and the next
+     * record takes slot 3, at offset 262, with sequence number 2, because the torn record is not
+     * counted. */
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+
+    create_device(4U, 1U);
+    now_ms = UINT64_C(1000);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_program(test_device, 98U, record_sequence_2_at_1001, 10U));
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    fixture_expect_flash(test_device, 180U, erased_record, sizeof(erased_record));
+    now_ms = UINT64_C(1002);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    fixture_expect_flash(test_device, 262U, record_sequence_2_at_1002,
+                         sizeof(record_sequence_2_at_1002));
+}
+
+static void test_series_open_takes_the_next_sector_when_the_active_sector_has_no_room(void)
+{
+    /* The 49 records fill the first sector. The last record is in slot 48, and the skipped slot
+     * would be slot 49, past the end of the sector. The open takes sector 1, starts it with sector
+     * sequence 2, and copies the last record into its slot 0, at offset 4112. The next record takes
+     * slot 1, at offset 4194. */
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+
+    create_device(4U, 1U);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    for (size_t index = 0U; index < 49U; ++index) {
+        now_ms = UINT64_C(1000) + (uint64_t)index;
+        TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    }
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    fixture_expect_flash(test_device, 4096U, header_sequence_2, sizeof(header_sequence_2));
+    fixture_expect_flash(test_device, 4112U, record_sequence_49_at_1048,
+                         sizeof(record_sequence_49_at_1048));
+    now_ms = UINT64_C(2000);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    fixture_expect_flash(test_device, 4194U, record_sequence_50_at_2000,
+                         sizeof(record_sequence_50_at_2000));
+}
+
+static void test_series_open_erases_a_sector_whose_header_is_torn(void)
+{
+    /* Five bytes of a header are programmed at the start of sector 1. The header does not parse, so
+     * the open erases the sector. With no valid sector, the first record starts sector 0. */
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+
+    create_device(4U, 1U);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(test_device, 4096U, header_sequence_2, 5U));
+    now_ms = UINT64_C(1000);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    fixture_expect_flash(test_device, 4096U, erased_header, sizeof(erased_header));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    fixture_expect_flash(test_device, 0U, header_sequence_1, sizeof(header_sequence_1));
+    fixture_expect_flash(test_device, 16U, record_sequence_1, sizeof(record_sequence_1));
+}
+
+/* Fails each flash call that the open of a series of two records makes, in turn. Each failure
+ * returns FKV_FLASH_ERROR. The number of calls is counted on a device of its own. */
+static void test_series_open_returns_flash_error_at_any_flash_call_of_the_scan(void)
+{
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct failing_port_state state = {0};
+    struct fkv_flash_port normal = {0};
+    struct fkv_series series;
+    size_t open_calls = 0U;
+
+    create_two_records();
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &normal));
+    const struct fkv_flash_port counting = failing_port_wrap(&state, &normal);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_open(&series, &counting, &time));
+    open_calls = state.calls;
+    fsim_device_destroy(test_device);
+    test_device = NULL;
+
+    for (size_t fail_call = 1U; fail_call <= open_calls; ++fail_call) {
+        create_two_records();
+        TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &normal));
+        const struct fkv_flash_port port = failing_port_wrap(&state, &normal);
+        state.fail_call_number = fail_call;
+        TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fkv_series_open(&series, &port, &time));
+        fsim_device_destroy(test_device);
+        test_device = NULL;
+    }
 }
 
 /* Fails each of the four sector header reads of the open in turn. Each failure returns
@@ -347,6 +493,71 @@ static void test_series_append_wraps_to_the_first_sector_and_erases_its_records(
     fixture_expect_flash(test_device, 98U, erased_record, sizeof(erased_record));
 }
 
+static void test_series_open_resumes_in_the_newest_sector_of_the_ring(void)
+{
+    /* The 49 records of sector 0 are followed by the 50th record in sector 1, which is the newest
+     * sector. The open takes sector 1, skips its slot 1, and copies the 50th record into slot 2, at
+     * offset 4096 + 16 + 2 * 82 = 4276. The next record takes slot 3, at offset 4358. */
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+
+    create_device(2U, 1U);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    for (size_t index = 0U; index < 49U; ++index) {
+        now_ms = UINT64_C(1000) + (uint64_t)index;
+        TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    }
+    now_ms = UINT64_C(2000);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    fixture_expect_flash(test_device, 4276U, record_sequence_50_at_2000,
+                         sizeof(record_sequence_50_at_2000));
+    now_ms = UINT64_C(2001);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    fixture_expect_flash(test_device, 4358U, record_sequence_51_at_2001,
+                         sizeof(record_sequence_51_at_2001));
+}
+
+static void test_series_open_refuses_a_time_before_the_newest_record_of_the_device(void)
+{
+    /* The newest record is at time 1001. After the open, an append at time 1000 is refused, and it
+     * writes nothing into the slot after the copy, at offset 344. */
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+
+    create_two_records();
+    now_ms = UINT64_C(1000);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    TEST_ASSERT_EQUAL(FKV_OUT_OF_ORDER, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    fixture_expect_flash(test_device, 344U, erased_record, sizeof(erased_record));
+}
+
+static void test_series_open_takes_the_next_sector_when_a_torn_record_fills_the_sector(void)
+{
+    /* The 48 records fill slots 0 to 47. The 49th record is torn in slot 48, the last slot, at
+     * offset 16 + 48 * 82 = 3952: its first 10 bytes are programmed. The skipped slot would be past
+     * the end of the sector, so the open takes sector 1 and starts it with sector sequence 2. The
+     * torn record is not copied, and the next record takes slot 0 of sector 1, at offset 4112, with
+     * sequence 49. */
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+
+    create_device(4U, 1U);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    for (size_t index = 0U; index < 48U; ++index) {
+        now_ms = UINT64_C(1000) + (uint64_t)index;
+        TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    }
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_program(test_device, 3952U, record_sequence_49_at_1048, 10U));
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    fixture_expect_flash(test_device, 4096U, header_sequence_2, sizeof(header_sequence_2));
+    now_ms = UINT64_C(2000);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    fixture_expect_flash(test_device, 4112U, record_sequence_49_at_2000,
+                         sizeof(record_sequence_49_at_2000));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -360,7 +571,15 @@ int main(void)
     RUN_TEST(test_series_open_refuses_a_program_unit_of_zero_bytes);
     RUN_TEST(test_series_open_accepts_a_program_unit_of_sixteen_bytes);
     RUN_TEST(test_series_open_refuses_a_program_unit_above_sixteen_bytes);
-    RUN_TEST(test_series_open_refuses_a_device_whose_sector_holds_a_header);
+    RUN_TEST(test_series_open_resumes_in_a_sector_that_holds_only_a_header);
+    RUN_TEST(test_series_open_copies_the_last_valid_record_past_the_skipped_slot);
+    RUN_TEST(test_series_open_resumes_after_a_torn_record_past_the_skipped_slot);
+    RUN_TEST(test_series_open_takes_the_next_sector_when_the_active_sector_has_no_room);
+    RUN_TEST(test_series_open_erases_a_sector_whose_header_is_torn);
+    RUN_TEST(test_series_open_returns_flash_error_at_any_flash_call_of_the_scan);
+    RUN_TEST(test_series_open_resumes_in_the_newest_sector_of_the_ring);
+    RUN_TEST(test_series_open_refuses_a_time_before_the_newest_record_of_the_device);
+    RUN_TEST(test_series_open_takes_the_next_sector_when_a_torn_record_fills_the_sector);
     RUN_TEST(test_series_open_returns_flash_error_at_any_sector_header_read);
     RUN_TEST(test_series_append_writes_each_record_into_the_next_slot_of_the_active_sector);
     RUN_TEST(test_series_append_accepts_a_time_equal_to_the_newest);

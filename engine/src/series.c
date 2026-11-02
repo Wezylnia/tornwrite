@@ -16,6 +16,29 @@
 #define FKV_SERIES_SLOT_BUFFER_BYTES                                                               \
     (FKV_SERIES_RECORD_HEADER_BYTES + FKV_SERIES_MAX_DATA_BYTES +                                  \
      FKV_SERIES_MAX_PROGRAM_UNIT_BYTES - 1U)
+/* The value of an erased flash byte. */
+#define FKV_SERIES_ERASED_BYTE 0xFFU
+
+/* How a sector header reads: erased, a valid header, or bytes that do not parse. */
+enum series_header_kind { SERIES_HEADER_ERASED, SERIES_HEADER_VALID, SERIES_HEADER_TORN };
+
+/* What the open learns from the flash. The last non-empty slot of the active sector is kept with
+ * its bytes, so that its record can be copied without reading the slot again. */
+struct series_scan {
+    bool has_valid_sector;
+    size_t active_sector;
+    uint32_t active_sector_sequence;
+    bool has_records;
+    uint32_t newest_sequence;
+    uint64_t newest_time_ms;
+    bool has_last_slot;
+    size_t last_slot;
+    bool last_slot_valid;
+    uint32_t last_sequence;
+    uint64_t last_time_ms;
+    size_t last_data_length;
+    uint8_t last_slot_bytes[FKV_SERIES_SLOT_BUFFER_BYTES];
+};
 
 /* Maps the result of a port call to the status of the engine. */
 static enum fkv_status status_of_port(enum fkv_port_status port_status)
@@ -30,64 +53,175 @@ static size_t programmed_header_bytes(size_t program_unit_bytes)
     return fkv_round_up(FKV_SERIES_SECTOR_HEADER_BYTES, program_unit_bytes);
 }
 
-/* Checks that the header of every sector is erased, so that the device holds no series yet. */
-static enum fkv_status check_sector_headers_erased(const struct fkv_flash_port *port)
+/* Returns the byte address of record slot index of sector on the device of port. */
+static size_t slot_address_bytes(const struct fkv_flash_port *port, size_t sector, size_t index)
 {
-    uint8_t header[FKV_SERIES_SECTOR_HEADER_BYTES];
-
-    for (size_t sector = 0U; sector < port->sector_count; ++sector) {
-        const enum fkv_status status = status_of_port(
-            port->read(port->context, sector * port->sector_size_bytes, header, sizeof(header)));
-        if (status != FKV_OK) {
-            return status;
-        }
-        if (!fkv_series_sector_header_is_erased(header)) {
-            return FKV_INVALID_ARGUMENT;
-        }
-    }
-    return FKV_OK;
+    return (sector * port->sector_size_bytes) + programmed_header_bytes(port->program_unit_bytes) +
+           (index * fkv_series_slot_bytes(port->program_unit_bytes));
 }
 
-enum fkv_status fkv_series_open(struct fkv_series *series, const struct fkv_flash_port *port,
-                                const struct fkv_time_port *time_port)
+/* Returns true when the slot_bytes bytes at slot are all erased. */
+static bool series_slot_is_erased(const uint8_t *slot, size_t slot_bytes)
 {
-    size_t slots_per_sector = 0U;
-    enum fkv_status status = FKV_OK;
+    for (size_t index = 0U; index < slot_bytes; ++index) {
+        if (slot[index] != FKV_SERIES_ERASED_BYTE) {
+            return false;
+        }
+    }
+    return true;
+}
 
-    if (port->program_unit_bytes == 0U ||
-        port->program_unit_bytes > FKV_SERIES_MAX_PROGRAM_UNIT_BYTES) {
-        return FKV_INVALID_ARGUMENT;
-    }
-    slots_per_sector =
-        fkv_series_slots_per_sector(port->sector_size_bytes, port->program_unit_bytes);
-    if (fkv_series_guaranteed_capacity(port->sector_count, slots_per_sector) == 0U) {
-        return FKV_INVALID_ARGUMENT;
-    }
-    status = check_sector_headers_erased(port);
+/* Reads the header of sector and classifies it. sequence_out is set only for a valid header. */
+static enum fkv_status read_sector_header(const struct fkv_flash_port *port, size_t sector,
+                                          enum series_header_kind *kind_out, uint32_t *sequence_out)
+{
+    uint8_t header[FKV_SERIES_SECTOR_HEADER_BYTES];
+    struct fkv_series_sector_header parsed = {0U};
+    const enum fkv_status status = status_of_port(
+        port->read(port->context, sector * port->sector_size_bytes, header, sizeof(header)));
+
     if (status != FKV_OK) {
         return status;
     }
-    series->port = *port;
-    series->time = *time_port;
-    series->active_sector = 0U;
-    series->next_slot = 0U;
-    series->active_sector_sequence = 0U;
-    series->slots_per_sector = slots_per_sector;
-    series->next_record_sequence = 1U;
-    series->newest_time_ms = 0U;
-    series->has_active_sector = false;
+    if (fkv_series_sector_header_is_erased(header)) {
+        *kind_out = SERIES_HEADER_ERASED;
+    } else if (fkv_series_sector_header_parse(header, &parsed)) {
+        *kind_out = SERIES_HEADER_VALID;
+        *sequence_out = parsed.sequence;
+    } else {
+        *kind_out = SERIES_HEADER_TORN;
+    }
     return FKV_OK;
 }
 
-/* Encodes the record into slot and pads the slot with erased bytes to the slot size of the program
- * unit. Writes nothing and returns FKV_INVALID_ARGUMENT when the data is too long. */
-static enum fkv_status encode_slot(const struct fkv_series *series, uint64_t time_ms,
-                                   const uint8_t *data, size_t data_length, uint8_t *slot)
+/* Returns true when a valid sector with sector_sequence is newer than the active sector of scan. */
+static bool is_newer_valid_sector(const struct series_scan *scan, uint32_t sector_sequence)
 {
-    const struct fkv_series_record record = {.sequence = series->next_record_sequence,
-                                             .timestamp_ms = time_ms,
-                                             .data = data,
-                                             .data_length = data_length};
+    return !scan->has_valid_sector || sector_sequence > scan->active_sector_sequence;
+}
+
+/* Erases the sector when its header is torn. Records the sector as the active one when its header
+ * is valid and newer than the active sector of scan. */
+static enum fkv_status repair_sector(const struct fkv_flash_port *port, size_t sector,
+                                     struct series_scan *scan)
+{
+    enum series_header_kind kind = SERIES_HEADER_ERASED;
+    uint32_t sequence = 0U;
+    const enum fkv_status status = read_sector_header(port, sector, &kind, &sequence);
+
+    if (status != FKV_OK) {
+        return status;
+    }
+    if (kind == SERIES_HEADER_TORN) {
+        return status_of_port(port->erase(port->context, sector));
+    }
+    if (kind == SERIES_HEADER_VALID && is_newer_valid_sector(scan, sequence)) {
+        scan->has_valid_sector = true;
+        scan->active_sector = sector;
+        scan->active_sector_sequence = sequence;
+    }
+    return FKV_OK;
+}
+
+/* Erases every sector whose header is torn, and records the valid sector with the newest sector
+ * sequence number as the active sector. */
+static enum fkv_status repair_sectors(const struct fkv_flash_port *port, struct series_scan *scan)
+{
+    for (size_t sector = 0U; sector < port->sector_count; ++sector) {
+        const enum fkv_status status = repair_sector(port, sector, scan);
+
+        if (status != FKV_OK) {
+            return status;
+        }
+    }
+    return FKV_OK;
+}
+
+/* Folds one slot of a valid sector into scan. An erased slot is empty. A slot that parses is valid,
+ * and any other slot is torn and counts as used. */
+static void note_slot(struct series_scan *scan, size_t sector, size_t index, const uint8_t *slot,
+                      size_t slot_bytes)
+{
+    struct fkv_series_record record = {0};
+    bool valid = false;
+
+    if (series_slot_is_erased(slot, slot_bytes)) {
+        return;
+    }
+    valid = fkv_series_record_parse(slot, slot_bytes, &record);
+    if (valid && (!scan->has_records || record.sequence > scan->newest_sequence)) {
+        scan->has_records = true;
+        scan->newest_sequence = record.sequence;
+        scan->newest_time_ms = record.timestamp_ms;
+    }
+    if (sector == scan->active_sector) {
+        scan->has_last_slot = true;
+        scan->last_slot = index;
+        scan->last_slot_valid = valid;
+        scan->last_sequence = record.sequence;
+        scan->last_time_ms = record.timestamp_ms;
+        scan->last_data_length = record.data_length;
+        fkv_copy_bytes(scan->last_slot_bytes, slot, slot_bytes);
+    }
+}
+
+/* Reads every slot of the sector once and folds each slot into scan. */
+static enum fkv_status scan_sector_slots(const struct fkv_series *series, size_t sector,
+                                         struct series_scan *scan)
+{
+    uint8_t slot[FKV_SERIES_SLOT_BUFFER_BYTES];
+    const size_t slot_bytes = fkv_series_slot_bytes(series->port.program_unit_bytes);
+
+    for (size_t index = 0U; index < series->slots_per_sector; ++index) {
+        const enum fkv_status status = status_of_port(
+            series->port.read(series->port.context,
+                              slot_address_bytes(&series->port, sector, index), slot, slot_bytes));
+
+        if (status != FKV_OK) {
+            return status;
+        }
+        note_slot(scan, sector, index, slot, slot_bytes);
+    }
+    return FKV_OK;
+}
+
+/* Reads the header of the sector and, when it is valid, folds every slot of the sector into scan.
+ */
+static enum fkv_status scan_sector_at_open(const struct fkv_series *series, size_t sector,
+                                           struct series_scan *scan)
+{
+    enum series_header_kind kind = SERIES_HEADER_ERASED;
+    uint32_t sequence = 0U;
+    const enum fkv_status status = read_sector_header(&series->port, sector, &kind, &sequence);
+
+    if (status != FKV_OK || kind != SERIES_HEADER_VALID) {
+        return status;
+    }
+    return scan_sector_slots(series, sector, scan);
+}
+
+/* Reads every slot of every valid sector once and folds each slot into scan. */
+static enum fkv_status scan_valid_sectors(const struct fkv_series *series, struct series_scan *scan)
+{
+    for (size_t sector = 0U; sector < series->port.sector_count; ++sector) {
+        const enum fkv_status status = scan_sector_at_open(series, sector, scan);
+
+        if (status != FKV_OK) {
+            return status;
+        }
+    }
+    return FKV_OK;
+}
+
+/* Encodes a record with the given sequence number, timestamp and data into slot, and pads the slot
+ * with erased bytes to the slot size of the program unit. Writes nothing and returns
+ * FKV_INVALID_ARGUMENT when the data is too long. */
+static enum fkv_status encode_slot(const struct fkv_series *series, uint32_t sequence,
+                                   uint64_t time_ms, const uint8_t *data, size_t data_length,
+                                   uint8_t *slot)
+{
+    const struct fkv_series_record record = {
+        .sequence = sequence, .timestamp_ms = time_ms, .data = data, .data_length = data_length};
     enum fkv_status status = fkv_series_record_encode(&record, slot);
     size_t record_bytes = 0U;
     size_t slot_bytes = 0U;
@@ -97,7 +231,7 @@ static enum fkv_status encode_slot(const struct fkv_series *series, uint64_t tim
     }
     record_bytes = fkv_series_record_size_bytes(data_length);
     slot_bytes = fkv_series_slot_bytes(series->port.program_unit_bytes);
-    fkv_fill_bytes(&slot[record_bytes], 0xFFU, slot_bytes - record_bytes);
+    fkv_fill_bytes(&slot[record_bytes], FKV_SERIES_ERASED_BYTE, slot_bytes - record_bytes);
     return FKV_OK;
 }
 
@@ -111,7 +245,7 @@ static enum fkv_status start_sector(struct fkv_series *series)
     enum fkv_status status = FKV_OK;
 
     fkv_series_sector_header_encode(&sector, header);
-    fkv_fill_bytes(&header[FKV_SERIES_SECTOR_HEADER_BYTES], 0xFFU,
+    fkv_fill_bytes(&header[FKV_SERIES_SECTOR_HEADER_BYTES], FKV_SERIES_ERASED_BYTE,
                    header_bytes - FKV_SERIES_SECTOR_HEADER_BYTES);
     status = status_of_port(series->port.program(
         series->port.context, series->active_sector * series->port.sector_size_bytes, header,
@@ -129,12 +263,11 @@ static enum fkv_status start_sector(struct fkv_series *series)
 static enum fkv_status program_slot(const struct fkv_series *series, const uint8_t *slot)
 {
     const size_t slot_bytes = fkv_series_slot_bytes(series->port.program_unit_bytes);
-    const size_t address_bytes = (series->active_sector * series->port.sector_size_bytes) +
-                                 programmed_header_bytes(series->port.program_unit_bytes) +
-                                 (series->next_slot * slot_bytes);
 
-    return status_of_port(
-        series->port.program(series->port.context, address_bytes, slot, slot_bytes));
+    return status_of_port(series->port.program(
+        series->port.context,
+        slot_address_bytes(&series->port, series->active_sector, series->next_slot), slot,
+        slot_bytes));
 }
 
 /* Erases the sector after the active one of the ring and makes it the active sector. The erased
@@ -153,6 +286,102 @@ static enum fkv_status rotate_to_next_sector(struct fkv_series *series)
     return FKV_OK;
 }
 
+/* Writes a copy of the last valid record of the active sector into the next slot, with its sequence
+ * number and timestamp. */
+static enum fkv_status copy_last_record(struct fkv_series *series, const struct series_scan *scan)
+{
+    uint8_t slot[FKV_SERIES_SLOT_BUFFER_BYTES];
+    const uint8_t *data = &scan->last_slot_bytes[FKV_SERIES_RECORD_HEADER_BYTES];
+    enum fkv_status status = encode_slot(series, scan->last_sequence, scan->last_time_ms, data,
+                                         scan->last_data_length, slot);
+
+    if (status != FKV_OK) {
+        return status;
+    }
+    status = program_slot(series, slot);
+    if (status != FKV_OK) {
+        return status;
+    }
+    series->next_slot += 1U;
+    return FKV_OK;
+}
+
+/* Starts the next sector, because the active sector has no room for the skipped slot and the copy.
+ * The copy of the last valid record, if there is one, goes into slot 0 of that sector. */
+static enum fkv_status start_next_sector_at_open(struct fkv_series *series,
+                                                 const struct series_scan *scan)
+{
+    enum fkv_status status = rotate_to_next_sector(series);
+
+    if (status != FKV_OK) {
+        return status;
+    }
+    status = start_sector(series);
+    if (status != FKV_OK) {
+        return status;
+    }
+    if (scan->last_slot_valid) {
+        return copy_last_record(series, scan);
+    }
+    return FKV_OK;
+}
+
+/* Sets the state of the series from the scan. The next append skips one slot after the last
+ * non-empty slot of the active sector, and a valid last record is copied past the skipped slot. */
+static enum fkv_status restore_state(struct fkv_series *series, const struct series_scan *scan)
+{
+    enum fkv_status status = FKV_OK;
+
+    series->active_sector = scan->active_sector;
+    series->active_sector_sequence = scan->active_sector_sequence;
+    series->has_active_sector = scan->has_valid_sector;
+    series->next_slot = 0U;
+    series->next_record_sequence = scan->has_records ? scan->newest_sequence + 1U : 1U;
+    series->newest_time_ms = scan->has_records ? scan->newest_time_ms : 0U;
+    if (!scan->has_last_slot) {
+        return FKV_OK;
+    }
+    if (scan->last_slot + 1U >= series->slots_per_sector ||
+        (scan->last_slot_valid && scan->last_slot + 2U >= series->slots_per_sector)) {
+        return start_next_sector_at_open(series, scan);
+    }
+    series->next_slot = scan->last_slot + 2U;
+    if (scan->last_slot_valid) {
+        status = copy_last_record(series, scan);
+    }
+    return status;
+}
+
+enum fkv_status fkv_series_open(struct fkv_series *series, const struct fkv_flash_port *port,
+                                const struct fkv_time_port *time_port)
+{
+    struct series_scan scan = {0};
+    size_t slots_per_sector = 0U;
+    enum fkv_status status = FKV_OK;
+
+    if (port->program_unit_bytes == 0U ||
+        port->program_unit_bytes > FKV_SERIES_MAX_PROGRAM_UNIT_BYTES) {
+        return FKV_INVALID_ARGUMENT;
+    }
+    slots_per_sector =
+        fkv_series_slots_per_sector(port->sector_size_bytes, port->program_unit_bytes);
+    if (fkv_series_guaranteed_capacity(port->sector_count, slots_per_sector) == 0U) {
+        return FKV_INVALID_ARGUMENT;
+    }
+    series->port = *port;
+    series->time = *time_port;
+    series->slots_per_sector = slots_per_sector;
+    status = repair_sectors(&series->port, &scan);
+    if (status != FKV_OK) {
+        return status;
+    }
+    status = scan_valid_sectors(series, &scan);
+    if (status != FKV_OK) {
+        return status;
+    }
+    return restore_state(series, &scan);
+}
+
 enum fkv_status fkv_series_append(struct fkv_series *series, const uint8_t *data,
                                   size_t data_length)
 {
@@ -167,7 +396,7 @@ enum fkv_status fkv_series_append(struct fkv_series *series, const uint8_t *data
     if (status != FKV_OK) {
         return status;
     }
-    status = encode_slot(series, time_ms, data, data_length, slot);
+    status = encode_slot(series, series->next_record_sequence, time_ms, data, data_length, slot);
     if (status != FKV_OK) {
         return status;
     }

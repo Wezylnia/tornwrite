@@ -347,7 +347,8 @@ reserve, and 65 sectors are refused, since they are above `FKV_MAX_SECTORS`.
 
 The time-series store is a separate store with its own flash port and geometry, so it never shares a
 sector with the key-value store. It uses the checksum and the byte order of this document. Its sectors
-are used in cyclic order. This section specifies the layout; the store itself is not implemented yet.
+are used in cyclic order. This section specifies the layout, the append and the open. The iterator and
+the retention filter are not implemented yet.
 
 ### Sector header (16 bytes)
 
@@ -380,3 +381,28 @@ A slot is the record rounded up to the program unit, and the padding is passed t
 
 The engine reads byte ranges at any offset, without alignment to a read unit. The `flashsim` port
 (`flashkv_port_from_device`) therefore refuses a device whose read unit is not one byte.
+
+### Append
+
+1. A record takes the next slot of the active sector. Its timestamp must not be below the timestamp of
+   the newest record; otherwise the append returns `OUT_OF_ORDER` and writes nothing. Equal timestamps
+   are accepted.
+2. When the active sector has no free slot, the next sector of the ring is erased. It becomes the active
+   sector, and its header takes the next sector sequence number. The header is programmed before any
+   record of the sector.
+
+### Open
+
+1. Every sector header is read. A sector whose header is neither erased nor valid is erased. The active
+   sector is the valid sector with the largest sector sequence number.
+2. Every slot of every valid sector is read once. A slot whose bytes are all `0xFF` is empty. A slot that
+   parses as a record is valid. Any other slot is torn and counts as used. The newest valid record of the
+   store gives the next sequence number and the newest timestamp.
+3. Let L be the last non-empty slot of the active sector. The next append goes to slot L + 2, so slot
+   L + 1 is skipped. With no non-empty slot, the next append goes to slot 0.
+4. When slot L is valid, its record is copied, with its sequence number and timestamp, into slot L + 2
+   before the open returns. The next append then goes to slot L + 3. A reader counts the records of one
+   sequence number once.
+5. When the active sector has no slot for the skipped slot, or for the copy of a valid slot L, the open
+   starts the next sector first, as an append does. The copy of a valid slot L then goes into slot 0 of
+   that sector.
