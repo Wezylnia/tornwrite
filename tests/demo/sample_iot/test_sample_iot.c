@@ -145,6 +145,15 @@ static void record_cycles_below(uint32_t count)
     }
 }
 
+/* Asserts that a report still holds the values 7, 7 and true, which a test gives it before a call
+ * that fails. */
+static void assert_report_holds_distinctive_values(const struct sample_iot_start_up_report *report)
+{
+    TEST_ASSERT_EQUAL_UINT64(7U, report->readings_recovered);
+    TEST_ASSERT_EQUAL_UINT64(7U, report->events_recovered);
+    TEST_ASSERT_TRUE(report->last_event_missing);
+}
+
 static void test_start_up_check_of_empty_store_finds_no_readings(void)
 {
     struct sample_iot_start_up_report report = {7U, 7U, true};
@@ -181,52 +190,57 @@ static void test_start_up_check_with_missing_last_event_reports_it(void)
 
 static void test_start_up_check_with_altered_reading_is_corrupt(void)
 {
-    struct sample_iot_start_up_report report = {0U, 0U, false};
+    struct sample_iot_start_up_report report = {7U, 7U, true};
 
     record_cycles_below(4U);
     TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_put(&store, (const uint8_t *)reading_three_key,
                                           sizeof(reading_three_key) - 1U, altered_reading,
                                           sizeof(altered_reading)));
     TEST_ASSERT_EQUAL_INT(SAMPLE_IOT_STATUS_CORRUPT, sample_iot_check_start_up(&store, &report));
+    assert_report_holds_distinctive_values(&report);
 }
 
 static void test_start_up_check_with_reading_after_a_gap_is_corrupt(void)
 {
-    struct sample_iot_start_up_report report = {0U, 0U, false};
+    struct sample_iot_start_up_report report = {7U, 7U, true};
 
     record_cycles_below(3U);
     TEST_ASSERT_EQUAL_INT(SAMPLE_IOT_STATUS_OK, sample_iot_record_cycle(&store, 5U));
     TEST_ASSERT_EQUAL_INT(SAMPLE_IOT_STATUS_CORRUPT, sample_iot_check_start_up(&store, &report));
+    assert_report_holds_distinctive_values(&report);
 }
 
 static void test_start_up_check_with_missing_earlier_event_is_corrupt(void)
 {
-    struct sample_iot_start_up_report report = {0U, 0U, false};
+    struct sample_iot_start_up_report report = {7U, 7U, true};
 
     record_cycles_below(9U);
     TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_delete(&store, (const uint8_t *)missing_event_key,
                                              sizeof(missing_event_key) - 1U));
     TEST_ASSERT_EQUAL_INT(SAMPLE_IOT_STATUS_CORRUPT, sample_iot_check_start_up(&store, &report));
+    assert_report_holds_distinctive_values(&report);
 }
 
 static void test_start_up_check_with_stray_event_is_corrupt(void)
 {
-    struct sample_iot_start_up_report report = {0U, 0U, false};
+    struct sample_iot_start_up_report report = {7U, 7U, true};
 
     record_cycles_below(4U);
     TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_put(&store, (const uint8_t *)stray_event_key,
                                           sizeof(stray_event_key) - 1U,
                                           (const uint8_t *)"sample recorded", 15U));
     TEST_ASSERT_EQUAL_INT(SAMPLE_IOT_STATUS_CORRUPT, sample_iot_check_start_up(&store, &report));
+    assert_report_holds_distinctive_values(&report);
 }
 
 static void test_start_up_check_of_closed_store_is_store_error(void)
 {
-    struct sample_iot_start_up_report report = {0U, 0U, false};
+    struct sample_iot_start_up_report report = {7U, 7U, true};
 
     TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_close(&store));
     TEST_ASSERT_EQUAL_INT(SAMPLE_IOT_STATUS_STORE_ERROR,
                           sample_iot_check_start_up(&store, &report));
+    assert_report_holds_distinctive_values(&report);
     TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_open(&store, &port));
 }
 
