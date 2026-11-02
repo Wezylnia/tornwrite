@@ -21,7 +21,9 @@
 #             AN385 board of QEMU (emulation/qemu/run-freertos-store.sh)
 #   renode    the store-and-recover and shared-store-tasks programs on FreeRTOS pass on the STM32F407
 #             board of Renode 1.17.0, through its model of the STM32F4 flash interface
-#             (emulation/renode/run-freertos-store.sh)
+#             (emulation/renode/run-freertos-store.sh); the sample application records its cycles
+#             across random power cuts, and every start checks the store
+#             (emulation/renode/run-sample-iot-power-cuts.sh)
 #   zephyr    the tests of the flash area port and the store-and-recover program pass on the
 #             native_sim board of Zephyr (platforms/zephyr/run-native-sim.sh), and clang-tidy and
 #             cppcheck report nothing in the sources that build only in a Zephyr application
@@ -338,7 +340,8 @@ step_qemu() {
 
 step_renode() {
     bash emulation/renode/run-freertos-store.sh store-and-recover &&
-        bash emulation/renode/run-freertos-store.sh shared-store-tasks
+        bash emulation/renode/run-freertos-store.sh shared-store-tasks &&
+        bash emulation/renode/run-sample-iot-power-cuts.sh
 }
 
 # The Zephyr applications, each as its directory and the name in its pass line.

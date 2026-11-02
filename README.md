@@ -80,7 +80,7 @@ scripts/check.sh format build    # selected steps
 | `misra` | the MISRA C:2012 addon of `cppcheck` reports nothing for the engine beyond the deviations in [misra-deviations.md](docs/misra-deviations.md) |
 | `coverage` | every test passes in one run with the sanitizers on; `choice`, `explore`, `flashsim`, `jsonl`, `oracle`, `refmodel`, `shrink` and `engine` each keep at least 90% line coverage; `engine` keeps at least 80% branch coverage |
 | `qemu` | the store-and-recover and shared-store-tasks programs on FreeRTOS pass on the ARM MPS2 AN385 board of QEMU |
-| `renode` | the store-and-recover and shared-store-tasks programs on FreeRTOS pass on the STM32F407 board of Renode 1.17.0, through its model of the STM32F4 flash interface ([run-freertos-store.sh](emulation/renode/run-freertos-store.sh)) |
+| `renode` | the store-and-recover and shared-store-tasks programs on FreeRTOS pass on the STM32F407 board of Renode 1.17.0, through its model of the STM32F4 flash interface ([run-freertos-store.sh](emulation/renode/run-freertos-store.sh)), and the sample application records its cycles across random power cuts with a start-up check at each start ([run-sample-iot-power-cuts.sh](emulation/renode/run-sample-iot-power-cuts.sh)) |
 | `zephyr` | the tests of the flash area port and the store-and-recover program pass on Zephyr's `native_sim` board ([run-native-sim.sh](platforms/zephyr/run-native-sim.sh)), and `clang-tidy` and `cppcheck` report nothing in the Zephyr sources |
 | `powercut` | three seeded power cuts of the workload on QEMU each recover the state of the last acknowledged operation or of the one in progress ([run-power-cut.sh](emulation/qemu/run-power-cut.sh)) |
 
