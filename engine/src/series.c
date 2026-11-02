@@ -72,7 +72,9 @@ enum fkv_status fkv_series_open(struct fkv_series *series, const struct fkv_flas
     series->active_sector = 0U;
     series->next_slot = 0U;
     series->active_sector_sequence = 0U;
+    series->slots_per_sector = slots_per_sector;
     series->next_record_sequence = 1U;
+    series->newest_time_ms = 0U;
     series->has_active_sector = false;
     return FKV_OK;
 }
@@ -145,9 +147,16 @@ enum fkv_status fkv_series_append(struct fkv_series *series, const uint8_t *data
     if (status != FKV_OK) {
         return status;
     }
+    status = fkv_series_time_check_append(series->newest_time_ms, time_ms);
+    if (status != FKV_OK) {
+        return status;
+    }
     status = encode_slot(series, time_ms, data, data_length, slot);
     if (status != FKV_OK) {
         return status;
+    }
+    if (series->has_active_sector && series->next_slot == series->slots_per_sector) {
+        return FKV_NO_SPACE;
     }
     if (!series->has_active_sector) {
         status = start_sector(series);
@@ -161,5 +170,6 @@ enum fkv_status fkv_series_append(struct fkv_series *series, const uint8_t *data
     }
     series->next_slot += 1U;
     series->next_record_sequence += 1U;
+    series->newest_time_ms = time_ms;
     return FKV_OK;
 }

@@ -14,10 +14,12 @@
 struct fkv_series {
     struct fkv_flash_port port;
     struct fkv_time_port time;
+    size_t slots_per_sector;
     size_t active_sector;
     size_t next_slot;
     uint32_t active_sector_sequence;
     uint32_t next_record_sequence;
+    uint64_t newest_time_ms;
     bool has_active_sector;
 };
 
@@ -32,8 +34,10 @@ FKV_WARN_UNUSED_RESULT enum fkv_status fkv_series_open(struct fkv_series *series
 /* Appends a record of data_length bytes of data, stamped with the time that the clock reports. The
  * record goes into the next slot of the active sector, and the first sector starts when no sector
  * is active. Returns FKV_INVALID_ARGUMENT, and writes nothing, when data_length is above 64 bytes.
- * Returns the clock's error, and writes nothing, when the clock fails. Returns FKV_FLASH_ERROR when
- * a program fails; the programs before the failed one stay on flash. */
+ * Returns the clock's error, and writes nothing, when the clock fails. Returns FKV_OUT_OF_ORDER,
+ * and writes nothing, when the time is below the time of the newest record. Returns FKV_NO_SPACE,
+ * and writes nothing, when the active sector has no free slot. Returns FKV_FLASH_ERROR when a
+ * program fails; the programs before the failed one stay on flash. */
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_series_append(struct fkv_series *series,
                                                          const uint8_t *data, size_t data_length);
 

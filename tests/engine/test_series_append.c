@@ -32,6 +32,12 @@ static const uint8_t erased_padding[63] = {
     0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU,
     0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU,
     0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU, 0xFFU};
+static const uint8_t record_sequence_2_at_1000[21] = {
+    0x02U, 0x00U, 0x00U, 0x00U, 0xE8U, 0x03U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U,
+    0x00U, 0x03U, 0x00U, 0x75U, 0x5BU, 0x1DU, 0xB9U, 0x61U, 0x62U, 0x63U};
+static const uint8_t record_sequence_2_at_1001[21] = {
+    0x02U, 0x00U, 0x00U, 0x00U, 0xE9U, 0x03U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U,
+    0x00U, 0x03U, 0x00U, 0x10U, 0x63U, 0xCFU, 0x89U, 0x61U, 0x62U, 0x63U};
 static const uint8_t data_abc[3] = {0x61U, 0x62U, 0x63U};
 
 void setUp(void)
@@ -242,6 +248,69 @@ static void test_series_open_returns_flash_error_at_any_sector_header_read(void)
     }
 }
 
+static void test_series_append_writes_each_record_into_the_next_slot_of_the_active_sector(void)
+{
+    /* The second slot starts one slot of 82 bytes after the first, at offset 16 + 82 = 98. */
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+
+    create_device(4U, 1U);
+    now_ms = UINT64_C(1000);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    now_ms = UINT64_C(1001);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    fixture_expect_flash(test_device, 16U, record_sequence_1, sizeof(record_sequence_1));
+    fixture_expect_flash(test_device, 98U, record_sequence_2_at_1001,
+                         sizeof(record_sequence_2_at_1001));
+}
+
+static void test_series_append_accepts_a_time_equal_to_the_newest(void)
+{
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+
+    create_device(4U, 1U);
+    now_ms = UINT64_C(1000);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    fixture_expect_flash(test_device, 98U, record_sequence_2_at_1000,
+                         sizeof(record_sequence_2_at_1000));
+}
+
+static void test_series_append_refuses_a_time_before_the_newest_and_writes_nothing(void)
+{
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+
+    create_device(4U, 1U);
+    now_ms = UINT64_C(1000);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    now_ms = UINT64_C(999);
+    TEST_ASSERT_EQUAL(FKV_OUT_OF_ORDER, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    fixture_expect_flash(test_device, 98U, erased_record, sizeof(erased_record));
+}
+
+static void test_series_append_returns_no_space_when_the_active_sector_has_no_free_slot(void)
+{
+    /* A sector of 4096 bytes holds (4096 - 16) / 82 = 49 slots. The 50th slot would start at
+     * offset 16 + 49 * 82 = 4034, so that append returns FKV_NO_SPACE and writes nothing. */
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+
+    create_device(4U, 1U);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    for (size_t index = 0U; index < 49U; ++index) {
+        now_ms = UINT64_C(1000) + (uint64_t)index;
+        TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    }
+    now_ms = UINT64_C(2000);
+    TEST_ASSERT_EQUAL(FKV_NO_SPACE, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    fixture_expect_flash(test_device, 4034U, erased_record, sizeof(erased_record));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -257,5 +326,9 @@ int main(void)
     RUN_TEST(test_series_open_refuses_a_program_unit_above_sixteen_bytes);
     RUN_TEST(test_series_open_refuses_a_device_whose_sector_holds_a_header);
     RUN_TEST(test_series_open_returns_flash_error_at_any_sector_header_read);
+    RUN_TEST(test_series_append_writes_each_record_into_the_next_slot_of_the_active_sector);
+    RUN_TEST(test_series_append_accepts_a_time_equal_to_the_newest);
+    RUN_TEST(test_series_append_refuses_a_time_before_the_newest_and_writes_nothing);
+    RUN_TEST(test_series_append_returns_no_space_when_the_active_sector_has_no_free_slot);
     return UNITY_END();
 }
