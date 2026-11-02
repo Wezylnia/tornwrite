@@ -343,12 +343,14 @@ With the default capacities, 4096-byte sectors are accepted from 5 to 64 sectors
 which need a reserve of 2, from 7 to 64. Fewer sectors are refused, since their chain limit is below the
 reserve, and 65 sectors are refused, since they are above `FKV_MAX_SECTORS`.
 
+The engine reads byte ranges at any offset, without alignment to a read unit. The `flashsim` port
+(`flashkv_port_from_device`) therefore refuses a device whose read unit is not one byte.
+
 ## Time-series store
 
 The time-series store is a separate store with its own flash port and geometry, so it never shares a
 sector with the key-value store. It uses the checksum and the byte order of this document. Its sectors
-are used in cyclic order. This section specifies the layout, the append and the open. The iterator and
-the retention filter are not implemented yet.
+are used in cyclic order. This section specifies the layout, the append, the open and the read.
 
 ### Sector header (16 bytes)
 
@@ -378,9 +380,6 @@ A slot is the record rounded up to the program unit, and the padding is passed t
 `0xFF`. With a program unit of 1 byte and 64 bytes of data, a slot is 82 bytes. A 4096-byte sector holds
 49 slots after its 16-byte header. A store of N sectors keeps at least (N − 1) × 49 records, which is
 735 for 16 sectors.
-
-The engine reads byte ranges at any offset, without alignment to a read unit. The `flashsim` port
-(`flashkv_port_from_device`) therefore refuses a device whose read unit is not one byte.
 
 ### Append
 
