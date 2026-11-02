@@ -6,7 +6,8 @@
 #
 # BOARD names a directory of platforms/freertos/boards: mps2-an385 (Cortex-M3) or stm32f407
 # (Cortex-M4). PROGRAM names a directory of platforms/freertos/programs, whose sources are compiled
-# with the board-independent sources of platforms/freertos/src and the sources of the board. The
+# with the board-independent sources of platforms/freertos/src, the sources of the board and the
+# repository sources that its sources.txt lists, one path per line. The
 # program is linked with the board's linker script platforms/freertos/linker/
 # <board>.ld. Both boards run the ARM_CM3 port of FreeRTOS: the program uses no floating point, so
 # the Cortex-M4 runs it with the FPU off. The engine and the platform are compiled with the warnings
@@ -52,7 +53,7 @@ readonly CPU_FLAGS=(-mcpu="${CPU}" -mthumb -mfloat-abi=soft -Os -std=c11 -ffunct
 readonly WARNING_FLAGS=(-Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion
     -Wstrict-prototypes -Werror)
 readonly INCLUDES=(-Iplatforms/freertos/include -Iplatforms/programs/include -I"${BOARD}" -I"${KERNEL}/include"
-    -I"${KERNEL}/portable/GCC/ARM_CM3" -Iengine/include -Iengine/src)
+    -I"${KERNEL}/portable/GCC/ARM_CM3" -Iengine/include -Iengine/src -Idemo/sample_iot/include)
 
 rm -rf "${BUILD}"
 mkdir -p "${BUILD}/objects"
@@ -76,6 +77,12 @@ for source in engine/src/*.c platforms/programs/src/*.c platforms/freertos/src/*
     fi
     compile "${source}" "${WARNING_FLAGS[@]}" "${extra[@]}"
 done
+# A program may name further sources of the repository in sources.txt, one path per line.
+if [ -f "${PROGRAM}/sources.txt" ]; then
+    while IFS= read -r source; do
+        compile "${source}" "${WARNING_FLAGS[@]}"
+    done <"${PROGRAM}/sources.txt"
+fi
 for source in "${KERNEL}"/tasks.c "${KERNEL}"/queue.c "${KERNEL}"/list.c "${KERNEL}"/timers.c \
     "${KERNEL}"/event_groups.c "${KERNEL}"/stream_buffer.c "${KERNEL}"/croutine.c \
     "${KERNEL}"/portable/GCC/ARM_CM3/port.c "${KERNEL}"/portable/MemMang/heap_4.c; do

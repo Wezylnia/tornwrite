@@ -1,9 +1,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* The memory functions of the C library. The image is linked without the C library, so the engine
- * and FreeRTOS get them from here. The loops below must not be turned back into calls of these
- * functions: the build compiles this file with -fno-tree-loop-distribute-patterns and -fno-builtin.
+/* The memory and string functions of the C library. The image is linked without the C library, so
+ * the engine and FreeRTOS get them from here. The loops below must not be turned back into calls of
+ * these functions: the build compiles this file with -fno-tree-loop-distribute-patterns and
+ * -fno-builtin.
  */
 
 void *memcpy(void *destination, const void *source, size_t length)
@@ -55,4 +56,14 @@ int memcmp(const void *left, const void *right, size_t length)
         }
     }
     return 0;
+}
+
+size_t strlen(const char *text)
+{
+    size_t length = 0U;
+
+    while (text[length] != '\0') {
+        ++length;
+    }
+    return length;
 }
