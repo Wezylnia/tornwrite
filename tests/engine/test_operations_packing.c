@@ -245,7 +245,7 @@ static void put_boundary_entries(struct fkv_store *store, size_t extra_value_byt
     }
 }
 
-static void expect_boundary_entries(struct fkv_store *store, size_t extra_value_bytes)
+static void expect_boundary_entries(const struct fkv_store *store, size_t extra_value_bytes)
 {
     uint8_t key[FKV_MAX_KEY_BYTES];
     uint8_t value[FKV_MAX_VALUE_BYTES];

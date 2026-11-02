@@ -52,14 +52,14 @@ enum fkv_status store_log_erase_sector(struct fkv_store *store, size_t sector_in
     return FKV_OK;
 }
 
-static size_t slot_bytes(const struct fkv_store *store, size_t size_bytes)
+static size_t log_slot_bytes(const struct fkv_store *store, size_t size_bytes)
 {
     return fkv_round_up(size_bytes, store->port.program_unit_bytes);
 }
 
 static size_t header_slot_bytes(const struct fkv_store *store)
 {
-    return slot_bytes(store, FKV_SECTOR_HEADER_BYTES);
+    return log_slot_bytes(store, FKV_SECTOR_HEADER_BYTES);
 }
 
 void store_log_clear_sector_marks(struct fkv_store *store)
@@ -215,21 +215,21 @@ static size_t record_end(const struct entry_source *source, size_t first, size_t
 /* Returns the bytes of the slots of the records of source and of its commit. */
 static size_t transaction_bytes(const struct fkv_store *store, const struct entry_source *source)
 {
-    size_t total = slot_bytes(store, fkv_record_size_bytes(0U, FKV_COMMIT_VALUE_BYTES));
+    size_t total = log_slot_bytes(store, fkv_record_size_bytes(0U, FKV_COMMIT_VALUE_BYTES));
     size_t first = 0U;
 
     while (first < source->count) {
         size_t payload = 0U;
         size_t end = record_end(source, first, &payload);
 
-        total += slot_bytes(store, FKV_RECORD_HEADER_BYTES + payload);
+        total += log_slot_bytes(store, FKV_RECORD_HEADER_BYTES + payload);
         first = end;
     }
     return total;
 }
 
-static enum fkv_status append_slot(struct fkv_store *store, const uint8_t *slot,
-                                   size_t slot_length_bytes, bool is_seal)
+static enum fkv_status append_log_slot(struct fkv_store *store, const uint8_t *slot,
+                                       size_t slot_length_bytes, bool is_seal)
 {
     size_t address =
         (store->active_sector * store->port.sector_size_bytes) + store->active_offset_bytes;
@@ -253,9 +253,9 @@ static enum fkv_status append_record(struct fkv_store *store, const struct fkv_r
     if (status != FKV_OK) {
         return status;
     }
-    return append_slot(
+    return append_log_slot(
         store, slot,
-        slot_bytes(store, fkv_record_size_bytes(record->key_length, record->value_length)),
+        log_slot_bytes(store, fkv_record_size_bytes(record->key_length, record->value_length)),
         record->type == FKV_RECORD_SEAL);
 }
 
@@ -294,7 +294,7 @@ static enum fkv_status append_operations(struct fkv_store *store, const struct e
         offset += size;
     }
     fkv_operations_record_finish(transaction, (uint16_t)payload_bytes, slot);
-    return append_slot(store, slot, slot_bytes(store, offset), false);
+    return append_log_slot(store, slot, log_slot_bytes(store, offset), false);
 }
 
 /* Writes the entries of source as operations records, then the commit, which counts the records. */
@@ -504,7 +504,7 @@ static uint32_t last_transaction(const struct fkv_store *store)
 static enum fkv_status write_seal_once(struct fkv_store *store, bool compact, bool *redo_out)
 {
     struct fkv_record seal = {.type = FKV_RECORD_SEAL};
-    size_t length_bytes = slot_bytes(store, fkv_record_size_bytes(0U, 0U));
+    size_t length_bytes = log_slot_bytes(store, fkv_record_size_bytes(0U, 0U));
     bool compacts = compact || compacts_before(store, length_bytes);
     enum fkv_status status = FKV_OK;
 
