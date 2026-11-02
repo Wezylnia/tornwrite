@@ -9,11 +9,18 @@
 /* Replays of a flashkv workload sample of the durability comparison, seed 0x5A88D1C3: 24 keys, 2000
  * operations, a cold restart every 50, on 16 sectors of 4096 bytes. The restart after workload
  * operation 1100 covers the cuts 17807 to 18605. Its torn-program cuts are 18601 to 18604, and each
- * replay cuts at the last of them, flash operation 18604. The fault choice 1 selects a torn
- * program, and the next choice, 0, completes no program unit before the interrupted one. Each
- * eligible 1 to 0 transition of that unit then draws old, programmed or unstable
- * (docs/fault-model.md, "Torn program"), and each later read of an unstable bit draws 0 or 1
- * (docs/fault-model.md, "Unstable read"). The sequences below hold every draw of their replay. */
+ * replay cuts at the last of them, flash operation 18604. Counted from the format, which is 32
+ * operations, flash operation 18604 is trace operation 18636: the program of a 12-byte anchor at
+ * address 57884 by the open that follows the restart after operation 1100. That address is slot 45
+ * of the first anchor sector, whose 12-byte slots are programmed in order. Slot 44 is skipped, as
+ * the disk format's rule for the anchor after an open requires: the slot after the one after the
+ * last programmed slot, 43. The fault choice 1 selects a torn program, and the next choice, 0,
+ * completes no program unit before the interrupted one, so the interrupted unit is byte 0 of the
+ * anchor. Each eligible 1 to 0 transition of that unit then draws old, programmed or unstable
+ * (docs/fault-model.md, "Torn program"). Each later read of the torn slot draws 0 or 1 for each of
+ * its unstable bits (docs/fault-model.md, "Unstable read"). The reads of slot 45 are trace
+ * operations 18682, 19435 and 19484, and they draw the pairs 1, 1; 0, 1; 0, 0 below. The sequences
+ * below hold every draw of their replay. */
 
 static const struct scan_workload_config sample_config = {
     .flash_geometry = {.sector_size_bytes = 4096U,
