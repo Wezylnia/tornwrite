@@ -87,8 +87,10 @@ static bool scan_cli_traced_supports_geometry(const struct fsim_geometry *geomet
     return bound_trace->inner->supports_geometry(geometry);
 }
 
-/* Creates the adapter of the wrapped target and attaches the observer to `device`. A device that
- * has run no operation starts a trace. */
+/* Creates the adapter of the wrapped target. A device that has run no operation starts a trace and
+ * gets the observer of the trace. A device that has run operations keeps the observer attached to
+ * it, so that a restart does not replace the observer of the harness. A device that the trace does
+ * not observe yet gets the observer of the trace. */
 static enum scan_status scan_cli_traced_create(struct fsim_device *device, void **adapter_out)
 {
     struct fsim_stats stats = {0U, 0U};
@@ -96,11 +98,16 @@ static enum scan_status scan_cli_traced_create(struct fsim_device *device, void 
     if (adapter == NULL) {
         return SCAN_STATUS_NO_MEMORY;
     }
-    if (fsim_device_get_stats(device, &stats) != FSIM_STATUS_OK ||
-        fsim_device_set_operation_observer(device, scan_cli_trace_observe, bound_trace) !=
-            FSIM_STATUS_OK) {
+    if (fsim_device_get_stats(device, &stats) != FSIM_STATUS_OK) {
         free(adapter);
         return SCAN_STATUS_DEVICE_ERROR;
+    }
+    if (stats.operation_count == 0U || bound_trace->device != device) {
+        if (fsim_device_set_operation_observer(device, scan_cli_trace_observe, bound_trace) !=
+            FSIM_STATUS_OK) {
+            free(adapter);
+            return SCAN_STATUS_DEVICE_ERROR;
+        }
     }
     if (stats.operation_count == 0U) {
         bound_trace->count = 0U;

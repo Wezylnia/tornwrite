@@ -8,10 +8,13 @@
 
 #include <choice/choice.h>
 #include <flashsim/flashsim.h>
+#include <flashsim/trace.h>
 #include <littlefs_kv/scan_target.h>
 #include <scan/replay.h>
 #include <scan/scan.h>
 #include <scan/target.h>
+#include <scan/workload_sample.h>
+#include <spiffs_kv/scan_target.h>
 #include <unity.h>
 
 #include "inexact_assertions.h"
@@ -716,6 +719,160 @@ static void test_traced_replays_report_the_same_outcome_as_untraced_replays(void
     }
 }
 
+/* Counts the flash operations that reach the observer that the harness attaches. */
+static uint32_t harness_operation_count;
+
+static void count_harness_operation(void *context, uint64_t operation_index,
+                                    enum fsim_trace_operation operation, uint64_t address_bytes,
+                                    uint64_t length_bytes)
+{
+    (void)context;
+    (void)operation_index;
+    (void)operation;
+    (void)address_bytes;
+    (void)length_bytes;
+    ++harness_operation_count;
+}
+
+/* A device that has run operations keeps the observer of the harness when its adapter is created
+ * again: the harness observes the operations that follow the restart, as a workload measure does.
+ */
+static void test_restart_keeps_the_observer_that_the_harness_set(void)
+{
+    const uint8_t zero = 0U;
+    struct fsim_device *device = create_device();
+    struct scan_cli_trace *trace = begin_trace(&fake_target);
+    void *first_adapter = create_adapter(trace, device);
+    void *restarted_adapter = NULL;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(device, 0U, &zero, 1U));
+    harness_operation_count = 0U;
+    TEST_ASSERT_EQUAL_INT(
+        FSIM_STATUS_OK, fsim_device_set_operation_observer(device, count_harness_operation, NULL));
+    destroy_adapter(trace, first_adapter);
+    restarted_adapter = create_adapter(trace, device);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(device, 1U, &zero, 1U));
+    TEST_ASSERT_EQUAL_UINT32(1U, harness_operation_count);
+    destroy_adapter(trace, restarted_adapter);
+    end_trace(trace);
+    fsim_device_destroy(device);
+}
+
+/* The cut at flash operation 2999 of SPIFFS seed 1294630033 is the first operation of the cold
+ * restart that follows workload operation 50. A traced sample reports the outcome of the untraced
+ * sample with the same choices: the same cut, step, details and choices. The replay reads two of
+ * the three values. The cut operation is a read, and only a program or an erase draws a fault
+ * model, so the second value is the cut phase, 0 for a cut before the operation; the third is never
+ * read. */
+static void test_traced_sample_of_a_cut_past_the_first_restart_reports_the_untraced_outcome(void)
+{
+    static const uint32_t choices[3] = {2998U, 0U, 0U};
+    const struct fsim_geometry sixteen_sectors = {.sector_size_bytes = 4096U,
+                                                  .sector_count = 16U,
+                                                  .read_unit_bytes = 1U,
+                                                  .program_unit_bytes = 1U};
+    const struct scan_workload_config config = {.flash_geometry = sixteen_sectors,
+                                                .workload_seed = 1294630033U,
+                                                .key_count = 24U,
+                                                .operation_count = 2000U,
+                                                .restart_interval = 50U,
+                                                .sample_count = 1U};
+    struct choice_driver *plain_driver = NULL;
+    struct choice_driver *traced_driver = NULL;
+    struct scan_workload_outcome plain = {0};
+    struct scan_workload_outcome traced = {0};
+    struct scan_cli_trace *trace = NULL;
+
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(choices, 3U, &plain_driver));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_run_workload_sample(spiffs_scan_target(), &config,
+                                                                   plain_driver, &plain));
+    TEST_ASSERT_EQUAL_UINT64(2999U, plain.cut_operation_index);
+    TEST_ASSERT_EQUAL_INT(SCAN_FAULT_CLEAN_CUT, plain.fault_model);
+    TEST_ASSERT_EQUAL_UINT64(50U, plain.interrupted_operation);
+    TEST_ASSERT_EQUAL_INT(SCAN_WORKLOAD_STEP_RESTART, plain.interrupted_step);
+    TEST_ASSERT_NULL(plain.rule);
+    TEST_ASSERT_EQUAL_STRING("recovered state matches the state before the interrupted step",
+                             plain.details);
+    TEST_ASSERT_EQUAL_UINT64(2U, plain.choice_count);
+
+    trace = begin_trace(spiffs_scan_target());
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(choices, 3U, &traced_driver));
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK,
+        scan_run_workload_sample(scan_cli_trace_target(trace), &config, traced_driver, &traced));
+    TEST_ASSERT_EQUAL_UINT64(plain.cut_operation_index, traced.cut_operation_index);
+    TEST_ASSERT_EQUAL_INT(plain.fault_model, traced.fault_model);
+    TEST_ASSERT_EQUAL_UINT64(plain.interrupted_operation, traced.interrupted_operation);
+    TEST_ASSERT_EQUAL_INT(plain.interrupted_step, traced.interrupted_step);
+    TEST_ASSERT_NULL(traced.rule);
+    TEST_ASSERT_EQUAL_STRING(plain.details, traced.details);
+    TEST_ASSERT_EQUAL_UINT64(plain.choice_count, traced.choice_count);
+
+    scan_workload_outcome_destroy(&traced);
+    scan_workload_outcome_destroy(&plain);
+    choice_driver_destroy(traced_driver);
+    choice_driver_destroy(plain_driver);
+    end_trace(trace);
+}
+
+/* Room for the text of the longest trace of the tests below, which holds 6,773 records. */
+#define TRACE_TEXT_BYTES ((size_t)2U * 1024U * 1024U)
+
+static char trace_text_buffer[TRACE_TEXT_BYTES];
+
+/* Counts the records of a trace text, one record per line. */
+static size_t count_records(const char *text)
+{
+    size_t records = 0U;
+    for (const char *line = text; (line = strchr(line, '\n')) != NULL; ++line) {
+        ++records;
+    }
+    return records;
+}
+
+/* A traced sample of a cut five operations into the first restart records the operations before
+ * the cut and the recovery that follows it. Operations 3098 to 3103 are the restart's reads, which
+ * run before the cut. The cut lands before operation 3104, so the trace resumes there with the
+ * recovery's first read. The trace holds 6,773 records, and its last record is the program of
+ * operation 6773. */
+static void test_traced_sample_past_the_first_restart_records_the_operations_around_the_cut(void)
+{
+    static const uint32_t choices[3] = {3004U, 0U, 0U};
+    const struct fsim_geometry sixteen_sectors = {.sector_size_bytes = 4096U,
+                                                  .sector_count = 16U,
+                                                  .read_unit_bytes = 1U,
+                                                  .program_unit_bytes = 1U};
+    const struct scan_workload_config config = {.flash_geometry = sixteen_sectors,
+                                                .workload_seed = 1294630033U,
+                                                .key_count = 24U,
+                                                .operation_count = 2000U,
+                                                .restart_interval = 50U,
+                                                .sample_count = 1U};
+    const char last_record[] = RECORD(6773, "program", 7684, 1, 0);
+    struct choice_driver *driver = NULL;
+    struct scan_workload_outcome outcome = {0};
+    struct scan_cli_trace *trace = NULL;
+
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(choices, 3U, &driver));
+    trace = begin_trace(spiffs_scan_target());
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_run_workload_sample(scan_cli_trace_target(trace),
+                                                                   &config, driver, &outcome));
+    TEST_ASSERT_EQUAL_UINT64(3005U, outcome.cut_operation_index);
+    TEST_ASSERT_EQUAL_INT(SCAN_WORKLOAD_STEP_RESTART, outcome.interrupted_step);
+    trace_text(trace, trace_text_buffer, sizeof(trace_text_buffer));
+    const char *const text = trace_text_buffer;
+    TEST_ASSERT_EQUAL_UINT64(6773U, count_records(text));
+    TEST_ASSERT_NOT_NULL(
+        strstr(text, RECORD(3098, "read", 252, 2, 0) RECORD(3099, "read", 254, 2, 0)));
+    TEST_ASSERT_NOT_NULL(
+        strstr(text, RECORD(3103, "read", 8446, 2, 0) RECORD(3104, "read", 252, 2, 0)));
+    TEST_ASSERT_EQUAL_STRING(last_record, text + strlen(text) - strlen(last_record));
+
+    scan_workload_outcome_destroy(&outcome);
+    choice_driver_destroy(driver);
+    end_trace(trace);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -734,5 +891,8 @@ int main(void)
     RUN_TEST(test_trace_of_a_replayed_case_holds_the_operations_of_the_case_device_only);
     RUN_TEST(test_trace_of_a_cut_before_an_operation_resumes_at_the_cut_index);
     RUN_TEST(test_traced_replays_report_the_same_outcome_as_untraced_replays);
+    RUN_TEST(test_restart_keeps_the_observer_that_the_harness_set);
+    RUN_TEST(test_traced_sample_of_a_cut_past_the_first_restart_reports_the_untraced_outcome);
+    RUN_TEST(test_traced_sample_past_the_first_restart_records_the_operations_around_the_cut);
     return UNITY_END();
 }
