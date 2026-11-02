@@ -30,6 +30,7 @@ adapters/           one directory per storage library, binding it to flashsim an
   zms/
 tools/              command-line programs built on the harness: scan, exploration and degradation runs, their replays, trace replay and choice shrinking
 platforms/          RTOS ports of the engine: the programs every platform runs, FreeRTOS with its boards, and the Zephyr module
+demo/              Demo programs: the sample IoT application on the engine's public API ([sample-iot-demo.md](docs/sample-iot-demo.md)) and the unstable-bit demo ([unstable-bit-demo.md](docs/unstable-bit-demo.md))
 emulation/          QEMU and Renode scripts that run the FreeRTOS programs and the power-cut campaign
 analysis/           Python readers of the result records: the comparison tables and pgfplots charts
 tests/              Unity tests; the tree mirrors the source tree
