@@ -558,6 +558,189 @@ static void test_series_open_takes_the_next_sector_when_a_torn_record_fills_the_
                          sizeof(record_sequence_49_at_2000));
 }
 
+/* Reads the next record after the cursor and checks its sequence number, timestamp and data. */
+static void expect_read_entry(const struct fkv_series *series, struct fkv_series_cursor *cursor,
+                              uint64_t cutoff_ms, uint32_t sequence, uint64_t timestamp_ms)
+{
+    struct fkv_series_entry entry = {0U, 0U, 0U};
+    uint8_t data[sizeof(data_abc)] = {0U};
+
+    TEST_ASSERT_EQUAL(FKV_OK,
+                      fkv_series_read_next(series, cursor, cutoff_ms, &entry, data, sizeof(data)));
+    TEST_ASSERT_EQUAL_UINT32(sequence, entry.sequence);
+    TEST_ASSERT_EQUAL_UINT64(timestamp_ms, entry.timestamp_ms);
+    TEST_ASSERT_EQUAL(sizeof(data_abc), entry.data_length);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(data_abc, data, sizeof(data_abc));
+}
+
+/* Checks that no record is left after the cursor. */
+static void expect_not_found(const struct fkv_series *series, struct fkv_series_cursor *cursor,
+                             uint64_t cutoff_ms)
+{
+    struct fkv_series_entry entry = {0U, 0U, 0U};
+    uint8_t data[sizeof(data_abc)] = {0U};
+
+    TEST_ASSERT_EQUAL(FKV_NOT_FOUND,
+                      fkv_series_read_next(series, cursor, cutoff_ms, &entry, data, sizeof(data)));
+}
+
+static void test_series_read_next_returns_the_records_in_sequence_order(void)
+{
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+    struct fkv_series_cursor cursor = {0U, 0U, 0U, false};
+
+    create_device(4U, 1U);
+    now_ms = UINT64_C(1000);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    for (uint64_t timestamp_ms = 1000U; timestamp_ms <= 1002U; ++timestamp_ms) {
+        now_ms = timestamp_ms;
+        TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    }
+    expect_read_entry(&series, &cursor, 0U, 1U, 1000U);
+    expect_read_entry(&series, &cursor, 0U, 2U, 1001U);
+    expect_read_entry(&series, &cursor, 0U, 3U, 1002U);
+    expect_not_found(&series, &cursor, 0U);
+}
+
+static void test_series_read_next_moves_the_cursor_past_the_returned_slot(void)
+{
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+    struct fkv_series_cursor cursor = {0U, 0U, 0U, false};
+
+    create_device(4U, 1U);
+    now_ms = UINT64_C(1000);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    expect_read_entry(&series, &cursor, 0U, 1U, 1000U);
+    /* Record 1 is at slot 0 of sector 1, so the cursor moves to slot 1. */
+    TEST_ASSERT_EQUAL_UINT32(1U, cursor.sector_sequence);
+    TEST_ASSERT_EQUAL_UINT(1U, cursor.slot);
+    TEST_ASSERT_EQUAL_UINT32(1U, cursor.last_sequence);
+    TEST_ASSERT_TRUE(cursor.has_last);
+}
+
+static void test_series_read_next_reads_the_records_of_both_sectors_in_sequence_order(void)
+{
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+    struct fkv_series_cursor cursor = {0U, 0U, 0U, false};
+
+    create_device(2U, 1U);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    for (uint64_t index = 0U; index < 50U; ++index) {
+        now_ms = UINT64_C(1000) + index;
+        TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    }
+    for (uint32_t sequence = 1U; sequence <= 50U; ++sequence) {
+        expect_read_entry(&series, &cursor, 0U, sequence, UINT64_C(1000) + sequence - 1U);
+    }
+    expect_not_found(&series, &cursor, 0U);
+}
+
+static void test_series_read_next_skips_the_records_before_the_cutoff(void)
+{
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+    struct fkv_series_cursor cursor = {0U, 0U, 0U, false};
+
+    create_device(4U, 1U);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    for (uint64_t timestamp_ms = 1000U; timestamp_ms <= 1002U; ++timestamp_ms) {
+        now_ms = timestamp_ms;
+        TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    }
+    expect_read_entry(&series, &cursor, 1001U, 2U, 1001U);
+    expect_read_entry(&series, &cursor, 1001U, 3U, 1002U);
+    expect_not_found(&series, &cursor, 1001U);
+}
+
+static void test_series_read_next_leaves_the_cursor_when_the_buffer_is_too_small(void)
+{
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+    struct fkv_series_cursor cursor = {0U, 0U, 0U, false};
+    struct fkv_series_entry entry = {0U, 0U, 0U};
+    uint8_t small[2] = {0U};
+
+    create_device(4U, 1U);
+    now_ms = UINT64_C(1000);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    TEST_ASSERT_EQUAL(FKV_BUFFER_TOO_SMALL,
+                      fkv_series_read_next(&series, &cursor, 0U, &entry, small, sizeof(small)));
+    TEST_ASSERT_EQUAL_UINT32(0U, cursor.sector_sequence);
+    TEST_ASSERT_EQUAL_UINT(0U, cursor.slot);
+    TEST_ASSERT_FALSE(cursor.has_last);
+    expect_read_entry(&series, &cursor, 0U, 1U, 1000U);
+}
+
+static void test_series_read_next_returns_each_sequence_number_once_after_a_copy(void)
+{
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+    struct fkv_series_cursor cursor = {0U, 0U, 0U, false};
+
+    create_two_records();
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    expect_read_entry(&series, &cursor, 0U, 1U, 1000U);
+    expect_read_entry(&series, &cursor, 0U, 2U, 1001U);
+    expect_not_found(&series, &cursor, 0U);
+}
+
+static void test_series_read_next_returns_a_record_appended_after_the_end_was_reached(void)
+{
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+    struct fkv_series_cursor cursor = {0U, 0U, 0U, false};
+
+    create_device(4U, 1U);
+    now_ms = UINT64_C(1000);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    expect_read_entry(&series, &cursor, 0U, 1U, 1000U);
+    expect_not_found(&series, &cursor, 0U);
+    now_ms = UINT64_C(1001);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    expect_read_entry(&series, &cursor, 0U, 2U, 1001U);
+    expect_not_found(&series, &cursor, 0U);
+}
+
+/* Fails each flash call of one read in turn. Each failure returns FKV_FLASH_ERROR and leaves the
+ * cursor where it was. The number of calls of one read is counted first. */
+static void test_series_read_next_returns_flash_error_at_any_read(void)
+{
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct failing_port_state state = {0};
+    struct fkv_flash_port normal = {0};
+    struct fkv_series series;
+    struct fkv_series_cursor cursor = {0U, 0U, 0U, false};
+    struct fkv_series_entry entry = {0U, 0U, 0U};
+    uint8_t data[sizeof(data_abc)] = {0U};
+    size_t read_calls = 0U;
+
+    create_two_records();
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_port_from_device(test_device, &normal));
+    const struct fkv_flash_port port = failing_port_wrap(&state, &normal);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_open(&series, &port, &time));
+    state.calls = 0U;
+    TEST_ASSERT_EQUAL(FKV_OK,
+                      fkv_series_read_next(&series, &cursor, 0U, &entry, data, sizeof(data)));
+    read_calls = state.calls;
+    cursor = (struct fkv_series_cursor){0U, 0U, 0U, false};
+    // The port wrapper counts the calls through a function pointer, which cppcheck does not follow.
+    // cppcheck-suppress unsignedLessThanZero
+    for (size_t fail_call = 1U; fail_call <= read_calls; ++fail_call) {
+        state.calls = 0U;
+        state.fail_call_number = fail_call;
+        TEST_ASSERT_EQUAL(FKV_FLASH_ERROR,
+                          fkv_series_read_next(&series, &cursor, 0U, &entry, data, sizeof(data)));
+        TEST_ASSERT_EQUAL_UINT32(0U, cursor.sector_sequence);
+        TEST_ASSERT_FALSE(cursor.has_last);
+    }
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -580,6 +763,14 @@ int main(void)
     RUN_TEST(test_series_open_resumes_in_the_newest_sector_of_the_ring);
     RUN_TEST(test_series_open_refuses_a_time_before_the_newest_record_of_the_device);
     RUN_TEST(test_series_open_takes_the_next_sector_when_a_torn_record_fills_the_sector);
+    RUN_TEST(test_series_read_next_returns_the_records_in_sequence_order);
+    RUN_TEST(test_series_read_next_moves_the_cursor_past_the_returned_slot);
+    RUN_TEST(test_series_read_next_reads_the_records_of_both_sectors_in_sequence_order);
+    RUN_TEST(test_series_read_next_skips_the_records_before_the_cutoff);
+    RUN_TEST(test_series_read_next_leaves_the_cursor_when_the_buffer_is_too_small);
+    RUN_TEST(test_series_read_next_returns_each_sequence_number_once_after_a_copy);
+    RUN_TEST(test_series_read_next_returns_a_record_appended_after_the_end_was_reached);
+    RUN_TEST(test_series_read_next_returns_flash_error_at_any_read);
     RUN_TEST(test_series_open_returns_flash_error_at_any_sector_header_read);
     RUN_TEST(test_series_append_writes_each_record_into_the_next_slot_of_the_active_sector);
     RUN_TEST(test_series_append_accepts_a_time_equal_to_the_newest);

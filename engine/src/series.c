@@ -421,3 +421,141 @@ enum fkv_status fkv_series_append(struct fkv_series *series, const uint8_t *data
     series->newest_time_ms = time_ms;
     return FKV_OK;
 }
+
+/* Returns true when a valid sector with sequence is at least min_sequence, and is a closer
+ * candidate than the best sector found so far. */
+static bool is_closer_sector(bool found, uint32_t sequence, uint32_t best_sequence,
+                             uint32_t min_sequence)
+{
+    return sequence >= min_sequence && (!found || sequence < best_sequence);
+}
+
+/* Finds the valid sector with the smallest sector sequence number that is at least min_sequence. */
+static enum fkv_status find_next_valid_sector(const struct fkv_series *series,
+                                              uint32_t min_sequence, size_t *sector_out,
+                                              uint32_t *sequence_out, bool *found_out)
+{
+    enum series_header_kind kind = SERIES_HEADER_ERASED;
+    uint32_t sequence = 0U;
+
+    *found_out = false;
+    for (size_t sector = 0U; sector < series->port.sector_count; ++sector) {
+        const enum fkv_status status = read_sector_header(&series->port, sector, &kind, &sequence);
+
+        if (status != FKV_OK) {
+            return status;
+        }
+        if (kind == SERIES_HEADER_VALID &&
+            is_closer_sector(*found_out, sequence, *sequence_out, min_sequence)) {
+            *found_out = true;
+            *sector_out = sector;
+            *sequence_out = sequence;
+        }
+    }
+    return FKV_OK;
+}
+
+/* Parameters of a read: the retention cutoff, and where the record and its data go. */
+struct series_read_request {
+    uint64_t cutoff_ms;
+    struct fkv_series_entry *entry_out;
+    uint8_t *data_out;
+    size_t data_capacity;
+};
+
+/* Returns true when the record is after the cursor and at least as new as the cutoff. */
+static bool is_unread_and_retained(const struct fkv_series_cursor *cursor,
+                                   const struct fkv_series_record *record, uint64_t cutoff_ms)
+{
+    const bool passed = cursor->has_last && record->sequence <= cursor->last_sequence;
+
+    return !passed && record->timestamp_ms >= cutoff_ms;
+}
+
+/* Reads the slot at index of sector, and tells whether it holds a record that parses. */
+static enum fkv_status read_slot_record(const struct fkv_series *series, size_t sector,
+                                        size_t index, uint8_t *slot,
+                                        struct fkv_series_record *record, bool *valid_out)
+{
+    const size_t slot_bytes = fkv_series_slot_bytes(series->port.program_unit_bytes);
+    const enum fkv_status status = status_of_port(series->port.read(
+        series->port.context, slot_address_bytes(&series->port, sector, index), slot, slot_bytes));
+
+    if (status != FKV_OK) {
+        return status;
+    }
+    *valid_out = !series_slot_is_erased(slot, slot_bytes) &&
+                 fkv_series_record_parse(slot, slot_bytes, record);
+    return FKV_OK;
+}
+
+/* Returns the first record of the sector, from the cursor's slot when the cursor is in this sector,
+ * that is after the cursor and at least as new as the cutoff. The cursor moves past it. found_out
+ * is false when the sector holds no such record. */
+static enum fkv_status read_next_in_sector(const struct fkv_series *series, size_t sector,
+                                           uint32_t sector_sequence,
+                                           const struct series_read_request *request,
+                                           struct fkv_series_cursor *cursor, bool *found_out)
+{
+    const size_t start_slot = sector_sequence == cursor->sector_sequence ? cursor->slot : 0U;
+    uint8_t slot[FKV_SERIES_SLOT_BUFFER_BYTES];
+    struct fkv_series_record record = {0};
+    bool valid = false;
+
+    *found_out = false;
+    for (size_t index = start_slot; index < series->slots_per_sector; ++index) {
+        const enum fkv_status status =
+            read_slot_record(series, sector, index, slot, &record, &valid);
+
+        if (status != FKV_OK) {
+            return status;
+        }
+        if (!valid || !is_unread_and_retained(cursor, &record, request->cutoff_ms)) {
+            continue;
+        }
+        if (record.data_length > request->data_capacity) {
+            return FKV_BUFFER_TOO_SMALL;
+        }
+        fkv_copy_bytes(request->data_out, record.data, record.data_length);
+        request->entry_out->sequence = record.sequence;
+        request->entry_out->timestamp_ms = record.timestamp_ms;
+        request->entry_out->data_length = record.data_length;
+        cursor->sector_sequence = sector_sequence;
+        cursor->slot = index + 1U;
+        cursor->last_sequence = record.sequence;
+        cursor->has_last = true;
+        *found_out = true;
+        return FKV_OK;
+    }
+    return FKV_OK;
+}
+
+enum fkv_status fkv_series_read_next(const struct fkv_series *series,
+                                     struct fkv_series_cursor *cursor, uint64_t cutoff_ms,
+                                     struct fkv_series_entry *entry_out, uint8_t *data_out,
+                                     size_t data_capacity)
+{
+    const struct series_read_request request = {.cutoff_ms = cutoff_ms,
+                                                .entry_out = entry_out,
+                                                .data_out = data_out,
+                                                .data_capacity = data_capacity};
+    uint32_t min_sequence = cursor->sector_sequence;
+    bool sector_found = false;
+    bool record_found = false;
+    size_t sector = 0U;
+    uint32_t sector_sequence = 0U;
+    enum fkv_status status =
+        find_next_valid_sector(series, min_sequence, &sector, &sector_sequence, &sector_found);
+
+    while (status == FKV_OK && sector_found) {
+        status =
+            read_next_in_sector(series, sector, sector_sequence, &request, cursor, &record_found);
+        if (status != FKV_OK || record_found) {
+            return status;
+        }
+        min_sequence = sector_sequence + 1U;
+        status =
+            find_next_valid_sector(series, min_sequence, &sector, &sector_sequence, &sector_found);
+    }
+    return status == FKV_OK ? FKV_NOT_FOUND : status;
+}

@@ -45,4 +45,35 @@ FKV_WARN_UNUSED_RESULT enum fkv_status fkv_series_open(struct fkv_series *series
 FKV_WARN_UNUSED_RESULT enum fkv_status fkv_series_append(struct fkv_series *series,
                                                          const uint8_t *data, size_t data_length);
 
+/* A reader's place in a series: the sector sequence number and the slot where the next read starts,
+ * and the sequence number of the last record that a read returned. A cursor with zeros starts at
+ * the oldest record. */
+struct fkv_series_cursor {
+    uint32_t sector_sequence;
+    size_t slot;
+    uint32_t last_sequence;
+    bool has_last;
+};
+
+/* A record that fkv_series_read_next returns. Its data is copied into the caller's buffer. */
+struct fkv_series_entry {
+    uint32_t sequence;
+    uint64_t timestamp_ms;
+    size_t data_length;
+};
+
+/* Reads the next record after the cursor whose timestamp is at least cutoff_ms, and moves the
+ * cursor past it. cutoff_ms is the retention cutoff of the read, from
+ * fkv_series_time_retention_cutoff, and zero keeps every record. The data of the record is copied
+ * into data_out, which holds data_capacity bytes. Records come in sequence order, and a record
+ * whose sequence number the cursor has passed is not returned again. Returns FKV_OK with the record
+ * in entry_out. Returns FKV_NOT_FOUND when no record after the cursor is left, and leaves the
+ * cursor unchanged, so a record appended later is returned. Returns FKV_BUFFER_TOO_SMALL, and
+ * leaves the cursor unchanged, when data_capacity is below the data length of the next record.
+ * Returns FKV_FLASH_ERROR when a read fails. */
+FKV_WARN_UNUSED_RESULT enum fkv_status
+fkv_series_read_next(const struct fkv_series *series, struct fkv_series_cursor *cursor,
+                     uint64_t cutoff_ms, struct fkv_series_entry *entry_out, uint8_t *data_out,
+                     size_t data_capacity);
+
 #endif

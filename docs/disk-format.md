@@ -406,3 +406,16 @@ The engine reads byte ranges at any offset, without alignment to a read unit. Th
 5. When the active sector has no slot for the skipped slot, or for the copy of a valid slot L, the open
    starts the next sector first, as an append does. The copy of a valid slot L then goes into slot 0 of
    that sector.
+
+### Read
+
+1. A reader keeps a cursor: the sector sequence number and the slot where the next read starts, and the
+   sequence number of the last record it returned. A cursor of zeros starts at the oldest record.
+2. A read returns the first record after the cursor, in sequence order, whose timestamp is at least the
+   retention cutoff that the caller passes. The read does not read the clock. Sectors are read in
+   ascending sector sequence order, and a record whose sequence number is at or below the last returned
+   one is skipped, so a copy is returned once.
+3. The cursor moves only when a record is returned. A read that finds no record leaves it where it was,
+   so a record appended later is returned by the next read.
+4. A record whose data does not fit the caller's buffer is not consumed: the read returns
+   `BUFFER_TOO_SMALL` and the cursor stays where it was.
