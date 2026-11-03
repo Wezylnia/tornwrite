@@ -11,6 +11,7 @@
 #include <unity.h>
 
 #include "flashkv/series.h"
+#include "inexact_assertions.h"
 
 /* The power-cut sweep of the time-series store. A workload appends 50 records of 3 bytes in five
  * groups, and each group opens the series again. The sweep counts the operations of the workload
@@ -26,21 +27,35 @@
  * must agree.
  *
  * A slot is the largest record, 18 + 64 = 82 bytes at a program unit of 1 byte, so a sector of 512
- * bytes holds (512 - 16) / 82 = 6 slots. */
+ * bytes holds (512 - 16) / 82 = 6 slots.
+ *
+ * The uncut workload has 170 operations. Each of its five opens reads the six sector headers, three
+ * in the repair and three in the scan, and each valid sector that an open finds reads its six
+ * slots. The first open finds no valid sector, the second finds two, and the other three find three
+ * each: 5 * 6 + (2 * 6 + 3 * 6 * 3) = 96 reads. The writes are 74. The 50 appends program one slot
+ * each. The ten sector starts erase their sector and program its header, which is 20 writes. The
+ * four opens after the first append each copy their last record, which is four programs. So there
+ * are 64 programs and 10 erases. Each operation is cut cleanly twice, completed or not: 2 * 170 =
+ * 340 cases. Each of the 74 programs and erases is torn with three seeds: 3 * 74 = 222 cases, which
+ * makes 562. */
 
-#define SWEEP_SECTOR_BYTES      512U
-#define SWEEP_SECTOR_COUNT      3U
-#define SWEEP_RETAINED_SECTORS  (SWEEP_SECTOR_COUNT - 1U)
-#define SWEEP_DATA_BYTES        3U
-#define SWEEP_DATA_MARK         0x5AU
-#define SWEEP_GROUPS            5U
-#define SWEEP_APPENDS_PER_GROUP 10U
-#define SWEEP_MAX_ATTEMPTS      64U
-#define SWEEP_MAX_RECORDS       128U
-#define SWEEP_MAX_OPERATIONS    4096U
-#define SWEEP_TIME_BASE_MS      UINT64_C(1000)
-#define SWEEP_RECOVERY_SEED     UINT64_C(0x5EED00)
-#define SWEEP_VIOLATION_BYTES   192U
+#define SWEEP_SECTOR_BYTES        512U
+#define SWEEP_SECTOR_COUNT        3U
+#define SWEEP_RETAINED_SECTORS    (SWEEP_SECTOR_COUNT - 1U)
+#define SWEEP_DATA_BYTES          3U
+#define SWEEP_DATA_MARK           0x5AU
+#define SWEEP_GROUPS              5U
+#define SWEEP_APPENDS_PER_GROUP   10U
+#define SWEEP_MAX_ATTEMPTS        64U
+#define SWEEP_MAX_RECORDS         128U
+#define SWEEP_MAX_OPERATIONS      4096U
+#define SWEEP_TIME_BASE_MS        UINT64_C(1000)
+#define SWEEP_RECOVERY_SEED       UINT64_C(0x5EED00)
+#define SWEEP_VIOLATION_BYTES     192U
+#define SWEEP_WORKLOAD_OPERATIONS 170U
+#define SWEEP_WORKLOAD_READS      96U
+#define SWEEP_WORKLOAD_PROGRAMS   64U
+#define SWEEP_WORKLOAD_ERASES     10U
 
 /* The seeds of the random choices of a torn program or erase. */
 static const uint64_t torn_seeds[] = {UINT64_C(0x11), UINT64_C(0x2B), UINT64_C(0x3C)};
@@ -128,6 +143,7 @@ struct sweep_result {
     size_t violations;
     size_t violations_by_rule[SWEEP_RULE_COUNT];
     size_t cases_per_model[SWEEP_MODEL_COUNT];
+    size_t torn_program_unstable_recoveries;
     char first_violation[SWEEP_VIOLATION_BYTES];
 };
 
@@ -191,6 +207,19 @@ static uint32_t sector_epoch_at(const struct operation_log *log, uint64_t operat
         current_sector = log->sectors[index];
     }
     return epoch;
+}
+
+/* Returns the number of operations of the log that have the given kind. */
+static uint64_t count_operations(const struct operation_log *log, enum fsim_trace_operation kind)
+{
+    uint64_t count = 0U;
+
+    for (uint64_t operation = 0U; operation < log->count; ++operation) {
+        if (log->kinds[(size_t)operation] == kind) {
+            count += 1U;
+        }
+    }
+    return count;
 }
 
 /* The data of the record at a timestamp: its low two bytes, then a fixed mark. */
@@ -420,9 +449,12 @@ static enum sweep_rule check_records(const struct workload *load, const struct r
 
 /* Recovers the device after the workload: reopens it when power was cut, attaches a random source
  * for the unstable bits, opens and reads, opens and reads again, and checks both reads. Returns the
- * rule that the recovery breaks, or SWEEP_RULE_NONE. */
+ * rule that the recovery breaks, or SWEEP_RULE_NONE. The recovery writes no torn operation, so
+ * every draw of its random source is a read of an unstable bit; unstable_reads_out receives their
+ * count. */
 static enum sweep_rule recover_and_check(struct fsim_device *device, const struct workload *load,
-                                         const struct operation_log *log, uint64_t recovery_seed)
+                                         const struct operation_log *log, uint64_t recovery_seed,
+                                         size_t *unstable_reads_out)
 {
     struct fkv_series series;
     struct fkv_flash_port port = {0};
@@ -431,6 +463,8 @@ static enum sweep_rule recover_and_check(struct fsim_device *device, const struc
     struct records first;
     struct records second;
     struct choice_driver *choices = NULL;
+    const uint32_t *draws = NULL;
+    size_t draw_count = 0U;
     bool interrupted = false;
     enum sweep_rule violation = SWEEP_RULE_NONE;
 
@@ -454,6 +488,8 @@ static enum sweep_rule recover_and_check(struct fsim_device *device, const struc
     } else {
         violation = check_records(load, &first, sector_epoch_at(log, log->count));
     }
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_get_recorded(choices, &draws, &draw_count));
+    *unstable_reads_out = draw_count;
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(device, NULL));
     choice_driver_destroy(choices);
     return violation;
@@ -505,6 +541,7 @@ static void run_sweep_case(enum sweep_model model, uint64_t operation_index, siz
     struct choice_driver *fault_choices = NULL;
     struct workload load;
     enum sweep_rule rule = SWEEP_RULE_NONE;
+    size_t unstable_reads = 0U;
 
     memset(&log, 0, sizeof(log));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
@@ -517,7 +554,11 @@ static void run_sweep_case(enum sweep_model model, uint64_t operation_index, siz
     if (!load.stopped) {
         rule = SWEEP_RULE_CUT_NOT_REACHED;
     } else {
-        rule = recover_and_check(device, &load, &log, SWEEP_RECOVERY_SEED + operation_index);
+        rule = recover_and_check(device, &load, &log, SWEEP_RECOVERY_SEED + operation_index,
+                                 &unstable_reads);
+    }
+    if (model == SWEEP_TORN_PROGRAM && unstable_reads > 0U) {
+        result->torn_program_unstable_recoveries += 1U;
     }
     if (rule != SWEEP_RULE_NONE) {
         record_violation(result, model, operation_index, seed, rule);
@@ -525,15 +566,44 @@ static void run_sweep_case(enum sweep_model model, uint64_t operation_index, siz
     fsim_device_destroy(device);
 }
 
+/* Asserts the operation counts of the uncut workload, which the comment at the top of this file
+ * derives from its appends, opens and sector starts. */
+static void expect_workload_counts(const struct operation_log *log)
+{
+    TEST_ASSERT_EQUAL_UINT64(SWEEP_WORKLOAD_OPERATIONS, log->count);
+    TEST_ASSERT_EQUAL_UINT64(SWEEP_WORKLOAD_READS,
+                             count_operations(log, FSIM_TRACE_OPERATION_READ));
+    TEST_ASSERT_EQUAL_UINT64(SWEEP_WORKLOAD_PROGRAMS,
+                             count_operations(log, FSIM_TRACE_OPERATION_PROGRAM));
+    TEST_ASSERT_EQUAL_UINT64(SWEEP_WORKLOAD_ERASES,
+                             count_operations(log, FSIM_TRACE_OPERATION_ERASE));
+}
+
+/* Asserts the case counts of the sweep and that its unstable-read and torn-erase classes are
+ * reached. Each operation has two clean cuts, and each program and erase has three torn cuts. */
+static void expect_case_counts(const struct sweep_result *result)
+{
+    TEST_ASSERT_EQUAL_size_t(562U, result->cases);
+    TEST_ASSERT_EQUAL_size_t(SWEEP_WORKLOAD_OPERATIONS,
+                             result->cases_per_model[SWEEP_CLEAN_NOT_STARTED]);
+    TEST_ASSERT_EQUAL_size_t(SWEEP_WORKLOAD_OPERATIONS,
+                             result->cases_per_model[SWEEP_CLEAN_COMPLETED]);
+    TEST_ASSERT_EQUAL_size_t(192U, result->cases_per_model[SWEEP_TORN_PROGRAM]);
+    TEST_ASSERT_EQUAL_size_t(30U, result->cases_per_model[SWEEP_TORN_ERASE]);
+    ASSERT_CLASS_REACHED(result->torn_program_unstable_recoveries);
+    ASSERT_CLASS_REACHED(result->cases_per_model[SWEEP_TORN_ERASE]);
+}
+
 static void test_series_sweep_recovers_every_acknowledged_record_after_a_power_cut(void)
 {
     static struct operation_log operations;
-    struct sweep_result result = {0U, 0U, {0U}, {0U}, ""};
+    struct sweep_result result = {0U, 0U, {0U}, {0U}, 0U, ""};
     struct workload baseline;
     struct fsim_device *device = create_sweep_device();
     struct fsim_stats stats = {0U, 0U};
     uint64_t workload_operations = 0U;
     enum sweep_rule baseline_rule = SWEEP_RULE_NONE;
+    size_t baseline_unstable_reads = 0U;
 
     memset(&operations, 0, sizeof(operations));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
@@ -544,10 +614,10 @@ static void test_series_sweep_recovers_every_acknowledged_record_after_a_power_c
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(device, &stats));
     TEST_ASSERT_EQUAL_UINT64(stats.operation_count, operations.count);
     workload_operations = operations.count;
-    baseline_rule = recover_and_check(device, &baseline, &operations, SWEEP_RECOVERY_SEED);
-    if (baseline_rule != SWEEP_RULE_NONE) {
-        record_violation(&result, SWEEP_CLEAN_NOT_STARTED, 0U, 0U, baseline_rule);
-    }
+    expect_workload_counts(&operations);
+    baseline_rule = recover_and_check(device, &baseline, &operations, SWEEP_RECOVERY_SEED,
+                                      &baseline_unstable_reads);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(SWEEP_RULE_NONE, baseline_rule, sweep_rule_names[baseline_rule]);
     fsim_device_destroy(device);
 
     for (uint64_t operation = 1U; operation <= workload_operations; ++operation) {
@@ -566,6 +636,7 @@ static void test_series_sweep_recovers_every_acknowledged_record_after_a_power_c
             }
         }
     }
+    expect_case_counts(&result);
     (void)printf("power-cut sweep: %llu operations, %zu cases, %zu violations\n",
                  (unsigned long long)workload_operations, result.cases, result.violations);
     for (size_t rule = 1U; rule < SWEEP_RULE_COUNT; ++rule) {
