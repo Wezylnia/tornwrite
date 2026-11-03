@@ -330,7 +330,8 @@ flash_durability_add_test(engine.series_append
 target_include_directories(test_series_append PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 flash_durability_add_test(engine.series_format
     SOURCE engine/test_series_format.c LIBRARIES flashkv)
-target_include_directories(test_series_format PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_include_directories(test_series_format PRIVATE ${PROJECT_SOURCE_DIR}/engine/src
+    ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(engine.series_time
     SOURCE engine/test_series_time.c LIBRARIES flashkv)
 target_include_directories(test_series_time PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
