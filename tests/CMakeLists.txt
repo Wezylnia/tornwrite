@@ -335,6 +335,8 @@ target_include_directories(test_series_format PRIVATE ${PROJECT_SOURCE_DIR}/engi
 flash_durability_add_test(engine.series_time
     SOURCE engine/test_series_time.c LIBRARIES flashkv)
 target_include_directories(test_series_time PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+flash_durability_add_test(engine.series_power_cut
+    SOURCE engine/test_series_power_cut.c LIBRARIES flashkv flashkv_kv flashsim choice)
 flash_durability_add_test(engine.store
     SOURCE engine/test_store.c LIBRARIES flashkv_kv flashsim choice)
 target_include_directories(test_store PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
