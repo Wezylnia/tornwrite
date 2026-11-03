@@ -66,7 +66,7 @@ static void test_parse_uint64_refuses_empty_trailing_and_overflowing_text(void)
 
 static void test_find_target_returns_each_scan_target_by_its_name(void)
 {
-    static const char *const names[] = {"littlefs", "flashdb",    "spiffs",
+    static const char *const names[] = {"littlefs", "flashdb",    "spiffs", "spiffs_check",
                                         "flashkv",  "zephyr_nvs", "zms"};
 
     for (size_t index = 0U; index < sizeof(names) / sizeof(names[0]); ++index) {

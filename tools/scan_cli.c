@@ -58,6 +58,9 @@ const struct scan_target *scan_cli_find_target(const char *library_name)
     if (strcmp(library_name, "spiffs") == 0) {
         return spiffs_scan_target();
     }
+    if (strcmp(library_name, "spiffs_check") == 0) {
+        return spiffs_check_scan_target();
+    }
     if (strcmp(library_name, "flashkv") == 0) {
         return flashkv_scan_target();
     }

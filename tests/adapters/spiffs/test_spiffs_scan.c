@@ -23,6 +23,23 @@ static void test_scan_target_is_named_spiffs(void)
     TEST_ASSERT_EQUAL_STRING("spiffs", spiffs_scan_target()->name);
 }
 
+static void test_check_scan_target_is_named_spiffs_check_and_takes_the_flash_layout(void)
+{
+    const struct scan_target *target = spiffs_check_scan_target();
+    const struct fsim_geometry supported_layout = {.sector_size_bytes = 4096U,
+                                                   .sector_count = 16U,
+                                                   .read_unit_bytes = 1U,
+                                                   .program_unit_bytes = 1U};
+    const struct fsim_geometry other_layout = {.sector_size_bytes = 256U,
+                                               .sector_count = 8U,
+                                               .read_unit_bytes = 16U,
+                                               .program_unit_bytes = 16U};
+
+    TEST_ASSERT_EQUAL_STRING("spiffs_check", target->name);
+    TEST_ASSERT_TRUE(target->supports_geometry(&supported_layout));
+    TEST_ASSERT_FALSE(target->supports_geometry(&other_layout));
+}
+
 static void test_scan_target_supports_only_the_flash_layout(void)
 {
     const struct scan_target *target = spiffs_scan_target();
@@ -257,6 +274,7 @@ int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_scan_target_is_named_spiffs);
+    RUN_TEST(test_check_scan_target_is_named_spiffs_check_and_takes_the_flash_layout);
     RUN_TEST(test_scan_target_supports_only_the_flash_layout);
     RUN_TEST(test_campaign_finds_only_a_failed_write_probe);
     RUN_TEST(test_resident_preload_plan_of_spiffs_is_reached_with_77_filler_puts);

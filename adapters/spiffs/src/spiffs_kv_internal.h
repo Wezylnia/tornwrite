@@ -41,6 +41,9 @@ struct spiffs_kv {
     u8_t work[2 * SPIFFS_KV_PAGE_SIZE_BYTES];
     u8_t fd_space[SPIFFS_KV_OPEN_FILE_LIMIT * sizeof(spiffs_fd)];
     bool mounted;
+    /* Set by spiffs_kv_create_with_check: every mount runs SPIFFS_check after the library's mount.
+     */
+    bool check_on_mount;
     /* Each slot of a key is read once into its own buffer, and get copies the value it checked. */
     uint8_t slot_records[SPIFFS_KV_SLOT_COUNT][SPIFFS_KV_RECORD_MAX_BYTES];
     /* The record that put writes. */
@@ -54,5 +57,9 @@ bool spiffs_kv_slot_path(const uint8_t *key, size_t key_length_bytes, char slot,
 
 /* The erase callback of the library: erases the sectors of a range of `file_system`'s device. */
 s32_t spiffs_kv_hal_erase(spiffs *file_system, u32_t address, u32_t size);
+
+/* Maps the status that SPIFFS_check returns to an adapter status: OK, DEVICE_ERROR when a flash
+ * access failed during the check, and LIBRARY_ERROR for a finding that the check does not mend. */
+enum spiffs_kv_status spiffs_kv_check_status(s32_t check_status);
 
 #endif

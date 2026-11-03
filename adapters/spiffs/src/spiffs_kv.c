@@ -114,7 +114,9 @@ static void spiffs_kv_configure(struct spiffs_kv *adapter)
     };
 }
 
-enum spiffs_kv_status spiffs_kv_create(struct fsim_device *device, struct spiffs_kv **adapter_out)
+static enum spiffs_kv_status spiffs_kv_create_configured(struct fsim_device *device,
+                                                         bool check_on_mount,
+                                                         struct spiffs_kv **adapter_out)
 {
     if (adapter_out == NULL) {
         return SPIFFS_KV_STATUS_INVALID_ARGUMENT;
@@ -135,6 +137,7 @@ enum spiffs_kv_status spiffs_kv_create(struct fsim_device *device, struct spiffs
         return SPIFFS_KV_STATUS_NO_MEMORY;
     }
     adapter->device = device;
+    adapter->check_on_mount = check_on_mount;
     /* The layout matched a table entry, so both values fit in 32 bits. */
     adapter->sector_size_bytes = (uint32_t)geometry.sector_size_bytes;
     adapter->sector_count = (uint32_t)geometry.sector_count;
@@ -142,6 +145,29 @@ enum spiffs_kv_status spiffs_kv_create(struct fsim_device *device, struct spiffs
     adapter->filesystem.user_data = adapter;
     *adapter_out = adapter;
     return SPIFFS_KV_STATUS_OK;
+}
+
+enum spiffs_kv_status spiffs_kv_create(struct fsim_device *device, struct spiffs_kv **adapter_out)
+{
+    return spiffs_kv_create_configured(device, false, adapter_out);
+}
+
+enum spiffs_kv_status spiffs_kv_create_with_check(struct fsim_device *device,
+                                                  struct spiffs_kv **adapter_out)
+{
+    return spiffs_kv_create_configured(device, true, adapter_out);
+}
+
+/* Every status other than OK and DEVICE_ERROR is a finding of the library. */
+enum spiffs_kv_status spiffs_kv_check_status(s32_t check_status)
+{
+    if (check_status == SPIFFS_OK) {
+        return SPIFFS_KV_STATUS_OK;
+    }
+    if (check_status == SPIFFS_ERR_INTERNAL) {
+        return SPIFFS_KV_STATUS_DEVICE_ERROR;
+    }
+    return SPIFFS_KV_STATUS_LIBRARY_ERROR;
 }
 
 /* Mounts the file system with the adapter's configuration and buffers. A mount of an unformatted
@@ -159,6 +185,23 @@ static enum spiffs_kv_status spiffs_kv_mount_image(struct spiffs_kv *adapter)
     }
     adapter->mounted = true;
     return SPIFFS_KV_STATUS_OK;
+}
+
+/* Mounts the image and, for a checked adapter, runs SPIFFS_check on it. A check status other than
+ * OK unmounts the file system again. */
+static enum spiffs_kv_status spiffs_kv_mount_checked(struct spiffs_kv *adapter)
+{
+    const enum spiffs_kv_status mounted = spiffs_kv_mount_image(adapter);
+    if (mounted != SPIFFS_KV_STATUS_OK || !adapter->check_on_mount) {
+        return mounted;
+    }
+    const enum spiffs_kv_status checked =
+        spiffs_kv_check_status(SPIFFS_check(&adapter->filesystem));
+    if (checked != SPIFFS_KV_STATUS_OK) {
+        SPIFFS_unmount(&adapter->filesystem);
+        adapter->mounted = false;
+    }
+    return checked;
 }
 
 enum spiffs_kv_status spiffs_kv_format(struct spiffs_kv *adapter)
@@ -180,7 +223,7 @@ enum spiffs_kv_status spiffs_kv_mount(struct spiffs_kv *adapter)
     if (adapter == NULL || adapter->mounted) {
         return SPIFFS_KV_STATUS_INVALID_ARGUMENT;
     }
-    return spiffs_kv_mount_image(adapter);
+    return spiffs_kv_mount_checked(adapter);
 }
 
 void spiffs_kv_destroy(struct spiffs_kv *adapter)
@@ -479,8 +522,8 @@ static enum kv_status spiffs_kv_reopen(void *context)
     if (interrupted && fsim_device_reopen(adapter->device) != FSIM_STATUS_OK) {
         return KV_STATUS_IO_ERROR;
     }
-    return spiffs_kv_mount_image(adapter) == SPIFFS_KV_STATUS_OK ? KV_STATUS_OK
-                                                                 : KV_STATUS_IO_ERROR;
+    return spiffs_kv_mount_checked(adapter) == SPIFFS_KV_STATUS_OK ? KV_STATUS_OK
+                                                                   : KV_STATUS_IO_ERROR;
 }
 
 /* SPIFFS_gc_quick with no free page allowed erases the first block whose entries are all deleted.

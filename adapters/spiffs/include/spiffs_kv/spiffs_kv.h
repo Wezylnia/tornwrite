@@ -41,12 +41,21 @@ bool spiffs_kv_supports_geometry(const struct fsim_geometry *geometry);
 SPIFFS_KV_WARN_UNUSED_RESULT enum spiffs_kv_status spiffs_kv_create(struct fsim_device *device,
                                                                     struct spiffs_kv **adapter_out);
 
+/* Creates an adapter like spiffs_kv_create, whose mounts run SPIFFS_check after the library's own
+ * mount, as the library's FAQ asks after a power loss. Clears `adapter_out` on failure. The caller
+ * owns the device. */
+SPIFFS_KV_WARN_UNUSED_RESULT enum spiffs_kv_status
+spiffs_kv_create_with_check(struct fsim_device *device, struct spiffs_kv **adapter_out);
+
 /* Erases every sector, creates an empty file system, and mounts it. Returns INVALID_ARGUMENT for a
  * NULL or already mounted adapter, and LIBRARY_ERROR when the library cannot format or mount. */
 SPIFFS_KV_WARN_UNUSED_RESULT enum spiffs_kv_status spiffs_kv_format(struct spiffs_kv *adapter);
 
 /* Mounts the file system already stored on the flash. Returns INVALID_ARGUMENT for a NULL or
- * already mounted adapter, and LIBRARY_ERROR when the flash holds no file system. */
+ * already mounted adapter, and LIBRARY_ERROR when the flash holds no file system. An adapter from
+ * spiffs_kv_create_with_check also runs SPIFFS_check after the mount: DEVICE_ERROR when the flash
+ * fails during the check, and LIBRARY_ERROR for a finding that the check does not mend. A failed
+ * check leaves the adapter unmounted. */
 SPIFFS_KV_WARN_UNUSED_RESULT enum spiffs_kv_status spiffs_kv_mount(struct spiffs_kv *adapter);
 
 /* Unmounts and releases the adapter. Accepts NULL. Never owns the device. */
