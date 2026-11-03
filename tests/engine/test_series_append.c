@@ -667,7 +667,7 @@ static void test_series_open_resumes_in_the_newest_sector_of_the_ring(void)
                          sizeof(record_sequence_51_at_2001));
 }
 
-static void test_series_open_refuses_a_time_before_the_newest_record_of_the_device(void)
+static void test_series_append_after_open_refuses_a_time_before_the_newest_record(void)
 {
     /* The newest record is at time 1001. After the open, an append at time 1000 is refused, and it
      * writes nothing into the slot after the copy, at offset 344. */
@@ -982,7 +982,7 @@ int main(void)
     RUN_TEST(test_series_open_erases_a_sector_whose_header_is_torn);
     RUN_TEST(test_series_open_returns_flash_error_at_any_flash_call_of_the_scan);
     RUN_TEST(test_series_open_resumes_in_the_newest_sector_of_the_ring);
-    RUN_TEST(test_series_open_refuses_a_time_before_the_newest_record_of_the_device);
+    RUN_TEST(test_series_append_after_open_refuses_a_time_before_the_newest_record);
     RUN_TEST(test_series_open_takes_the_next_sector_when_a_torn_record_fills_the_sector);
     RUN_TEST(test_series_read_next_returns_the_records_in_sequence_order);
     RUN_TEST(test_series_read_next_moves_the_cursor_past_the_returned_slot);
