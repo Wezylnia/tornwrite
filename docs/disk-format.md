@@ -378,8 +378,8 @@ padding, the flags, the sequence number and the CRC all match, and garbage other
 
 A slot is the record rounded up to the program unit, and the padding is passed to the program call as
 `0xFF`. With a program unit of 1 byte and 64 bytes of data, a slot is 82 bytes. A 4096-byte sector holds
-49 slots after its 16-byte header. A store of N sectors keeps at least (N − 1) × 49 slots, which is 735 for 16 sectors. The slots are
-counted by the rules of the open below.
+49 slots after its 16-byte header. A store of N sectors keeps at least (N − 1) × 49 slots, which is 735
+for 16 sectors. The slots are counted by the rules of the open below.
 
 ### Append
 
@@ -459,6 +459,8 @@ unstable bits again. So a record must not sit under a header whose program a cut
 that finds a valid active sector with no record erases that sector and programs its header again before
 any record goes into it, so every record sits under a header whose program returned OK. The same erase
 clears the unstable bits that a torn first record left in slot 0, so the next append uses slot 0. The
-cost is one erase and one header program, at an open that finds an empty valid active sector.
+cost is one erase and one header program, at an open that finds an empty valid active sector. The wear
+cost is not bounded by appends: a store opened again and again without an append erases that same
+sector at every open, because the sector stays empty.
 
 Two cuts are outside the sweep: a second power cut during the recovery is not checked.
