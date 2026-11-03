@@ -262,13 +262,19 @@ trace_recovery_progress littlefs 0xB71D3E66 1 8 ~/progress-traces/record.jsonl ~
 each one that is given writes its table: `comparison.md` from the comparison records, `footprint.md` from the
 footprint records and `durability.md` from the durability records. The charts are pgfplots figures in the
 `charts/` directory of the output: the 99th percentile latency, the recovery time, the lifetime, the write
-amplification, the erases per payload, the capacity and the put latency over the run of each library (first seed)
+amplification, the erases per payload, the capacity, and the put and restart latency over the run of each library at seed 0x4D2A7C91
 from the comparison records, the ROM and the RAM of each library from the footprint records, and the scan
 violations of each library by rule from the durability records. The analysis also writes `board.html`, a static
 page with every table of the inputs that were given. The `--progress` input reads the recovery progress records
 and writes `progress.md` with its two tables, a part of `board.html` and the chart
 `recovery-progress-by-interruptions.tex`, which plots the mean final recovery work of each library, per thousand
 of the reference recovery, against the count of interrupted recoveries.
+
+The put and restart latency figures are small multiples: one panel per library, all on one millisecond scale. The put
+panel plots the largest put of each window of 10 puts, and the restart panel plots each restart. The flashkv panels
+carry a dashed line at the flashkv bound of the kind: the write bound for puts and the open bound for restarts. The
+analysis stops with an error when a flashkv put or restart of any seed takes longer than its bound, or when a bound
+record has a schema version other than 2.
 
 ```bash
 python3 analysis/run_analysis.py --comparison ~/comparison-runs/records --progress ~/progress-runs --out ~/comparison-runs/tables

@@ -14,6 +14,7 @@ MILLI = 1000
 OPERATION_KINDS = ("get", "put", "delete", "restart")
 BOUND_OPERATIONS = ("write", "close", "open", "open_any_content")
 BOUND_KEYS = ("erase_count", "program_count", "program_bytes", "read_count", "read_bytes")
+BOUND_SCHEMA_VERSION = 2
 KV_STATUS_NAMES = {0: "OK", -1: "NOT_FOUND", -2: "INVALID_ARGUMENT", -3: "BUFFER_TOO_SMALL",
                    -4: "NO_SPACE", -5: "IO_ERROR", -6: "NO_MEMORY"}
 SPREAD_HEADERS = ["library", "measure", "pooled", "seed minimum", "seed median", "seed maximum"]
@@ -160,6 +161,27 @@ def agreed_value(group, key, operation):
     return value
 
 
+def bound_records(all_records):
+    """Returns the flashkv bound records. Each record must have schema version BOUND_SCHEMA_VERSION, which is the
+    version that holds the bound times; a record of another version raises a ValueError."""
+    bounds = records.select(all_records, "comparison_flashkv_bound")
+    if any(record.get("schema_version") != BOUND_SCHEMA_VERSION for record in bounds):
+        raise ValueError(f"flashkv bound records must have schema version {BOUND_SCHEMA_VERSION}")
+    return bounds
+
+
+def bound_times(all_records):
+    """Returns the simulated time of each flashkv bound operation that the records hold. The seeds must agree on each
+    time, or a ValueError is raised."""
+    bounds = bound_records(all_records)
+    times = {}
+    for operation in BOUND_OPERATIONS:
+        group = [record for record in bounds if record["operation"] == operation]
+        if group:
+            times[operation] = agreed_value(group, "bound_simulated_time_ns", operation)
+    return times
+
+
 def bound_rows(bounds):
     """Returns one row per operation of the flashkv bound. The bounds agree over the seeds, and the observed
     worst of the seeds is checked against each bound. An operation that the adapter does not run has null
@@ -214,7 +236,7 @@ def comparison_rows(all_records):
         "recovery": recovery,
         "lifetime": lifetime,
         "capacity": capacity_rows(records.select(all_records, "comparison_capacity")),
-        "bound": bound_rows(records.select(all_records, "comparison_flashkv_bound")),
+        "bound": bound_rows(bound_records(all_records)),
     }
 
 

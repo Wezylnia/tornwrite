@@ -37,6 +37,22 @@ COMPARISON_RECORDS = [
     {"record_type": "comparison_capacity", "library": "flashkv", "key_cap": 4096, "keys_stored": 32,
      "status_at_stop": -4, "key_limit": 32, "usable_bytes": 640},
 ]
+BOUND_TIMES = {"write": 840784040, "close": 832721368, "open": 1248450648, "open_any_content": 1257625688}
+
+
+def bound_record(operation):
+    """Returns a flashkv bound record of seed 1 with the bound time of the operation and null observed values."""
+    record = {"record_type": "comparison_flashkv_bound", "library": "flashkv", "workload_seed": 1,
+              "schema_version": 2, "operation": operation, "observed_run": False,
+              "bound_simulated_time_ns": BOUND_TIMES[operation]}
+    for key in ("erase_count", "program_count", "program_bytes", "read_count", "read_bytes"):
+        record["bound_" + key] = 1
+        record["observed_" + key] = None
+    return record
+
+
+COMPARISON_RECORDS += [bound_record(operation) for operation in BOUND_TIMES]
+
 FOOTPRINT_RECORDS = [
     {"record_type": "footprint_result", "library": "flashkv", "status": "measured", "reason": None,
      "caller_buffer_bytes": 36, "rom_text_bytes": 1000, "rom_rodata_bytes": 200,
@@ -148,8 +164,8 @@ class RunAnalysisTest(unittest.TestCase):
         status, printed = self.run_main(["--comparison", str(self.comparison), "--out", str(out)])
         self.assertEqual(status, 0)
         self.assertEqual(printed, ["comparison.md", "board.html", *COMPARISON_CHARTS,
-                                   "charts/put-latency-over-the-run.tex"])
-        self.assertTrue((out / "charts" / "put-latency-over-the-run.tex").exists())
+                                   "charts/put-latency-by-library.tex"])
+        self.assertTrue((out / "charts" / "put-latency-by-library.tex").exists())
 
     def test_progress_input_writes_its_table_board_part_and_chart(self):
         progress_file = self.root / "progress.jsonl"

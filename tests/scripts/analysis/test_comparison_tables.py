@@ -36,9 +36,10 @@ def wear(seed, max_erase, endurance=100000):
             "endurance_erases": endurance, "max_sector_erase_count": max_erase}
 
 
-def bound(seed, operation, observed_run, bounds, observed):
+def bound(seed, operation, observed_run, bounds, observed, time_ns=0):
     record = {"record_type": "comparison_flashkv_bound", "library": "flashkv",
-              "workload_seed": seed, "operation": operation, "observed_run": observed_run}
+              "workload_seed": seed, "schema_version": 2, "operation": operation, "observed_run": observed_run,
+              "bound_simulated_time_ns": time_ns}
     for key, value in zip(BOUND_KEYS, bounds):
         record["bound_" + key] = value
     for key, value in zip(BOUND_KEYS, observed):
@@ -139,6 +140,25 @@ class BoundRowsTest(unittest.TestCase):
                   bound(2, "write", True, (6, 10, 100, 20, 200), (4, 7, 70, 12, 120))]
         with self.assertRaises(ValueError):
             comparison_tables.bound_rows(bounds)
+
+
+class BoundRecordsTest(unittest.TestCase):
+    def test_bound_records_of_schema_version_one_are_refused(self):
+        version_one = dict(bound(1, "write", True, (5, 10, 100, 20, 200), (3, 8, 80, 15, 150)), schema_version=1)
+        with self.assertRaises(ValueError):
+            comparison_tables.bound_records([version_one])
+
+    def test_bound_times_are_the_simulated_time_of_each_operation(self):
+        bounds = [bound(1, "write", True, (5, 10, 100, 20, 200), (3, 8, 80, 15, 150), time_ns=840),
+                  bound(2, "write", True, (5, 10, 100, 20, 200), (4, 7, 70, 12, 120), time_ns=840),
+                  bound(1, "open", False, (2, 3, 30, 4, 40), (None,) * 5, time_ns=1248)]
+        self.assertEqual(comparison_tables.bound_times(bounds), {"write": 840, "open": 1248})
+
+    def test_bound_time_that_differs_between_seeds_is_refused(self):
+        bounds = [bound(1, "write", True, (5, 10, 100, 20, 200), (3, 8, 80, 15, 150), time_ns=840),
+                  bound(2, "write", True, (5, 10, 100, 20, 200), (4, 7, 70, 12, 120), time_ns=841)]
+        with self.assertRaises(ValueError):
+            comparison_tables.bound_times(bounds)
 
 
 class TableSectionsTest(unittest.TestCase):

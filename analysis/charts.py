@@ -3,6 +3,8 @@ coordinates of its values, and a LaTeX document includes it with \\input. The va
 the tables, and a null value is left out of the coordinates. The text holds no timestamp, so two runs give the
 same bytes."""
 
+import math
+
 import comparison_tables
 import durability_tables
 import footprint_tables
@@ -18,9 +20,16 @@ AXIS_WIDTH = 0.8
 GROUP_WIDTH = 0.7
 MAX_BAR_WIDTH = 0.5
 LINE_MARK_SIZE = "0.8pt"
-PUT_LATENCY_SEED = 0x4D2A7C91  # The first seed of the comparison's seed list.
+LATENCY_SEED = 0x4D2A7C91  # The seed whose steps the latency figures plot.
 PUT_LATENCY_WINDOW = 10
-PUT_LATENCY_FILE = "put-latency-over-the-run.tex"
+NS_PER_MS = 1000000
+LATENCY_AXIS_STEP_NS = 100 * NS_PER_MS  # The y axis of the latency figures rises in steps of 100 ms.
+LATENCY_PANEL_HEIGHT_CM = 2.6
+LATENCY_FIGURES = {
+    "put": ("put-latency-by-library.tex", f"largest put of {PUT_LATENCY_WINDOW} puts, ms"),
+    "restart": ("restart-latency-by-library.tex", "restart, ms"),
+}
+BOUND_OPERATION_OF_KIND = {"put": "write", "restart": "open"}
 PROGRESS_FILE = "recovery-progress-by-interruptions.tex"
 TEX_ESCAPES = {
     "\\": "\\textbackslash{}",
@@ -228,21 +237,92 @@ def put_windows(puts):
             for window in windows]
 
 
-def put_latency_figure(steps):
-    """Returns the put latency figure as a (file name, text) pair, or None when no step has PUT_LATENCY_SEED. The
-    steps are those of comparison_step records. The figure has one line per library, in the order of libraries,
-    and each point is a window of PUT_LATENCY_WINDOW puts at the operation index of its first put, with the largest
-    simulated time of the window as its value."""
-    seeded = [step for step in steps if step["workload_seed"] == PUT_LATENCY_SEED]
-    if not seeded:
-        return None
-    library_names = sorted({step["library"] for step in seeded}, key=libraries.order)
-    series = []
-    for library_name in library_names:
-        puts = [step for step in seeded if step["library"] == library_name and step["kind"] == "put"]
-        series.append((library_name, put_windows(puts)))
-    ylabel = f"largest put time in a window of {PUT_LATENCY_WINDOW} puts, ns"
-    return (PUT_LATENCY_FILE, line_figure("workload operation", ylabel, series))
+def ms_text(simulated_time_ns):
+    """Returns the simulated time in milliseconds, with three decimals."""
+    return f"{simulated_time_ns / NS_PER_MS:.3f}"
+
+
+def latency_points(kind, library_steps):
+    """Returns the points of one library in a latency figure, as (operation index, simulated time) pairs in step
+    order: one point per window of puts, at the operation index of its first put, and one point per restart."""
+    if kind == "put":
+        return put_windows(library_steps)
+    ordered = sorted(library_steps, key=lambda step: step["step_index"])
+    return [(step["operation_index"], step["simulated_time_ns"]) for step in ordered]
+
+
+def flashkv_bound_check(steps, bound_times):
+    """Raises a ValueError when a flashkv put or restart of any seed takes longer than the bound of its kind, or when
+    the bound time of that kind is missing. The other kinds of step have no bound."""
+    for step in steps:
+        if step["library"] != "flashkv" or step["kind"] not in BOUND_OPERATION_OF_KIND:
+            continue
+        operation = BOUND_OPERATION_OF_KIND[step["kind"]]
+        if operation not in bound_times:
+            raise ValueError(f"no flashkv bound time of {operation}")
+        if step["simulated_time_ns"] > bound_times[operation]:
+            raise ValueError(f"flashkv {step['kind']} at operation {step['operation_index']} of seed "
+                             f"{step['workload_seed']:#x} takes {step['simulated_time_ns']} ns, above its bound of "
+                             f"{bound_times[operation]} ns")
+
+
+def shared_axis_top_ns(values_ns):
+    """Returns the top of a shared y axis: the largest value rounded up to a whole number of LATENCY_AXIS_STEP_NS."""
+    return math.ceil(max(values_ns) / LATENCY_AXIS_STEP_NS) * LATENCY_AXIS_STEP_NS
+
+
+def latency_figure(kind, steps, bound_times, last_operation):
+    """Returns the pgfplots text of the latency figure of one kind of step: one panel per library, with its points
+    and, for flashkv, a dashed line at the bound of the kind. The panels share one y axis in milliseconds. The bound
+    line runs from operation 0 to last_operation."""
+    panels = []
+    for name in sorted({step["library"] for step in steps}, key=libraries.order):
+        library_steps = [step for step in steps if step["library"] == name]
+        bound = bound_times[BOUND_OPERATION_OF_KIND[kind]] if name == "flashkv" else None
+        panels.append((name, latency_points(kind, library_steps), bound))
+    values = []
+    for _, points, bound in panels:
+        values.extend(time for _, time in points)
+        if bound is not None:
+            values.append(bound)
+    lines = [
+        HEADER,
+        "\\begin{tikzpicture}",
+        "\\begin{groupplot}[",
+        f"    group style={{group size=1 by {len(panels)}, xlabels at=edge bottom, ylabels at=edge left,"
+        " vertical sep=0.4cm},",
+        f"    width={AXIS_WIDTH:g}\\linewidth,",
+        f"    height={LATENCY_PANEL_HEIGHT_CM:g}cm,",
+        "    xlabel={workload operation},",
+        f"    ylabel={{{tex_text(LATENCY_FIGURES[kind][1])}}},",
+        "    ymin=0,",
+        f"    ymax={shared_axis_top_ns(values) // NS_PER_MS},",
+        "]",
+    ]
+    for name, points, bound in panels:
+        lines.append(f"\\nextgroupplot[title={{{tex_text(name)}}}]")
+        coordinates = " ".join(f"({operation},{ms_text(time)})" for operation, time in points)
+        lines.append(f"\\addplot[color=blue!60,mark=*,mark size={LINE_MARK_SIZE}] coordinates {{{coordinates}}};")
+        if bound is not None:
+            lines.append("\\addplot[color=black,dashed,no markers] coordinates "
+                         f"{{(0,{ms_text(bound)}) ({last_operation},{ms_text(bound)})}};")
+    lines.extend(["\\end{groupplot}", "\\end{tikzpicture}"])
+    return "\n".join(lines) + "\n"
+
+
+def latency_figures(steps, bound_times):
+    """Returns the latency figures of LATENCY_SEED as (file name, text) pairs: one figure of the puts and one of the
+    restarts, each made when the seed has steps of its kind. The steps are the comparison_step records of every seed.
+    A flashkv put or restart above its bound, of any seed, raises a ValueError before any figure is made."""
+    flashkv_bound_check(steps, bound_times)
+    seeded = [step for step in steps if step["workload_seed"] == LATENCY_SEED]
+    last_operation = max((step["operation_index"] for step in seeded), default=0)
+    figures = []
+    for kind, (file_name, _) in LATENCY_FIGURES.items():
+        kind_steps = [step for step in seeded if step["kind"] == kind]
+        if kind_steps:
+            figures.append((file_name, latency_figure(kind, kind_steps, bound_times, last_operation)))
+    return figures
 
 
 def progress_figure(rows):

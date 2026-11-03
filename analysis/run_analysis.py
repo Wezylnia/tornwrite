@@ -40,9 +40,8 @@ def build(comparison, footprint, durability, progress, out):
         parts.append(("Comparison", sections))
         figures.extend(charts.comparison_figures(
             comparison_tables.comparison_rows(comparison_records)))
-        put_latency = charts.put_latency_figure(records.select(comparison_records, "comparison_step"))
-        if put_latency is not None:
-            figures.append(put_latency)
+        figures.extend(charts.latency_figures(records.select(comparison_records, "comparison_step"),
+                                              comparison_tables.bound_times(comparison_records)))
     if footprint:
         footprint_records = records.read_records(footprint)
         sections = footprint_tables.table_sections(footprint_records)
