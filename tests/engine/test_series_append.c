@@ -3,6 +3,7 @@
 
 #include <flashkv_kv/flashkv_port.h>
 #include <flashsim/flashsim.h>
+#include <flashsim/trace.h>
 #include <unity.h>
 
 #include "engine_fixture.h"
@@ -129,6 +130,55 @@ static void test_series_first_append_writes_the_sector_header_and_the_record_as_
     fixture_expect_flash(test_device, 16U, record_sequence_1, sizeof(record_sequence_1));
 }
 
+/* The operations that a device reports to its observer, in order, up to four of them. */
+struct operation_record {
+    enum fsim_trace_operation kinds[4];
+    uint64_t address_bytes[4];
+    uint64_t length_bytes[4];
+    uint64_t count;
+};
+
+static void record_operation(void *context, uint64_t operation_index,
+                             enum fsim_trace_operation operation, uint64_t address_bytes,
+                             uint64_t length_bytes)
+{
+    struct operation_record *record = context;
+    const size_t index = (size_t)record->count;
+
+    (void)operation_index;
+    if (index < 4U) {
+        record->kinds[index] = operation;
+        record->address_bytes[index] = address_bytes;
+        record->length_bytes[index] = length_bytes;
+    }
+    record->count += 1U;
+}
+
+static void test_series_first_append_erases_sector_zero_before_its_header(void)
+{
+    /* The open of a fresh device reads the eight sector headers. The first append then erases
+     * sector 0, programs its header at offset 0, and programs slot 0 at offset 16. */
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+    struct operation_record record = {0};
+
+    create_device(4U, 1U);
+    now_ms = UINT64_C(1000);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    TEST_ASSERT_EQUAL_INT(
+        FSIM_STATUS_OK, fsim_device_set_operation_observer(test_device, record_operation, &record));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    TEST_ASSERT_EQUAL_UINT64(3U, record.count);
+    TEST_ASSERT_EQUAL_INT(FSIM_TRACE_OPERATION_ERASE, record.kinds[0]);
+    TEST_ASSERT_EQUAL_UINT64(0U, record.address_bytes[0]);
+    TEST_ASSERT_EQUAL_INT(FSIM_TRACE_OPERATION_PROGRAM, record.kinds[1]);
+    TEST_ASSERT_EQUAL_UINT64(0U, record.address_bytes[1]);
+    TEST_ASSERT_EQUAL_UINT64(16U, record.length_bytes[1]);
+    TEST_ASSERT_EQUAL_INT(FSIM_TRACE_OPERATION_PROGRAM, record.kinds[2]);
+    TEST_ASSERT_EQUAL_UINT64(16U, record.address_bytes[2]);
+    TEST_ASSERT_EQUAL_UINT64(82U, record.length_bytes[2]);
+}
+
 static void test_series_append_pads_the_record_to_the_program_unit_with_erased_bytes(void)
 {
     /* With a program unit of 4 bytes the record slot is 84 bytes, so the record of 21 bytes at
@@ -169,8 +219,9 @@ static void test_series_append_refuses_a_clock_error_and_writes_nothing(void)
     fixture_expect_flash(test_device, 0U, erased_header, sizeof(erased_header));
 }
 
-/* Fails the header program and then the slot program of the first append. Each failure returns
- * FKV_FLASH_ERROR. The header that programs before the slot stays on flash. */
+/* Fails the header program and then the slot program of the first append. The erase of sector 0,
+ * which comes first, is call 1, so the header is call 2 and the slot is call 3. Each failure
+ * returns FKV_FLASH_ERROR. The header that programs before the slot stays on flash. */
 static void test_series_append_returns_flash_error_when_its_header_or_slot_program_fails(void)
 {
     const struct fkv_time_port time = {NULL, fixed_clock};
@@ -184,14 +235,14 @@ static void test_series_append_returns_flash_error_when_its_header_or_slot_progr
     const struct fkv_flash_port header_port = failing_port_wrap(&header_state, &normal);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_series_open(&series, &header_port, &time));
     header_state.calls = 0U;
-    header_state.fail_call_number = 1U;
+    header_state.fail_call_number = 2U;
     TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fkv_series_append(&series, data_abc, sizeof(data_abc)));
     fixture_expect_flash(test_device, 0U, erased_header, sizeof(erased_header));
 
     const struct fkv_flash_port slot_port = failing_port_wrap(&slot_state, &normal);
     TEST_ASSERT_EQUAL(FKV_OK, fkv_series_open(&series, &slot_port, &time));
     slot_state.calls = 0U;
-    slot_state.fail_call_number = 2U;
+    slot_state.fail_call_number = 3U;
     TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fkv_series_append(&series, data_abc, sizeof(data_abc)));
     fixture_expect_flash(test_device, 0U, header_sequence_1, sizeof(header_sequence_1));
     fixture_expect_flash(test_device, 16U, erased_record, sizeof(erased_record));
@@ -830,6 +881,7 @@ int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_series_first_append_writes_the_sector_header_and_the_record_as_literal_bytes);
+    RUN_TEST(test_series_first_append_erases_sector_zero_before_its_header);
     RUN_TEST(test_series_append_pads_the_record_to_the_program_unit_with_erased_bytes);
     RUN_TEST(test_series_append_refuses_data_above_sixty_four_bytes_and_writes_nothing);
     RUN_TEST(test_series_append_refuses_a_clock_error_and_writes_nothing);

@@ -88,12 +88,12 @@ static void test_series_append_after_a_torn_first_record_reads_the_record_back(v
     now_ms = UINT64_C(1000);
     TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
     /* The open of a fresh device reads the eight sector headers, which is eight operations. The
-     * first append programs the sector header as the next operation, and slot 0 as the one after.
-     */
+     * first append erases sector 0 as the next operation, programs its header as the one after, and
+     * programs slot 0 as the third. The torn program is that third operation. */
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
     TEST_ASSERT_EQUAL_UINT64(8U, stats.operation_count);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_arm_torn_program(
-                                              test_device, stats.operation_count + 2U, torn));
+                                              test_device, stats.operation_count + 3U, torn));
     TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fkv_series_append(&series, data_abc, sizeof(data_abc)));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(test_device));
     TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));

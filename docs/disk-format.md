@@ -386,9 +386,10 @@ counted by the rules of the open below.
 1. A record takes the next slot of the active sector. Its timestamp must not be below the timestamp of
    the newest record; otherwise the append returns `OUT_OF_ORDER` and writes nothing. Equal timestamps
    are accepted.
-2. When the active sector has no free slot, the next sector of the ring is erased. It becomes the active
-   sector, and its header takes the next sector sequence number. The header is programmed before any
-   record of the sector.
+2. When the active sector has no free slot, the next sector of the ring becomes the active sector. Every
+   sector start erases the active sector first, then programs its header with the next sector sequence
+   number. The header is programmed before any record of the sector. This applies to the first sector of
+   a fresh store too, so a header program never lands on bits that an earlier torn program left.
 
 ### Open
 
