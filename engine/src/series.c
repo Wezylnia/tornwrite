@@ -25,18 +25,27 @@ enum series_header_kind { SERIES_HEADER_ERASED, SERIES_HEADER_VALID, SERIES_HEAD
 /* What the open learns from the flash. The last non-empty slot of the active sector is kept with
  * its bytes, so that its record can be copied without reading the slot again. */
 struct series_scan {
-    bool has_valid_sector;
     size_t active_sector;
-    uint32_t active_sector_sequence;
-    bool has_records;
-    uint32_t newest_sequence;
     uint64_t newest_time_ms;
-    bool has_last_slot;
     size_t last_slot;
-    bool last_slot_valid;
-    uint32_t last_sequence;
     uint64_t last_time_ms;
     size_t last_data_length;
+    /* The sector before the active one, and the non-empty slot before the last one of the active
+     * sector, with the newest valid record of the sector before the active one. */
+    size_t previous_sector;
+    uint32_t active_sector_sequence;
+    uint32_t newest_sequence;
+    uint32_t last_sequence;
+    uint32_t prior_sequence;
+    uint32_t previous_newest_sequence;
+    bool has_valid_sector;
+    bool has_records;
+    bool has_last_slot;
+    bool last_slot_valid;
+    bool has_prior_slot;
+    bool prior_slot_valid;
+    bool has_previous_sector;
+    bool previous_has_records;
     uint8_t last_slot_bytes[FKV_SERIES_SLOT_BUFFER_BYTES];
 };
 
@@ -155,6 +164,9 @@ static void note_slot(struct series_scan *scan, size_t sector, size_t index, con
         scan->newest_time_ms = record.timestamp_ms;
     }
     if (sector == scan->active_sector) {
+        scan->has_prior_slot = scan->has_last_slot;
+        scan->prior_slot_valid = scan->last_slot_valid;
+        scan->prior_sequence = scan->last_sequence;
         scan->has_last_slot = true;
         scan->last_slot = index;
         scan->last_slot_valid = valid;
@@ -162,6 +174,11 @@ static void note_slot(struct series_scan *scan, size_t sector, size_t index, con
         scan->last_time_ms = record.timestamp_ms;
         scan->last_data_length = record.data_length;
         fkv_copy_bytes(scan->last_slot_bytes, slot, slot_bytes);
+    }
+    if (valid && scan->has_previous_sector && sector == scan->previous_sector &&
+        (!scan->previous_has_records || record.sequence > scan->previous_newest_sequence)) {
+        scan->previous_has_records = true;
+        scan->previous_newest_sequence = record.sequence;
     }
 }
 
@@ -196,6 +213,11 @@ static enum fkv_status scan_sector_at_open(const struct fkv_series *series, size
 
     if (status != FKV_OK || kind != SERIES_HEADER_VALID) {
         return status;
+    }
+    if (scan->has_valid_sector && sector != scan->active_sector &&
+        sequence + 1U == scan->active_sector_sequence) {
+        scan->has_previous_sector = true;
+        scan->previous_sector = sector;
     }
     return scan_sector_slots(series, sector, scan);
 }
@@ -326,8 +348,25 @@ static enum fkv_status start_next_sector_at_open(struct fkv_series *series,
     return FKV_OK;
 }
 
-/* Sets the state of the series from the scan. The next append skips one slot after the last
- * non-empty slot of the active sector, and a valid last record is copied past the skipped slot. */
+/* Returns true when the last non-empty slot of the active sector is a copy that an earlier open
+ * wrote: a valid record whose sequence number equals that of the non-empty slot before it. When the
+ * copy is in slot 0, the slot before it is the newest valid record of the sector before the active
+ * one. */
+static bool last_slot_is_copy(const struct series_scan *scan)
+{
+    if (!scan->has_last_slot || !scan->last_slot_valid) {
+        return false;
+    }
+    if (scan->has_prior_slot) {
+        return scan->prior_slot_valid && scan->prior_sequence == scan->last_sequence;
+    }
+    return scan->has_previous_sector && scan->previous_has_records &&
+           scan->previous_newest_sequence == scan->last_sequence;
+}
+
+/* Sets the state of the series from the scan. A last record that is a copy is kept, and the next
+ * append skips one slot after it. Otherwise the next append skips one slot after the last non-empty
+ * slot of the active sector, and a valid last record is copied past the skipped slot. */
 static enum fkv_status restore_state(struct fkv_series *series, const struct series_scan *scan)
 {
     enum fkv_status status = FKV_OK;
@@ -339,6 +378,12 @@ static enum fkv_status restore_state(struct fkv_series *series, const struct ser
     series->next_record_sequence = scan->has_records ? scan->newest_sequence + 1U : 1U;
     series->newest_time_ms = scan->has_records ? scan->newest_time_ms : 0U;
     if (!scan->has_last_slot) {
+        return FKV_OK;
+    }
+    if (last_slot_is_copy(scan)) {
+        series->next_slot = scan->last_slot + 2U < series->slots_per_sector
+                                ? scan->last_slot + 2U
+                                : series->slots_per_sector;
         return FKV_OK;
     }
     if (scan->last_slot + 1U >= series->slots_per_sector ||

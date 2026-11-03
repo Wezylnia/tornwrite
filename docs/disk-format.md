@@ -378,8 +378,8 @@ padding, the flags, the sequence number and the CRC all match, and garbage other
 
 A slot is the record rounded up to the program unit, and the padding is passed to the program call as
 `0xFF`. With a program unit of 1 byte and 64 bytes of data, a slot is 82 bytes. A 4096-byte sector holds
-49 slots after its 16-byte header. A store of N sectors keeps at least (N − 1) × 49 records, which is
-735 for 16 sectors.
+49 slots after its 16-byte header. A store of N sectors keeps at least (N − 1) × 49 slots, which is 735 for 16 sectors. The slots are
+counted by the rules of the open below.
 
 ### Append
 
@@ -397,14 +397,25 @@ A slot is the record rounded up to the program unit, and the padding is passed t
 2. Every slot of every valid sector is read once. A slot whose bytes are all `0xFF` is empty. A slot that
    parses as a record is valid. Any other slot is torn and counts as used. The newest valid record of the
    store gives the next sequence number and the newest timestamp.
-3. Let L be the last non-empty slot of the active sector. The next append goes to slot L + 2, so slot
-   L + 1 is skipped. With no non-empty slot, the next append goes to slot 0.
-4. When slot L is valid, its record is copied, with its sequence number and timestamp, into slot L + 2
-   before the open returns. The next append then goes to slot L + 3. A reader counts the records of one
-   sequence number once.
+3. Let L be the last non-empty slot of the active sector. Slot L is a copy that an earlier open wrote
+   when it is valid and the non-empty slot before it holds the same sequence number. When L is slot 0,
+   the slot before it is the newest valid record of the sector before the active one. For a copy, the
+   open writes nothing, and the next append goes to slot L + 2, so slot L + 1 is skipped. Every open of
+   the same flash decides the same way, so opens with no append between them read the same records.
+   With no non-empty slot, the next append goes to slot 0.
+4. Otherwise, the next append goes to slot L + 2, so slot L + 1 is skipped. When slot L is valid, its
+   record is copied, with its sequence number and timestamp, into slot L + 2 before the open returns.
+   The next append then goes to slot L + 3. A reader counts the records of one sequence number once.
 5. When the active sector has no slot for the skipped slot, or for the copy of a valid slot L, the open
    starts the next sector first, as an append does. The copy of a valid slot L then goes into slot 0 of
    that sector.
+
+### Slots and the guarantee
+
+A ring of N sectors of S slots keeps the records of its newest N − 1 sectors, which is at least
+(N − 1) × S slots. An append uses one slot. An open after an append uses two slots: the skipped slot
+and the copy. An open after an open uses at most one slot, the skipped slot before the next append, and
+writes no copy. A copy is not a new record, so a reader returns each record once.
 
 ### Read
 
@@ -418,3 +429,24 @@ A slot is the record rounded up to the program unit, and the padding is passed t
    so a record appended later is returned by the next read.
 4. A record whose data does not fit the caller's buffer is not consumed: the read returns
    `BUFFER_TOO_SMALL` and the cursor stays where it was.
+
+### Power cuts
+
+A power cut stops one operation. The sweep in `tests/engine/test_series_power_cut.c` runs a workload of
+50 appends in five groups, each group opening the series again. It cuts power at every operation of that
+workload, in four ways: a clean cut that leaves the operation unstarted, a clean cut that completes it,
+a torn program with unstable bits, and a torn erase. After each cut it opens, reads, opens again and
+reads again. It checks that:
+
+1. the two reads return the same records;
+2. the records follow in sequence order, each with the timestamp and the data of its append, and the
+   timestamps are consecutive;
+3. every acknowledged record of the newest N − 1 sectors is read, and the last record is the newest
+   acknowledged record or the record in flight.
+
+A cut tears at most one of a record and its copy. A copy is written by an open after its record is
+complete, and one operation stops at a cut. A cut that tears the copy leaves the record complete, and a
+cut before the copy is written leaves no copy. A reader returns a record once, so one complete copy is
+enough.
+
+Two cuts are outside the sweep: a second power cut during the recovery is not checked.

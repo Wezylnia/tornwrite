@@ -788,6 +788,43 @@ static void test_series_time_retention_cutoff_at_the_top_of_the_range(void)
                              fkv_series_time_retention_cutoff(UINT64_MAX, UINT64_C(1)));
 }
 
+/* Sixteen appends of 3 bytes on three sectors of 512 bytes, which hold six slots each, fill two
+ * sectors and leave the third with four records, the last at slot 3. The first open writes its skip
+ * and its copy into slots 4 and 5 of that sector. The second open then finds no room for another
+ * skip and copy, and it starts the next sector, which erases the oldest sector. Two opens with no
+ * append between them must read the same sixteen records. */
+static void test_series_open_twice_without_an_append_reads_the_same_records(void)
+{
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    const struct fsim_geometry geometry = {.sector_size_bytes = 512U,
+                                           .sector_count = 3U,
+                                           .read_unit_bytes = 1U,
+                                           .program_unit_bytes = 1U};
+    struct fkv_series series;
+    struct fkv_series_cursor cursor = {0U, 0U, 0U, false};
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(&geometry, &fsim_profile_generic_nor, &test_device));
+    now_ms = UINT64_C(1000);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    for (uint64_t timestamp_ms = 1000U; timestamp_ms <= 1015U; ++timestamp_ms) {
+        now_ms = timestamp_ms;
+        TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    }
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    for (uint32_t sequence = 1U; sequence <= 16U; ++sequence) {
+        expect_read_entry(&series, &cursor, 0U, sequence, UINT64_C(999) + sequence);
+    }
+    expect_not_found(&series, &cursor, 0U);
+
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    cursor = (struct fkv_series_cursor){0U, 0U, 0U, false};
+    for (uint32_t sequence = 1U; sequence <= 16U; ++sequence) {
+        expect_read_entry(&series, &cursor, 0U, sequence, UINT64_C(999) + sequence);
+    }
+    expect_not_found(&series, &cursor, 0U);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -829,5 +866,6 @@ int main(void)
     RUN_TEST(test_series_time_retention_cutoff_is_zero_when_retention_is_off);
     RUN_TEST(test_series_time_retention_cutoff_is_zero_when_the_period_reaches_time_zero);
     RUN_TEST(test_series_time_retention_cutoff_at_the_top_of_the_range);
+    RUN_TEST(test_series_open_twice_without_an_append_reads_the_same_records);
     return UNITY_END();
 }
