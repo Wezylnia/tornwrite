@@ -159,3 +159,32 @@ open sector holds one particular state. `subsys/kvss/zms/zms.c` gives it:
 
 `tests/regressions/zms/test_zms_remount_data_address.c` pins the flash state of both ways byte by
 byte, and the two cases that stay right.
+
+### A torn put entry that passes the CRC
+
+A maintenance run reports `oracle_execution_failed` (the oracle could not copy the value of the
+first mount) on ZMS after a power cut that tears the program of a put's ATE. `subsys/kvss/zms/zms.c`
+gives it:
+
+- **The CRC is checked, the offset is not.** The CRC byte is the first byte of the 16-byte ATE, so
+  a torn program leaves it holding the CRC of the complete ATE, with the bytes after the interrupted
+  byte erased. `zms_ate_valid` accepts the entry when the 8-bit CRC of the bytes that are read
+  equals that byte and the cycle byte is the sector's. The interrupted byte reads as one of several
+  values, and for one of them the CRC matches. `zms_read_hist` then reads the value at the sector
+  start plus the offset of the entry (`zms.c:1792-1796`), and `zms_recover_last_ate` adds the offset
+  to the sector start for the data write address of the mount (`zms.c:643-658`). Neither compares
+  the offset with the sector size.
+- **The cut.** Operation 174 of the maintenance workload of seed `0xB71D3E66` (48 keys, 300
+  operations, `16x4096-prog1`) puts key 36, and the cut tears its ATE after 10 bytes, with bits 0, 1
+  and 3 of byte 10 unstable. Read as `0x7B`, byte 10 gives the entry the CRC byte it holds, and the
+  ATE is `D3 01 10 00 24 00 00 00 20 00 7B FF FF FF FF FF`, whose offset is `0xFF7B0020`. The flash
+  driver refuses that read off the device with `-EINVAL`, and the get returns `IO_ERROR`. Read as
+  `0x70` or any of the six other values, the entry is skipped, and the replay ends in the write
+  probe (`recovery_not_writable`), as it does for the torn puts of the scan.
+- **A programmed prefix with an erased tail is what a torn program leaves** (`docs/fault-model.md`,
+  "Torn program"), and the unstable bits of the interrupted byte read as either value, so every
+  byte of the ATE has a value that a real chip can read.
+
+`tests/regressions/zms/test_zms_torn_entry_offset.c` pins the ATE bytes and the failing get on a
+formatted store, the get of each of the eight values of byte 10, and the replay of the cut with the
+mount that accepts the entry and with the mount that skips it.
