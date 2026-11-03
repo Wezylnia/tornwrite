@@ -30,20 +30,19 @@ struct series_scan {
     size_t last_slot;
     uint64_t last_time_ms;
     size_t last_data_length;
-    /* The sector before the active one, and the non-empty slot before the last one of the active
-     * sector, with the newest valid record of the sector before the active one. */
+    /* The sector before the active one, the newest valid record of the active sector before its
+     * last non-empty slot, and the newest valid record of the sector before the active one. */
     size_t previous_sector;
     uint32_t active_sector_sequence;
     uint32_t newest_sequence;
     uint32_t last_sequence;
-    uint32_t prior_sequence;
+    uint32_t valid_before_last_sequence;
     uint32_t previous_newest_sequence;
     bool has_valid_sector;
     bool has_records;
     bool has_last_slot;
     bool last_slot_valid;
-    bool has_prior_slot;
-    bool prior_slot_valid;
+    bool has_valid_before_last;
     bool has_previous_sector;
     bool previous_has_records;
     uint8_t last_slot_bytes[FKV_SERIES_SLOT_BUFFER_BYTES];
@@ -164,9 +163,10 @@ static void note_slot(struct series_scan *scan, size_t sector, size_t index, con
         scan->newest_time_ms = record.timestamp_ms;
     }
     if (sector == scan->active_sector) {
-        scan->has_prior_slot = scan->has_last_slot;
-        scan->prior_slot_valid = scan->last_slot_valid;
-        scan->prior_sequence = scan->last_sequence;
+        if (scan->has_last_slot && scan->last_slot_valid) {
+            scan->has_valid_before_last = true;
+            scan->valid_before_last_sequence = scan->last_sequence;
+        }
         scan->has_last_slot = true;
         scan->last_slot = index;
         scan->last_slot_valid = valid;
@@ -352,16 +352,17 @@ static enum fkv_status start_next_sector_at_open(struct fkv_series *series,
 }
 
 /* Returns true when the last non-empty slot of the active sector is a copy that an earlier open
- * wrote: a valid record whose sequence number equals that of the non-empty slot before it. When the
- * copy is in slot 0, the slot before it is the newest valid record of the sector before the active
- * one. */
+ * wrote: a valid record whose sequence number equals that of the newest valid record before it in
+ * the active sector, with the torn slots between them skipped. When the last slot is slot 0, the
+ * newest valid record of the sector before the active one is compared instead. */
 static bool last_slot_is_copy(const struct series_scan *scan)
 {
     if (!scan->has_last_slot || !scan->last_slot_valid) {
         return false;
     }
-    if (scan->has_prior_slot) {
-        return scan->prior_slot_valid && scan->prior_sequence == scan->last_sequence;
+    if (scan->last_slot > 0U) {
+        return scan->has_valid_before_last &&
+               scan->valid_before_last_sequence == scan->last_sequence;
     }
     return scan->has_previous_sector && scan->previous_has_records &&
            scan->previous_newest_sequence == scan->last_sequence;

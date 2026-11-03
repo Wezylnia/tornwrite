@@ -1,6 +1,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <choice/choice.h>
 #include <flashkv_kv/flashkv_port.h>
 #include <flashsim/flashsim.h>
 #include <flashsim/trace.h>
@@ -205,6 +206,58 @@ static void test_series_open_erases_and_reprograms_an_empty_active_sector(void)
     TEST_ASSERT_EQUAL_UINT64(8192U, record.address_bytes[1]);
     TEST_ASSERT_EQUAL_UINT64(16U, record.length_bytes[1]);
     fixture_expect_flash(test_device, 8192U, header_sequence_1, sizeof(header_sequence_1));
+}
+
+static void test_series_second_open_writes_nothing_past_a_torn_slot_before_the_copy(void)
+{
+    /* Record 1 is in slot 0. The append of record 2 is torn in slot 1. The torn program draws 0,
+     * which completes no program unit before the interrupted one, and then state 2, unstable, for
+     * each of the seven eligible 1 to 0 transitions of byte 0 of the sequence number 2: bits 0 and
+     * 2 to 7. The first open draws 1 for the seven unstable bits, so slot 1 reads as erased, and it
+     * copies record 1 into slot 2, at offset 16 + 2 * 82 = 180. The second open draws 0 for the
+     * seven bits, so slot 1 reads as torn. The torn slot must not hide the copy, so the second open
+     * writes nothing. */
+    const uint32_t torn_choices[8] = {0U, 2U, 2U, 2U, 2U, 2U, 2U, 2U};
+    const uint32_t read_choices[14] = {1U, 1U, 1U, 1U, 1U, 1U, 1U, 0U, 0U, 0U, 0U, 0U, 0U, 0U};
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+    struct fsim_stats stats = {0};
+    struct operation_record first_open = {0};
+    struct operation_record second_open = {0};
+    struct choice_driver *torn = NULL;
+    struct choice_driver *reads = NULL;
+    const uint32_t *recorded = NULL;
+    size_t recorded_count = 0U;
+
+    create_device(4U, 1U);
+    now_ms = UINT64_C(1000);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
+    TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_replay(torn_choices, 8U, &torn));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_arm_torn_program(
+                                              test_device, stats.operation_count + 1U, torn));
+    now_ms = UINT64_C(1001);
+    TEST_ASSERT_EQUAL(FKV_FLASH_ERROR, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(test_device));
+    TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_replay(read_choices, 14U, &reads));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(test_device, reads));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_operation_observer(
+                                              test_device, record_operation, &first_open));
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    TEST_ASSERT_EQUAL_UINT64(1U, first_open.count);
+    TEST_ASSERT_EQUAL_INT(FSIM_TRACE_OPERATION_PROGRAM, first_open.kinds[0]);
+    TEST_ASSERT_EQUAL_UINT64(180U, first_open.address_bytes[0]);
+    TEST_ASSERT_EQUAL_UINT64(82U, first_open.length_bytes[0]);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_operation_observer(
+                                              test_device, record_operation, &second_open));
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    TEST_ASSERT_EQUAL_UINT64(0U, second_open.count);
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_get_recorded(reads, &recorded, &recorded_count));
+    TEST_ASSERT_EQUAL_UINT(14U, recorded_count);
+    TEST_ASSERT_EQUAL_UINT32_ARRAY(read_choices, recorded, 14U);
+    choice_driver_destroy(reads);
+    choice_driver_destroy(torn);
 }
 
 static void test_series_append_pads_the_record_to_the_program_unit_with_erased_bytes(void)
@@ -911,6 +964,7 @@ int main(void)
     RUN_TEST(test_series_first_append_writes_the_sector_header_and_the_record_as_literal_bytes);
     RUN_TEST(test_series_first_append_erases_sector_zero_before_its_header);
     RUN_TEST(test_series_open_erases_and_reprograms_an_empty_active_sector);
+    RUN_TEST(test_series_second_open_writes_nothing_past_a_torn_slot_before_the_copy);
     RUN_TEST(test_series_append_pads_the_record_to_the_program_unit_with_erased_bytes);
     RUN_TEST(test_series_append_refuses_data_above_sixty_four_bytes_and_writes_nothing);
     RUN_TEST(test_series_append_refuses_a_clock_error_and_writes_nothing);

@@ -399,10 +399,11 @@ counted by the rules of the open below.
    parses as a record is valid. Any other slot is torn and counts as used. The newest valid record of the
    store gives the next sequence number and the newest timestamp.
 3. Let L be the last non-empty slot of the active sector. Slot L is a copy that an earlier open wrote
-   when it is valid and the non-empty slot before it holds the same sequence number. When L is slot 0,
-   the slot before it is the newest valid record of the sector before the active one. For a copy, the
-   open writes nothing, and the next append goes to slot L + 2, so slot L + 1 is skipped. Every open of
-   the same flash decides the same way, so opens with no append between them read the same records.
+   when it is valid and the newest valid record before it in the active sector holds the same sequence
+   number; torn slots between the two are skipped. When L is slot 0, the newest valid record of the
+   sector before the active one is compared instead. For a copy, the open writes nothing, and the next
+   append goes to slot L + 2, so slot L + 1 is skipped. Every open of the same flash decides the same
+   way, so opens with no append between them read the same records.
    With no non-empty slot in a valid active sector, the open erases that sector and programs its header
    again with the same sequence number, and the next append goes to slot 0. An open that finds no valid
    sector writes nothing.
