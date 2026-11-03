@@ -52,6 +52,10 @@ static enum jsonl_status comparison_put_observed_fields(struct jsonl_record *jso
     return status;
 }
 
+/* The schema version of the flashkv bound record: version 2 adds the simulated time of the bound.
+ */
+#define COMPARISON_FLASHKV_BOUND_SCHEMA_VERSION 2U
+
 /* Puts the fields of one row of the flashkv bound. */
 static enum jsonl_status comparison_put_flashkv_bound(struct jsonl_record *json,
                                                       const char *library,
@@ -59,8 +63,8 @@ static enum jsonl_status comparison_put_flashkv_bound(struct jsonl_record *json,
                                                       const char *operation,
                                                       const struct comparison_bound_row *row)
 {
-    enum jsonl_status status =
-        comparison_put_header(json, "comparison_flashkv_bound", library, config);
+    enum jsonl_status status = comparison_put_versioned_header(
+        json, COMPARISON_FLASHKV_BOUND_SCHEMA_VERSION, "comparison_flashkv_bound", library, config);
     if (status == JSONL_STATUS_OK) {
         status = jsonl_put_string(json, "operation", operation);
     }
@@ -69,6 +73,9 @@ static enum jsonl_status comparison_put_flashkv_bound(struct jsonl_record *json,
     }
     if (status == JSONL_STATUS_OK) {
         status = comparison_put_bound_fields(json, &row->bound);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "bound_simulated_time_ns", row->bound_simulated_time_ns);
     }
     if (status == JSONL_STATUS_OK) {
         status = comparison_put_observed_fields(json, row->observed_run, &row->observed_worst);

@@ -22,6 +22,14 @@ COMPARISON_WARN_UNUSED_RESULT enum jsonl_status
 comparison_put_header(struct jsonl_record *json, const char *record_type, const char *library,
                       const struct comparison_config *config);
 
+/* Begins the record object and puts the fields that every comparison record starts with, with the
+ * schema version `schema_version` in place of the current one: the schema version, the record type,
+ * the library and the workload seed. */
+COMPARISON_WARN_UNUSED_RESULT enum jsonl_status
+comparison_put_versioned_header(struct jsonl_record *json, uint64_t schema_version,
+                                const char *record_type, const char *library,
+                                const struct comparison_config *config);
+
 /* Puts the five flash counters of `work`: erases, programs, program bytes, reads and read bytes. */
 COMPARISON_WARN_UNUSED_RESULT enum jsonl_status
 comparison_put_flash_fields(struct jsonl_record *json, const struct comparison_flash_work *work);

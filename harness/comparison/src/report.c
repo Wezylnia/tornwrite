@@ -94,7 +94,7 @@ comparison_write_bound_records(FILE *stream, const char *library_name,
 {
     struct comparison_flashkv_bound bound = {0};
     enum comparison_status status = comparison_flashkv_bound_compute(
-        port, run, recoveries, COMPARISON_CUT_POSITION_COUNT, &bound);
+        port, run, recoveries, COMPARISON_CUT_POSITION_COUNT, &config->timing, &bound);
 
     if (status == COMPARISON_STATUS_OK) {
         status = comparison_write_flashkv_bound_record(stream, library_name, config, "write",

@@ -35,6 +35,16 @@ static void comparison_keep_largest(struct comparison_flash_work *largest,
         work->read_bytes > largest->read_bytes ? work->read_bytes : largest->read_bytes;
 }
 
+/* The simulated time of `work` under `timing`: each erase at the erase time of a sector, each
+ * programmed byte at the program time of a byte and each read byte at the read time of a byte. */
+static uint64_t comparison_work_time_ns(const struct comparison_flash_work *work,
+                                        const struct fsim_timing *timing)
+{
+    return ((uint64_t)work->erase_count * timing->erase_ns_per_sector) +
+           ((uint64_t)work->program_bytes * timing->program_ns_per_byte) +
+           ((uint64_t)work->read_bytes * timing->read_ns_per_byte);
+}
+
 /* Fills the row of an operation kind that the adapter runs, with the observed worst work. */
 static void comparison_run_row(struct comparison_bound_row *row,
                                const struct fkv_operation_cost *cost,
@@ -61,15 +71,14 @@ static void comparison_recovery_row(struct comparison_bound_row *row,
     row->observed_worst = worst;
 }
 
-enum comparison_status
-comparison_flashkv_bound_compute(const struct fkv_flash_port *port,
-                                 const struct comparison_run *run,
-                                 const struct comparison_recovery *recoveries,
-                                 size_t recovery_count, struct comparison_flashkv_bound *bound_out)
+enum comparison_status comparison_flashkv_bound_compute(
+    const struct fkv_flash_port *port, const struct comparison_run *run,
+    const struct comparison_recovery *recoveries, size_t recovery_count,
+    const struct fsim_timing *timing, struct comparison_flashkv_bound *bound_out)
 {
     struct fkv_worst_case engine = {0};
 
-    if (port == NULL || run == NULL || bound_out == NULL ||
+    if (port == NULL || run == NULL || timing == NULL || bound_out == NULL ||
         (recoveries == NULL && recovery_count > 0U)) {
         return COMPARISON_STATUS_INVALID_ARGUMENT;
     }
@@ -83,5 +92,13 @@ comparison_flashkv_bound_compute(const struct fkv_flash_port *port,
     comparison_run_row(&bound_out->open, &engine.open, &run->largest_restart_work);
     comparison_recovery_row(&bound_out->open_any_content, &engine.open_any_content, recoveries,
                             recovery_count);
+    bound_out->write.bound_simulated_time_ns =
+        comparison_work_time_ns(&bound_out->write.bound, timing);
+    bound_out->close.bound_simulated_time_ns =
+        comparison_work_time_ns(&bound_out->close.bound, timing);
+    bound_out->open.bound_simulated_time_ns =
+        comparison_work_time_ns(&bound_out->open.bound, timing);
+    bound_out->open_any_content.bound_simulated_time_ns =
+        comparison_work_time_ns(&bound_out->open_any_content.bound, timing);
     return COMPARISON_STATUS_OK;
 }

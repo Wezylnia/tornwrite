@@ -354,6 +354,10 @@ struct comparison_capacity {
  * adapter does not run the operation kind; the observed work is then zero. */
 struct comparison_bound_row {
     struct comparison_flash_work bound;
+    /* The simulated time of `bound` under the timing of the run: its erases at the erase time of a
+     * sector, its programmed bytes at the program time of a byte and its read bytes at the read
+     * time of a byte, in nanoseconds. */
+    uint64_t bound_simulated_time_ns;
     bool observed_run;
     struct comparison_flash_work observed_worst;
 };
@@ -375,16 +379,15 @@ comparison_measure_capacity(const struct comparison_config *config,
                             const struct comparison_library *library,
                             struct comparison_capacity *capacity_out);
 
-/* Computes the flashkv bound of the run `run` from the engine's worst-case cost on `port`, and the
- * observed worst work of each operation kind: the largest put and restart of the run, and the
- * largest mount of the `recovery_count` recoveries. The close row is not run by the adapter.
- * Returns INVALID_ARGUMENT for NULL pointers, and DEVICE_ERROR when the engine rejects the
- * geometry. */
-COMPARISON_WARN_UNUSED_RESULT enum comparison_status
-comparison_flashkv_bound_compute(const struct fkv_flash_port *port,
-                                 const struct comparison_run *run,
-                                 const struct comparison_recovery *recoveries,
-                                 size_t recovery_count, struct comparison_flashkv_bound *bound_out);
+/* Computes the flashkv bound of the run `run` from the engine's worst-case cost on `port`, the
+ * simulated time of each row under `timing`, and the observed worst work of each operation kind:
+ * the largest put and restart of the run, and the largest mount of the `recovery_count` recoveries.
+ * The close row is not run by the adapter. Returns INVALID_ARGUMENT for NULL pointers, and
+ * DEVICE_ERROR when the engine rejects the geometry. */
+COMPARISON_WARN_UNUSED_RESULT enum comparison_status comparison_flashkv_bound_compute(
+    const struct fkv_flash_port *port, const struct comparison_run *run,
+    const struct comparison_recovery *recoveries, size_t recovery_count,
+    const struct fsim_timing *timing, struct comparison_flashkv_bound *bound_out);
 
 /* Writes one comparison_capacity record, followed by LF, to `stream`. The status rules are those of
  * comparison_write_step_record. */

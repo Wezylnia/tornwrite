@@ -262,14 +262,16 @@ void test_flashkv_bound_record_gives_the_bound_and_the_observed_worst_work(void)
     struct comparison_bound_row row = {0};
 
     row.bound = (struct comparison_flash_work){1U, 2U, 3U, 4U, 5U};
+    row.bound_simulated_time_ns = 6U;
     row.observed_run = true;
     row.observed_worst = (struct comparison_flash_work){0U, 1U, 2U, 3U, 4U};
     TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_write_flashkv_bound_record(
                                                 stream, "flashkv", &config, "write", &row));
-    expect_line("{\"schema_version\":1,\"record_type\":\"comparison_flashkv_bound\","
+    expect_line("{\"schema_version\":2,\"record_type\":\"comparison_flashkv_bound\","
                 "\"library\":\"flashkv\",\"workload_seed\":1234,\"operation\":\"write\","
                 "\"observed_run\":true,\"bound_erase_count\":1,\"bound_program_count\":2,"
                 "\"bound_program_bytes\":3,\"bound_read_count\":4,\"bound_read_bytes\":5,"
+                "\"bound_simulated_time_ns\":6,"
                 "\"observed_erase_count\":0,\"observed_program_count\":1,"
                 "\"observed_program_bytes\":2,\"observed_read_count\":3,"
                 "\"observed_read_bytes\":4}\n");
@@ -282,10 +284,11 @@ void test_flashkv_bound_record_of_an_operation_not_run_has_null_observed_work(vo
     row.observed_run = false;
     TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_write_flashkv_bound_record(
                                                 stream, "flashkv", &config, "close", &row));
-    expect_line("{\"schema_version\":1,\"record_type\":\"comparison_flashkv_bound\","
+    expect_line("{\"schema_version\":2,\"record_type\":\"comparison_flashkv_bound\","
                 "\"library\":\"flashkv\",\"workload_seed\":1234,\"operation\":\"close\","
                 "\"observed_run\":false,\"bound_erase_count\":0,\"bound_program_count\":0,"
                 "\"bound_program_bytes\":0,\"bound_read_count\":0,\"bound_read_bytes\":0,"
+                "\"bound_simulated_time_ns\":0,"
                 "\"observed_erase_count\":null,\"observed_program_count\":null,"
                 "\"observed_program_bytes\":null,\"observed_read_count\":null,"
                 "\"observed_read_bytes\":null}\n");

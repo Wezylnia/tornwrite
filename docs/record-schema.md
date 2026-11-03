@@ -409,9 +409,12 @@ Every field is required.
 
 One `comparison_flashkv_bound` record per row of the flashkv bound, four per seed for `flashkv`.
 
+Schema version 2 adds `bound_simulated_time_ns`. Version 1 records have no time field, so a reader of
+version 2 rejects them.
+
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | integer, `1` | Record schema version. |
+| `schema_version` | integer, `2` | Record schema version. |
 | `record_type` | string, `comparison_flashkv_bound` | Record discriminator. |
 | `library` | string | Library name, `flashkv`. |
 | `workload_seed` | unsigned 64-bit integer | Seed of the workload. |
@@ -422,6 +425,7 @@ One `comparison_flashkv_bound` record per row of the flashkv bound, four per see
 | `bound_program_bytes` | unsigned 64-bit integer | Bytes programmed by the engine's worst case. |
 | `bound_read_count` | unsigned 64-bit integer | Reads of the engine's worst case. |
 | `bound_read_bytes` | unsigned 64-bit integer | Bytes read by the engine's worst case. |
+| `bound_simulated_time_ns` | unsigned 64-bit integer | Simulated time of the bound under the timing of the run: erases times the erase time of a sector, plus programmed bytes times the program time of a byte, plus read bytes times the read time of a byte. |
 | `observed_erase_count` | unsigned 64-bit integer or `null` | Largest erases observed for the operation kind; `null` when not run. |
 | `observed_program_count` | unsigned 64-bit integer or `null` | Largest programs observed; `null` when not run. |
 | `observed_program_bytes` | unsigned 64-bit integer or `null` | Largest bytes programmed observed; `null` when not run. |

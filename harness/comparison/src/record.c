@@ -51,14 +51,24 @@ static const char *comparison_step_name(enum comparison_step_kind kind)
     }
 }
 
-/* Puts the fields that every comparison record starts with: the schema version, the record type,
- * the library and the workload seed. */
+/* Puts the fields that every comparison record starts with at the current schema version. */
 enum jsonl_status comparison_put_header(struct jsonl_record *json, const char *record_type,
                                         const char *library, const struct comparison_config *config)
 {
+    return comparison_put_versioned_header(json, COMPARISON_RECORD_SCHEMA_VERSION, record_type,
+                                           library, config);
+}
+
+/* Puts the fields that every comparison record starts with: the schema version `schema_version`,
+ * the record type, the library and the workload seed. */
+enum jsonl_status comparison_put_versioned_header(struct jsonl_record *json,
+                                                  uint64_t schema_version, const char *record_type,
+                                                  const char *library,
+                                                  const struct comparison_config *config)
+{
     enum jsonl_status status = jsonl_begin_object(json);
     if (status == JSONL_STATUS_OK) {
-        status = jsonl_put_uint(json, "schema_version", COMPARISON_RECORD_SCHEMA_VERSION);
+        status = jsonl_put_uint(json, "schema_version", schema_version);
     }
     if (status == JSONL_STATUS_OK) {
         status = jsonl_put_string(json, "record_type", record_type);

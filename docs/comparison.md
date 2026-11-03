@@ -137,6 +137,13 @@ run:
 | open | open of the engine | largest restart of the run |
 | open_any_content | open of the engine, for any content | largest recovery mount of the cut runs |
 
+Each row of the bound also carries its simulated time under the timing of the run, as
+`bound_simulated_time_ns` of the record. On the standard configuration's 16-sector geometry, with the
+esp32-spi-nor timing, the times are 840,784,040 ns for write, 832,721,368 ns for close, 1,248,450,648 ns
+for open and 1,257,625,688 ns for open_any_content. The test
+`test_bound_times_on_the_sixteen_sector_esp32_geometry_are_the_derived_literals` derives each of them by
+hand.
+
 ### Endurance
 
 `comparison_measure_endurance` (`harness/comparison/src/endurance.c`) runs one workload on a freshly
