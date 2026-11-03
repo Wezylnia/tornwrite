@@ -345,7 +345,8 @@ step_library_footprint() {
 
 step_qemu() {
     bash emulation/qemu/run-freertos-store.sh store-and-recover &&
-        bash emulation/qemu/run-freertos-store.sh shared-store-tasks
+        bash emulation/qemu/run-freertos-store.sh shared-store-tasks &&
+        bash emulation/qemu/run-freertos-store.sh time-series-clock
 }
 
 step_renode() {

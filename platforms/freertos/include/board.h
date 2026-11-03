@@ -6,6 +6,8 @@
 
 #include <flashkv/flash_port.h>
 #include <flashkv/lock_port.h>
+#include <flashkv/time_port.h>
+#include <tick_clock.h>
 
 /* The functions that each board of platforms/freertos/boards/ defines, the board-independent
  * functions of platforms/freertos/src/, and the entry point that each program of
@@ -27,6 +29,11 @@ struct fkv_flash_port board_flash_port(void);
  * priority waits for it. Returns false, leaving lock_out unchanged, when the FreeRTOS heap has no
  * room for the mutex. */
 bool freertos_lock_create(struct fkv_lock_port *lock_out);
+
+/* Starts clock at base_ms on the tick counter of the kernel and fills time_out with a time port
+ * that reads it. A second call restarts clock at its new base. clock must outlive the port. */
+void freertos_clock_start(struct tick_clock *clock, uint64_t base_ms,
+                          struct fkv_time_port *time_out);
 
 /* Starts the console, the tasks of the program and the scheduler. */
 int main(void);
