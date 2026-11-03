@@ -39,7 +39,7 @@ The only call that passes no file system is `SPIFFS_probe_fs`, which the adapter
 | Operation | Behaviour |
 |---|---|
 | `spiffs_kv_format` | Erases every sector, then creates an empty file system. |
-| `spiffs_kv_mount` | Mounts the file system already stored on the flash. An unformatted device returns `LIBRARY_ERROR`. |
+| `spiffs_kv_mount` | Mounts the file system already stored on the flash. An unformatted device returns `LIBRARY_ERROR`. An adapter from `spiffs_kv_create_with_check` also runs `SPIFFS_check` after the mount (see [Statuses of the check](#statuses-of-the-check)). |
 | `put` | Reads both slots, writes the new record to the slot that is not current, and closes the file. |
 | `get` | Returns the value of the current slot, copied from the bytes that its check read. `NOT_FOUND` for a key with no valid slot; `BUFFER_TOO_SMALL` without changing the output when the value does not fit. |
 | `remove` | Deletes the older slot, then the current one; `NOT_FOUND` when neither slot is valid. |
@@ -98,9 +98,16 @@ one; the one violation is `recovery_not_writable`, a failed write probe of the w
 `tests/adapters/spiffs/test_spiffs_scan.c` pins these counts; a change to `put` or to the flash model
 changes the record count and must update that test on purpose.
 
-The adapter never calls `SPIFFS_check`. The scan measures the mount and read path that the store uses
-after a power cut. The library's optional consistency check is not part of that path, so the scan does
-not report on it.
+The default target never calls `SPIFFS_check`. The scan measures the mount and read path that the store
+uses after a power cut. The library's optional consistency check is not part of that path, so the
+default target does not report on it.
+
+The target `spiffs_check` (`spiffs_check_scan_target` in the same file) is the second configuration. Its
+adapter comes from `spiffs_kv_create_with_check`, so every mount runs `SPIFFS_check` after the library's
+own mount. In a campaign these are the recovery mounts after a cut, the reopen of the store, and the
+mount after each restart of the maintenance workload; a restart without a cut is therefore counted with
+the check's flash operations as well. The campaign is run with
+`build/gcc/tools/run_scan spiffs_check <layout> <output.jsonl> <seed>`.
 
 ## Valgrind findings
 
@@ -156,6 +163,20 @@ of `third_party/spiffs/src/spiffs_nucleus.c`.
   `0xff` takes the block for one that a cut stopped during its erase (lines 372 to 375) and erases it
   (lines 408 to 414), and the retried value is lost.
 
+## Statuses of the check
+
+`spiffs_kv_check_status` maps the status that `SPIFFS_check` returns: `SPIFFS_OK` to `OK`,
+`SPIFFS_ERR_INTERNAL` (a flash access failed during the check) to `DEVICE_ERROR`, and every other
+status to `LIBRARY_ERROR`. `SPIFFS_check` returns only the status of its last sub-check, the lookup scan
+(`spiffs_hydrogen.c` 1098 to 1115): each sub-check overwrites `res`, so a finding of the lookup, index or
+page check does not reach the caller. A failed check unmounts the file system again, so the mount
+returns `DEVICE_ERROR` or `LIBRARY_ERROR`, and the reopen returns `IO_ERROR`.
+
+Some statuses cannot come from the check through the adapter, and are mapped and tested directly:
+`SPIFFS_ERR_NOT_CONFIGURED` and `SPIFFS_ERR_NOT_MOUNTED`, which the adapter's configuration and mount
+rule out; `SPIFFS_ERR_NOT_A_FS`, which the library's own mount has already passed on the same image
+(`spiffs_hydrogen.c` 132); and the `SPIFFS_ERR_CHECK_*` findings, which the check overwrites.
+
 ## A cut in a page move
 
 With the maintenance workload of seed `0x5A88D1C3` (24 keys, 300 operations, the weights
@@ -181,14 +202,30 @@ reporting more used than total bytes. The wiki FAQ of the library
 check and that the user invokes it ("How does spiffs handle powerlosses?"), for example at start-up
 after a detected power loss ("When should I run SPIFFS_check?"). In this state `SPIFFS_info` reports
 7,781 used bytes of 52,961 (24 keys), and the probe's get returns `NOT_FOUND`, which is not one of
-the error codes that the FAQ lists. The adapter never calls `SPIFFS_check` (see "Scan target"), so
-the scan and maintenance campaigns measure the default mount path of the library and report this
-state.
+the error codes that the FAQ lists. The default target never calls `SPIFFS_check` (see "Scan target"), so the scan and maintenance campaigns
+of `spiffs` measure the default mount path of the library and report this state.
+
+### With the check configuration
+
+Under `spiffs_check` the choices `3951,0,0` do not reach this page move. Each mount runs `SPIFFS_check`
+and takes its flash operations, so flash operation 3952 falls in workload operation 54, which reports no
+violation. The same workload operation 107 at the same offset is reached by the choices `6838,0,0`, a
+clean cut before flash operation 6839. Its recovery mount runs the check before the probe. The lookup
+entry of page 11 reads `0x0000` (`SPIFFS_OBJ_ID_DELETED`, `spiffs_nucleus.h` 141). Its header flags read
+`0x7a`: the flags are stored inverted, so bit 7 is cleared and `SPIFFS_PH_FLAG_DELET` (`spiffs_nucleus.h`
+277) is set, which marks the page deleted. `SPIFFS_info` reports 7,530 used bytes, 251 fewer than the
+default store. The probe's put and get succeed, and the sample reports no violation.
+`tests/regressions/spiffs/test_spiffs_check_page_move_cut.c` pins both samples.
 
 ## Tests
 
 - `tests/adapters/spiffs/test_spiffs_collect.c`: the collection: nothing erased on a fresh store, one
   block erased per call in block order, the cut that returns `IO_ERROR`, and the NULL adapter.
+- `tests/adapters/spiffs/test_spiffs_check_mount.c`: the `spiffs_check` configuration: a formatted image
+  mounted with the check and read back; the check's 560 flash operations after the library's 48 on
+  this image; a default mount that a cut after its 48 operations does not reach; a cut on the first
+  operation of the check, which fails the mount with `DEVICE_ERROR` and leaves the store unmounted; a
+  reopen whose check is cut, which returns `IO_ERROR`; and each status of the mapping.
 - `tests/adapters/spiffs/test_crc32c.c`: the check values of CRC32C and piecewise updates.
 - `tests/adapters/spiffs/test_spiffs_kv.c`: round trips, reopen, deletes, mounting an existing image,
   mounting an unformatted device, two adapters on two devices at the same time, geometry and key
@@ -196,8 +233,13 @@ state.
   a first record, a corrupt newer slot falling back to the older value, the power cut during a
   replacement, the value length limit, the generation limit, and 10,000 seeded operations compared
   with the reference model after every step.
-- `tests/adapters/spiffs/test_spiffs_scan.c`: the target name and layout, and the campaign for the
+- `tests/adapters/spiffs/test_spiffs_scan.c`: the target names and layout of `spiffs` and `spiffs_check`, and the campaign for the
   seed `0x20261018`, with the counts above.
+- `tests/regressions/spiffs/test_spiffs_check_page_move_cut.c`: the page-move sample through the
+  `spiffs_check` configuration: the choices `6838,0,0` reach the same move, and the store after the
+  mount has the mended page (the lookup entry, the header and the used bytes) and the probe's put and
+  get succeed, with no violation; the recorded choices `3951,0,0` reach workload operation 54, with no
+  violation.
 - `tests/regressions/spiffs/test_spiffs_recorded_cuts.c`: the recorded case of seed `0x20261029` with
   the retry and the preload, replayed with `scan_replay_case` and run by hand: the two bytes at the
   cut, the retried put, and a neighbour that completes 55 units, where the entry is whole.

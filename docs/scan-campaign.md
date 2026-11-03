@@ -51,6 +51,17 @@ The campaign also tests a nested recovery interruption: it cuts an update, cuts 
 attempt while recovering that update, then reopens and mounts again. This is one recovery
 interruption, not a sweep over arbitrary recovery depth.
 
+## The SPIFFS configuration with the check
+
+The target `spiffs_check` is the SPIFFS key-value store whose mounts run `SPIFFS_check` (see
+[the SPIFFS adapter](spiffs-adapter.md#scan-target)). It takes the same geometries as `spiffs`, and its
+campaigns apply the rules of "Checks of each case" unchanged. The check's flash operations are counted
+like those of the store, so a cut at a given operation index falls in a different workload operation on
+`spiffs_check` than on `spiffs`. A check status that the adapter maps to `DEVICE_ERROR` or `LIBRARY_ERROR`
+fails the recovery mount, which the campaigns name `recovery_mount_failed`, as
+[`maintenance.h`](../harness/maintenance/include/maintenance/maintenance.h) describes for
+a library that does not mount after a power cut.
+
 ## Checks of each case
 
 | Case | State check | Then |
