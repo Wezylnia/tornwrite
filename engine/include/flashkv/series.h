@@ -37,6 +37,10 @@ FKV_WARN_UNUSED_RESULT enum fkv_status fkv_series_open(struct fkv_series *series
                                                        const struct fkv_flash_port *port,
                                                        const struct fkv_time_port *time_port);
 
+/* Returns the time of the newest record of the series: the time that the newest record was appended
+ * with, or the time that an open read from flash. Returns 0 when the series holds no record. */
+uint64_t fkv_series_newest_time_ms(const struct fkv_series *series);
+
 /* Appends a record of data_length bytes of data, stamped with the time that the clock reports. The
  * record goes into the next slot of the active sector, and the first sector starts when no sector
  * is active. Returns FKV_INVALID_ARGUMENT, and writes nothing, when data_length is above 64 bytes.

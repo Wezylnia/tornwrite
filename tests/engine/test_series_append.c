@@ -260,6 +260,34 @@ static void test_series_second_open_writes_nothing_past_a_torn_slot_before_the_c
     choice_driver_destroy(torn);
 }
 
+static void test_series_newest_time_ms_is_zero_for_an_empty_series(void)
+{
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+
+    create_device(4U, 1U);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    TEST_ASSERT_EQUAL_UINT64(UINT64_C(0), fkv_series_newest_time_ms(&series));
+}
+
+static void test_series_newest_time_ms_is_the_time_of_the_newest_record(void)
+{
+    /* The getter follows each append, and after a reopen it reads the newest record from flash. */
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+
+    create_device(4U, 1U);
+    now_ms = UINT64_C(1000);
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    TEST_ASSERT_EQUAL_UINT64(UINT64_C(1000), fkv_series_newest_time_ms(&series));
+    now_ms = UINT64_C(1001);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
+    TEST_ASSERT_EQUAL_UINT64(UINT64_C(1001), fkv_series_newest_time_ms(&series));
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    TEST_ASSERT_EQUAL_UINT64(UINT64_C(1001), fkv_series_newest_time_ms(&series));
+}
+
 static void test_series_append_pads_the_record_to_the_program_unit_with_erased_bytes(void)
 {
     /* With a program unit of 4 bytes the record slot is 84 bytes, so the record of 21 bytes at
@@ -965,6 +993,8 @@ int main(void)
     RUN_TEST(test_series_first_append_erases_sector_zero_before_its_header);
     RUN_TEST(test_series_open_erases_and_reprograms_an_empty_active_sector);
     RUN_TEST(test_series_second_open_writes_nothing_past_a_torn_slot_before_the_copy);
+    RUN_TEST(test_series_newest_time_ms_is_zero_for_an_empty_series);
+    RUN_TEST(test_series_newest_time_ms_is_the_time_of_the_newest_record);
     RUN_TEST(test_series_append_pads_the_record_to_the_program_unit_with_erased_bytes);
     RUN_TEST(test_series_append_refuses_data_above_sixty_four_bytes_and_writes_nothing);
     RUN_TEST(test_series_append_refuses_a_clock_error_and_writes_nothing);

@@ -476,6 +476,11 @@ enum fkv_status fkv_series_append(struct fkv_series *series, const uint8_t *data
     return FKV_OK;
 }
 
+uint64_t fkv_series_newest_time_ms(const struct fkv_series *series)
+{
+    return series->newest_time_ms;
+}
+
 /* Returns true when a valid sector with sequence is at least min_sequence, and is a closer
  * candidate than the best sector found so far. */
 static bool is_closer_sector(bool found, uint32_t sequence, uint32_t best_sequence,
