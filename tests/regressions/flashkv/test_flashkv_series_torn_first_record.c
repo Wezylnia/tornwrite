@@ -67,9 +67,9 @@ static void test_series_append_after_a_torn_first_record_reads_the_record_back(v
      * 0x01, and its bits 1 to 7 are the eligible 1 to 0 transitions. Bit 1 takes state 2, unstable,
      * and bits 2 to 7 take state 0, unchanged, so they stay at one. */
     const uint32_t torn_choices[8] = {0U, 2U, 0U, 0U, 0U, 0U, 0U, 0U};
-    /* Each read of byte 0 draws the value of its unstable bit 1. The open reads slot 0 and draws 1,
-     * so slot 0 looks erased. The read-back reads slot 0 again and draws 1. */
-    const uint32_t read_choices[2] = {1U, 1U};
+    /* The open reads slot 0 and draws 1 for its unstable bit 1, so slot 0 looks erased. That open
+     * erases the sector, which clears the bit, so the read-back draws nothing. */
+    const uint32_t read_choices[1] = {1U};
     const struct fkv_time_port time = {NULL, fixed_clock};
     struct fkv_series series;
     struct fkv_series_cursor cursor = {0};
@@ -83,7 +83,7 @@ static void test_series_append_after_a_torn_first_record_reads_the_record_back(v
 
     create_device();
     TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_replay(torn_choices, 8U, &torn));
-    TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_replay(read_choices, 2U, &reads));
+    TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_replay(read_choices, 1U, &reads));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(test_device, reads));
     now_ms = UINT64_C(1000);
     TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
@@ -105,8 +105,8 @@ static void test_series_append_after_a_torn_first_record_reads_the_record_back(v
     TEST_ASSERT_EQUAL_UINT(sizeof(data_abc), entry.data_length);
     TEST_ASSERT_EQUAL_UINT8_ARRAY(data_abc, data, sizeof(data_abc));
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_get_recorded(reads, &recorded, &recorded_count));
-    TEST_ASSERT_EQUAL_UINT(2U, recorded_count);
-    TEST_ASSERT_EQUAL_UINT32_ARRAY(read_choices, recorded, 2U);
+    TEST_ASSERT_EQUAL_UINT(1U, recorded_count);
+    TEST_ASSERT_EQUAL_UINT32_ARRAY(read_choices, recorded, 1U);
     choice_driver_destroy(reads);
     choice_driver_destroy(torn);
 }

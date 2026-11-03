@@ -245,6 +245,9 @@ flash_durability_add_test(regressions.flashkv.recorded_cuts
 flash_durability_add_test(regressions.flashkv.series_torn_first_record
     SOURCE regressions/flashkv/test_flashkv_series_torn_first_record.c
     LIBRARIES flashkv flashkv_kv flashsim choice)
+flash_durability_add_test(regressions.flashkv.series_flipped_header
+    SOURCE regressions/flashkv/test_flashkv_series_flipped_header.c
+    LIBRARIES flashkv flashkv_kv flashsim choice)
 flash_durability_add_test(regressions.zms.recorded_cuts
     SOURCE regressions/zms/test_zms_recorded_cuts.c
     LIBRARIES scan zms_scan_target)

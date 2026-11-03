@@ -130,7 +130,8 @@ static void test_series_first_append_writes_the_sector_header_and_the_record_as_
     fixture_expect_flash(test_device, 16U, record_sequence_1, sizeof(record_sequence_1));
 }
 
-/* The operations that a device reports to its observer, in order, up to four of them. */
+/* The program and erase operations that a device reports to its observer, in order, up to four of
+ * them. Reads are not recorded. */
 struct operation_record {
     enum fsim_trace_operation kinds[4];
     uint64_t address_bytes[4];
@@ -143,9 +144,13 @@ static void record_operation(void *context, uint64_t operation_index,
                              uint64_t length_bytes)
 {
     struct operation_record *record = context;
-    const size_t index = (size_t)record->count;
+    size_t index = 0U;
 
     (void)operation_index;
+    if (operation == FSIM_TRACE_OPERATION_READ) {
+        return;
+    }
+    index = (size_t)record->count;
     if (index < 4U) {
         record->kinds[index] = operation;
         record->address_bytes[index] = address_bytes;
@@ -177,6 +182,29 @@ static void test_series_first_append_erases_sector_zero_before_its_header(void)
     TEST_ASSERT_EQUAL_INT(FSIM_TRACE_OPERATION_PROGRAM, record.kinds[2]);
     TEST_ASSERT_EQUAL_UINT64(16U, record.address_bytes[2]);
     TEST_ASSERT_EQUAL_UINT64(82U, record.length_bytes[2]);
+}
+
+static void test_series_open_erases_and_reprograms_an_empty_active_sector(void)
+{
+    /* Sector 2 holds a valid header and no record. The open erases that sector and programs its
+     * header again with the same sequence number. It writes nothing else. */
+    const struct fkv_time_port time = {NULL, fixed_clock};
+    struct fkv_series series;
+    struct operation_record record = {0};
+
+    create_device(4U, 1U);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(test_device, 8192U, header_sequence_1,
+                                                       sizeof(header_sequence_1)));
+    TEST_ASSERT_EQUAL_INT(
+        FSIM_STATUS_OK, fsim_device_set_operation_observer(test_device, record_operation, &record));
+    TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
+    TEST_ASSERT_EQUAL_UINT64(2U, record.count);
+    TEST_ASSERT_EQUAL_INT(FSIM_TRACE_OPERATION_ERASE, record.kinds[0]);
+    TEST_ASSERT_EQUAL_UINT64(8192U, record.address_bytes[0]);
+    TEST_ASSERT_EQUAL_INT(FSIM_TRACE_OPERATION_PROGRAM, record.kinds[1]);
+    TEST_ASSERT_EQUAL_UINT64(8192U, record.address_bytes[1]);
+    TEST_ASSERT_EQUAL_UINT64(16U, record.length_bytes[1]);
+    fixture_expect_flash(test_device, 8192U, header_sequence_1, sizeof(header_sequence_1));
 }
 
 static void test_series_append_pads_the_record_to_the_program_unit_with_erased_bytes(void)
@@ -329,8 +357,8 @@ static void create_two_records(void)
 static void test_series_open_resumes_in_a_sector_that_holds_only_a_header(void)
 {
     /* Sector 2 starts at byte 8192 of the device, whose sectors are 4096 bytes. Its header is valid
-     * and no slot is programmed. The open skips slot 0, which may hold a torn first record, so the
-     * first record goes into slot 1, at offset 8192 + 16 + 82 = 8290. */
+     * and no slot is programmed. The open erases the sector and programs its header again, so the
+     * first record goes into slot 0, at offset 8192 + 16 = 8208. */
     const struct fkv_time_port time = {NULL, fixed_clock};
     struct fkv_series series;
 
@@ -340,7 +368,7 @@ static void test_series_open_resumes_in_a_sector_that_holds_only_a_header(void)
     now_ms = UINT64_C(1000);
     TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
-    fixture_expect_flash(test_device, 8290U, record_sequence_1, sizeof(record_sequence_1));
+    fixture_expect_flash(test_device, 8208U, record_sequence_1, sizeof(record_sequence_1));
 }
 
 static void test_series_open_copies_the_last_valid_record_past_the_skipped_slot(void)
@@ -882,6 +910,7 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_series_first_append_writes_the_sector_header_and_the_record_as_literal_bytes);
     RUN_TEST(test_series_first_append_erases_sector_zero_before_its_header);
+    RUN_TEST(test_series_open_erases_and_reprograms_an_empty_active_sector);
     RUN_TEST(test_series_append_pads_the_record_to_the_program_unit_with_erased_bytes);
     RUN_TEST(test_series_append_refuses_data_above_sixty_four_bytes_and_writes_nothing);
     RUN_TEST(test_series_append_refuses_a_clock_error_and_writes_nothing);

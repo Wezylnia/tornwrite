@@ -403,8 +403,9 @@ counted by the rules of the open below.
    the slot before it is the newest valid record of the sector before the active one. For a copy, the
    open writes nothing, and the next append goes to slot L + 2, so slot L + 1 is skipped. Every open of
    the same flash decides the same way, so opens with no append between them read the same records.
-   With no non-empty slot, the next append goes to slot 1, because slot 0 may hold the unstable bits of a
-   torn first record. A sector of one slot has no slot 1, so the append starts the next sector.
+   With no non-empty slot in a valid active sector, the open erases that sector and programs its header
+   again with the same sequence number, and the next append goes to slot 0. An open that finds no valid
+   sector writes nothing.
 4. Otherwise, the next append goes to slot L + 2, so slot L + 1 is skipped. When slot L is valid, its
    record is copied, with its sequence number and timestamp, into slot L + 2 before the open returns.
    The next append then goes to slot L + 3. A reader counts the records of one sequence number once.
@@ -417,7 +418,8 @@ counted by the rules of the open below.
 A ring of N sectors of S slots keeps the records of its newest N − 1 sectors, which is at least
 (N − 1) × S slots. An append uses one slot. An open after an append uses two slots: the skipped slot
 and the copy. An open after an open uses at most one slot, the skipped slot before the next append, and
-writes no copy. A copy is not a new record, so a reader returns each record once.
+writes no copy. An open of an empty valid active sector erases it and writes its header instead of a
+slot. A copy is not a new record, so a reader returns each record once.
 
 ### Read
 
@@ -450,5 +452,12 @@ A cut tears at most one of a record and its copy. A copy is written by an open a
 complete, and one operation stops at a cut. A cut that tears the copy leaves the record complete, and a
 cut before the copy is written leaves no copy. A reader returns a record once, so one complete copy is
 enough.
+
+A sector header can read as valid at one open and as torn at a later open, because each read draws its
+unstable bits again. So a record must not sit under a header whose program a cut may have torn. An open
+that finds a valid active sector with no record erases that sector and programs its header again before
+any record goes into it, so every record sits under a header whose program returned OK. The same erase
+clears the unstable bits that a torn first record left in slot 0, so the next append uses slot 0. The
+cost is one erase and one header program, at an open that finds an empty valid active sector.
 
 Two cuts are outside the sweep: a second power cut during the recovery is not checked.
