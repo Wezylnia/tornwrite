@@ -498,13 +498,24 @@ case that violates a rule. Its optional words are `retry`, `preload` and `pre-pr
 build/gcc/tools/shrink_choices flashdb 16x4096-prog1 0x20261018 torn_program 156 0,2,0,1,1,0,0
 ```
 
-It replays the case once to learn its rule, and then shortens the sequence, replay by replay: each draw
-that is not 0, in order, is set to 0 and stays 0 while the replay still reports the same rule and its
-choices do not run out. A value that the driver refuses, one not below the bound of its choice, does not
-reproduce the rule either, so that draw keeps its value. Then trailing draws are removed while that
-still holds. The number of replays
-is at most twice the length of the sequence plus one, and the same case always gives the same
-sequence. The process writes the [`scan_result` record](record-schema.md#scan-result-record) of the
+It replays the case once to learn its rule, and then shortens the sequence, replay by replay, in four
+steps. A change stays only while the replay still reports the same rule and its choices do not run out,
+and a value that the driver refuses, one not below the bound of its choice, does not reproduce the rule
+either, so that value keeps its place.
+
+1. Each draw that is not 0, in order, is set to 0.
+2. For each width from 8 values down to 1, a window of that many consecutive values is removed at each
+   position from the first, and the same position is tried again after a removal. The values after the
+   window move up, so a case with its draws on other reads, or with a shorter layout, is reached. A
+   window of 8 values is the most, the draws of one read of one unstable byte.
+3. The draws that the windows free are set to 0 again.
+4. Trailing draws are removed one at a time.
+
+The shortened sequence can describe another torn program than the recorded one, for example a tear in an
+earlier byte of the same write, when that reports the same rule. The number of replays is at most 11
+times the length of the sequence plus one, because each of the two zeroings, the trimming and the
+windows of each of the 8 widths make at most as many replays as the sequence has values, and the same
+case always gives the same sequence. The process writes the [`scan_result` record](record-schema.md#scan-result-record) of the
 shortened case to standard output, and a line on standard error that gives the two lengths and the
 number of replays. A case that does not violate a rule, or whose sequence is too short for it, is
 refused with an error and no record.

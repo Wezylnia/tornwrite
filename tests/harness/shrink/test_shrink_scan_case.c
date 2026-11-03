@@ -137,9 +137,11 @@ static void test_replay_refuses_a_null_context_and_a_null_outcome(void)
 }
 
 /* The shrinking of the recorded sequence, by the replays listed at the top of this file: draw 1
- * (the 2) stays, draw 3 (a 1) goes, draw 4 (a 1) stays, and the case consumes all 7 draws, so none
- * is trimmed. The replays are the check, the three nonzero draws, and the failed trim to length 6:
- * 5. */
+ * (the 2) stays, draw 3 (a 1) goes, draw 4 (a 1) stays, and the case consumes all 7 draws, so every
+ * window leaves too few values and none is kept, and none is trimmed. The replays are the check,
+ * the three nonzero draws, the windows of 7 down to 1 values (a window of w values has 8 - w
+ * positions: 1 + 2 + 3 + 4 + 5 + 6 + 7 = 28 replays, and the wider windows do not fit), the two
+ * nonzero draws again and the failed trim to length 6: 1 + 3 + 28 + 2 + 1 = 35. */
 static void test_shrink_of_the_recorded_torn_program_keeps_the_draws_the_violation_needs(void)
 {
     static const uint32_t choices[7] = {0U, 2U, 0U, 1U, 1U, 0U, 0U};
@@ -155,7 +157,7 @@ static void test_shrink_of_the_recorded_torn_program_keeps_the_draws_the_violati
                                                  7U, shortened, &shortened_count, &replay_count));
     TEST_ASSERT_EQUAL_UINT(7U, shortened_count);
     TEST_ASSERT_EQUAL_UINT32_ARRAY(expected, shortened, 7U);
-    TEST_ASSERT_EQUAL_UINT64(5U, replay_count);
+    TEST_ASSERT_EQUAL_UINT64(35U, replay_count);
     TEST_ASSERT_EQUAL_INT(SHRINK_STATUS_OK, shrink_replay_scan_case(&scan_case, shortened,
                                                                     shortened_count, &outcome));
     TEST_ASSERT_EQUAL_STRING(RULE, outcome.violation_rule);
@@ -163,9 +165,13 @@ static void test_shrink_of_the_recorded_torn_program_keeps_the_draws_the_violati
 }
 
 /* Three draws that the case never reads, all 1, follow the recorded ones. Each is zeroed (6 nonzero
- * draws: 1, 3, 4, 7, 8 and 9) and then trimmed with the draws 9, 8 and 7, which leaves the 7
- * draws that the case consumes: the check, 6 zeroing replays, 3 trims that hold and the trim to
- * length 6, which exhausts, make 11. */
+ * draws: 1, 3, 4, 7, 8 and 9), which leaves 10 values. The windows of 8 down to 4 values leave
+ * fewer than the 7 values that the case consumes, and have 3, 4, 5, 6 and 7 positions. The windows
+ * of 3 values leave 7: the first five positions leave another case or lose the 1 at draw 4, and the
+ * window at position 5 removes the three unread zeros and is kept, so the sequence has 7 values.
+ * The 6 positions of the windows of 2 values and the 7 of 1 value leave fewer than 7 values. The
+ * replays are the check, the 6 zeroing replays, the windows 3 + 4 + 5 + 6 + 7 + 6 + 6 + 7 = 44,
+ * the two nonzero draws again and the failed trim to length 6: 1 + 6 + 44 + 2 + 1 = 54. */
 static void test_shrink_removes_the_trailing_draws_that_the_case_never_reads(void)
 {
     static const uint32_t choices[10] = {0U, 2U, 0U, 1U, 1U, 0U, 0U, 1U, 1U, 1U};
@@ -180,7 +186,7 @@ static void test_shrink_removes_the_trailing_draws_that_the_case_never_reads(voi
                                                  10U, shortened, &shortened_count, &replay_count));
     TEST_ASSERT_EQUAL_UINT(7U, shortened_count);
     TEST_ASSERT_EQUAL_UINT32_ARRAY(expected, shortened, 7U);
-    TEST_ASSERT_EQUAL_UINT64(11U, replay_count);
+    TEST_ASSERT_EQUAL_UINT64(54U, replay_count);
 }
 
 /* The value 2 is the first draw of this torn program: the number of completed program units, a pick

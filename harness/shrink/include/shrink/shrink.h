@@ -14,6 +14,10 @@
 #define SHRINK_WARN_UNUSED_RESULT
 #endif
 
+/* The most values that one window of the shortening removes: the draws of one read of one unstable
+ * byte, one for each of its 8 bits. */
+#define SHRINK_MAX_WINDOW_VALUES 8U
+
 enum shrink_status {
     SHRINK_STATUS_OK = 0,
     SHRINK_STATUS_INVALID_ARGUMENT = -1,
@@ -38,11 +42,20 @@ typedef enum shrink_status (*shrink_replay_function)(void *context, const uint32
                                                      struct shrink_outcome *outcome_out);
 
 /* Shortens the choice sequence `choices` of `choice_count` values, which reproduces `rule` when
- * replayed through `replay`. The first replay checks that. Then each draw in order that is not 0 is
- * set to 0 and kept at 0 when the replay still reports `rule` without exhausting its choices. Last,
- * trailing draws are removed one at a time while the replay still reports `rule` without exhausting
- * its choices. The replay is called at most twice `choice_count` plus one times, and the result is
- * the same for the same inputs.
+ * replayed through `replay`. The first replay checks that. Then, in this order, and each step keeps
+ * a change only when the replay of the changed sequence still reports `rule` without exhausting its
+ * choices:
+ * - each draw in order that is not 0 is set to 0;
+ * - for each width from SHRINK_MAX_WINDOW_VALUES down to 1, a window of that many consecutive
+ *   values is removed at each position from the first, and the same position is tried again after
+ *   a removal, so that the values after the window move up and a sequence that holds only at
+ *   another length, or with its draws on other reads, can be reached;
+ * - each draw in order that is not 0 is set to 0 again, since the windows can free one;
+ * - trailing draws are removed one at a time.
+ * A step never lengthens the sequence. The replay is called at most `SHRINK_MAX_WINDOW_VALUES` plus
+ * 3, which is 11, times `choice_count` plus one times: each of the two zeroings, the trimming and
+ * the windows of each width make at most `choice_count` replays. The result is the same for the
+ * same inputs.
  *
  * The shortened sequence is stored in `shortened_out`, which holds at least `choice_count` values
  * and may be the same array as `choices`; its length is stored in `*shortened_count_out`. The

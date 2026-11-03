@@ -12,10 +12,10 @@
  *
  * The workload key is 0x20261018 and each value is 16 bytes: "WLV1" (0x57 0x4C 0x56 0x31), the key
  * id, the generation and the inverted check, so byte 0 of every value is 0x57, with zero bits 3, 5
- * and 7, and byte 3 is 0x31, with zero bits 1, 2, 3, 6 and 7. A torn program draws the number of
- * units that complete, then one choice for each zero bit of the interrupted byte, least significant
- * bit first: 0 leaves the bit erased, 1 programs it and 2 leaves it unstable. Each later read of an
- * unstable bit draws 0 or 1 (docs/fault-model.md, "Torn program" and "Unstable read").
+ * and 7. A torn program draws the number of units that complete, then one choice for each zero bit
+ * of the interrupted byte, least significant bit first: 0 leaves the bit erased, 1 programs it and
+ * 2 leaves it unstable. Each later read of an unstable bit draws 0 or 1 (docs/fault-model.md, "Torn
+ * program" and "Unstable read").
  *
  * Operations 442 and 443 of the plain update program its data at offset 16 and its ATE at 4016, and
  * operation 964 of the preloaded update programs its data at offset 4096 of sector 1, as
@@ -128,26 +128,26 @@ static void test_clean_cuts_on_either_side_of_the_unnamed_data_pass(void)
     expect_pass(&plain_config, SCAN_FAULT_CLEAN_CUT, 443U, after, 1U, RECOVERED_DETAILS);
 }
 
-/* The torn data program at 442 completes 3 bytes (choice 3); of the five zero bits of byte 3, bits
- * 1, 2, 3 and 6 stay erased and bit 7 is unstable (choices 0, 0, 0, 0, 2). The retried put programs
- * the same data at offset 16 again, which does not settle bit 7, and the check of the retried
- * update reads it as 1 (choice 1): byte 3 reads 0xB1, not 0x31. */
+/* The torn data program at 442 completes no byte (choice 0); of the zero bits 3, 5 and 7 of byte 0,
+ * bits 3 and 5 stay erased and bit 7 is unstable (choices 0, 0, 2). The retried put programs the
+ * same data at offset 16 again, which does not settle bit 7, and the check of the retried update
+ * reads it as 1 (choice 1): byte 0 reads 0xD7, not 0x57. */
 static void test_unstable_bit_of_a_torn_data_program_loses_the_retried_update(void)
 {
-    static const uint32_t choices[] = {3U, 0U, 0U, 0U, 0U, 2U, 1U};
-    expect_violation(&retry_config, SCAN_FAULT_TORN_PROGRAM, 442U, choices, 7U,
+    static const uint32_t choices[] = {0U, 0U, 0U, 2U, 1U};
+    expect_violation(&retry_config, SCAN_FAULT_TORN_PROGRAM, 442U, choices, 5U,
                      "confirmed_write_missing", "retried update does not hold the new value");
 }
 
-/* With bit 7 of byte 3 left erased (choice 0) or programmed (choice 1) instead of unstable, the
- * torn program leaves no unstable bit, the retried put programs byte 3 to 0x31, and no read draws a
+/* With bit 7 of byte 0 left erased (choice 0) or programmed (choice 1) instead of unstable, the
+ * torn program leaves no unstable bit, the retried put programs byte 0 to 0x57, and no read draws a
  * choice. */
 static void test_torn_data_program_without_an_unstable_bit_keeps_the_retried_update(void)
 {
-    static const uint32_t erased_bit[] = {3U, 0U, 0U, 0U, 0U, 0U};
-    static const uint32_t programmed_bit[] = {3U, 0U, 0U, 0U, 0U, 1U};
-    expect_pass(&retry_config, SCAN_FAULT_TORN_PROGRAM, 442U, erased_bit, 6U, RETRIED_DETAILS);
-    expect_pass(&retry_config, SCAN_FAULT_TORN_PROGRAM, 442U, programmed_bit, 6U, RETRIED_DETAILS);
+    static const uint32_t erased_bit[] = {0U, 0U, 0U, 0U};
+    static const uint32_t programmed_bit[] = {0U, 0U, 0U, 1U};
+    expect_pass(&retry_config, SCAN_FAULT_TORN_PROGRAM, 442U, erased_bit, 4U, RETRIED_DETAILS);
+    expect_pass(&retry_config, SCAN_FAULT_TORN_PROGRAM, 442U, programmed_bit, 4U, RETRIED_DETAILS);
 }
 
 /* The torn data program at 964 completes no byte (choice 0); of the zero bits 3, 5 and 7 of byte 0,
