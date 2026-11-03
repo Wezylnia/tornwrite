@@ -402,7 +402,8 @@ counted by the rules of the open below.
    the slot before it is the newest valid record of the sector before the active one. For a copy, the
    open writes nothing, and the next append goes to slot L + 2, so slot L + 1 is skipped. Every open of
    the same flash decides the same way, so opens with no append between them read the same records.
-   With no non-empty slot, the next append goes to slot 0.
+   With no non-empty slot, the next append goes to slot 1, because slot 0 may hold the unstable bits of a
+   torn first record. A sector of one slot has no slot 1, so the append starts the next sector.
 4. Otherwise, the next append goes to slot L + 2, so slot L + 1 is skipped. When slot L is valid, its
    record is copied, with its sequence number and timestamp, into slot L + 2 before the open returns.
    The next append then goes to slot L + 3. A reader counts the records of one sequence number once.

@@ -278,7 +278,8 @@ static void create_two_records(void)
 static void test_series_open_resumes_in_a_sector_that_holds_only_a_header(void)
 {
     /* Sector 2 starts at byte 8192 of the device, whose sectors are 4096 bytes. Its header is valid
-     * and no slot is programmed, so the first record goes into its slot 0, at offset 8192 + 16. */
+     * and no slot is programmed. The open skips slot 0, which may hold a torn first record, so the
+     * first record goes into slot 1, at offset 8192 + 16 + 82 = 8290. */
     const struct fkv_time_port time = {NULL, fixed_clock};
     struct fkv_series series;
 
@@ -288,7 +289,7 @@ static void test_series_open_resumes_in_a_sector_that_holds_only_a_header(void)
     now_ms = UINT64_C(1000);
     TEST_ASSERT_EQUAL(FKV_OK, open_series(&series, &time));
     TEST_ASSERT_EQUAL(FKV_OK, fkv_series_append(&series, data_abc, sizeof(data_abc)));
-    fixture_expect_flash(test_device, 8208U, record_sequence_1, sizeof(record_sequence_1));
+    fixture_expect_flash(test_device, 8290U, record_sequence_1, sizeof(record_sequence_1));
 }
 
 static void test_series_open_copies_the_last_valid_record_past_the_skipped_slot(void)

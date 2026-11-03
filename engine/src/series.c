@@ -366,7 +366,9 @@ static bool last_slot_is_copy(const struct series_scan *scan)
 
 /* Sets the state of the series from the scan. A last record that is a copy is kept, and the next
  * append skips one slot after it. Otherwise the next append skips one slot after the last non-empty
- * slot of the active sector, and a valid last record is copied past the skipped slot. */
+ * slot of the active sector, and a valid last record is copied past the skipped slot. A valid
+ * active sector with no non-empty slot starts its appends at slot 1, because slot 0 may hold the
+ * unstable bits of a torn first record. */
 static enum fkv_status restore_state(struct fkv_series *series, const struct series_scan *scan)
 {
     enum fkv_status status = FKV_OK;
@@ -378,6 +380,7 @@ static enum fkv_status restore_state(struct fkv_series *series, const struct ser
     series->next_record_sequence = scan->has_records ? scan->newest_sequence + 1U : 1U;
     series->newest_time_ms = scan->has_records ? scan->newest_time_ms : 0U;
     if (!scan->has_last_slot) {
+        series->next_slot = scan->has_valid_sector ? 1U : 0U;
         return FKV_OK;
     }
     if (last_slot_is_copy(scan)) {
