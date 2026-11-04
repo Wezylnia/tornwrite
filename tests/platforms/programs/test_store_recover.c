@@ -28,6 +28,7 @@ static const struct run_failures no_failure = {0U, 0U, FAILING_PORT_NO_SECTOR};
 
 static struct fsim_device *test_device;
 static struct store_recover test_program;
+static struct store_recover test_checker;
 static char output[OUTPUT_BYTES];
 static size_t output_length;
 
@@ -119,6 +120,77 @@ static void test_store_recover_whose_last_flash_call_fails_names_the_close_step(
     TEST_ASSERT_EQUAL_STRING("store-and-recover: FAIL close\n", output);
 }
 
+/* The value of a key in a round, by the formula of store_recover.c: the key byte, the round and the
+ * index of the byte are added. */
+static void expected_value(uint8_t *value, uint8_t key, uint8_t round)
+{
+    for (size_t index = 0U; index < STORE_RECOVER_VALUE_BYTES; ++index) {
+        value[index] = (uint8_t)(key + round + index);
+    }
+}
+
+/* Erases every sector of the device, formats the store and puts the key "a" with the given round,
+ * then closes the store. The store holds one key, which the check of the workload can match only by
+ * round. */
+static void format_and_put_key_a(uint8_t round)
+{
+    struct fkv_flash_port device_port = {0};
+    static struct fkv_store writer;
+    uint8_t key = 'a';
+    uint8_t value[STORE_RECOVER_VALUE_BYTES];
+
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK,
+                          flashkv_port_from_device(test_device, &device_port));
+    for (size_t sector = 0U; sector < device_port.sector_count; ++sector) {
+        TEST_ASSERT_EQUAL_INT(FKV_PORT_OK, device_port.erase(device_port.context, sector));
+    }
+    TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_format(&writer, &device_port));
+    expected_value(value, key, round);
+    TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_put(&writer, &key, 1U, value, STORE_RECOVER_VALUE_BYTES));
+    TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_close(&writer));
+}
+
+/* The whole workload has run, and the store holds the state after all its operations. */
+static void test_store_recover_check_matches_the_state_after_the_whole_workload(void)
+{
+    struct failing_port_state state = {0};
+    struct fkv_flash_port device_port = {0};
+    uint32_t matched = 0U;
+
+    TEST_ASSERT_EQUAL_UINT32(0U, run_through(&state, &no_failure));
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK,
+                          flashkv_port_from_device(test_device, &device_port));
+    TEST_ASSERT_EQUAL_UINT32(0U, store_recover_check_prefix(&test_checker, &device_port, &matched));
+    TEST_ASSERT_EQUAL_UINT32(STORE_RECOVER_OPERATION_COUNT, matched);
+}
+
+/* A store that holds only the put of "a" in round 1 holds the state after the first operation. */
+static void test_store_recover_check_matches_the_state_after_one_operation(void)
+{
+    struct fkv_flash_port device_port = {0};
+    uint32_t matched = 99U;
+
+    format_and_put_key_a(1U);
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK,
+                          flashkv_port_from_device(test_device, &device_port));
+    TEST_ASSERT_EQUAL_UINT32(0U, store_recover_check_prefix(&test_checker, &device_port, &matched));
+    TEST_ASSERT_EQUAL_UINT32(1U, matched);
+}
+
+/* The value of "a" in round 5 belongs to no state of the workload, so the check fails and writes no
+ * count. */
+static void test_store_recover_check_rejects_a_value_of_no_state(void)
+{
+    struct fkv_flash_port device_port = {0};
+    uint32_t matched = 99U;
+
+    format_and_put_key_a(5U);
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK,
+                          flashkv_port_from_device(test_device, &device_port));
+    TEST_ASSERT_EQUAL_UINT32(1U, store_recover_check_prefix(&test_checker, &device_port, &matched));
+    TEST_ASSERT_EQUAL_UINT32(99U, matched);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -126,5 +198,8 @@ int main(void)
     RUN_TEST(test_store_recover_whose_first_erase_fails_names_the_erase_step);
     RUN_TEST(test_store_recover_whose_format_fails_names_the_format_step);
     RUN_TEST(test_store_recover_whose_last_flash_call_fails_names_the_close_step);
+    RUN_TEST(test_store_recover_check_matches_the_state_after_the_whole_workload);
+    RUN_TEST(test_store_recover_check_matches_the_state_after_one_operation);
+    RUN_TEST(test_store_recover_check_rejects_a_value_of_no_state);
     return UNITY_END();
 }

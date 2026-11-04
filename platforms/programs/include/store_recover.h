@@ -11,7 +11,8 @@
  * store, and opens the flash with a second store, so the log of the flash is not sealed. The second
  * store checks the result and closes. */
 
-#define STORE_RECOVER_VALUE_BYTES 64U
+#define STORE_RECOVER_VALUE_BYTES     64U
+#define STORE_RECOVER_OPERATION_COUNT 12U
 
 /* The state of one run: the store, the second store that opens the unsealed flash, and the value
  * buffers. The caller allocates it; on a board it lives in static memory. */
@@ -28,5 +29,14 @@ struct store_recover {
  * name of the first step that failed. Returns 0 when every step passed and 1 otherwise. */
 uint32_t store_recover_run(struct store_recover *program, const struct fkv_flash_port *port,
                            void (*print)(const char *text));
+
+/* Checks the store on the flash port after a power cut against the workload: the store must hold
+ * exactly the state after some number of its operations, from none to all
+ * STORE_RECOVER_OPERATION_COUNT of them. It opens the store in program->store, reads the keys of
+ * the workload and closes the store. Returns 0 and writes that number to matched_operations when
+ * the store holds one of those states, and 1 otherwise, including when the store does not open. */
+uint32_t store_recover_check_prefix(struct store_recover *program,
+                                    const struct fkv_flash_port *port,
+                                    uint32_t *matched_operations);
 
 #endif

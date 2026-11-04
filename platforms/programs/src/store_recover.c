@@ -171,3 +171,72 @@ uint32_t store_recover_run(struct store_recover *program, const struct fkv_flash
     print("store-and-recover: PASS\n");
     return 0U;
 }
+
+/* The keys of the workload by their index, and the key byte of each index. Keys "a" to "i" are the
+ * indices 0 to 8, and "z" is the index 9. */
+#define RECOVERY_KEY_COUNT 10U
+static const uint8_t recovery_keys[RECOVERY_KEY_COUNT] = {'a', 'b', 'c', 'd', 'e',
+                                                          'f', 'g', 'h', 'i', 'z'};
+
+/* The logical operations of the workload, in the order that store_recover_run performs them. A put
+ * stores the value of its round, and a delete removes the key. */
+struct workload_step {
+    bool is_put;
+    uint8_t key_index;
+    uint8_t round;
+};
+
+static const struct workload_step workload[STORE_RECOVER_OPERATION_COUNT] = {
+    {true, 0U, 1U},  {true, 1U, 1U}, {true, 2U, 1U}, {true, 3U, 1U},
+    {true, 4U, 1U},  {true, 5U, 1U}, {true, 6U, 1U}, {true, 7U, 1U},
+    {false, 2U, 0U}, {true, 8U, 2U}, {true, 9U, 3U}, {false, 1U, 0U},
+};
+
+/* Returns true when the store holds the key with the index as the state says: the key with its
+ * round when the state has it, and no key otherwise. */
+static bool key_matches_state(struct store_recover *program, const struct fkv_store *target,
+                              size_t index, bool present, uint8_t round)
+{
+    if (present) {
+        return holds_value(program, target, recovery_keys[index], round);
+    }
+    return lacks_key(program, target, recovery_keys[index]);
+}
+
+/* Returns true when the store holds exactly the state after the first operations of the workload.
+ */
+static bool holds_prefix(struct store_recover *program, const struct fkv_store *target,
+                         uint32_t operations)
+{
+    bool present[RECOVERY_KEY_COUNT] = {false};
+    uint8_t round_of[RECOVERY_KEY_COUNT] = {0U};
+
+    for (uint32_t step = 0U; step < operations; ++step) {
+        present[workload[step].key_index] = workload[step].is_put;
+        round_of[workload[step].key_index] = workload[step].round;
+    }
+    for (size_t index = 0U; index < RECOVERY_KEY_COUNT; ++index) {
+        if (!key_matches_state(program, target, index, present[index], round_of[index])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+uint32_t store_recover_check_prefix(struct store_recover *program,
+                                    const struct fkv_flash_port *port, uint32_t *matched_operations)
+{
+    uint32_t status = 1U;
+
+    if (fkv_open(&program->store, port) != FKV_OK) {
+        return 1U;
+    }
+    for (uint32_t operations = 0U; operations <= STORE_RECOVER_OPERATION_COUNT; ++operations) {
+        if (holds_prefix(program, &program->store, operations)) {
+            *matched_operations = operations;
+            status = 0U;
+            break;
+        }
+    }
+    return (fkv_close(&program->store) == FKV_OK) ? status : 1U;
+}
