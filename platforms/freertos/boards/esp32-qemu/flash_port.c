@@ -5,11 +5,15 @@
 #include <flashkv/flash_port.h>
 
 #include "board.h"
+#include "esp_rom_sys.h"
 
 /* The flash of the ESP32 board: the store is five sectors of 4096 bytes at flash address 0x100000,
  * above the image of the boot loader and the program. The ROM functions erase by sector number, and
  * they read and write through word-aligned buffers, so the port copies every transfer through a
- * word-aligned staging buffer. */
+ * word-aligned staging buffer.
+ *
+ * A build with POWER_CUT_AFTER_OPERATIONS defined traces each completed erase and program, and
+ * halts the processor after the operation with that number. */
 
 #define STORE_BASE_ADDRESS_BYTES 0x100000U
 #define STORE_SECTOR_BYTES       4096U
@@ -30,6 +34,47 @@ extern int esp_rom_spiflash_read(uint32_t source_address_bytes, void *destinatio
                                  int32_t length_bytes);
 
 static uint32_t staging_words[STAGING_BYTES / sizeof(uint32_t)];
+
+#ifdef POWER_CUT_AFTER_OPERATIONS
+/* The completed erases and programs of this run. */
+static uint32_t operations_completed;
+
+static void print_hex(const uint8_t *bytes, size_t length_bytes)
+{
+    for (size_t index = 0U; index < length_bytes; ++index) {
+        (void)esp_rom_printf("%02x", (unsigned)bytes[index]);
+    }
+}
+
+/* Counts the operation that has just completed. When it is the operation of the power cut, the
+ * processor halts, so that no later operation runs. */
+static void finish_traced_operation(void)
+{
+    operations_completed += 1U;
+    if (operations_completed == (uint32_t)POWER_CUT_AFTER_OPERATIONS) {
+        (void)esp_rom_printf("power cut after operation %u\n", (unsigned)operations_completed);
+        for (;;) {
+        }
+    }
+}
+
+static void trace_erase(uint32_t sector_number)
+{
+    (void)esp_rom_printf("trace operation %u erase sector %u\n",
+                         (unsigned)(operations_completed + 1U), (unsigned)sector_number);
+    finish_traced_operation();
+}
+
+static void trace_program(uint32_t address_bytes, const uint8_t *data, size_t length_bytes)
+{
+    (void)esp_rom_printf("trace operation %u program address %u length %u data ",
+                         (unsigned)(operations_completed + 1U), (unsigned)address_bytes,
+                         (unsigned)length_bytes);
+    print_hex(data, length_bytes);
+    (void)esp_rom_printf("\n");
+    finish_traced_operation();
+}
+#endif
 
 static size_t min_size(size_t first, size_t second)
 {
@@ -102,6 +147,9 @@ static enum fkv_port_status store_program(void *context, size_t address_bytes,
             ROM_OPERATION_DONE) {
             return FKV_PORT_ERROR;
         }
+#ifdef POWER_CUT_AFTER_OPERATIONS
+        trace_program(flash_address, staging, chunk_bytes);
+#endif
         done += chunk_bytes;
     }
     return FKV_PORT_OK;
@@ -109,14 +157,18 @@ static enum fkv_port_status store_program(void *context, size_t address_bytes,
 
 static enum fkv_port_status store_erase(void *context, size_t sector_index)
 {
+    const uint32_t sector_number = (uint32_t)(STORE_SECTOR_BASE_NUMBER + sector_index);
+
     (void)context;
     if (sector_index >= STORE_SECTOR_COUNT) {
         return FKV_PORT_ERROR;
     }
-    if (esp_rom_spiflash_erase_sector((uint32_t)(STORE_SECTOR_BASE_NUMBER + sector_index)) !=
-        ROM_OPERATION_DONE) {
+    if (esp_rom_spiflash_erase_sector(sector_number) != ROM_OPERATION_DONE) {
         return FKV_PORT_ERROR;
     }
+#ifdef POWER_CUT_AFTER_OPERATIONS
+    trace_erase(sector_number);
+#endif
     return FKV_PORT_OK;
 }
 

@@ -6,6 +6,9 @@
 #
 # Usage: platforms/freertos/build-esp32-program.sh PROGRAM
 #
+# With POWER_CUT_AFTER_OPERATIONS=<n> set, the board is built with a power cut after the flash operation
+# n, into build/freertos-esp32-qemu/<program>-power-cut-after-<n>/.
+#
 # PROGRAM names a directory of platforms/freertos/programs. The program is compiled with the engine,
 # platforms/programs, platforms/freertos/src/freertos_lock.c, the board sources of
 # platforms/freertos/boards/esp32-qemu, the port sources of platforms/freertos/xtensa-esp-idf, and the
@@ -35,7 +38,23 @@ readonly PROGRAM="platforms/freertos/programs/${PROGRAM_NAME}"
     echo "build-esp32-program.sh: program ${PROGRAM_NAME} is not known" >&2
     exit 2
 }
-readonly BUILD="build/freertos-esp32-qemu/${PROGRAM_NAME}"
+# POWER_CUT_AFTER_OPERATIONS, when set, builds the board with the power cut after that many flash
+# operations (flash_port.c). The cut build goes to a folder of its own, so the clean image stays.
+readonly CUT_OPERATIONS=${POWER_CUT_AFTER_OPERATIONS:-}
+if [ -n "${CUT_OPERATIONS}" ]; then
+    case "${CUT_OPERATIONS}" in
+        '' | *[!0-9]*)
+            echo "build-esp32-program.sh: POWER_CUT_AFTER_OPERATIONS must be a number" >&2
+            exit 2
+            ;;
+    esac
+    readonly BUILD_NAME="${PROGRAM_NAME}-power-cut-after-${CUT_OPERATIONS}"
+    readonly BOARD_FLAGS=(-DPOWER_CUT_AFTER_OPERATIONS="${CUT_OPERATIONS}")
+else
+    readonly BUILD_NAME="${PROGRAM_NAME}"
+    readonly BOARD_FLAGS=()
+fi
+readonly BUILD="build/freertos-esp32-qemu/${BUILD_NAME}"
 readonly BOARD=platforms/freertos/boards/esp32-qemu
 readonly PORT=platforms/freertos/xtensa-esp-idf
 readonly IDF=third_party/esp-idf/components
@@ -72,8 +91,11 @@ compile() {
 }
 
 for source in engine/src/*.c platforms/programs/src/*.c platforms/freertos/src/freertos_lock.c \
-    "${PROGRAM}"/*.c "${BOARD}"/*.c "${PORT}"/*.c; do
+    "${PROGRAM}"/*.c "${PORT}"/*.c; do
     compile "${source}" "${REPOSITORY_FLAGS[@]}"
+done
+for source in "${BOARD}"/*.c; do
+    compile "${source}" "${REPOSITORY_FLAGS[@]}" "${BOARD_FLAGS[@]}"
 done
 for source in "${PORT}"/*.S; do
     compile "${source}" -std=gnu11
