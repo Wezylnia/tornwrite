@@ -16,7 +16,8 @@ SAMPLER = sys.argv.pop(1) if len(sys.argv) > 1 else ""
 
 GEOMETRY = "16x4096-prog1"
 USAGE = ("Usage: %s <library> <geometry> <seed> <keys> <operations> <weights> <choices, "
-         "comma-separated, empty for none, or @file holding them> [trace <file>]\n")
+         "comma-separated, empty for none, or @file holding them> [trace <file>] "
+         "[preload=<keys>]\n")
 INVALID_ARGUMENTS = "Invalid seed, key count, operation count, weights or choices\n"
 REPLAY_FAILED = "Maintenance replay failed (status=-1)\n"
 WEIGHTS = "2,3,1,0,0,2,3,3,1"
@@ -157,6 +158,10 @@ class ReplayMaintenanceTest(unittest.TestCase):
                                 USAGE % TOOL)
         extra = ["tracing", str(Path(self.directory.name) / "trace.jsonl")]
         self.assert_refused(self.replay("1,0,0", "flashkv", WEIGHTS, "39", "3", *extra), USAGE % TOOL)
+
+    def test_a_preload_token_that_is_not_a_number_is_refused(self):
+        self.assert_refused(self.replay("1,0,0", "flashkv", WEIGHTS, "39", "3", "preload=abc"),
+                            "Invalid preload key count: preload=abc\n")
 
     def test_a_trace_file_that_cannot_be_written_fails_the_tool(self):
         missing = Path(self.directory.name) / "missing" / "trace.jsonl"
