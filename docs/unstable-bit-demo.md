@@ -5,7 +5,7 @@ reports what the scan finds for each. It is built on the scan machinery. For see
 the `16x4096-prog1` geometry, it runs the default campaign of each target with `scan_run_campaign`.
 That campaign covers every cut of each update, and its torn programs are drawn from the seeded
 choices, so an unstable bit is one of the draws. The demo then replays the FlashDB torn program at
-cut 156 in detail, with its recorded choice sequence `0,2,0,1,1,0,0`.
+cut 156 in detail, with its recorded choice sequence `0,2,0,1,1,0`.
 
 ## What the demo prints
 

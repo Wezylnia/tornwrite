@@ -272,7 +272,7 @@ records=6 violations=0
 The `replay_scan` executable runs one case alone, from a record's fields:
 
 ```sh
-build/gcc/tools/replay_scan flashdb 16x4096-prog1 0x20261018 torn_program 156 0,2,0,1,1,0,0
+build/gcc/tools/replay_scan flashdb 16x4096-prog1 0x20261018 torn_program 156 0,2,0,1,1,0
 build/gcc/tools/replay_scan littlefs 16x4096-prog1 0x20261018 weak_sector 49 @choices.txt
 ```
 
@@ -471,7 +471,7 @@ The optional word pair `trace <file>` makes `replay_scan` write the flash operat
 case to `<file>`, as `flash_operation` records in the order they ran, besides its usual output:
 
 ```sh
-build/gcc/tools/replay_scan flashdb 16x4096-prog1 0x20261018 torn_program 156 0,2,0,1,1,0,0 trace case-trace.jsonl
+build/gcc/tools/replay_scan flashdb 16x4096-prog1 0x20261018 torn_program 156 0,2,0,1,1,0 trace case-trace.jsonl
 ```
 
 The words `retry`, `preload`, `pre-programming-nor` and `trace <file>` may come in any order, each at most
@@ -506,7 +506,7 @@ The `shrink_choices` executable takes the arguments of `replay_scan`, without th
 case that violates a rule. Its optional words are `retry`, `preload` and `pre-programming-nor`:
 
 ```sh
-build/gcc/tools/shrink_choices flashdb 16x4096-prog1 0x20261018 torn_program 156 0,2,0,1,1,0,0
+build/gcc/tools/shrink_choices flashdb 16x4096-prog1 0x20261018 torn_program 156 0,2,0,1,1,0
 ```
 
 It replays the case once to learn its rule, and then shortens the sequence, replay by replay, in four

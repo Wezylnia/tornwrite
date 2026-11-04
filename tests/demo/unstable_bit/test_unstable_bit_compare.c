@@ -23,7 +23,7 @@ static const struct scan_config demo_config = {
 static const char flashdb_cut_156_record[] =
     "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\",\"workload_"
     "seed\":539365400,\"c"
-    "ut_operation_index\":156,\"fault_model\":\"torn_program\",\"choice_sequence\":[0,2,0,1,1,0,0],"
+    "ut_operation_index\":156,\"fault_model\":\"torn_program\",\"choice_sequence\":[0,2,0,1,1,0],"
     "\"violatio"
     "n_rule\":\"cut_partial_value\",\"details\":\"recovered state is neither complete update "
     "state\"}";

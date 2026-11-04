@@ -92,7 +92,7 @@ static void assert_recorded_torn_program_violates_cut_atomicity(const struct sca
 static void
 test_recorded_torn_program_for_seed_0x20261018_on_16x4096_layout_violates_cut_atomicity(void)
 {
-    static const uint32_t choices[] = {0U, 2U, 0U, 1U, 1U, 0U, 0U};
+    static const uint32_t choices[] = {0U, 2U, 0U, 1U, 1U, 0U};
 
     assert_recorded_torn_program_violates_cut_atomicity(
         &seed_0x20261018_16x4096_config, 156U, choices, sizeof(choices) / sizeof(choices[0]));
@@ -101,7 +101,7 @@ test_recorded_torn_program_for_seed_0x20261018_on_16x4096_layout_violates_cut_at
 static void
 test_recorded_torn_program_for_seed_0x20261020_on_16x4096_layout_violates_cut_atomicity(void)
 {
-    static const uint32_t choices[] = {0U, 2U, 1U, 1U, 0U, 0U, 1U, 1U, 0U, 1U, 0U, 0U};
+    static const uint32_t choices[] = {0U, 2U, 1U, 1U, 0U, 0U, 1U, 1U, 0U, 1U};
 
     assert_recorded_torn_program_violates_cut_atomicity(
         &seed_0x20261020_16x4096_config, 163U, choices, sizeof(choices) / sizeof(choices[0]));
@@ -111,7 +111,7 @@ test_recorded_torn_program_for_seed_0x20261020_on_16x4096_layout_violates_cut_at
 static void
 test_shortest_torn_program_for_seed_0x20261019_on_4x16384_layout_violates_cut_atomicity(void)
 {
-    static const uint32_t choices[] = {0U, 2U, 0U, 0U, 0U, 0U, 0U, 1U, 0U, 0U, 0U, 0U};
+    static const uint32_t choices[] = {0U, 2U, 0U, 0U, 0U, 0U, 0U, 1U, 0U, 0U};
 
     assert_recorded_torn_program_violates_cut_atomicity(
         &seed_0x20261019_4x16384_config, 47U, choices, sizeof(choices) / sizeof(choices[0]));
@@ -121,7 +121,7 @@ test_shortest_torn_program_for_seed_0x20261019_on_4x16384_layout_violates_cut_at
 static void
 test_shortest_torn_program_for_seed_0x20261019_on_7x131072_layout_violates_cut_atomicity(void)
 {
-    static const uint32_t choices[] = {0U, 2U, 0U, 0U, 0U, 0U, 0U, 1U, 0U, 0U, 0U, 0U};
+    static const uint32_t choices[] = {0U, 2U, 0U, 0U, 0U, 0U, 0U, 1U, 0U, 0U};
 
     assert_recorded_torn_program_violates_cut_atomicity(
         &seed_0x20261019_7x131072_config, 68U, choices, sizeof(choices) / sizeof(choices[0]));
@@ -132,7 +132,7 @@ test_shortest_torn_program_for_seed_0x20261019_on_7x131072_layout_violates_cut_a
 static void
 test_shortest_torn_program_for_seed_0x20261020_on_4x16384_layout_violates_cut_atomicity(void)
 {
-    static const uint32_t choices[] = {0U, 2U, 0U, 0U, 1U, 0U, 0U};
+    static const uint32_t choices[] = {0U, 2U, 0U, 0U, 1U, 0U};
 
     assert_recorded_torn_program_violates_cut_atomicity(
         &seed_0x20261020_4x16384_config, 40U, choices, sizeof(choices) / sizeof(choices[0]));
@@ -143,7 +143,7 @@ test_shortest_torn_program_for_seed_0x20261020_on_4x16384_layout_violates_cut_at
 static void
 test_shortest_torn_program_for_seed_0x20261020_on_7x131072_layout_violates_cut_atomicity(void)
 {
-    static const uint32_t choices[] = {0U, 2U, 0U, 0U, 1U, 0U, 0U};
+    static const uint32_t choices[] = {0U, 2U, 0U, 0U, 1U, 0U};
 
     assert_recorded_torn_program_violates_cut_atomicity(
         &seed_0x20261020_7x131072_config, 61U, choices, sizeof(choices) / sizeof(choices[0]));

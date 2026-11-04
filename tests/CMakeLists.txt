@@ -119,6 +119,8 @@ target_include_directories(test_comparison_report PRIVATE ${PROJECT_SOURCE_DIR}/
 flash_durability_add_test(oracle.rules
     SOURCE harness/oracle/test_oracle.c LIBRARIES oracle refmodel)
 target_include_directories(test_oracle PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+flash_durability_add_test(oracle.observation
+    SOURCE harness/oracle/test_oracle_observation.c LIBRARIES oracle refmodel)
 flash_durability_add_test(scan.record SOURCE harness/scan/test_scan_record.c LIBRARIES scan)
 target_include_directories(test_scan_record PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
 flash_durability_add_test(scan.stream_checks SOURCE harness/scan/test_stream_checks.c)

@@ -15,7 +15,7 @@
 static const char recovery_loss_record[] =
     "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\","
     "\"workload_seed\":539365400,\"cut_operation_index\":156,"
-    "\"fault_model\":\"torn_program\",\"choice_sequence\":[0,2,0,1,1,0,0],"
+    "\"fault_model\":\"torn_program\",\"choice_sequence\":[0,2,0,1,1,0],"
     "\"violation_rule\":\"cut_partial_value\","
     "\"details\":\"recovered state is neither complete update state\"}\n";
 
@@ -40,22 +40,22 @@ static const char weak_sector_loss_record[] =
 static const char flashdb_16k_torn_record_0x20261019[] =
     "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\","
     "\"workload_seed\":539365401,\"cut_operation_index\":47,\"fault_model\":\"torn_program\","
-    "\"choice_sequence\":[0,2,0,1,1,0,0,1,1,0,1,0],\"violation_rule\":\"cut_partial_value\","
+    "\"choice_sequence\":[0,2,0,1,1,0,0,1,1,0],\"violation_rule\":\"cut_partial_value\","
     "\"details\":\"recovered state is neither complete update state\"}\n";
 static const char flashdb_16k_torn_record_0x20261020[] =
     "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\","
     "\"workload_seed\":539365408,\"cut_operation_index\":40,\"fault_model\":\"torn_program\","
-    "\"choice_sequence\":[0,2,0,1,1,0,0],\"violation_rule\":\"cut_partial_value\","
+    "\"choice_sequence\":[0,2,0,1,1,0],\"violation_rule\":\"cut_partial_value\","
     "\"details\":\"recovered state is neither complete update state\"}\n";
 static const char flashdb_128k_torn_record_0x20261019[] =
     "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\","
     "\"workload_seed\":539365401,\"cut_operation_index\":68,\"fault_model\":\"torn_program\","
-    "\"choice_sequence\":[0,2,0,1,1,0,0,1,1,0,1,0],\"violation_rule\":\"cut_partial_value\","
+    "\"choice_sequence\":[0,2,0,1,1,0,0,1,1,0],\"violation_rule\":\"cut_partial_value\","
     "\"details\":\"recovered state is neither complete update state\"}\n";
 static const char flashdb_128k_torn_record_0x20261020[] =
     "{\"schema_version\":1,\"record_type\":\"scan_result\",\"library\":\"flashdb\","
     "\"workload_seed\":539365408,\"cut_operation_index\":61,\"fault_model\":\"torn_program\","
-    "\"choice_sequence\":[0,2,0,1,1,0,0],\"violation_rule\":\"cut_partial_value\","
+    "\"choice_sequence\":[0,2,0,1,1,0],\"violation_rule\":\"cut_partial_value\","
     "\"details\":\"recovered state is neither complete update state\"}\n";
 
 /* The weak-sector violations of the default campaigns on the two STM32F407 layouts, as the scan
@@ -298,7 +298,7 @@ static void test_campaign_on_the_16k_stm32f407_layout_for_seed_0x20261018_has_on
 }
 
 /* The 16 Kbyte layout, seed 0x20261019: a torn program at cut 47 and the weak-sector case at cut
- * 629. The shortest choice sequence of the torn program, 0,2,0,0,0,0,0,1,0,0,0,0, reproduces it. */
+ * 629. The choice sequence 0,2,0,0,0,0,0,1,0,0, which the shrinker leaves, reproduces it. */
 static void test_campaign_on_the_16k_stm32f407_layout_for_seed_0x20261019_has_two_violations(void)
 {
     struct scan_summary summary = {0};
@@ -314,7 +314,7 @@ static void test_campaign_on_the_16k_stm32f407_layout_for_seed_0x20261019_has_tw
 }
 
 /* The 16 Kbyte layout, seed 0x20261020: a torn program at cut 40 and the weak-sector case at cut
- * 629. The shortest choice sequence of the torn program, 0,2,0,0,1,0,0, reproduces it. */
+ * 629. The choice sequence 0,2,0,0,1,0, which the shrinker leaves, reproduces it. */
 static void test_campaign_on_the_16k_stm32f407_layout_for_seed_0x20261020_has_two_violations(void)
 {
     struct scan_summary summary = {0};
@@ -345,7 +345,7 @@ static void test_campaign_on_the_128k_stm32f407_layout_for_seed_0x20261018_has_o
 }
 
 /* The 128 Kbyte layout, seed 0x20261019: a torn program at cut 68 and the weak-sector case at cut
- * 4752. The shortest choice sequence of the torn program, 0,2,0,0,0,0,0,1,0,0,0,0, reproduces it.
+ * 4752. The choice sequence 0,2,0,0,0,0,0,1,0,0, which the shrinker leaves, reproduces it.
  */
 static void test_campaign_on_the_128k_stm32f407_layout_for_seed_0x20261019_has_two_violations(void)
 {
@@ -362,7 +362,7 @@ static void test_campaign_on_the_128k_stm32f407_layout_for_seed_0x20261019_has_t
 }
 
 /* The 128 Kbyte layout, seed 0x20261020: a torn program at cut 61 and the weak-sector case at cut
- * 4752. The shortest choice sequence of the torn program, 0,2,0,0,1,0,0, reproduces it. */
+ * 4752. The choice sequence 0,2,0,0,1,0, which the shrinker leaves, reproduces it. */
 static void test_campaign_on_the_128k_stm32f407_layout_for_seed_0x20261020_has_two_violations(void)
 {
     struct scan_summary summary = {0};

@@ -210,12 +210,12 @@ static void test_sample_cut_counts_its_samples_under_both_models(void)
 /* Sample 0 of the per-bit model is the eager torn-program case of the same cut: both draw from the
  * random driver seeded with the workload seed plus the cut's offset in the update. FlashDB cut 156
  * at seed 0x20261018 is operation 13 of its update, which starts after 143 operations. The eager
- * case there draws the choices 0, 2, 0, 1, 1, 0, 0 and violates cut_partial_value, as the eager
+ * case there draws the choices 0, 2, 0, 1, 1, 0 and violates cut_partial_value, as the eager
  * campaign records it, and per-bit sampling with one sample finds the same violation in sample 1.
  */
 static void test_first_per_bit_sample_has_the_eager_violation(void)
 {
-    static const uint32_t eager_choices[7] = {0U, 2U, 0U, 1U, 1U, 0U, 0U};
+    static const uint32_t eager_choices[6] = {0U, 2U, 0U, 1U, 1U, 0U};
     const struct scan_campaign campaign = {.target = flashdb_scan_target(),
                                            .geometry = flashdb_config.flash_geometry};
     uint64_t offset = 0U;
@@ -235,8 +235,8 @@ static void test_first_per_bit_sample_has_the_eager_violation(void)
     size_t recorded_count = 0U;
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
                           choice_get_recorded(driver, &recorded, &recorded_count));
-    TEST_ASSERT_EQUAL_UINT(7U, recorded_count);
-    TEST_ASSERT_EQUAL_UINT32_ARRAY(eager_choices, recorded, 7U);
+    TEST_ASSERT_EQUAL_UINT(6U, recorded_count);
+    TEST_ASSERT_EQUAL_UINT32_ARRAY(eager_choices, recorded, 6U);
     choice_driver_destroy(driver);
     TEST_ASSERT_EQUAL_STRING("cut_partial_value", eager.violation_rule);
     TEST_ASSERT_EQUAL_STRING("recovered state is neither complete update state", eager.details);
@@ -250,8 +250,8 @@ static void test_first_per_bit_sample_has_the_eager_violation(void)
     TEST_ASSERT_EQUAL_UINT64(1U, sample.first_violation_sample);
     TEST_ASSERT_EQUAL_STRING("cut_partial_value", sample.violation_rule);
     TEST_ASSERT_EQUAL_STRING("recovered state is neither complete update state", sample.details);
-    TEST_ASSERT_EQUAL_UINT(7U, sample.choice_count);
-    TEST_ASSERT_EQUAL_UINT32_ARRAY(eager_choices, sample.choices, 7U);
+    TEST_ASSERT_EQUAL_UINT(6U, sample.choice_count);
+    TEST_ASSERT_EQUAL_UINT32_ARRAY(eager_choices, sample.choices, 6U);
     scan_sample_result_destroy(&sample);
 }
 

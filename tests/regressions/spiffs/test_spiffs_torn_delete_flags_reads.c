@@ -14,7 +14,7 @@
 
 #include "spiffs_kv_internal.h"
 
-/* A torn delete whose flags byte two checks of the same key read at two values. The maintenance
+/* A torn delete whose flags byte reads 0xF8 at the lookups of one get of the check. The maintenance
  * workload is seed 0xC4B6F1D8, 24 keys, 300 operations, the weights 6, 6, 3, 2, 2, 3, 4, 3, 1 (get,
  * put, delete, restart, collect, snapshot check, transaction begin, commit, abort), on the
  * 16x4096-prog1 flash.
@@ -35,21 +35,27 @@
  * 730), spiffs_object_open_by_page (spiffs_nucleus.c 1169) and spiffs_object_read (spiffs_nucleus.c
  * 1992) read the same page and take its size and name, not its flags.
  *
- * The oracle checks the cut by reading the whole store against the state before the delete and,
- * when that differs, reading it again against the state after it (oracle_check_cut_atomicity). The
- * first pass reads every lookup of key 19 as 0xB8, finds the key absent and differs from the state
- * before. In the second pass the lookups of one get of key 19 read 0xF8, the get returns the value
- * that the state before holds, and the second pass differs from the state after: the replay names
- * cut_partial_value. The choices, 109 values, draw 1 only at the two lookups of that get. */
+ * The oracle checks the cut by reading each tracked key once and comparing that one set of reads
+ * with the state before the delete and with the state after it (oracle_check_cut_atomicity). The
+ * gets of the keys before key 19 draw at positions 4 to 48, and the get of key 19 draws from
+ * position 49 on:
+ * - when both lookups read 0xF8 the get finds the key and returns its value, which is the state
+ *   before the delete, so the check passes;
+ * - when a lookup reads 0xB8 the get does not find the key, which is the state after the delete, so
+ *   the check passes.
+ * Each get acts on its own lookup reads and the check judges the key on that one get, so no draw of
+ * the get is a violation. */
 
-#define TORN_BYTE_ADDRESS     6660U
-#define LOG_CAPACITY          32U
-#define KEY_BYTES_MAX         4U
-#define STATUS_SLOT_COUNT     256U
-#define RECORDED_CHOICE_COUNT 109U
-#define HEAD_CHOICE_COUNT     4U
-#define FLAGS_LIVE            0xF8U
-#define FLAGS_INDEX_DELETED   0xB8U
+#define TORN_BYTE_ADDRESS    6660U
+#define LOG_CAPACITY         32U
+#define KEY_BYTES_MAX        4U
+#define STATUS_SLOT_COUNT    256U
+#define DRAW_PREFIX_COUNT    52U
+#define FLAGS_LIVE           0xF8U
+#define FLAGS_INDEX_DELETED  0xB8U
+#define STAT_LOOKUP_POSITION 49U
+#define OPEN_LOOKUP_POSITION 51U
+#define NO_POSITION          UINT32_MAX
 
 static const struct maintenance_config config = {
     .geometry = {.sector_size_bytes = 4096U,
@@ -69,14 +75,6 @@ static const struct maintenance_config config = {
                         [WL_OPERATION_TRANSACTION_COMMIT] = 3U,
                         [WL_OPERATION_TRANSACTION_ABORT] = 1U}}};
 
-/* The choices of the sample: the cut (4301, before flash operation 4302), the tear (1), the units
- * that complete (0), the state of bit 6 (2, unstable), and then one draw for each read of the
- * byte: 105 reads in all, of which the 99th, a lookup of SPIFFS_stat, and the 101st, the lookup of
- * SPIFFS_open that follows it, draw 1, at positions 102 and 104. */
-static const uint32_t recorded_choices[RECORDED_CHOICE_COUNT] = {
-    [0] = 4301U, [1] = 1U, [3] = 2U, [102] = 1U, [104] = 1U,
-};
-
 /* One read of the flash that covers the torn byte, as the library's read callback saw it. */
 struct byte_read {
     uint32_t address;
@@ -85,8 +83,8 @@ struct byte_read {
 };
 
 /* What the hook sees: the reads of the byte in the get that is running, and the first get whose
- * reads of the byte disagree. `last_status` has a slot for each value of the first byte of a key,
- * which is how the hook tells the keys of the workload and the probe key apart. */
+ * reads of the byte are not all the same. `last_status` has a slot for each value of the first byte
+ * of a key, which is how the hook tells the keys of the workload and the probe key apart. */
 struct reads_view {
     struct spiffs_kv *adapter;
     struct kv_store store;
@@ -242,29 +240,24 @@ static const struct scan_target hooked_target = {.name = "spiffs",
                                                  .mount = hook_mount,
                                                  .as_store = hook_as_store};
 
-/* Runs the sample with a replay driver, which refuses a draw past the last choice, and reports
- * whether the choices ran out. */
-static void replay_sample(const uint32_t *choices, size_t choice_count,
-                          struct maintenance_sample_outcome *outcome, bool *ran_out)
+/* Runs the sample on the choices of the cut (4301, before flash operation 4302), the tear (1), the
+ * units that complete (0) and the state of bit 6 (2, unstable), then one draw for each read of the
+ * byte: 1 at the two positions given (NO_POSITION for none) and 0 at every other read, which the
+ * prefix driver gives after the last choice. */
+static void run_sample_with_draws(uint32_t first_position, uint32_t second_position,
+                                  struct maintenance_sample_outcome *outcome)
 {
+    uint32_t choices[DRAW_PREFIX_COUNT] = {[0] = 4301U, [1] = 1U, [3] = 2U};
     struct choice_driver *driver = NULL;
 
+    if (first_position != NO_POSITION) {
+        choices[first_position] = 1U;
+    }
+    if (second_position != NO_POSITION) {
+        choices[second_position] = 1U;
+    }
     memset(&view, 0, sizeof(view));
-    TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_replay(choices, choice_count, &driver));
-    TEST_ASSERT_EQUAL(MAINTENANCE_STATUS_OK,
-                      maintenance_run_sample(&hooked_target, &config, driver, outcome));
-    *ran_out = choice_replay_exhausted(driver);
-    choice_driver_destroy(driver);
-}
-
-/* Runs the sample with a prefix driver, which draws 0 after the last choice. */
-static void prefix_sample(const uint32_t *choices, size_t choice_count,
-                          struct maintenance_sample_outcome *outcome)
-{
-    struct choice_driver *driver = NULL;
-
-    memset(&view, 0, sizeof(view));
-    TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_prefix(choices, choice_count, &driver));
+    TEST_ASSERT_EQUAL(CHOICE_STATUS_OK, choice_create_prefix(choices, DRAW_PREFIX_COUNT, &driver));
     TEST_ASSERT_EQUAL(MAINTENANCE_STATUS_OK,
                       maintenance_run_sample(&hooked_target, &config, driver, outcome));
     choice_driver_destroy(driver);
@@ -279,47 +272,46 @@ static void expect_recorded_cut(const struct maintenance_sample_outcome *outcome
     TEST_ASSERT_NOT_NULL(outcome->details);
 }
 
-/* The second get of key 19 (0x13) after the cut, the one in the second pass of the check, reads the
- * byte seven times, all at address 6656, the start of the page:
+/* The get of key 19 (0x13) in the check reads the byte seven times when both lookups read 0xF8,
+ * all at address 6656, the start of the page:
  * 1. the lookup of SPIFFS_stat for slot a reads the 53-byte header: 0xF8;
  * 2. spiffs_stat_pix reads it again: 0xB8;
  * 3. the lookup of SPIFFS_open reads it: 0xF8;
  * 4. spiffs_object_open_by_page reads it: 0xB8;
  * 5. spiffs_object_read reads the whole page of 256 bytes: 0xB8;
  * 6. and 7. the two header reads of the lookup of SPIFFS_stat for slot b: 0xB8 and 0xB8.
- * The previous get of key 19 returned NOT_FOUND, and this one returns the 16-byte value. The reads
- * come from a gdb listing of the replay that names the library function of each read and the choice
- * position that gives its value. */
+ * The last get of key 19 before the cut returned its value, and this one returns the 16-byte value
+ * again. The reads come from a gdb listing of the replay that names the library function of each
+ * read and the choice position that gives its value. */
 static const uint8_t key_nineteen[] = {0x13U, 0x00U, 0x00U, 0x00U};
 static const struct byte_read expected_reads[] = {
     {6656U, 53U, 0xF8U},  {6656U, 53U, 0xB8U}, {6656U, 53U, 0xF8U}, {6656U, 53U, 0xB8U},
     {6656U, 256U, 0xB8U}, {6656U, 53U, 0xB8U}, {6656U, 53U, 0xB8U},
 };
 
-/* The replay of the recorded choices: the check names cut_partial_value, and the get of the second
- * pass reads the byte as above after a get of the first pass that found the key absent. */
-static void
-test_the_recorded_cut_names_cut_partial_value_when_a_second_get_finds_the_deleted_key(void)
+static void expect_check_passes(const struct maintenance_sample_outcome *outcome)
+{
+    TEST_ASSERT_NULL(outcome->rule);
+    TEST_ASSERT_EQUAL_STRING(
+        "recovered store passes the state check, mount determinism and the probe",
+        outcome->details);
+    TEST_ASSERT_EQUAL_UINT32(0U, view.overflowed_gets);
+}
+
+/* Both lookups of the get of key 19 read 0xF8: the get returns the value of the state before the
+ * delete, with the reads above, and the check passes. */
+static void test_the_check_passes_when_both_lookups_of_its_get_read_the_key_live(void)
 {
     struct maintenance_sample_outcome outcome;
-    bool ran_out = true;
 
-    replay_sample(recorded_choices, RECORDED_CHOICE_COUNT, &outcome, &ran_out);
+    run_sample_with_draws(STAT_LOOKUP_POSITION, OPEN_LOOKUP_POSITION, &outcome);
     expect_recorded_cut(&outcome);
-    TEST_ASSERT_FALSE(ran_out);
-    TEST_ASSERT_NOT_NULL(outcome.rule);
-    TEST_ASSERT_EQUAL_STRING("cut_partial_value", outcome.rule);
-    TEST_ASSERT_EQUAL_STRING(
-        "recovered state is neither the state before nor the state after the interrupted operation",
-        outcome.details);
-    TEST_ASSERT_EQUAL_UINT(RECORDED_CHOICE_COUNT, outcome.choice_count);
-    TEST_ASSERT_EQUAL_UINT32_ARRAY(recorded_choices, outcome.choices, RECORDED_CHOICE_COUNT);
+    expect_check_passes(&outcome);
     maintenance_sample_outcome_destroy(&outcome);
-    TEST_ASSERT_EQUAL_UINT32(0U, view.overflowed_gets);
     TEST_ASSERT_EQUAL_UINT32(1U, view.disagreeing_gets);
     TEST_ASSERT_EQUAL_UINT(sizeof(key_nineteen), view.first_disagreeing_key_length);
     TEST_ASSERT_EQUAL_UINT8_ARRAY(key_nineteen, view.first_disagreeing_key, sizeof(key_nineteen));
-    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, view.first_disagreeing_previous_status);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, view.first_disagreeing_previous_status);
     TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, view.first_disagreeing_status);
     TEST_ASSERT_EQUAL_UINT(16U, view.first_disagreeing_value_length);
     TEST_ASSERT_EQUAL_UINT(sizeof(expected_reads) / sizeof(expected_reads[0]),
@@ -337,48 +329,53 @@ test_the_recorded_cut_names_cut_partial_value_when_a_second_get_finds_the_delete
     }
 }
 
-static void expect_no_violation_with_draws(const uint32_t *draw_positions, size_t draw_count,
-                                           uint32_t disagreeing_gets)
+/* Only the lookup of SPIFFS_stat reads 0xF8: the get of key 19 does not find the key, which is the
+ * state after the delete, and the check passes. */
+static void test_the_check_passes_when_only_the_stat_lookup_of_its_get_reads_the_key_live(void)
 {
-    uint32_t choices[RECORDED_CHOICE_COUNT] = {[0] = 4301U, [1] = 1U, [3] = 2U};
     struct maintenance_sample_outcome outcome;
 
-    for (size_t index = 0U; index < draw_count; ++index) {
-        choices[draw_positions[index]] = 1U;
-    }
-    prefix_sample(choices, RECORDED_CHOICE_COUNT, &outcome);
+    run_sample_with_draws(STAT_LOOKUP_POSITION, NO_POSITION, &outcome);
     expect_recorded_cut(&outcome);
-    TEST_ASSERT_NULL(outcome.rule);
-    TEST_ASSERT_EQUAL_STRING(
-        "recovered store passes the state check, mount determinism and the probe", outcome.details);
+    expect_check_passes(&outcome);
     maintenance_sample_outcome_destroy(&outcome);
-    TEST_ASSERT_EQUAL_UINT32(0U, view.overflowed_gets);
-    TEST_ASSERT_EQUAL_UINT32(disagreeing_gets, view.disagreeing_gets);
+    TEST_ASSERT_EQUAL_UINT32(1U, view.disagreeing_gets);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, view.first_disagreeing_status);
 }
 
-static void test_the_cut_with_only_the_lookup_of_stat_reading_live_passes(void)
+/* Only the third read of the get reads 0xF8, while the lookup of SPIFFS_stat reads 0xB8: the get
+ * does not find the key and the check passes. */
+static void test_the_check_passes_when_only_the_third_read_of_its_get_reads_the_key_live(void)
 {
-    static const uint32_t draw_positions[] = {102U};
-    expect_no_violation_with_draws(draw_positions, 1U, 1U);
+    struct maintenance_sample_outcome outcome;
+
+    run_sample_with_draws(OPEN_LOOKUP_POSITION, NO_POSITION, &outcome);
+    expect_recorded_cut(&outcome);
+    expect_check_passes(&outcome);
+    maintenance_sample_outcome_destroy(&outcome);
+    TEST_ASSERT_EQUAL_UINT32(1U, view.disagreeing_gets);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, view.first_disagreeing_status);
 }
 
-static void test_the_cut_with_only_the_lookup_of_open_reading_live_passes(void)
+/* Every read of the byte gives 0xB8: no get reads both values, key 19 reads absent, which is the
+ * state after the delete, and the check passes. */
+static void test_the_check_passes_when_every_read_of_the_byte_gives_the_key_deleted(void)
 {
-    static const uint32_t draw_positions[] = {104U};
-    expect_no_violation_with_draws(draw_positions, 1U, 1U);
-}
+    struct maintenance_sample_outcome outcome;
 
-static void test_the_cut_with_every_read_of_the_byte_at_0xb8_passes(void)
-{
-    expect_no_violation_with_draws(NULL, 0U, 0U);
+    run_sample_with_draws(NO_POSITION, NO_POSITION, &outcome);
+    expect_recorded_cut(&outcome);
+    expect_check_passes(&outcome);
+    maintenance_sample_outcome_destroy(&outcome);
+    TEST_ASSERT_EQUAL_UINT32(0U, view.disagreeing_gets);
 }
 
 int main(void)
 {
     UNITY_BEGIN();
-    RUN_TEST(test_the_recorded_cut_names_cut_partial_value_when_a_second_get_finds_the_deleted_key);
-    RUN_TEST(test_the_cut_with_only_the_lookup_of_stat_reading_live_passes);
-    RUN_TEST(test_the_cut_with_only_the_lookup_of_open_reading_live_passes);
-    RUN_TEST(test_the_cut_with_every_read_of_the_byte_at_0xb8_passes);
+    RUN_TEST(test_the_check_passes_when_both_lookups_of_its_get_read_the_key_live);
+    RUN_TEST(test_the_check_passes_when_only_the_stat_lookup_of_its_get_reads_the_key_live);
+    RUN_TEST(test_the_check_passes_when_only_the_third_read_of_its_get_reads_the_key_live);
+    RUN_TEST(test_the_check_passes_when_every_read_of_the_byte_gives_the_key_deleted);
     return UNITY_END();
 }

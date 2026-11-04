@@ -26,7 +26,7 @@
  *   file, and the retried put commits.
  * - With 54 units, byte 54 is the high byte of the entry. A read of 0 gives the entry 0x0004, the
  *   page of the new record; a read of 1 gives 0xff04, which SPIFFS rejects, so the slot reads as
- *   invalid. The first instance reads the byte three times; the second mount reads it once more.
+ *   invalid. The first instance reads the byte twice; the second mount reads it once more.
  *
  * Cut 5854, with the preload and the retry, is the program of the two-byte magic 26 04 of block 1
  * at 0x010fc after the block's erase. With 1 unit, the second byte is unstable. While it reads 0x04
@@ -117,17 +117,17 @@ static void test_unchanged_size_byte_of_a_torn_fresh_header_lets_the_retried_put
 
 static void test_span_zero_entry_read_differently_by_two_mounts_diverges(void)
 {
-    static const uint32_t choices[] = {54U, 2U, 0U, 0U, 0U, 1U};
+    static const uint32_t choices[] = {54U, 2U, 0U, 0U, 1U};
     const struct scan_deferred_result result =
-        replay(&update_config, FRESH_HEADER_CUT, 1U, choices, 6U);
+        replay(&update_config, FRESH_HEADER_CUT, 1U, choices, 5U);
     expect_outcome(&result, "mount_divergence", "second cold mount differs from the first", 54U);
 }
 
 static void test_span_zero_entry_read_as_programmed_by_both_mounts_passes(void)
 {
-    static const uint32_t choices[] = {54U, 2U, 0U, 0U, 0U, 0U};
+    static const uint32_t choices[] = {54U, 2U, 0U, 0U, 0U};
     const struct scan_deferred_result result =
-        replay(&update_config, FRESH_HEADER_CUT, 1U, choices, 6U);
+        replay(&update_config, FRESH_HEADER_CUT, 1U, choices, 5U);
     expect_outcome(&result, NULL, "recovered state matches a complete update state", 54U);
 }
 

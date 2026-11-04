@@ -132,8 +132,8 @@ static void test_flashdb_cut_163_seed_0x20261020_finds_mount_divergence_with_two
  * 20 one-byte units, and the exploration with that one count finds no violation in 294 runs and 8
  * states, as the comparison of the eager and lazy drivers recorded for this case.
  *
- * With the completed units chosen, the walk runs the counts in increasing order and stops at its
- * limit of 4096 runs, so the case is not complete. Count 0 violates no rule, and neither do the
+ * With the completed units chosen, the walk runs the counts in increasing order and completes in
+ * 4070 runs, under its limit of 4096. Count 0 violates no rule, and neither do the
  * states 0 and 1 of the interrupted byte 0x45 at count 1. The first violating run, run 133, has the
  * choices 1, 2, 0, 1, 0:
  * - 1: the program completes one unit, so 0x44 holds 0x4b and the magic word is incomplete;
@@ -144,7 +144,7 @@ static void test_flashdb_cut_163_seed_0x20261020_finds_mount_divergence_with_two
  * 0x45, and move_kv writes the copy of the old record there (fdb_kvdb.c lines 1041 and 1052);
  * - 0: every later read sees the copy's status byte as 0x37, which _fdb_get_status decodes as
  *   ERR_HDR, so the get finds no value.
- * Of the 4096 runs, 110 violate a rule, and the runs reach 131 distinct checkpoint states. */
+ * Of the 4070 runs, 64 violate a rule, and the runs reach 131 distinct checkpoint states. */
 static void test_flashdb_cut_160_seed_0x20261020_finds_partial_value_only_with_chosen_units(void)
 {
     struct explore_case_result seeded = {0};
@@ -168,10 +168,10 @@ static void test_flashdb_cut_160_seed_0x20261020_finds_partial_value_only_with_c
     TEST_ASSERT_EQUAL_size_t(5U, result.violation_choice_count);
     TEST_ASSERT_EQUAL_UINT32_ARRAY(expected_choices, result.violation_choices, 5U);
     TEST_ASSERT_EQUAL_UINT64(133U, result.first_violation_run);
-    TEST_ASSERT_EQUAL_UINT64(4096U, result.run_count);
+    TEST_ASSERT_EQUAL_UINT64(4070U, result.run_count);
     TEST_ASSERT_EQUAL_UINT64(131U, result.state_count);
-    TEST_ASSERT_EQUAL_UINT64(110U, result.violating_run_count);
-    TEST_ASSERT_FALSE(result.complete);
+    TEST_ASSERT_EQUAL_UINT64(64U, result.violating_run_count);
+    TEST_ASSERT_TRUE(result.complete);
 
     struct choice_driver *choices = NULL;
     struct scan_deferred_result replayed = {0};

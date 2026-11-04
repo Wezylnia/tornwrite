@@ -346,15 +346,14 @@ static void test_null_watch_gives_the_same_result_as_the_watched_littlefs_case(v
     explore_case_result_destroy(&result);
 }
 
-/* FlashDB cut 163 with two value changes and pruning: the walk makes 174 runs, and 36 of them are
- * pruned. The watch sees a begin and an end for each of the 174 runs, numbered 1 to 174 in order,
+/* FlashDB cut 163 with two value changes and pruning: the walk makes 164 runs, and 30 of them are
+ * pruned. The watch sees a begin and an end for each of the 164 runs, numbered 1 to 164 in order,
  * pruned runs included. Run 32 is the first violation, and its end call receives its choices: the
- * unstable state of the cut byte, ten reads of 0, an eleventh of 1 and a twelfth of 0, as
+ * unstable state of the cut byte, nine reads of 0, a tenth of 1 and an eleventh of 0, as
  * test_pruning_keeps_the_first_violation_of_flashdb_cut_163 in test_explore_case.c records. */
 static void test_watch_sees_every_flashdb_run_including_the_pruned_ones(void)
 {
-    static const uint32_t expected_choices[13] = {2U, 0U, 0U, 0U, 0U, 0U, 0U,
-                                                  0U, 0U, 0U, 0U, 1U, 0U};
+    static const uint32_t expected_choices[12] = {2U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U, 0U};
     struct watch_recorder recorder;
     memset(&recorder, 0, sizeof(recorder));
     const struct explore_run_watch watch = recorder_watch(&recorder);
@@ -362,17 +361,17 @@ static void test_watch_sees_every_flashdb_run_including_the_pruned_ones(void)
     struct explore_case_result result =
         explore_watched_or_fail(flashdb_scan_target(), &flashdb_config, 163U, &limits, &watch);
 
-    TEST_ASSERT_EQUAL_UINT64(174U, result.run_count);
-    TEST_ASSERT_EQUAL_UINT64(36U, result.pruned_run_count);
+    TEST_ASSERT_EQUAL_UINT64(164U, result.run_count);
+    TEST_ASSERT_EQUAL_UINT64(30U, result.pruned_run_count);
     TEST_ASSERT_EQUAL_UINT64(32U, result.first_violation_run);
-    TEST_ASSERT_EQUAL_UINT64(174U, recorder.begin_count);
-    TEST_ASSERT_EQUAL_UINT64(174U, recorder.end_count);
-    for (size_t run = 0U; run < 174U; ++run) {
+    TEST_ASSERT_EQUAL_UINT64(164U, recorder.begin_count);
+    TEST_ASSERT_EQUAL_UINT64(164U, recorder.end_count);
+    for (size_t run = 0U; run < 164U; ++run) {
         TEST_ASSERT_EQUAL_UINT64(run + 1U, recorder.begins[run].run_number);
         TEST_ASSERT_EQUAL_UINT64(run + 1U, recorder.ends[run].run_number);
     }
-    TEST_ASSERT_EQUAL_UINT(13U, recorder.ends[31].choice_count);
-    for (size_t choice = 0U; choice < 13U; ++choice) {
+    TEST_ASSERT_EQUAL_UINT(12U, recorder.ends[31].choice_count);
+    for (size_t choice = 0U; choice < 12U; ++choice) {
         TEST_ASSERT_EQUAL_UINT32(expected_choices[choice], recorder.ends[31].choices[choice]);
     }
     explore_case_result_destroy(&result);

@@ -50,7 +50,11 @@ oracle_check_committed_state(const struct kv_store *store, const struct ref_mode
                              struct oracle_result *result_out);
 
 /* Accepts exactly the complete `before` or `after` state after one interrupted update, compared as
- * by oracle_check_committed_state. The models must differ only at `key`. Returns VIOLATION with
+ * by oracle_check_committed_state. The models must differ only at `key`. The check judges one
+ * observation: it reads each key that either model tracks once, the keys of `before` in their order
+ * and then the keys that only `after` tracks, and compares that one set of reads with `before` and
+ * with `after`. A key whose repeated reads would differ is judged on its single read. A read that
+ * fails is a STORE_ERROR when the comparison with a state reaches its key. Returns VIOLATION with
  * CUT_PARTIAL_VALUE, STORE_ERROR, NO_MEMORY, or INVALID_ARGUMENT. On OK the rule is NONE and the
  * store status OK. */
 ORACLE_WARN_UNUSED_RESULT enum oracle_status
@@ -60,8 +64,10 @@ oracle_check_cut_atomicity(const struct kv_store *store, const struct ref_model 
 
 /* Accepts exactly the complete `before` or `after` state after one interrupted group of changes,
  * such as the commit of a transaction, compared as by oracle_check_committed_state. The models
- * track the same keys and may differ at any of them. Returns VIOLATION with TRANSACTION_PARTIAL,
- * STORE_ERROR, NO_MEMORY, or INVALID_ARGUMENT. On OK the rule is NONE and the store status OK. */
+ * track the same keys and may differ at any of them. The check judges one observation as
+ * oracle_check_cut_atomicity does: each tracked key is read once, and that one set of reads is
+ * compared with `before` and with `after`. Returns VIOLATION with TRANSACTION_PARTIAL, STORE_ERROR,
+ * NO_MEMORY, or INVALID_ARGUMENT. On OK the rule is NONE and the store status OK. */
 ORACLE_WARN_UNUSED_RESULT enum oracle_status
 oracle_check_group_atomicity(const struct kv_store *store, const struct ref_model *before,
                              const struct ref_model *after, struct oracle_result *result_out);

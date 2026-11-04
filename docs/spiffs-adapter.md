@@ -217,14 +217,14 @@ entry of page 11 reads `0x0000` (`SPIFFS_OBJ_ID_DELETED`, `spiffs_nucleus.h` 141
 default store. The probe's put and get succeed, and the sample reports no violation.
 `tests/regressions/spiffs/test_spiffs_check_page_move_cut.c` pins both samples.
 
-## A torn delete read twice by the check
+## A torn delete whose flags byte reads at two values
 
-`tests/regressions/spiffs/test_spiffs_torn_delete_flags_reads.c` pins a cut in which the oracle's two
-passes read the flags byte of one index header page at two values. Operation 114 of the maintenance
-workload of seed `0xC4B6F1D8` (24 keys, 300 operations, `16x4096-prog1`) deletes key 19, and the cut
-tears the one-byte program that clears the index-deleted bit (bit 6, `SPIFFS_PH_FLAG_IXDELE`) of the
-flags byte at address 6660 (flash operation 4302); bit 6 is unstable, so a read returns `0xF8`, the
-live file, or `0xB8`, the deleted one.
+`tests/regressions/spiffs/test_spiffs_torn_delete_flags_reads.c` pins a cut in which the flags byte
+of one index header page reads as `0xF8` at some reads and `0xB8` at others. Operation 114 of the
+maintenance workload of seed `0xC4B6F1D8` (24 keys, 300 operations, `16x4096-prog1`) deletes key 19,
+and the cut tears the one-byte program that clears the index-deleted bit (bit 6,
+`SPIFFS_PH_FLAG_IXDELE`) of the flags byte at address 6660 (flash operation 4302); bit 6 is
+unstable, so a read returns `0xF8`, the live file, or `0xB8`, the deleted one.
 
 - **Only the name lookup acts on the byte.** `spiffs_object_find_object_index_header_by_name_v`
   takes a page as the live file when the flags are `0xF8` (`spiffs_nucleus.c` 1662 to 1666). The
@@ -232,22 +232,19 @@ live file, or `0xB8`, the deleted one.
   name up. `spiffs_stat_pix` (`spiffs_hydrogen.c` 730), `spiffs_object_open_by_page`
   (`spiffs_nucleus.c` 1169) and `spiffs_object_read` (1992) read the same page and use its size and
   name, so they read the byte without acting on it.
-- **The check reads the key twice.** `oracle_check_cut_atomicity` reads the store against the state
-  before the delete and, when that differs, reads it again against the state after it. In the
-  recorded replay the first pass reads every lookup of key 19 as `0xB8`, and the get returns
-  NOT_FOUND, which differs from the state before. In the second pass both lookups of one get read
-  `0xF8`, the get returns the 16-byte value of the state before, and the pass differs from the state
-  after: the check names `cut_partial_value`. The two other reads of the get, `spiffs_stat_pix` and
-  `spiffs_object_open_by_page`, read `0xB8`.
-- **Both lookups must read `0xF8`.** With the lookup of `SPIFFS_stat` alone or the lookup of
-  `SPIFFS_open` alone reading `0xF8`, and with every read at `0xB8`, the replay reports no
-  violation.
+- **The check reads each key once.** `oracle_check_cut_atomicity` reads every tracked key once and
+  compares that one set of reads with the state before the delete and with the state after it. The
+  get of key 19 in the check returns the 16-byte value of the state before when both lookups read
+  `0xF8`, and NOT_FOUND, the state after, when a lookup reads `0xB8`; either way the check passes.
+- **No draw of that get is a violation.** The test replays the cut with both lookups reading
+  `0xF8`, with the lookup of `SPIFFS_stat` alone, with the third read of the get alone, and with
+  every read at `0xB8`; each passes.
 
-Each get reads the byte afresh and acts on its own lookup, so two gets of the same store can
-return different results while the program of the byte is unsettled; that is the documented effect
-of an unstable read (`docs/fault-model.md`, "Unstable read"). The test pins the exact outcome, the
-choice sequence, the seven reads of the second-pass get with their addresses, sizes and values, and
-the status of the previous get of the same key.
+Each get reads the byte afresh and acts on its own lookup, so two gets of the same store can return
+different results while the program of the byte is unsettled; that is the documented effect of an
+unstable read (`docs/fault-model.md`, "Unstable read"). The test pins the outcome, the seven reads of
+the get of key 19 when both lookups read `0xF8`, with their addresses, sizes and values, and the
+status of the previous get of the same key.
 
 ## Tests
 
@@ -279,10 +276,10 @@ the status of the previous get of the same key.
   with `scan_run_deferred_case`, each with every field of its outcome, beside a sequence of the same
   cut that reports no violation: the size byte left unchanged, or every read of the unstable byte
   giving 0.
-- `tests/regressions/spiffs/test_spiffs_torn_delete_flags_reads.c`: the torn delete above, replayed with
-  the maintenance harness through a hook that logs the reads of the flags byte for each get: the
-  exact outcome, the seven reads of the second-pass get, the NOT_FOUND of the first pass, and three
-  neighbours with no violation (each lookup alone reading `0xF8`, and every read at `0xB8`).
+- `tests/regressions/spiffs/test_spiffs_torn_delete_flags_reads.c`: the torn delete above, replayed
+  with the maintenance harness through a hook that logs the reads of the flags byte for each get:
+  the get of key 19 in the check with both lookups reading `0xF8` (the seven reads, the statuses and
+  the value length), and the three other draws of that get, each with no violation.
 - `tests/regressions/spiffs/test_spiffs_page_move_cut.c`: the sample above, replayed with the
   maintenance harness through a hook that reads the recovered flash at the write probe: the exact
   outcome, the free lookup entry and the header page, the probe's OK put and `NOT_FOUND` get; the

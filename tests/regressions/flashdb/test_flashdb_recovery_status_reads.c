@@ -456,7 +456,7 @@ static void test_write_status_cut_leaves_bit_six_of_its_status_byte_unstable(voi
  * WRITE read of bit 6, and the second takes the other read. */
 static void test_write_status_cut_mounts_diverge_with_the_recorded_choices(void)
 {
-    static const uint32_t choices[] = {0U, 2U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U, 0U, 0U};
+    static const uint32_t choices[] = {0U, 2U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U, 0U, 0U};
 
     assert_recorded_cut_mounts_diverge(&write_status_cut, choices,
                                        sizeof(choices) / sizeof(choices[0]));
@@ -466,7 +466,7 @@ static void test_write_status_cut_mounts_diverge_with_the_recorded_choices(void)
  * violation. */
 static void test_write_status_cut_with_second_choice_one_reports_no_violation(void)
 {
-    static const uint32_t choices[] = {0U, 1U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U, 0U, 0U};
+    static const uint32_t choices[] = {0U, 1U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 1U, 0U, 0U};
 
     assert_changed_choice_reports_no_violation(&write_status_cut, choices,
                                                sizeof(choices) / sizeof(choices[0]));

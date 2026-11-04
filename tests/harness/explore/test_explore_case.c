@@ -192,36 +192,36 @@ static void test_a_fully_explored_case_counts_its_runs_and_states(void)
 }
 
 /* The choices of the first violation at FlashDB cut 163 with two value changes: the unstable state
- * of the cut byte, ten reads of 0, an eleventh of 1 and a twelfth of 0. The violation is
+ * of the cut byte, nine reads of 0, a tenth of 1 and an eleventh of 0. The violation is
  * mount_divergence. It needs a draw after the checkpoint, so a walk that skips the continuations of
  * a state does not reach it. */
-static const uint32_t flashdb_cut_163_first_violation_choices[] = {2U, 0U, 0U, 0U, 0U, 0U, 0U,
+static const uint32_t flashdb_cut_163_first_violation_choices[] = {2U, 0U, 0U, 0U, 0U, 0U,
                                                                    0U, 0U, 0U, 0U, 1U, 0U};
 
 /* FlashDB cut 163, two value changes. Both walks reach the same 14 states and find the violation
- * above first, at run 32 of the depth-first order. Pruning stops 36 runs at states that runs with
- * other choices reached first, so the walk makes 174 runs instead of 232, and 28 of them violate a
- * rule instead of 46. */
+ * above first, at run 32 of the depth-first order. Pruning stops 30 runs at states that runs with
+ * other choices reached first, so the walk makes 164 runs instead of 218, and 24 of them violate a
+ * rule instead of 36. */
 static void test_pruning_keeps_the_first_violation_of_flashdb_cut_163(void)
 {
-    static const struct walk_outcome unpruned = {232U,
+    static const struct walk_outcome unpruned = {218U,
                                                  0U,
                                                  14U,
-                                                 46U,
+                                                 36U,
                                                  32U,
                                                  "mount_divergence",
                                                  "second cold mount differs from the first",
                                                  flashdb_cut_163_first_violation_choices,
-                                                 13U};
-    static const struct walk_outcome pruned = {174U,
-                                               36U,
+                                                 12U};
+    static const struct walk_outcome pruned = {164U,
+                                               30U,
                                                14U,
-                                               28U,
+                                               24U,
                                                32U,
                                                "mount_divergence",
                                                "second cold mount differs from the first",
                                                flashdb_cut_163_first_violation_choices,
-                                               13U};
+                                               12U};
 
     assert_walks_without_and_with_pruning(flashdb_scan_target(), &flashdb_config, 163U, &unpruned,
                                           &pruned);
@@ -325,15 +325,15 @@ static void test_flashdb_cut_without_value_changes_shows_no_violation(void)
 
 /* FlashDB cut 156 with two value changes. The first violating run is run 14, with the choices 2, 0,
  * 0, 1, 0: the unstable state of the cut byte, two reads of 0, a third of 1 and a fourth of 0. The
- * walk makes 44 runs, one of them pruned, reaches 7 states, and 10 of its runs violate a rule. The
+ * walk makes 42 runs, one of them pruned, reaches 7 states, and 8 of its runs violate a rule. The
  * recorded choices replay to the same rule and details. */
 static void test_first_violation_records_choices_that_replay_to_the_same_rule(void)
 {
     static const uint32_t choices[5] = {2U, 0U, 0U, 1U, 0U};
-    static const struct walk_outcome walk = {44U,
+    static const struct walk_outcome walk = {42U,
                                              1U,
                                              7U,
-                                             10U,
+                                             8U,
                                              14U,
                                              "cut_partial_value",
                                              "recovered state is neither complete update state",

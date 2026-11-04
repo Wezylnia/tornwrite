@@ -3,6 +3,8 @@
 
 #include <oracle/oracle.h>
 
+#include "oracle_internal.h"
+
 const char *oracle_rule_name(enum oracle_rule rule)
 {
     switch (rule) {
@@ -26,8 +28,8 @@ const char *oracle_rule_name(enum oracle_rule rule)
     }
 }
 
-static void oracle_set_result(struct oracle_result *result, enum oracle_rule rule,
-                              enum kv_status store_status)
+void oracle_set_result(struct oracle_result *result, enum oracle_rule rule,
+                       enum kv_status store_status)
 {
     result->rule = rule;
     result->store_status = store_status;
@@ -43,55 +45,62 @@ static bool oracle_store_has_all(const struct kv_store *store)
     return oracle_store_has_read(store) && store->put != NULL && store->remove != NULL;
 }
 
+ORACLE_WARN_UNUSED_RESULT enum oracle_status
+oracle_judge_key(const struct ref_model *expected, const uint8_t *key, size_t key_length_bytes,
+                 bool expected_present, uint8_t *expected_value, size_t value_capacity_bytes,
+                 enum kv_status observed_status, const uint8_t *observed_value,
+                 size_t observed_length, enum oracle_rule mismatch_rule,
+                 struct oracle_result *result)
+{
+    if (!expected_present) {
+        if (observed_status == KV_STATUS_NOT_FOUND) {
+            return ORACLE_STATUS_OK;
+        }
+        if (observed_status == KV_STATUS_OK || observed_status == KV_STATUS_BUFFER_TOO_SMALL) {
+            oracle_set_result(result, mismatch_rule, observed_status);
+            return ORACLE_STATUS_VIOLATION;
+        }
+        oracle_set_result(result, ORACLE_RULE_NONE, observed_status);
+        return ORACLE_STATUS_STORE_ERROR;
+    }
+
+    size_t expected_length = 0U;
+    if (ref_model_get(expected, key, key_length_bytes, expected_value, value_capacity_bytes,
+                      &expected_length) != REF_STATUS_OK) {
+        oracle_set_result(result, ORACLE_RULE_NONE, KV_STATUS_IO_ERROR);
+        return ORACLE_STATUS_INVALID_ARGUMENT;
+    }
+    /* The capacity is the model's largest value, so a stored value that does not fit differs from
+     * the expected one. */
+    if (observed_status == KV_STATUS_NOT_FOUND || observed_status == KV_STATUS_BUFFER_TOO_SMALL) {
+        oracle_set_result(result, mismatch_rule, observed_status);
+        return ORACLE_STATUS_VIOLATION;
+    }
+    if (observed_status != KV_STATUS_OK) {
+        oracle_set_result(result, ORACLE_RULE_NONE, observed_status);
+        return ORACLE_STATUS_STORE_ERROR;
+    }
+    if (expected_length != observed_length ||
+        memcmp(expected_value, observed_value, expected_length) != 0) {
+        oracle_set_result(result, mismatch_rule, observed_status);
+        return ORACLE_STATUS_VIOLATION;
+    }
+    return ORACLE_STATUS_OK;
+}
+
 static ORACLE_WARN_UNUSED_RESULT enum oracle_status
 oracle_compare_one(const struct kv_store *store, const struct ref_model *expected,
                    const uint8_t *key, size_t key_length_bytes, bool expected_present,
                    uint8_t *expected_value, uint8_t *observed_value, size_t value_capacity_bytes,
                    enum oracle_rule mismatch_rule, struct oracle_result *result)
 {
-    size_t expected_length = 0U;
     size_t observed_length = 0U;
-    enum kv_status expected_status = KV_STATUS_NOT_FOUND;
-    if (expected_present) {
-        const enum ref_status ref_status =
-            ref_model_get(expected, key, key_length_bytes, expected_value, value_capacity_bytes,
-                          &expected_length);
-        if (ref_status != REF_STATUS_OK) {
-            oracle_set_result(result, ORACLE_RULE_NONE, KV_STATUS_IO_ERROR);
-            return ORACLE_STATUS_INVALID_ARGUMENT;
-        }
-        expected_status = store->get(store->context, key, key_length_bytes, observed_value,
-                                     value_capacity_bytes, &observed_length);
-        /* The capacity is the model's largest value, so a stored value that does not fit differs
-         * from the expected one. */
-        if (expected_status == KV_STATUS_NOT_FOUND ||
-            expected_status == KV_STATUS_BUFFER_TOO_SMALL) {
-            oracle_set_result(result, mismatch_rule, expected_status);
-            return ORACLE_STATUS_VIOLATION;
-        }
-        if (expected_status != KV_STATUS_OK) {
-            oracle_set_result(result, ORACLE_RULE_NONE, expected_status);
-            return ORACLE_STATUS_STORE_ERROR;
-        }
-        if (expected_length != observed_length ||
-            memcmp(expected_value, observed_value, expected_length) != 0) {
-            oracle_set_result(result, mismatch_rule, expected_status);
-            return ORACLE_STATUS_VIOLATION;
-        }
-        return ORACLE_STATUS_OK;
-    }
-
-    expected_status = store->get(store->context, key, key_length_bytes, observed_value,
-                                 value_capacity_bytes, &observed_length);
-    if (expected_status == KV_STATUS_NOT_FOUND) {
-        return ORACLE_STATUS_OK;
-    }
-    if (expected_status == KV_STATUS_OK || expected_status == KV_STATUS_BUFFER_TOO_SMALL) {
-        oracle_set_result(result, mismatch_rule, expected_status);
-        return ORACLE_STATUS_VIOLATION;
-    }
-    oracle_set_result(result, ORACLE_RULE_NONE, expected_status);
-    return ORACLE_STATUS_STORE_ERROR;
+    const enum kv_status observed_status =
+        store->get(store->context, key, key_length_bytes, observed_value, value_capacity_bytes,
+                   &observed_length);
+    return oracle_judge_key(expected, key, key_length_bytes, expected_present, expected_value,
+                            value_capacity_bytes, observed_status, observed_value, observed_length,
+                            mismatch_rule, result);
 }
 
 static ORACLE_WARN_UNUSED_RESULT enum oracle_status
@@ -239,15 +248,8 @@ oracle_check_cut_atomicity(const struct kv_store *store, const struct ref_model 
     if (status != ORACLE_STATUS_OK || !models_equal) {
         return status == ORACLE_STATUS_OK ? ORACLE_STATUS_INVALID_ARGUMENT : status;
     }
-    status = oracle_compare_model(store, before, ORACLE_RULE_CUT_PARTIAL_VALUE, result_out);
-    if (status != ORACLE_STATUS_VIOLATION) {
-        return status;
-    }
-    status = oracle_compare_model(store, after, ORACLE_RULE_CUT_PARTIAL_VALUE, result_out);
-    if (status == ORACLE_STATUS_OK) {
-        oracle_set_result(result_out, ORACLE_RULE_NONE, KV_STATUS_OK);
-    }
-    return status;
+    return oracle_check_either_state(store, before, after, ORACLE_RULE_CUT_PARTIAL_VALUE,
+                                     result_out);
 }
 
 ORACLE_WARN_UNUSED_RESULT enum oracle_status
@@ -258,16 +260,8 @@ oracle_check_group_atomicity(const struct kv_store *store, const struct ref_mode
         return ORACLE_STATUS_INVALID_ARGUMENT;
     }
     oracle_set_result(result_out, ORACLE_RULE_NONE, KV_STATUS_OK);
-    enum oracle_status status =
-        oracle_compare_model(store, before, ORACLE_RULE_TRANSACTION_PARTIAL, result_out);
-    if (status != ORACLE_STATUS_VIOLATION) {
-        return status;
-    }
-    status = oracle_compare_model(store, after, ORACLE_RULE_TRANSACTION_PARTIAL, result_out);
-    if (status == ORACLE_STATUS_OK) {
-        oracle_set_result(result_out, ORACLE_RULE_NONE, KV_STATUS_OK);
-    }
-    return status;
+    return oracle_check_either_state(store, before, after, ORACLE_RULE_TRANSACTION_PARTIAL,
+                                     result_out);
 }
 
 static ORACLE_WARN_UNUSED_RESULT enum oracle_status
