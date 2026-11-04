@@ -42,7 +42,8 @@ static enum comparison_status
 tool_write_seed(FILE *out, const struct comparison_library_entry *entry, uint64_t seed)
 {
     struct comparison_config config = {0};
-    struct comparison_library library = {.target = entry->target(), .key_limit = entry->key_limit};
+    struct comparison_library library = {.target = entry->target(),
+                                         .key_limit = comparison_libraries_key_limit(entry)};
     struct fsim_device *device = NULL;
     struct fkv_flash_port port = {0};
     enum comparison_status status = comparison_standard_config(&config, seed);
@@ -65,7 +66,8 @@ static enum comparison_status tool_write_capacity(FILE *out,
                                                   const struct comparison_library_entry *entry)
 {
     struct comparison_config config = {0};
-    struct comparison_library library = {.target = entry->target(), .key_limit = entry->key_limit};
+    struct comparison_library library = {.target = entry->target(),
+                                         .key_limit = comparison_libraries_key_limit(entry)};
     struct comparison_capacity capacity = {0};
     enum comparison_status status = comparison_standard_config(&config, 0U);
 

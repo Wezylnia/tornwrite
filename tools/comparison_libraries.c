@@ -5,24 +5,19 @@
 
 #include <esp_idf_nvs_kv/scan_target.h>
 #include <flashdb_kv/scan_target.h>
-#include <flashkv/config.h>
 #include <flashkv_kv/scan_target.h>
 #include <littlefs_kv/scan_target.h>
 #include <spiffs_kv/scan_target.h>
 #include <zephyr_nvs_kv/scan_target.h>
 #include <zms_kv/scan_target.h>
 
-/* The libraries of the comparison, in the order of the cross-library report. flashkv declares the
- * key limit of its engine. */
+/* The libraries of the comparison, in the order of the cross-library report. The key limit of each
+ * library comes from its scan target. */
 static const struct comparison_library_entry comparison_libraries[] = {
-    {"littlefs", littlefs_scan_target, 0U},
-    {"flashdb", flashdb_scan_target, 0U},
-    {"spiffs", spiffs_scan_target, 0U},
-    {"spiffs_check", spiffs_check_scan_target, 0U},
-    {"flashkv", flashkv_scan_target, FKV_MAX_KEYS},
-    {"zephyr_nvs", zephyr_nvs_scan_target, 0U},
-    {"zms", zms_scan_target, 0U},
-    {"esp_idf_nvs", esp_idf_nvs_scan_target, 0U},
+    {"littlefs", littlefs_scan_target}, {"flashdb", flashdb_scan_target},
+    {"spiffs", spiffs_scan_target},     {"spiffs_check", spiffs_check_scan_target},
+    {"flashkv", flashkv_scan_target},   {"zephyr_nvs", zephyr_nvs_scan_target},
+    {"zms", zms_scan_target},           {"esp_idf_nvs", esp_idf_nvs_scan_target},
 };
 
 const struct comparison_library_entry *comparison_libraries_find(const char *name)
@@ -34,4 +29,9 @@ const struct comparison_library_entry *comparison_libraries_find(const char *nam
         }
     }
     return NULL;
+}
+
+uint32_t comparison_libraries_key_limit(const struct comparison_library_entry *entry)
+{
+    return entry->target()->key_limit;
 }

@@ -1,7 +1,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include <flashkv/config.h>
 #include <flashkv_kv/scan_target.h>
 #include <spiffs_kv/scan_target.h>
 #include <unity.h>
@@ -39,7 +38,7 @@ static void test_spiffs_check_runs_its_target_with_no_key_limit(void)
 
     TEST_ASSERT_NOT_NULL(entry);
     TEST_ASSERT_EQUAL_PTR(spiffs_check_scan_target(), entry->target());
-    TEST_ASSERT_EQUAL_UINT32(0U, entry->key_limit);
+    TEST_ASSERT_EQUAL_UINT32(0U, comparison_libraries_key_limit(entry));
 }
 
 /* The default SPIFFS configuration keeps its own target, so the check does not replace it. */
@@ -49,17 +48,19 @@ static void test_default_spiffs_keeps_its_own_target(void)
 
     TEST_ASSERT_NOT_NULL(entry);
     TEST_ASSERT_EQUAL_PTR(spiffs_scan_target(), entry->target());
-    TEST_ASSERT_EQUAL_UINT32(0U, entry->key_limit);
+    TEST_ASSERT_EQUAL_UINT32(0U, comparison_libraries_key_limit(entry));
 }
 
-/* flashkv declares the key limit of its engine, FKV_MAX_KEYS, which is 32. */
+/* flashkv's scan target declares the key limit of its engine, which is 32 keys. The comparison
+ * reads the limit from that target and does not hold a copy of it. */
 static void test_flashkv_declares_the_key_limit_of_its_engine(void)
 {
     const struct comparison_library_entry *entry = comparison_libraries_find("flashkv");
 
     TEST_ASSERT_NOT_NULL(entry);
-    TEST_ASSERT_EQUAL_UINT32(FKV_MAX_KEYS, entry->key_limit);
-    TEST_ASSERT_EQUAL_UINT32(32U, entry->key_limit);
+    TEST_ASSERT_EQUAL_UINT32(32U, flashkv_scan_target()->key_limit);
+    TEST_ASSERT_EQUAL_UINT32(flashkv_scan_target()->key_limit,
+                             comparison_libraries_key_limit(entry));
 }
 
 /* Names that are not libraries of the comparison find no entry: a prefix, another case, a name of

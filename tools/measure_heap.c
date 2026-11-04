@@ -21,7 +21,6 @@
 #include <ctype.h>
 #include <esp_idf_nvs_kv/scan_target.h>
 #include <flashdb_kv/scan_target.h>
-#include <flashkv/config.h>
 #include <flashkv_kv/scan_target.h>
 #include <flashsim/flashsim.h>
 #include <kvapi/kvapi.h>
@@ -33,19 +32,18 @@
 
 #include "heap_wrap.h"
 
-/* One storage library of the comparison, with the number of keys its design holds. The names and
- * key limits are those of run_comparison. */
+/* One storage library of the comparison. The names are those of run_comparison, and the key limit
+ * is the one that the library's scan target declares. */
 struct heap_library {
     const char *name;
     const struct scan_target *(*target)(void);
-    uint32_t key_limit;
 };
 
 static const struct heap_library heap_libraries[] = {
-    {"littlefs", littlefs_scan_target, 0U},       {"flashdb", flashdb_scan_target, 0U},
-    {"spiffs", spiffs_scan_target, 0U},           {"flashkv", flashkv_scan_target, FKV_MAX_KEYS},
-    {"zephyr_nvs", zephyr_nvs_scan_target, 0U},   {"zms", zms_scan_target, 0U},
-    {"esp_idf_nvs", esp_idf_nvs_scan_target, 0U},
+    {"littlefs", littlefs_scan_target},       {"flashdb", flashdb_scan_target},
+    {"spiffs", spiffs_scan_target},           {"flashkv", flashkv_scan_target},
+    {"zephyr_nvs", zephyr_nvs_scan_target},   {"zms", zms_scan_target},
+    {"esp_idf_nvs", esp_idf_nvs_scan_target},
 };
 
 /* The target and the store of the library under measurement. The functions of struct scan_target
@@ -242,7 +240,7 @@ int main(int argc, char **argv)
     }
     scoped = scoped_target_of(entry);
     library.target = &scoped;
-    library.key_limit = entry->key_limit;
+    library.key_limit = scoped.key_limit;
 
     status = comparison_standard_config(&config, seed);
     if (status != COMPARISON_STATUS_OK) {
