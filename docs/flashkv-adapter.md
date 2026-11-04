@@ -50,10 +50,28 @@ bytes, and the 128-Kbyte layout of the STM32F407 board, 7 sectors of 131,072 byt
 `build/gcc/tools/run_scan flashkv 16x4096-prog1 <output.jsonl> <seed>` and
 `build/gcc/tools/run_scan flashkv 7x131072-prog1 <output.jsonl> <seed>`.
 
-The 16-Kbyte layout of the board, 4 sectors of 16,384 bytes, is refused. The engine refuses it at format:
-its 2 anchor sectors leave 2 data sectors, the reserve of a sector allocation is 1, and the chain limit
-of `sector_allocation_chain_limit` (`engine/src/sector_allocation.c`) is then 0, below the reserve. After a
-power cut the scanner destroys the adapter, which writes nothing, and mounts the image with a new one.
+### Smallest accepted geometry
+
+`validate_port` (`engine/src/store.c`) refuses a port whose chain limit is below its reserve. The three
+quantities that decide it come from `engine/src/sector_allocation.c`:
+
+- The 2 anchor sectors (`FKV_ANCHOR_SECTOR_COUNT`) hold no data, so the data pool is `sector_count - 2`
+  sectors (`sector_allocation_data_sector_count`).
+- The reserve is 1 when the sector header, a full snapshot and the largest transaction fit in one sector,
+  and 2 otherwise (`sector_allocation_reserve`).
+- The chain limit is the least of `FKV_MAX_CHAIN_SECTORS` (4), the data pool less 1 less the reserve, and
+  the data pool halved and rounded up, less 1 (`sector_allocation_chain_limit`).
+
+At 16,384-byte sectors the reserve is 1, so the smallest accepted sector count is 5. With 4 sectors the data
+pool is 2 sectors, the chain limit is 0, and the port is refused. With 5 sectors the data pool is 3 sectors,
+the chain limit is 1, and the port is accepted. `test_smallest_accepted_sector_count_at_16k_sectors_is_five`
+in `tests/engine/test_store.c` pins both counts, the reserve of 1, and the chain limits 0 and 1.
+
+The scan target does not list the 16-Kbyte layout of the board, 4 sectors of 16,384 bytes, because it is below
+that minimum. `test_scan_target_supports_the_comparison_and_the_128k_layouts` in
+`tests/adapters/flashkv/test_flashkv_scan.c` asserts that refusal beside the acceptance of 7 sectors of
+131,072 bytes. After a power cut the scanner destroys the adapter, which writes nothing, and mounts the image
+with a new one.
 
 ## Tests
 

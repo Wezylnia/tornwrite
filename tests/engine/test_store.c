@@ -292,6 +292,24 @@ static void test_geometry_gives_each_data_pool_its_chain_limit_and_span(void)
     expect_chain_limit_and_span(2976U, 11U, 4U, 8U);
 }
 
+/* The smallest sector count that the engine accepts at 16,384-byte sectors, the layout of the
+ * STM32F407 board, is 5. The reserve is 1: the header, the largest full snapshot and the largest
+ * transaction fit in one sector. With 4 sectors, the 2 anchor sectors leave 2 data sectors, the
+ * chain limit is 0, below the reserve, and format refuses the port. With 5 sectors, the 3 data
+ * sectors give a chain limit of 1, and format accepts the port. */
+static void test_smallest_accepted_sector_count_at_16k_sectors_is_five(void)
+{
+    struct fkv_store store;
+    struct fkv_flash_port four = dummy_port(16384U, 4U, 1U);
+    struct fkv_flash_port five = dummy_port(16384U, 5U, 1U);
+
+    TEST_ASSERT_EQUAL_UINT(1U, sector_allocation_reserve(&four));
+    TEST_ASSERT_EQUAL_UINT(0U, sector_allocation_chain_limit(&four));
+    TEST_ASSERT_EQUAL_UINT(1U, sector_allocation_chain_limit(&five));
+    TEST_ASSERT_EQUAL(FKV_INVALID_ARGUMENT, fkv_format(&store, &four));
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_format(&store, &five));
+}
+
 /* A store of 8 sectors of 4096 bytes has 6 data sectors and the chain limit 2. It formats, takes
  * 300 puts that cycle through the keys 'a' to 'd' and so fill and compact the chain several times,
  * closes, and opens again. Put j writes the key 'a' + j % 4 with 64 bytes of the value j mod 256,
@@ -655,6 +673,7 @@ int main(void)
     RUN_TEST(test_device_size_must_fit_in_size_t);
     RUN_TEST(test_geometry_within_the_engine_limits_opens);
     RUN_TEST(test_geometry_gives_each_data_pool_its_chain_limit_and_span);
+    RUN_TEST(test_smallest_accepted_sector_count_at_16k_sectors_is_five);
     RUN_TEST(test_store_on_eight_sectors_round_trips_through_compactions);
     RUN_TEST(test_invalid_arguments_are_refused_before_any_write);
     RUN_TEST(test_longest_key_and_value_are_stored_read_and_deleted);
