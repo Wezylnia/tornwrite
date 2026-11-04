@@ -322,9 +322,12 @@ static void test_store_recover_check_fails_on_a_key_outside_the_workload(void)
     TEST_ASSERT_EQUAL_UINT32(99U, matched);
 }
 
-/* A check of an unsealed store makes one erase and five program calls, measured with a port that
- * counts them. When every program fails, the open cannot write, the check fails, and it writes no
- * count. */
+/* The check of an unsealed store makes one erase and five program calls, as a port that counts them
+ * shows. The open erases the sector of its snapshot and programs the sector header, one operations
+ * record with the eight live keys (eight entries of the largest size fill the payload cap of one
+ * record, so the keys fit in one record), the commit of that record, and the anchor of the
+ * snapshot. The close of the unsealed store programs its seal. When every program fails, the open
+ * cannot write, the check fails, and it writes no count. */
 static void test_store_recover_check_fails_when_the_open_cannot_write(void)
 {
     struct failing_port_state counting = {0};
