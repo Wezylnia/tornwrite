@@ -33,8 +33,8 @@ struct maintenance_step {
 
 /* The uninterrupted workload without checks: its steps, and the kind and address of each of its
  * flash operations after formatting. `base_operation_count` is the number of flash operations that
- * formatting took. `full_key_count` is the fewest live keys at which the library refused a put, or
- * 0. `summary` holds the counts of the run. */
+ * formatting took. `full_key_count` is the fewest live keys (at least one) at which the library
+ * refused a put, or 0. `summary` holds the counts of the run. */
 struct maintenance_measure {
     struct maintenance_step *steps;
     struct maintenance_trace_entry *trace;

@@ -157,13 +157,15 @@ static enum scan_status workload_add_step(const struct scan_case *scan_case,
 }
 
 /* Follows the live keys through an operation that the library answered with `status`, and notes
- * the live count at which it refused a put of a new key. */
+ * the live count at which it refused a put of a new key. A refusal with no live key leaves the
+ * threshold unchanged, as in the maintenance measure. */
 static void workload_note_live_keys(struct workload_measure *measure,
                                     const struct wl_operation *operation, enum kv_status status)
 {
     bool *live = &measure->live[operation->key_id];
 
     if (operation->kind == WL_OPERATION_PUT && status == KV_STATUS_NO_SPACE && !*live &&
+        measure->live_count > 0U &&
         (measure->full_key_count == 0U || measure->live_count < measure->full_key_count)) {
         measure->full_key_count = measure->live_count;
     }

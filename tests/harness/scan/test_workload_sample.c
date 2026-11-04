@@ -101,6 +101,10 @@ static bool reading_gets;
 /* The live count of the workload keys at which the wrapped store refuses the probe key with
  * NO_SPACE, or 0 when it refuses no probe. The store refuses no workload put. */
 static size_t probe_refusal_live_count;
+/* Whether the store refuses the first put of a run, which lands in an empty store, and the state of
+ * that refusal in the current run. */
+static bool refuse_first_put;
+static bool first_put_pending;
 
 void setUp(void)
 {
@@ -113,6 +117,8 @@ void setUp(void)
     ghost_key_id = 0U;
     reading_gets = false;
     probe_refusal_live_count = 0U;
+    refuse_first_put = false;
+    first_put_pending = false;
 }
 
 void tearDown(void)
@@ -207,6 +213,7 @@ static enum scan_status wrapped_format_and_mount(void *adapter_pointer)
 {
     const struct wrapped_adapter *adapter = adapter_pointer;
 
+    first_put_pending = refuse_first_put;
     return flashkv_scan_target()->format_and_mount(adapter->inner);
 }
 
@@ -276,6 +283,10 @@ static enum kv_status wrapped_put(void *context, const uint8_t *key, size_t key_
 
     if (mounted_by(adapter, failing_put_mount)) {
         return KV_STATUS_IO_ERROR;
+    }
+    if (first_put_pending) {
+        first_put_pending = false;
+        return KV_STATUS_NO_SPACE;
     }
     if (probe_refusal_live_count > 0U &&
         is_probe_key_of_probe_refusal_workload(key, key_length_bytes) &&
@@ -367,6 +378,11 @@ static void apply_put(const struct kv_store *store, const struct wl_operation *o
     uint8_t value[WL_VALUE_BYTES];
     const bool refused = !run->live[operation->key_id] && run->live_count == ENGINE_KEY_CAPACITY;
 
+    if (first_put_pending) {
+        first_put_pending = false;
+        ++run->refused_put_count;
+        return;
+    }
     TEST_ASSERT_EQUAL_INT(WL_STATUS_OK,
                           wl_encode_value(operation->key_id, operation->generation, value));
     TEST_ASSERT_EQUAL_INT(refused ? KV_STATUS_NO_SPACE : KV_STATUS_OK,
@@ -424,6 +440,7 @@ static void restart(const struct scan_target *target, struct fsim_device *device
 /* Runs the workload of config on the engine without a fault and fills `direct`. */
 static void run_directly(const struct scan_workload_config *config)
 {
+    first_put_pending = refuse_first_put;
     const struct scan_target *target = flashkv_scan_target();
     struct fsim_device *device = NULL;
     void *adapter = NULL;
@@ -958,6 +975,29 @@ static void test_a_probe_refused_below_the_declared_key_limit_is_a_violation(voi
     probe_refusal_live_count = 0U;
     TEST_ASSERT_NOT_NULL(outcome.rule);
     TEST_ASSERT_EQUAL_STRING("recovery_not_writable", outcome.rule);
+    TEST_ASSERT_EQUAL_STRING("store could not write, read back and remove the probe key",
+                             outcome.details);
+    scan_workload_outcome_destroy(&outcome);
+}
+
+/* The first put of a run lands in an empty store, so this run's uncut workload refuses one put at
+ * zero live keys. That refusal does not lower the declared limit of 2 keys, so the probe refused at
+ * the limit is excused. A refusal at zero live keys that lowered the threshold to 0 would report a
+ * violation. */
+static void test_a_refused_put_into_an_empty_store_keeps_the_declared_key_limit(void)
+{
+    struct scan_workload_config config = plain_config;
+    struct scan_workload_outcome outcome;
+    struct scan_target declared = wrapped_target;
+
+    declared.key_limit = 2U;
+    probe_refusal_live_count = 2U;
+    refuse_first_put = true;
+    config.key_count = PROBE_REFUSAL_KEY_COUNT;
+    run_directly(&config);
+    TEST_ASSERT_EQUAL_UINT64(1U, direct.refused_put_count);
+    sample_cut_before(&declared, &config, first_step_starting_with(2U), &outcome);
+    TEST_ASSERT_NULL(outcome.rule);
     scan_workload_outcome_destroy(&outcome);
 }
 
@@ -1296,6 +1336,7 @@ int main(void)
     RUN_TEST(test_workload_sampling_above_the_engine_capacity_counts_the_refused_puts);
     RUN_TEST(test_a_probe_refused_at_the_declared_key_limit_is_excused_without_a_refused_put);
     RUN_TEST(test_a_probe_refused_below_the_declared_key_limit_is_a_violation);
+    RUN_TEST(test_a_refused_put_into_an_empty_store_keeps_the_declared_key_limit);
     RUN_TEST(test_workload_sampling_refuses_invalid_configurations);
     RUN_TEST(test_workload_sample_refuses_a_replay_past_the_workload);
     RUN_TEST(test_workload_sample_reports_a_recovered_state_that_is_neither_side_of_its_cut);
