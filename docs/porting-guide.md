@@ -150,6 +150,10 @@ three functions and three files; the programs themselves do not change.
 | `boards/<board>/FreeRTOSConfig.h` | Clock, tick, heap and interrupt priorities of FreeRTOS | per board |
 | `linker/<board>.ld` | Memory map of the image | per board |
 
+The ESP32 board (`boards/esp32-qemu`) is an Xtensa board, built by its own script, `build-esp32-program.sh`, with
+the Xtensa toolchain. Its start-up code, heap and port glue are in `xtensa-esp-idf/`, which replace the ARM files
+`src/startup.c`, `src/memory.c` and `src/semihosting.c`.
+
 ### Steps for a new board
 
 1. **Decide the flash.** Choose the sector size, the sector count and the program unit, and check them
@@ -226,6 +230,24 @@ and gives it to `flashkv_zephyr_port_from_area` ([`flash_area_port.h`](../platfo
   sectors 0 to 5, and the data and the stack in 128 KiB of SRAM at `0x20000000`.
 - **FreeRTOS.** 16 MHz, 4 priority bits.
 
+### esp32-qemu (Espressif QEMU fork, Xtensa LX6)
+
+- **Flash.** `flash_port.c` keeps the store in five sectors of 4096 bytes at flash address `0x100000`, above the
+  image, and the program unit is 4 bytes. The ROM functions erase by sector number and read and write through
+  word-aligned buffers, so the port copies every transfer through a word-aligned staging buffer, and it splits a
+  write at the 256-byte page boundaries. A program ANDs the data into the flash, as a NOR part does.
+- **Console.** `console.c` prints through `esp_rom_printf`. The board has no semihosting: a run ends by halting, so
+  its result is the line that the program printed, not an exit status.
+- **Memory.** `esp32-qemu.ld` places the code in instruction RAM from `0x40080000` and the data in data RAM from
+  `0x3FFB0000`. The kernel heap takes the data RAM between the static data and the top 8 KiB, which holds the
+  start-up stack.
+- **FreeRTOS.** The kernel and the Xtensa port of ESP-IDF v5.5.6 on one core, with the tick at 100 Hz from the CCOUNT
+  timer. The kernel heap is the first-fit allocator of `heap_first_fit.c`, which the ESP-IDF port uses in place of
+  `heap_4.c` of the upstream kernel.
+- **Limits.** A solicited task switch (a yield) stops the run with a message, because the register window spill of a
+  switch is not implemented (`core_hal.S`). The run must not yield. The start of the scheduler does not spill the
+  register windows of the start-up code: nothing returns to those frames.
+
 ## 7. Running and checking
 
 Two scripts run a program, named by their argument, on an emulator:
@@ -238,6 +260,13 @@ Two scripts run a program, named by their argument, on an emulator:
   path in `RENODE`, and it rejects any other version. It passes when USART2 shows the pass line and the run
   ends with the application exit reason `0x00020026`.
 
+- `emulation/espressif-qemu/run-freertos-store.sh <program>` builds the esp32-qemu image of the program and runs it
+  under `qemu-system-xtensa -M esp32`, on a copy of the image. It needs `xtensa-esp32-elf-gcc`, `python3` and
+  `qemu-system-xtensa` on the `PATH`, and the ESP-IDF tree that `scripts/fetch-esp-idf.sh` checks out. It passes when
+  the console shows `<program>: PASS` and the run ends at its 60-second timeout (status 124), because the program
+  halts there. The check step `espressif_qemu` runs it for `store-and-recover`. This step is local only: the CI
+  workflow does not name it, because CI does not install the Espressif toolchain or the QEMU fork.
+
 `platforms/zephyr/run-native-sim.sh <application> <name>` builds a Zephyr application for
 `native_sim/native/64` with the module and runs it; it passes when the output shows `<name>: PASS` and
 the process exits with status 0.
@@ -249,6 +278,7 @@ the process exits with status 0.
 | `qemu` | Both programs pass on QEMU |
 | `renode` | Both programs pass on Renode |
 | `zephyr` | The tests of the flash area port and the store-and-recover program pass on `native_sim`, and clang-tidy and cppcheck report nothing in the Zephyr sources |
+| `espressif_qemu` | The store-and-recover program passes on the ESP32 board of Espressif's QEMU fork. Local only: not run by CI |
 | `powercut` | Three seeded power cuts on QEMU each recover the state of the last acknowledged operation or of the one in progress |
 | `footprint` | The engine, compiled for Cortex-M3 with `-Os`, stays within 16384 bytes of ROM and 6144 bytes of RAM, where the RAM is the context of the key-value store, the context of the time-series store and the deepest stack of their public calls, and no function recurses ([engine-footprint.sh](../scripts/engine-footprint.sh)) |
 | `misra` | The engine sources pass the MISRA C:2012 addon of cppcheck, except for rules 8.7, 12.1 and 15.5 ([misra-deviations.md](misra-deviations.md)) |

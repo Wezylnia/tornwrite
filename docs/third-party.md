@@ -95,6 +95,24 @@
   (target Linux, every NVS option at its default), `esp_log.h`, `esp_heap_caps.h` and
   `spi_flash_mmap.h`.
 
+### ESP-IDF sources of the FreeRTOS port
+
+- Paths of the sparse checkout above that the ESP32 FreeRTOS port reads:
+  - `components/freertos/FreeRTOS-Kernel/`, `components/freertos/config/`,
+    `components/freertos/esp_additions/`, `components/freertos/port_common.c`, `port_systick.c` and
+    `port_systick.h`
+  - `components/xtensa/include/`, `components/xtensa/esp32/include/`, `components/xtensa/xtensa_context.S`,
+    `xtensa_vectors.S`, `xtensa_intr.c`, `xtensa_intr_asm.S` and `xtensa_loadstore_handler.S`
+  - `components/soc/esp32/include/soc/soc_caps.h`
+  - `components/esp_system/include/esp_private/crosscore_int.h` and `esp_int_wdt.h`
+  - `components/esp_common/include/esp_assert.h` and `esp_macros.h`
+- Use: the FreeRTOS kernel with the Xtensa port of ESP-IDF, the context save and restore code, the
+  exception vectors and the interrupt dispatch, built for the ESP32 with the Xtensa toolchain of the
+  section above and run under the Espressif QEMU fork. The ESP-IDF headers that the sparse checkout
+  leaves out are replaced by compatibility headers of the platform directory.
+- Local modifications: none. The linker script, the start-up code and the platform functions are
+  written for this project; they are not ESP-IDF files.
+
 ## FreeRTOS-Kernel
 
 - Repository: [FreeRTOS/FreeRTOS-Kernel](https://github.com/FreeRTOS/FreeRTOS-Kernel)

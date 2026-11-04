@@ -29,6 +29,10 @@
 #             cppcheck report nothing in the sources that build only in a Zephyr application
 #   powercut  three seeded power cuts of the workload on QEMU each recover the state of the last
 #             acknowledged operation or of the one in progress (emulation/qemu/run-power-cut.sh)
+#   espressif_qemu  the store-and-recover program on FreeRTOS passes on the ESP32 board of the Espressif
+#             QEMU fork (emulation/espressif-qemu/run-freertos-store.sh). It needs the Espressif toolchain
+#             and QEMU on PATH. This step is local only: the CI workflow does not name it, and
+#             docs/porting-guide.md gives the reason.
 #
 # The quick mode (`check.sh quick`) lists the files that differ from HEAD and the new files with
 # scripts/quick-changed-files.sh, and prints their number and their names. It then runs format,
@@ -45,7 +49,7 @@ set -uo pipefail
 readonly SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.."
 
-readonly ALL_STEPS=(format build tidy cppcheck misra assertions coverage footprint library_footprint qemu renode zephyr powercut)
+readonly ALL_STEPS=(format build tidy cppcheck misra assertions coverage footprint library_footprint qemu renode zephyr powercut espressif_qemu)
 readonly QUICK_STEPS=(format tidy cppcheck assertions)
 readonly BUILD_PRESETS=(gcc clang gcc-sanitizers clang-sanitizers)
 readonly ANALYSIS_PRESET=clang
@@ -102,10 +106,14 @@ production_sources() {
 }
 
 # Prints the C sources of the bare-metal programs: the FreeRTOS platform, the programs that every
-# platform runs and the power-cut programs, except the host plugin, which plugin_source prints.
+# platform runs and the power-cut programs, except the host plugin, which plugin_source prints. The
+# ESP32 sources of the FreeRTOS platform are left out: they are for the Xtensa target, which the ARM
+# flags below do not describe. The espressif_qemu step compiles them with -Werror, and the host tests
+# of the heap cover its allocator.
 platform_sources() {
     project_files | grep '\.c$' | grep -E '^\./(platforms|emulation/qemu/power-cut)/' |
-        grep -v '^\./platforms/zephyr/' | grep -v "^\./${PLUGIN_SOURCE}\$" || true
+        grep -v '^\./platforms/zephyr/' | grep -v '^\./platforms/freertos/xtensa-esp-idf/' |
+        grep -v '^\./platforms/freertos/boards/esp32-qemu/' | grep -v "^\./${PLUGIN_SOURCE}\$" || true
 }
 
 # Prints every C source that builds only in a Zephyr application: the Zephyr module and its tests.
@@ -391,6 +399,10 @@ step_powercut() {
     bash emulation/qemu/run-power-cut.sh 1 2 3
 }
 
+step_espressif_qemu() {
+    bash emulation/espressif-qemu/run-freertos-store.sh store-and-recover
+}
+
 # Runs one step, with its duration, and records a failure without stopping the other steps.
 run_step() {
     local step=$1
@@ -423,7 +435,7 @@ main() {
     local step
     for step in "${steps[@]}"; do
         case "${step}" in
-        format | build | tidy | cppcheck | misra | assertions | coverage | footprint | library_footprint | qemu | renode | zephyr | powercut) ;;
+        format | build | tidy | cppcheck | misra | assertions | coverage | footprint | library_footprint | qemu | renode | zephyr | powercut | espressif_qemu) ;;
         *)
             echo "unknown step: ${step} (expected one of: ${ALL_STEPS[*]} or quick)" >&2
             exit 2
