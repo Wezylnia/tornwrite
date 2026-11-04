@@ -597,3 +597,10 @@ set_tests_properties(demo.unstable_bit PROPERTIES
 flash_durability_add_test(demo.unstable_bit_compare
     SOURCE demo/unstable_bit/test_unstable_bit_compare.c
     LIBRARIES unstable_bit_compare scan)
+
+# The first-fit heap of the ESP32 FreeRTOS build has no RTOS dependency, so its tests run on the host.
+add_library(heap_first_fit STATIC ${PROJECT_SOURCE_DIR}/platforms/freertos/xtensa-esp-idf/heap_first_fit.c)
+target_include_directories(heap_first_fit PUBLIC ${PROJECT_SOURCE_DIR}/platforms/freertos/xtensa-esp-idf)
+flash_durability_add_test(platforms.heap_first_fit
+    SOURCE platforms/freertos/xtensa-esp-idf/test_heap_first_fit.c
+    LIBRARIES heap_first_fit)
