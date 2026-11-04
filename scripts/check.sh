@@ -404,7 +404,9 @@ step_powercut() {
 step_espressif_qemu() {
     bash scripts/lint-espressif-sources.sh &&
         bash emulation/espressif-qemu/run-freertos-store.sh store-and-recover &&
-        bash emulation/espressif-qemu/run-power-cut.sh 33
+        bash emulation/espressif-qemu/run-power-cut.sh 11 0 &&
+        bash emulation/espressif-qemu/run-power-cut.sh 33 7 &&
+        bash emulation/espressif-qemu/run-power-cut.sh 61 12
 }
 
 # Runs one step, with its duration, and records a failure without stopping the other steps.

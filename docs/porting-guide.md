@@ -268,15 +268,17 @@ The scripts below run programs on emulators, with the program or the cut operati
 - `emulation/espressif-qemu/run-freertos-store.sh <program>` builds the esp32-qemu image of the program and runs it
   under `qemu-system-xtensa -M esp32`, on a copy of the image. It needs `xtensa-esp32-elf-gcc`, `python3` and
   `qemu-system-xtensa` on the `PATH`, and the ESP-IDF tree that `scripts/fetch-esp-idf.sh` checks out. It passes when
-  the console shows `<program>: PASS` and the run ends at its 60-second timeout (status 124), because the program
-  halts there. The check step `espressif_qemu` runs it for `store-and-recover`. This step is local only: the CI
+  the console shows `<program>: PASS` and QEMU ends with status 0 at the reset that ends the program (`-no-reboot`).
+  The 60-second timeout is only a guard. The check step `espressif_qemu` runs it for `store-and-recover`. This step is local only: the CI
   workflow does not name it, because CI does not install the Espressif toolchain or the QEMU fork.
-- `emulation/espressif-qemu/run-power-cut.sh <operation>` builds the store-and-recover program with a power cut
-  after the erase or program operation `<operation>`, boots it, and checks the flash file that the cut leaves in
-  two steps. First, `check-flash-trace.py` replays the traced operations on the initial image and requires the
-  file to match the replay byte for byte. Second, the recovery program `recover-after-power-cut`, booted on that
-  flash, requires the store to hold one of the 13 states of the workload (none to all 12 operations), and prints
-  the count. The check step runs operation 33.
+- `emulation/espressif-qemu/run-power-cut.sh <operation> <expected>` builds the store-and-recover program with a
+  power cut after the erase or program operation `<operation>`, boots it, and checks the cut in three steps. First,
+  `check-flash-trace.py` replays the traced operations on the initial image and requires the flash file to match the
+  replay byte for byte. Second, the cut run prints `store-and-recover: acknowledged operation <n>` after each operation
+  that returns OK, and the recovery program `recover-after-power-cut`, booted on that flash, must find the state after
+  the last acknowledged operation or after the one in progress. Third, the count it prints must equal `<expected>`.
+  The check step runs operation 11 (expected 0, after the format), operation 33 (expected 7, inside the eighth
+  operation) and operation 61 (expected 12, inside the close).
 
 `platforms/zephyr/run-native-sim.sh <application> <name>` builds a Zephyr application for
 `native_sim/native/64` with the module and runs it; it passes when the output shows `<name>: PASS` and

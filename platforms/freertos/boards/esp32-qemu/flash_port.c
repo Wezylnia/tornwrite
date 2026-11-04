@@ -7,6 +7,9 @@
 #include "board.h"
 #include "esp_rom_sys.h"
 
+/* Defined in console.c: resets the system, which ends the run. */
+void board_system_reset(void);
+
 /* The flash of the ESP32 board: the store is five sectors of 4096 bytes at flash address 0x100000,
  * above the image of the boot loader and the program. The ROM functions erase by sector number, and
  * they read and write through word-aligned buffers, so the port copies every transfer through a
@@ -53,8 +56,7 @@ static void finish_traced_operation(void)
     operations_completed += 1U;
     if (operations_completed == (uint32_t)POWER_CUT_AFTER_OPERATIONS) {
         (void)esp_rom_printf("power cut after operation %u\n", (unsigned)operations_completed);
-        for (;;) {
-        }
+        board_system_reset();
     }
 }
 
