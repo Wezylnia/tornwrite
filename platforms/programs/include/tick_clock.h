@@ -15,12 +15,12 @@ struct tick_clock {
 };
 
 /* Starts clock at base_ms, with current_ticks as the tick count at the start. It discards the ticks
- * counted before. ticks_per_second must be above 0. */
+ * counted before. clock must not be NULL, and ticks_per_second must be above 0. */
 void tick_clock_start(struct tick_clock *clock, uint32_t ticks_per_second, uint32_t current_ticks,
                       uint64_t base_ms);
 
 /* Returns the time in whole milliseconds at the tick count current_ticks, and records that read.
- * The clock must have been started. */
+ * clock must not be NULL, and it must have been started. */
 uint64_t tick_clock_now_ms(struct tick_clock *clock, uint32_t current_ticks);
 
 #endif
