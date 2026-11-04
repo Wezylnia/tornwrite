@@ -4,7 +4,8 @@
 if(CONFIG_FLASHKV)
     set(FLASHKV_ROOT ${CMAKE_CURRENT_LIST_DIR}/../..)
     file(GLOB FLASHKV_ENGINE_SOURCES ${FLASHKV_ROOT}/engine/src/*.c)
-    set(FLASHKV_SOURCES ${FLASHKV_ENGINE_SOURCES} ${CMAKE_CURRENT_LIST_DIR}/src/flash_area_port.c)
+    set(FLASHKV_SOURCES ${FLASHKV_ENGINE_SOURCES} ${CMAKE_CURRENT_LIST_DIR}/src/flash_area_port.c
+        ${CMAKE_CURRENT_LIST_DIR}/src/zephyr_lock.c)
     if(CONFIG_FLASHKV_PROGRAMS)
         list(APPEND FLASHKV_SOURCES ${FLASHKV_ROOT}/platforms/programs/src/store_recover.c)
         zephyr_include_directories(${FLASHKV_ROOT}/platforms/programs/include)
@@ -18,6 +19,8 @@ if(CONFIG_FLASHKV)
         "-Wall;-Wextra;-Wshadow;-Wconversion;-Wsign-conversion;-Wstrict-prototypes;-Werror")
     # Zephyr's own headers do not build under the project's conversion warnings, so the port reads
     # them as system headers; the port's own lines keep every warning.
-    set_property(SOURCE ${CMAKE_CURRENT_LIST_DIR}/src/flash_area_port.c APPEND PROPERTY
-        COMPILE_OPTIONS "-isystem${ZEPHYR_BASE}/include")
+    foreach(port_source flash_area_port.c zephyr_lock.c)
+        set_property(SOURCE ${CMAKE_CURRENT_LIST_DIR}/src/${port_source} APPEND PROPERTY
+            COMPILE_OPTIONS "-isystem${ZEPHYR_BASE}/include")
+    endforeach()
 endif()
