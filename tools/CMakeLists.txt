@@ -60,7 +60,7 @@ flash_durability_enable_warnings(shrink_choices)
 
 
 add_executable(run_comparison run_comparison.c)
-target_link_libraries(run_comparison PRIVATE comparison scan_cli)
+target_link_libraries(run_comparison PRIVATE comparison comparison_libraries scan_cli)
 flash_durability_enable_warnings(run_comparison)
 
 add_executable(run_endurance run_endurance.c)
@@ -87,3 +87,10 @@ target_link_options(measure_heap PRIVATE -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl
     -Wl,--wrap=free -Wl,--wrap=_Znwm -Wl,--wrap=_Znam -Wl,--wrap=_ZdlPv -Wl,--wrap=_ZdaPv
     -Wl,--wrap=_ZnwmRKSt9nothrow_t -Wl,--wrap=_ZnamRKSt9nothrow_t -Wl,--wrap=_ZdlPvm -Wl,--wrap=_ZdaPvm)
 flash_durability_enable_warnings(measure_heap)
+
+add_library(comparison_libraries STATIC comparison_libraries.c)
+target_include_directories(comparison_libraries PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(comparison_libraries PUBLIC scan littlefs_scan_target flashdb_scan_target
+    spiffs_scan_target flashkv_scan_target zephyr_nvs_scan_target zms_scan_target
+    esp_idf_nvs_scan_target flashkv)
+flash_durability_enable_warnings(comparison_libraries)

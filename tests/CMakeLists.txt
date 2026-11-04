@@ -193,6 +193,9 @@ flash_durability_add_test(scan_cli.trace
     SOURCE tools/scan_cli/test_trace.c LIBRARIES scan_cli flashsim choice)
 target_include_directories(test_trace PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 
+flash_durability_add_test(tools.comparison_libraries
+    SOURCE tools/comparison_libraries/test_comparison_libraries.c LIBRARIES comparison_libraries)
+
 flash_durability_add_test(shrink.core
     SOURCE harness/shrink/test_shrink.c LIBRARIES shrink)
 target_include_directories(test_shrink PRIVATE ${PROJECT_SOURCE_DIR}/tests)

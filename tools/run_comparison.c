@@ -11,45 +11,13 @@
 #include <string.h>
 
 #include <comparison/comparison.h>
-#include <esp_idf_nvs_kv/scan_target.h>
-#include <flashdb_kv/scan_target.h>
-#include <flashkv/config.h>
+#include <comparison_libraries.h>
 #include <flashkv/flash_port.h>
 #include <flashkv_kv/flashkv_port.h>
-#include <flashkv_kv/scan_target.h>
 #include <flashsim/flashsim.h>
-#include <littlefs_kv/scan_target.h>
-#include <spiffs_kv/scan_target.h>
-#include <zephyr_nvs_kv/scan_target.h>
-#include <zms_kv/scan_target.h>
 
 /* The name of the library whose flash port gives the flashkv worst-case bound. */
 #define TOOL_FLASHKV_NAME "flashkv"
-
-/* One storage library of the comparison, with the number of keys its design holds. */
-struct tool_library {
-    const char *name;
-    const struct scan_target *(*target)(void);
-    uint32_t key_limit;
-};
-
-static const struct tool_library tool_libraries[] = {
-    {"littlefs", littlefs_scan_target, 0U},       {"flashdb", flashdb_scan_target, 0U},
-    {"spiffs", spiffs_scan_target, 0U},           {"flashkv", flashkv_scan_target, FKV_MAX_KEYS},
-    {"zephyr_nvs", zephyr_nvs_scan_target, 0U},   {"zms", zms_scan_target, 0U},
-    {"esp_idf_nvs", esp_idf_nvs_scan_target, 0U},
-};
-
-/* Returns the library named `name`, or NULL when no library has that name. */
-static const struct tool_library *tool_find_library(const char *name)
-{
-    for (size_t index = 0U; index < sizeof(tool_libraries) / sizeof(tool_libraries[0]); ++index) {
-        if (strcmp(tool_libraries[index].name, name) == 0) {
-            return &tool_libraries[index];
-        }
-    }
-    return NULL;
-}
 
 /* Creates a device of the standard flash of `config` and binds a flash port to it. The caller
  * destroys the device. */
@@ -70,8 +38,8 @@ static enum comparison_status tool_flashkv_port(const struct comparison_config *
 
 /* Writes the records of one seed of the standard workload. The flashkv library also gets its
  * worst-case bound, from a port on a device of the standard flash. */
-static enum comparison_status tool_write_seed(FILE *out, const struct tool_library *entry,
-                                              uint64_t seed)
+static enum comparison_status
+tool_write_seed(FILE *out, const struct comparison_library_entry *entry, uint64_t seed)
 {
     struct comparison_config config = {0};
     struct comparison_library library = {.target = entry->target(), .key_limit = entry->key_limit};
@@ -93,7 +61,8 @@ static enum comparison_status tool_write_seed(FILE *out, const struct tool_libra
 }
 
 /* Writes the capacity record of the library. */
-static enum comparison_status tool_write_capacity(FILE *out, const struct tool_library *entry)
+static enum comparison_status tool_write_capacity(FILE *out,
+                                                  const struct comparison_library_entry *entry)
 {
     struct comparison_config config = {0};
     struct comparison_library library = {.target = entry->target(), .key_limit = entry->key_limit};
@@ -111,7 +80,7 @@ static enum comparison_status tool_write_capacity(FILE *out, const struct tool_l
 
 int main(int argc, char **argv)
 {
-    const struct tool_library *entry = NULL;
+    const struct comparison_library_entry *entry = NULL;
     FILE *records = NULL;
     enum comparison_status status = COMPARISON_STATUS_INVALID_ARGUMENT;
 
@@ -121,7 +90,7 @@ int main(int argc, char **argv)
                       "usage: run_comparison <library> <seed-hex | capacity> <records-path>\n");
         return 2;
     }
-    entry = tool_find_library(argv[1]);
+    entry = comparison_libraries_find(argv[1]);
     if (entry == NULL) {
         /* A failed diagnostic write does not change the exit status. */
         (void)fprintf(stderr, "unknown library: %s\n", argv[1]);

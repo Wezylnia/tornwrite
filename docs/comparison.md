@@ -218,7 +218,9 @@ Field names and types are in [record-schema.md](record-schema.md).
 The command `run_comparison` takes a library, a seed or `capacity`, and the path of the file that
 receives the records. The library's own diagnostic lines go to standard output, so each run redirects
 its output to a file of its own. The raw records of a campaign stay outside the repository, in
-`~/comparison-runs/`.
+`~/comparison-runs/`. The name `spiffs_check` runs the SPIFFS configuration whose mounts run `SPIFFS_check`
+([the SPIFFS adapter](spiffs-adapter.md#scan-target)); its records sit beside those of `spiffs`, which is
+the default configuration. The names are listed in `tools/comparison_libraries.c`.
 
 ```bash
 run_comparison flashkv 4D2A7C91 ~/comparison-runs/flashkv-4D2A7C91.jsonl > ~/comparison-runs/flashkv-4D2A7C91.out
