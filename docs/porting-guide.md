@@ -255,7 +255,7 @@ and gives it to `flashkv_zephyr_port_from_area` ([`flash_area_port.h`](../platfo
 
 ## 7. Running and checking
 
-Two scripts run a program, named by their argument, on an emulator:
+The scripts below run programs on emulators, with the program or the cut operation as the argument:
 
 - `emulation/qemu/run-freertos-store.sh <program>` builds the mps2-an385 image of the program and runs it
   under `qemu-system-arm -M mps2-an385`. It passes when the console shows `<program>: PASS` and QEMU exits
