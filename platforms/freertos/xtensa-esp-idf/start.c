@@ -6,22 +6,25 @@
 #include <FreeRTOS.h>
 #include <portable.h>
 
-extern uint32_t _bss_start[];
-extern uint32_t _bss_end[];
-extern uint8_t _heap_start[];
-extern uint8_t _heap_end[];
+/* The linker script defines these four symbols: the bounds of the zero-initialised data and of the
+ * heap region. */
+extern uint32_t linker_bss_start[];
+extern uint32_t linker_bss_end[];
+extern uint8_t linker_heap_start[];
+extern uint8_t linker_heap_end[];
 
 int main(void);
 
 void call_start_cpu0(void)
 {
     HeapRegion_t regions[2];
+    const uintptr_t bss_end_address = (uintptr_t)linker_bss_end;
 
-    for (uint32_t *word = _bss_start; word < _bss_end; ++word) {
+    for (uint32_t *word = linker_bss_start; (uintptr_t)word < bss_end_address; ++word) {
         *word = 0U;
     }
-    regions[0].pucStartAddress = _heap_start;
-    regions[0].xSizeInBytes = (size_t)(_heap_end - _heap_start);
+    regions[0].pucStartAddress = linker_heap_start;
+    regions[0].xSizeInBytes = (size_t)((uintptr_t)linker_heap_end - (uintptr_t)linker_heap_start);
     regions[1].pucStartAddress = NULL;
     regions[1].xSizeInBytes = 0U;
     vPortDefineHeapRegions(regions);

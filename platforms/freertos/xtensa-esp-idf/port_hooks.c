@@ -7,11 +7,16 @@
 
 #include "esp_rom_sys.h"
 #include "esp_system.h"
+#include "sdkconfig.h"
 #include "spinlock.h"
+
+#define HERTZ_PER_MEGAHERTZ          1000000U
+#define ESP32_DATA_RAM_START_ADDRESS 0x3FFB0000U
+#define ESP32_DATA_RAM_END_ADDRESS   0x40000000U
 
 uint32_t esp_clk_cpu_freq(void)
 {
-    return 240000000U;
+    return (uint32_t)CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * HERTZ_PER_MEGAHERTZ;
 }
 
 void esp_system_abort(const char *details)
@@ -28,11 +33,15 @@ void spinlock_deadlock(void)
     }
 }
 
-void esp_vApplicationTickHook(void)
+/* The kernel calls the two hooks under the names that its configuration sets, so the asm labels of
+ * the definitions give them those names. */
+void tick_hook(void) __asm__("esp_vApplicationTickHook");
+void tick_hook(void)
 {
 }
 
-void esp_vApplicationIdleHook(void)
+void idle_hook(void) __asm__("esp_vApplicationIdleHook");
+void idle_hook(void)
 {
 }
 
@@ -58,7 +67,7 @@ static bool in_data_ram(const void *pointer)
 {
     const uintptr_t address = (uintptr_t)pointer;
 
-    return (address >= 0x3FFB0000U) && (address < 0x40000000U);
+    return (address >= ESP32_DATA_RAM_START_ADDRESS) && (address < ESP32_DATA_RAM_END_ADDRESS);
 }
 
 bool xPortCheckValidTCBMem(const void *pointer)
@@ -71,7 +80,9 @@ bool xPortcheckValidStackMem(const void *pointer)
     return in_data_ram(pointer);
 }
 
-void _xt_panic(void *frame)
+/* The exception vectors of the Xtensa port call this panic under its own name. */
+void exception_panic(void *frame) __asm__("_xt_panic");
+void exception_panic(void *frame)
 {
     (void)frame;
     esp_rom_printf("panic: exception\n");

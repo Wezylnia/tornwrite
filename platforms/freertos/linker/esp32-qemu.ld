@@ -20,12 +20,12 @@ PROVIDE(esp_rom_spiflash_read = 0x40062ed8);
 PROVIDE(_tls_section_alignment = 4);
 
 /* The heap takes the data RAM between the static data and the reserved stack, which is the last 8 KB. */
-_heap_end = ORIGIN(dram) + LENGTH(dram) - 0x2000;
+linker_heap_end = ORIGIN(dram) + LENGTH(dram) - 0x2000;
 __stack_top = ORIGIN(dram) + LENGTH(dram) - 16;
 
 SECTIONS
 {
-  .WindowVectors.text 0x40080000 : { KEEP(*(.WindowVectors.text)) } > iram
+  .WindowVectors.text 0x40080000 : { _window_vectors_start = .; KEEP(*(.WindowVectors.text)) } > iram
   .Level2InterruptVector.text 0x40080180 : { KEEP(*(.Level2InterruptVector.text)) } > iram
   .Level3InterruptVector.text 0x400801C0 : { KEEP(*(.Level3InterruptVector.text)) } > iram
   .Level4InterruptVector.text 0x40080200 : { KEEP(*(.Level4InterruptVector.text)) } > iram
@@ -42,7 +42,7 @@ SECTIONS
 
   .rodata : { *(.rodata .rodata.*) } > dram
   .data : { *(.data .data.*) } > dram
-  .bss (NOLOAD) : { _bss_start = .; *(.bss .bss.*) *(COMMON) _bss_end = .; } > dram
+  .bss (NOLOAD) : { linker_bss_start = .; *(.bss .bss.*) *(COMMON) linker_bss_end = .; } > dram
   .noinit (NOLOAD) : { *(.noinit .noinit.*) } > dram
   /* The program has no thread-local data. The port reads these empty bounds to size its thread-local area. */
   .tls_empty (NOLOAD) : {
@@ -51,7 +51,7 @@ SECTIONS
     _thread_local_bss_start = .;
     _thread_local_bss_end = .;
   } > dram
-  .heap_region (NOLOAD) : { . = ALIGN(16); _heap_start = .; } > dram
+  .heap_region (NOLOAD) : { . = ALIGN(16); linker_heap_start = .; } > dram
 
   /DISCARD/ : { *(.eh_frame .comment) }
 }

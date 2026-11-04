@@ -49,14 +49,16 @@ static struct heap_first_fit_block *next_free_block(const struct heap_first_fit_
 {
     struct heap_first_fit_block *next;
 
-    memcpy(&next, (const uint8_t *)block + HEAP_FIRST_FIT_HEADER_BYTES, sizeof next);
+    memcpy((void *)&next, (const uint8_t *)block + HEAP_FIRST_FIT_HEADER_BYTES,
+           sizeof(struct heap_first_fit_block *));
     return next;
 }
 
-static void set_next_free_block(struct heap_first_fit_block *block,
-                                struct heap_first_fit_block *next)
+static void set_next_free_block(struct heap_first_fit_block *owner,
+                                const struct heap_first_fit_block *successor)
 {
-    memcpy((uint8_t *)block + HEAP_FIRST_FIT_HEADER_BYTES, &next, sizeof next);
+    memcpy((uint8_t *)owner + HEAP_FIRST_FIT_HEADER_BYTES, (const void *)&successor,
+           sizeof(struct heap_first_fit_block *));
 }
 
 /* Takes the first free block that holds the request and splits off the rest of it as a free block
@@ -142,7 +144,8 @@ enum heap_first_fit_status heap_first_fit_init(struct heap_first_fit *heap, void
         ((end_address - block_start) < HEAP_FIRST_FIT_MIN_BLOCK_BYTES)) {
         return HEAP_FIRST_FIT_ERROR_REGION_TOO_SMALL;
     }
-    block = (struct heap_first_fit_block *)block_start;
+    block =
+        (struct heap_first_fit_block *)((uint8_t *)region_start + (block_start - start_address));
     block->size_bytes = (uint32_t)(end_address - block_start);
     block->state = HEAP_BLOCK_STATE_FREE;
     set_next_free_block(block, NULL);
@@ -186,7 +189,7 @@ enum heap_first_fit_status heap_first_fit_free(struct heap_first_fit *heap, void
         (address >= heap->region_end) || ((address % HEAP_FIRST_FIT_ALIGN_BYTES) != 0U)) {
         return HEAP_FIRST_FIT_ERROR_BAD_POINTER;
     }
-    block = (struct heap_first_fit_block *)(address - HEAP_FIRST_FIT_HEADER_BYTES);
+    block = (struct heap_first_fit_block *)((uint8_t *)pointer - HEAP_FIRST_FIT_HEADER_BYTES);
     if ((block->state != HEAP_BLOCK_STATE_ALLOCATED) || (block_end(block) > heap->region_end)) {
         return HEAP_FIRST_FIT_ERROR_BAD_POINTER;
     }

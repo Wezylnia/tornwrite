@@ -23,6 +23,8 @@ PT_LOAD = 1
 IMAGE_MAGIC = 0xE9
 CHECKSUM_SEED = 0xEF
 ESP32_CHIP_ID = 0x0000
+WP_PIN_DISABLED = 0xEE
+MAX_CHIP_REV_FULL_UNLIMITED = 0xFFFF
 SPI_MODE_DIO = 0x02
 FLASH_SIZE_4MB_SPEED_40MHZ = 0x20
 IMAGE_ALIGN_BYTES = 16
@@ -54,9 +56,9 @@ def esp_image(entry, segments):
     """Returns the ESP image bytes: header, segments, zero padding and the checksum byte at a 16-byte boundary."""
     header = bytes([IMAGE_MAGIC, len(segments), SPI_MODE_DIO, FLASH_SIZE_4MB_SPEED_40MHZ])
     header += struct.pack("<I", entry)
-    header += bytes([0xEE, 0, 0, 0])
+    header += bytes([WP_PIN_DISABLED, 0, 0, 0])
     header += struct.pack("<H", ESP32_CHIP_ID) + bytes([0])
-    header += struct.pack("<HH", 0, 0xFFFF) + bytes(4) + bytes([0])
+    header += struct.pack("<HH", 0, MAX_CHIP_REV_FULL_UNLIMITED) + bytes(4) + bytes([0])
     body = b""
     checksum = CHECKSUM_SEED
     for load_address, data in segments:
