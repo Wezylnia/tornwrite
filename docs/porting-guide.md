@@ -141,7 +141,9 @@ three functions and three files; the programs themselves do not change.
 | `src/startup.c` | Vector table and reset handler: copies `.data`, clears `.bss` and calls `main` | shared |
 | `programs/store-and-recover/main.c` | A program: a task that runs `store_recover_run` of `platforms/programs` on the board's flash, and `main`, which starts the task and the scheduler | shared |
 | `programs/shared-store-tasks/shared_store_tasks.c` | A program: a sensor writer, a settings task that reads snapshots and a control task on one shared store, and `main` | shared |
+| `programs/time-series-clock/main.c` | A program: a time-series store on the board's flash, whose clock restarts at 0 as a reboot does, and `main` | shared |
 | `src/freertos_lock.c` | `freertos_lock_create`: the lock port of `fkv_open_shared`, a FreeRTOS mutex | shared |
+| `src/freertos_clock.c` | `freertos_clock_start`: the time port of a time-series store, over the kernel's tick counter | shared |
 | `src/semihosting.c` | `semihosting_exit`: a `bkpt 0xAB` with an application exit or a run-time error reason | shared |
 | `src/memory.c` | The memory functions of the C library that the image needs | shared |
 | `include/board.h` | The interface that a board implements | shared |
@@ -165,7 +167,8 @@ the Xtensa toolchain. Its start-up code, heap and port glue are in `xtensa-esp-i
 3. **Write the flash port.** `board_flash_port` returns the port of step 1 with the three functions. The
    erase of the port must make a sector read `0xFF` (section 1).
 4. **Write `FreeRTOSConfig.h`.** Set `configCPU_CLOCK_HZ`, the tick rate, the heap size and `configPRIO_BITS`,
-   and `configUSE_MUTEXES` to 1 for the lock port.
+   and `configUSE_MUTEXES` to 1 for the lock port. The time port of a time-series store counts ticks at
+   `configTICK_RATE_HZ`, and [Lock and clock](#lock-and-clock) gives the wrap of the tick counter.
    With `n` priority bits, the kernel interrupt priority is `((1 << n) - 1) << (8 - n)`, the lowest priority,
    and the highest priority that may call the kernel from an interrupt is `5 << (8 - n)`. The two boards give
    240 and 80 with 4 bits, and 224 and 160 with 3 bits.
@@ -201,6 +204,37 @@ and gives it to `flashkv_zephyr_port_from_area` ([`flash_area_port.h`](../platfo
 `apps/store-and-recover` adds a partition of 16 pages of 4096 bytes to the simulated flash of
 `native_sim` in its devicetree overlay and runs the store-and-recover program there.
 
+`apps/shared-store-threads` adds the same partition and runs a writer thread and a reader thread on one
+shared store, which takes the lock of `flashkv_zephyr_lock_port`
+([`zephyr_lock.h`](../platforms/zephyr/include/flashkv_zephyr/zephyr_lock.h)).
+
+### Lock and clock
+
+A store opened with `fkv_open_shared` takes its lock from the caller (section 1). The repository has two
+lock ports:
+
+- FreeRTOS: `freertos_lock_create` in [`freertos_lock.c`](../platforms/freertos/src/freertos_lock.c)
+  creates a mutex, which raises the priority of its holder while a task of higher priority waits for it.
+- Zephyr: `flashkv_zephyr_lock_port` in
+  [`zephyr_lock.h`](../platforms/zephyr/include/flashkv_zephyr/zephyr_lock.h) takes a `k_mutex` that the
+  caller initialises. Its `acquire` waits with `K_FOREVER` until the calling thread holds the mutex.
+
+A time-series store stamps each record with the time that its clock port reports: a function and a
+context, in `struct fkv_time_port` ([`time_port.h`](../engine/include/flashkv/time_port.h)). The time is a
+monotonic stored time, not a wall-clock time. It counts the milliseconds of the clock since its base, and it
+does not follow the calendar. A reboot restarts the clock at 0, so the time-series-clock program opens the
+store with a clock at 0, then starts the clock again at the time of the newest record that the open read.
+The records written after the restart are then not earlier than the ones before. A reboot therefore adds no
+gap: the time that the device spends powered off is not counted, and the retention of a read counts the
+accumulated uptime. Without the second start, an append whose time is below the newest record fails with
+`FKV_OUT_OF_ORDER`.
+
+The FreeRTOS clock is `freertos_clock_start` in [`freertos_clock.c`](../platforms/freertos/src/freertos_clock.c).
+It reads `xTaskGetTickCount` and counts the ticks with `tick_clock`
+([`tick_clock.h`](../platforms/programs/include/tick_clock.h)). The tick counter is 32 bits and wraps, so the
+clock must be read at least once in every 2^32 ticks, which is about 49.7 days at 1000 ticks per second. The
+Zephyr module provides no clock port, so the time-series store is not provided on Zephyr.
+
 ## 6. Worked examples
 
 ### mps2-an385 (QEMU, Cortex-M3)
@@ -212,7 +246,7 @@ and gives it to `flashkv_zephyr_port_from_area` ([`flash_area_port.h`](../platfo
   transmitter.
 - **Memory.** `mps2-an385.ld` places the image in the first megabyte of the flash alias at address 0, and the
   data and the stack in the first megabyte of RAM at `0x20000000`.
-- **FreeRTOS.** 25 MHz, 3 priority bits.
+- **FreeRTOS.** 25 MHz, 3 priority bits, and 1000 ticks per second.
 
 ### stm32f407 (Renode, Cortex-M4)
 
@@ -288,9 +322,9 @@ the process exits with status 0.
 
 | Step | What it checks |
 |---|---|
-| `qemu` | Both programs pass on QEMU |
+| `qemu` | The programs `store-and-recover`, `shared-store-tasks` and `time-series-clock` of `platforms/freertos` pass on QEMU |
 | `renode` | Both programs pass on Renode |
-| `zephyr` | The tests of the flash area port and the store-and-recover program pass on `native_sim`, and clang-tidy and cppcheck report nothing in the Zephyr sources |
+| `zephyr` | The tests of the flash area port and of the lock port, and the store-and-recover and shared-store-threads programs, pass on `native_sim`, and clang-tidy and cppcheck report nothing in the Zephyr sources |
 | `espressif_qemu` | The store-and-recover program passes on the ESP32 board of Espressif's QEMU fork, and a power cut after operation 33 leaves a flash file that replays byte for byte and a store that the recovery program matches to a state of the workload. Local only: not run by CI |
 | `powercut` | Three seeded power cuts on QEMU each recover the state of the last acknowledged operation or of the one in progress |
 | `footprint` | The engine, compiled for Cortex-M3 with `-Os`, stays within 16384 bytes of ROM and 6144 bytes of RAM, where the RAM is the context of the key-value store, the context of the time-series store and the deepest stack of their public calls, and no function recurses ([engine-footprint.sh](../scripts/engine-footprint.sh)) |
