@@ -127,7 +127,7 @@ static void test_a_preloaded_configuration_writes_its_preload_count_after_the_op
     TEST_ASSERT_EQUAL_INT(MAINTENANCE_STATUS_OK, maintenance_record_write(stream, &record));
     expect_stream_text(
         stream,
-        "{\"schema_version\":1,\"record_type\":\"maintenance_result\",\"library\":\"flashkv\","
+        "{\"schema_version\":2,\"record_type\":\"maintenance_result\",\"library\":\"flashkv\","
         "\"sector_size_bytes\":4096,\"sector_count\":16,\"read_unit_bytes\":1,"
         "\"program_unit_bytes\":1,"
         "\"workload_seed\":539365400,\"key_count\":24,\"operation_count\":300,"

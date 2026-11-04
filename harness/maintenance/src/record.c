@@ -7,7 +7,10 @@
 #include <maintenance/record.h>
 
 /* The record schema version of docs/record-schema.md. */
-#define MAINTENANCE_RECORD_SCHEMA_VERSION 1U
+/* Version 1 is the record of a run without a preload. Version 2 adds preload_key_count and is the
+ * version of a record of a run with a preload. */
+#define MAINTENANCE_RECORD_SCHEMA_VERSION         1U
+#define MAINTENANCE_RECORD_PRELOAD_SCHEMA_VERSION 2U
 
 /* The text of a run that violated no rule and gave no explanation of its own. */
 #define MAINTENANCE_NO_VIOLATION_DETAILS "no oracle rule was violated"
@@ -121,8 +124,10 @@ static enum jsonl_status maintenance_put_run(struct jsonl_record *json,
                                              const struct maintenance_record *record)
 {
     uint64_t weights[WL_OPERATION_KIND_COUNT];
-    enum jsonl_status status =
-        jsonl_put_uint(json, "schema_version", MAINTENANCE_RECORD_SCHEMA_VERSION);
+    enum jsonl_status status = jsonl_put_uint(json, "schema_version",
+                                              record->config->preload_key_count > 0U
+                                                  ? MAINTENANCE_RECORD_PRELOAD_SCHEMA_VERSION
+                                                  : MAINTENANCE_RECORD_SCHEMA_VERSION);
 
     for (size_t kind = 0U; kind < WL_OPERATION_KIND_COUNT; ++kind) {
         weights[kind] = record->config->mix.weights[kind];
