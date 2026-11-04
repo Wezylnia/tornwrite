@@ -218,6 +218,7 @@ static void test_cut_check_reads_the_before_keys_and_then_the_keys_only_after_tr
     TEST_ASSERT_EQUAL(ORACLE_STATUS_OK, oracle_check_cut_atomicity(&store, before, after, key_first,
                                                                    sizeof(key_first), &result));
     TEST_ASSERT_EQUAL(ORACLE_RULE_NONE, result.rule);
+    TEST_ASSERT_EQUAL(KV_STATUS_OK, result.store_status);
     TEST_ASSERT_EQUAL_UINT(2U, scripted.log_count);
     TEST_ASSERT_EQUAL_UINT8(0x22U, scripted.log[0]);
     TEST_ASSERT_EQUAL_UINT8(0x11U, scripted.log[1]);
@@ -290,7 +291,7 @@ static void test_group_check_reports_a_mixed_observation_of_the_two_states(void)
     struct ref_model *after = NULL;
     struct scripted_store scripted = {0};
     const struct kv_store store = scripted_as_store(&scripted);
-    struct oracle_result result = {ORACLE_RULE_NONE, KV_STATUS_OK};
+    struct oracle_result result = {ORACLE_RULE_GHOST_VALUE, KV_STATUS_IO_ERROR};
 
     put_into(before, key_first, value_first_old, sizeof(value_first_old));
     put_into(before, key_second, value_second_old, sizeof(value_second_old));
@@ -302,6 +303,9 @@ static void test_group_check_reports_a_mixed_observation_of_the_two_states(void)
     TEST_ASSERT_EQUAL(ORACLE_STATUS_VIOLATION,
                       oracle_check_group_atomicity(&store, before, after, &result));
     TEST_ASSERT_EQUAL(ORACLE_RULE_TRANSACTION_PARTIAL, result.rule);
+    /* Key 0x22 is the key that differs from the after state: it reads with status OK although the
+     * after state has deleted it. */
+    TEST_ASSERT_EQUAL(KV_STATUS_OK, result.store_status);
     TEST_ASSERT_EQUAL_UINT(2U, scripted.log_count);
     ref_model_destroy(after);
     ref_model_destroy(before);
@@ -328,7 +332,7 @@ static void expect_cut_verdict_with_second_key(const uint8_t *first_value, size_
     struct ref_model *after = NULL;
     struct ref_model *observed = create_model();
     const struct kv_store store = ref_model_as_store(observed);
-    struct oracle_result result = {ORACLE_RULE_NONE, KV_STATUS_OK};
+    struct oracle_result result = {ORACLE_RULE_GHOST_VALUE, KV_STATUS_IO_ERROR};
 
     build_two_key_models(&before, &after);
     put_into(observed, key_first, first_value, first_length);
@@ -336,6 +340,8 @@ static void expect_cut_verdict_with_second_key(const uint8_t *first_value, size_
     TEST_ASSERT_EQUAL(expected_status, oracle_check_cut_atomicity(&store, before, after, key_first,
                                                                   sizeof(key_first), &result));
     TEST_ASSERT_EQUAL(expected_rule, result.rule);
+    /* Every key reads with status OK, the key that differs with another value. */
+    TEST_ASSERT_EQUAL(KV_STATUS_OK, result.store_status);
     ref_model_destroy(observed);
     ref_model_destroy(after);
     ref_model_destroy(before);
@@ -368,7 +374,7 @@ static void expect_group_verdict(const uint8_t *first_value, size_t first_length
     struct ref_model *after = create_model();
     struct ref_model *observed = create_model();
     const struct kv_store store = ref_model_as_store(observed);
-    struct oracle_result result = {ORACLE_RULE_NONE, KV_STATUS_OK};
+    struct oracle_result result = {ORACLE_RULE_GHOST_VALUE, KV_STATUS_IO_ERROR};
 
     put_into(before, key_first, value_first_old, sizeof(value_first_old));
     put_into(before, key_second, value_second_old, sizeof(value_second_old));
@@ -379,6 +385,8 @@ static void expect_group_verdict(const uint8_t *first_value, size_t first_length
     TEST_ASSERT_EQUAL(expected_status,
                       oracle_check_group_atomicity(&store, before, after, &result));
     TEST_ASSERT_EQUAL(expected_rule, result.rule);
+    /* Every key reads with status OK, the key that differs with another value. */
+    TEST_ASSERT_EQUAL(KV_STATUS_OK, result.store_status);
     ref_model_destroy(observed);
     ref_model_destroy(after);
     ref_model_destroy(before);
