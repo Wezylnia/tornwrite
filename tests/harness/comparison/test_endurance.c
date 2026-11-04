@@ -23,7 +23,6 @@
 
 #define SECTOR_COUNT    16U
 #define PAYLOAD_PER_PUT ((uint64_t)WL_KEY_BYTES + (uint64_t)WL_VALUE_BYTES)
-#define FLASHKV_KEYS    32U
 
 static const struct wl_mix comparison_mix = {{1U, 1U, 1U, 0U, 0U, 0U, 0U, 0U, 0U}};
 static const struct wl_mix reads_and_puts_mix = {{2U, 3U, 0U, 0U, 0U, 0U, 0U, 0U, 0U}};
@@ -212,7 +211,7 @@ static struct comparison_config make_config(uint64_t seed, uint32_t keys, uint32
 
 static struct comparison_library wrapped_library(void)
 {
-    return (struct comparison_library){.target = &wrapped_target, .key_limit = 0U};
+    return (struct comparison_library){.target = &wrapped_target};
 }
 
 static void expect_event(const struct comparison_endurance *endurance,
@@ -240,8 +239,7 @@ static void expect_no_event(const struct comparison_endurance *endurance,
 static void test_a_run_without_wear_stops_at_the_cap_with_only_the_stop_event(void)
 {
     const struct comparison_config config = make_config(7U, 4U, 40U, 10U, 1000U);
-    const struct comparison_library library = {.target = flashkv_scan_target(),
-                                               .key_limit = FLASHKV_KEYS};
+    const struct comparison_library library = {.target = flashkv_scan_target()};
     struct comparison_endurance endurance;
 
     TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
@@ -272,8 +270,7 @@ static void test_the_stop_event_holds_the_erase_count_of_every_sector(void)
                                                             1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U};
     static const uint64_t with_three_restarts[SECTOR_COUNT] = {2U, 2U, 2U, 2U, 1U, 1U, 1U, 1U,
                                                                1U, 1U, 1U, 1U, 1U, 1U, 1U, 1U};
-    const struct comparison_library library = {.target = flashkv_scan_target(),
-                                               .key_limit = FLASHKV_KEYS};
+    const struct comparison_library library = {.target = flashkv_scan_target()};
     const struct comparison_config plain = make_config(7U, 4U, 40U, 0U, 0U);
     const struct comparison_config restarted = make_config(7U, 4U, 40U, 10U, 0U);
     struct comparison_endurance endurance;
@@ -382,8 +379,7 @@ static void test_a_restart_that_does_not_mount_stops_the_run(void)
 static void test_puts_refused_for_lack_of_space_are_counted_and_are_not_errors(void)
 {
     const struct comparison_config config = make_config(11U, 40U, 100U, 0U, 0U);
-    const struct comparison_library library = {.target = flashkv_scan_target(),
-                                               .key_limit = FLASHKV_KEYS};
+    const struct comparison_library library = {.target = flashkv_scan_target()};
     struct comparison_endurance endurance;
 
     TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
@@ -665,8 +661,7 @@ static void test_the_observer_of_the_library_sees_the_operations_of_the_run(void
     uint64_t found_restart_operations[3] = {0U};
 
     const struct comparison_config config = make_config(7U, 4U, 40U, 10U, 0U);
-    struct comparison_library library = {.target = flashkv_scan_target(),
-                                         .key_limit = FLASHKV_KEYS};
+    struct comparison_library library = {.target = flashkv_scan_target()};
     struct comparison_endurance endurance;
     struct comparison_run run;
     unsigned endurance_operations = 0U;
@@ -697,8 +692,8 @@ static void test_the_observer_of_the_library_sees_the_operations_of_the_run(void
 static void test_invalid_arguments_are_refused(void)
 {
     const struct comparison_config config = make_config(1U, 4U, 10U, 0U, 0U);
-    const struct comparison_library library = {.target = flashkv_scan_target(), .key_limit = 0U};
-    const struct comparison_library no_target = {.target = NULL, .key_limit = 0U};
+    const struct comparison_library library = {.target = flashkv_scan_target()};
+    const struct comparison_library no_target = {.target = NULL};
     struct wl_mix beyond_delete = puts_mix;
     struct wl_mix beyond_delete_last_kind = puts_mix;
     const struct wl_mix no_weight = {{0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U}};

@@ -112,7 +112,7 @@ static enum comparison_status run_endurance_configure(const struct run_endurance
 static int run_endurance_measure(const struct run_endurance_request *request, FILE *output)
 {
     struct comparison_config config = {0};
-    const struct comparison_library library = {.target = request->target, .key_limit = 0U};
+    const struct comparison_library library = {.target = request->target};
     struct comparison_endurance endurance = {0};
     enum comparison_status status = run_endurance_configure(request, &config);
 

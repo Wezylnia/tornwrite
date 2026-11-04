@@ -240,7 +240,6 @@ int main(int argc, char **argv)
     }
     scoped = scoped_target_of(entry);
     library.target = &scoped;
-    library.key_limit = scoped.key_limit;
 
     status = comparison_standard_config(&config, seed);
     if (status != COMPARISON_STATUS_OK) {

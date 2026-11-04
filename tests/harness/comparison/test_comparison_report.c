@@ -44,7 +44,6 @@ void setUp(void)
     memset(&config, 0, sizeof(config));
     memset(&run, 0, sizeof(run));
     library.target = flashkv_scan_target();
-    library.key_limit = 32U;
     device = NULL;
     TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_standard_config(&config, TEST_SEED));
 

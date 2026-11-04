@@ -16,7 +16,7 @@ static enum comparison_status tool_write_progress(FILE *out, const char *name,
                                                   const struct scan_target *target, uint64_t seed)
 {
     struct comparison_config config = {0};
-    const struct comparison_library library = {.target = target, .key_limit = 0U};
+    const struct comparison_library library = {.target = target};
     enum comparison_status status = comparison_standard_config(&config, seed);
 
     if (status == COMPARISON_STATUS_OK) {

@@ -93,7 +93,7 @@ void setUp(void)
     config.key_count = TEST_KEY_COUNT;
     config.operation_count = TEST_OPERATION_COUNT;
     config.restart_interval = TEST_RESTART_INTERVAL;
-    library = (struct comparison_library){.target = flashkv_scan_target(), .key_limit = 32U};
+    library = (struct comparison_library){.target = flashkv_scan_target()};
     observed_library = library;
     observed_library.observer = log_operation;
     observed_library.observer_context = &operation_log;

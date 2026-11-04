@@ -52,7 +52,7 @@ enum comparison_status comparison_measure_capacity(const struct comparison_confi
     }
     memset(capacity_out, 0, sizeof(*capacity_out));
     capacity_out->key_cap = COMPARISON_CAPACITY_KEY_CAP;
-    capacity_out->key_limit = library->key_limit;
+    capacity_out->key_limit = library->target->key_limit;
     status = comparison_session_create(config, library, &session);
     if (status == COMPARISON_STATUS_OK) {
         status = comparison_session_format(&session);

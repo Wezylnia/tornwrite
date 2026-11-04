@@ -19,6 +19,7 @@
 
 static struct comparison_config config;
 static struct comparison_library library;
+static struct scan_target no_limit_target;
 static struct comparison_capacity capacity;
 
 void setUp(void)
@@ -40,7 +41,6 @@ void setUp(void)
     config.operation_count = 2000U;
     config.restart_interval = 50U;
     library.target = flashkv_scan_target();
-    library.key_limit = TEST_FLASHKV_KEY_LIMIT;
 }
 
 void tearDown(void)
@@ -64,9 +64,13 @@ void test_usable_bytes_are_stored_keys_times_key_and_value_bytes(void)
                              capacity.usable_bytes);
 }
 
+/* A target that declares no key limit reports zero. The target below is the flashkv target with its
+ * limit set to 0. */
 void test_library_without_a_key_limit_reports_zero(void)
 {
-    library.key_limit = 0U;
+    no_limit_target = *flashkv_scan_target();
+    no_limit_target.key_limit = 0U;
+    library.target = &no_limit_target;
     TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
                       comparison_measure_capacity(&config, &library, &capacity));
     TEST_ASSERT_EQUAL_UINT32(0U, capacity.key_limit);

@@ -68,7 +68,6 @@ void setUp(void)
     config.operation_count = TEST_OPERATION_COUNT;
     config.restart_interval = TEST_RESTART_INTERVAL;
     library.target = flashkv_scan_target();
-    library.key_limit = 32U;
     TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_measure_run(&config, &library, &run));
 }
 

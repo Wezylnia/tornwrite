@@ -164,13 +164,12 @@ typedef void (*comparison_operation_observer)(void *context, uint64_t operation_
                                               uint64_t address_bytes, uint64_t length_bytes,
                                               enum fsim_status status);
 
-/* A storage library under comparison: its scan target, the number of keys that its design holds,
- * or zero when the design sets no limit, and an optional observer of the flash operations of
- * every device that a measure creates for it, with the context passed to it. A NULL observer
- * observes nothing; the observer does not change a measure's outcome. */
+/* A storage library under comparison: its scan target, which declares the number of keys that its
+ * design holds, and an optional observer of the flash operations of every device that a measure
+ * creates for it, with the context passed to it. A NULL observer observes nothing; the observer
+ * does not change a measure's outcome. */
 struct comparison_library {
     const struct scan_target *target;
-    uint32_t key_limit;
     comparison_operation_observer observer;
     void *observer_context;
 };

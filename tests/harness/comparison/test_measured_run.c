@@ -48,7 +48,6 @@ void setUp(void)
     config.operation_count = TEST_OPERATION_COUNT;
     config.restart_interval = TEST_RESTART_INTERVAL;
     library.target = flashkv_scan_target();
-    library.key_limit = 32U;
 }
 
 void tearDown(void)
