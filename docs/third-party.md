@@ -144,3 +144,23 @@
 - Location: not in the repository; `formal/run-model-check.sh` runs the executable named by `JAVA`
 - Use: runs TLC only
 - Local modifications: none
+
+## Espressif QEMU fork
+
+- Repository: [espressif/qemu](https://github.com/espressif/qemu), branch `esp-develop`
+- Release: `esp_develop_9.2.2_20260417` (release tag `esp-develop-9.2.2-20260417`); `qemu-system-xtensa --version` reports `9.2.2 (esp_develop_9.2.2_20260417)`
+- Source: release archive `qemu-xtensa-softmmu-esp_develop_9.2.2_20260417-x86_64-linux-gnu.tar.xz`, 15,619,396 bytes, SHA-256 `0eecb2a34a5586c0e59110f77b9343b7b336e82fdb0e1a30e1dc1bab8a547e35`, from `https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20260417/`. The name, size and SHA-256 are those of the ESP-IDF v5.5.6 `tools/tools.json` manifest; the archive was checked with `sha256sum` before extraction.
+- License: GPL-2.0, as stated in the fork's `README.rst` ("QEMU as a whole is released under the GNU General Public License, version 2"). The archive has no licence file.
+- Location: not in the repository. Extracted to `~/.espressif/tools/qemu-xtensa/esp_develop_9.2.2_20260417/` in WSL.
+- Use: runs the ESP32 programs of `emulation/espressif-qemu/`
+- Local modifications: none
+
+## Xtensa ESP32 toolchain
+
+- Repository: [espressif/crosstool-NG](https://github.com/espressif/crosstool-NG)
+- Release: `esp-14.2.0_20260121`; `xtensa-esp32-elf-gcc --version` reports GCC `14.2.0` (crosstool-NG `esp-14.2.0_20260121`)
+- Source: release archive `xtensa-esp-elf-14.2.0_20260121-x86_64-linux-gnu.tar.xz`, 176,559,292 bytes, SHA-256 `da31f36d79d4e99f24e55a90a71e65d5694714f16199960bf7885724b706a48c`, from `https://github.com/espressif/crosstool-NG/releases/download/esp-14.2.0_20260121/`. The values are those of the ESP-IDF v5.5.6 `tools/tools.json` manifest; the archive was checked with `sha256sum` before extraction.
+- License: each component keeps its licence text in the archive's `share/licenses/` directory (automake, binutils, crosstool-ng, gcc, gmp, isl, mpc, mpfr, newlib, picolibc, zlib, zstd).
+- Location: not in the repository. Extracted to `~/.espressif/tools/xtensa-esp-elf/esp-14.2.0_20260121/` in WSL.
+- Use: compiles and links the ESP32 programs of `emulation/espressif-qemu/`
+- Local modifications: none
