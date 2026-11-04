@@ -40,6 +40,7 @@ void setUp(void)
     output_length = 0U;
     test_device = fixture_create_device();
     test_program.acknowledge = NULL;
+    test_program.has_stack_margin = NULL;
     acknowledgement_count = 0U;
 }
 
@@ -386,6 +387,41 @@ static void test_store_recover_check_fails_when_flash_fails_from_the_final_call(
     TEST_ASSERT_EQUAL_UINT32(99U, matched);
 }
 
+/* A margin check that reports a short stack. */
+static bool stack_margin_is_short(void)
+{
+    return false;
+}
+
+/* A margin check that reports enough stack. */
+static bool stack_margin_is_ample(void)
+{
+    return true;
+}
+
+/* A run whose margin check fails after its steps pass prints the stack margin as its failed step.
+ */
+static void test_store_recover_run_fails_on_a_short_stack_margin(void)
+{
+    struct failing_port_state state = {0};
+
+    test_program.has_stack_margin = stack_margin_is_short;
+    TEST_ASSERT_EQUAL_UINT32(1U, run_through(&state, &no_failure));
+    test_program.has_stack_margin = NULL;
+    TEST_ASSERT_EQUAL_STRING("store-and-recover: FAIL stack margin\n", output);
+}
+
+/* A run whose margin check passes prints its pass line. */
+static void test_store_recover_run_passes_with_an_ample_stack_margin(void)
+{
+    struct failing_port_state state = {0};
+
+    test_program.has_stack_margin = stack_margin_is_ample;
+    TEST_ASSERT_EQUAL_UINT32(0U, run_through(&state, &no_failure));
+    test_program.has_stack_margin = NULL;
+    TEST_ASSERT_EQUAL_STRING("store-and-recover: PASS\n", output);
+}
+
 static void record_acknowledgement(uint32_t operations_acknowledged)
 {
     acknowledgements[acknowledgement_count] = operations_acknowledged;
@@ -425,5 +461,7 @@ int main(void)
     RUN_TEST(test_store_recover_check_fails_when_the_open_cannot_write);
     RUN_TEST(test_store_recover_check_fails_when_flash_fails_from_the_final_call);
     RUN_TEST(test_store_recover_acknowledges_each_operation_in_order);
+    RUN_TEST(test_store_recover_run_fails_on_a_short_stack_margin);
+    RUN_TEST(test_store_recover_run_passes_with_an_ample_stack_margin);
     return UNITY_END();
 }

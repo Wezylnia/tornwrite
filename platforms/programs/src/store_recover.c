@@ -169,6 +169,16 @@ static const char *open_without_close(struct store_recover *program,
     return fkv_close(&program->unsealed_store) == FKV_OK ? NULL : "close";
 }
 
+/* Returns "stack margin" when the program's margin check fails, and NULL when it passes or the
+ * program has no check. */
+static const char *check_stack_margin(const struct store_recover *program)
+{
+    if (program->has_stack_margin != NULL && !program->has_stack_margin()) {
+        return "stack margin";
+    }
+    return NULL;
+}
+
 uint32_t store_recover_run(struct store_recover *program, const struct fkv_flash_port *port,
                            void (*print)(const char *text))
 {
@@ -182,6 +192,9 @@ uint32_t store_recover_run(struct store_recover *program, const struct fkv_flash
     }
     if (failed_step == NULL) {
         failed_step = open_without_close(program, port);
+    }
+    if (failed_step == NULL) {
+        failed_step = check_stack_margin(program);
     }
     if (failed_step != NULL) {
         print("store-and-recover: FAIL ");

@@ -1,6 +1,7 @@
 #ifndef PLATFORM_PROGRAMS_STORE_RECOVER_H
 #define PLATFORM_PROGRAMS_STORE_RECOVER_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <flashkv/flashkv.h>
@@ -27,6 +28,9 @@ struct store_recover {
     /* Called after each acknowledgement with the number acknowledged so far, or NULL for no calls.
      */
     void (*acknowledge)(uint32_t operations_acknowledged);
+    /* Called once every step has passed. It returns false when the board's stack margin is short,
+     * which fails the run with the step name "stack margin". NULL skips the check. */
+    bool (*has_stack_margin)(void);
 };
 
 /* Runs the program on the flash behind port, which it erases first and which needs at least five
