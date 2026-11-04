@@ -30,9 +30,11 @@
 #   powercut  three seeded power cuts of the workload on QEMU each recover the state of the last
 #             acknowledged operation or of the one in progress (emulation/qemu/run-power-cut.sh)
 #   espressif_qemu  the store-and-recover program on FreeRTOS passes on the ESP32 board of the Espressif
-#             QEMU fork (emulation/espressif-qemu/run-freertos-store.sh). It needs the Espressif toolchain
-#             and QEMU on PATH. This step is local only: the CI workflow does not name it, and
-#             docs/porting-guide.md gives the reason.
+#             QEMU fork (emulation/espressif-qemu/run-freertos-store.sh), and a power cut after flash
+#             operation 33 leaves a flash file that replays byte for byte from its trace, from which the
+#             recovery program reads a state of the workload (emulation/espressif-qemu/run-power-cut.sh).
+#             It needs the Espressif toolchain and QEMU on PATH. This step is local only: the CI workflow
+#             does not name it, and docs/porting-guide.md gives the reason.
 #
 # The quick mode (`check.sh quick`) lists the files that differ from HEAD and the new files with
 # scripts/quick-changed-files.sh, and prints their number and their names. It then runs format,
@@ -400,7 +402,8 @@ step_powercut() {
 }
 
 step_espressif_qemu() {
-    bash emulation/espressif-qemu/run-freertos-store.sh store-and-recover
+    bash emulation/espressif-qemu/run-freertos-store.sh store-and-recover &&
+        bash emulation/espressif-qemu/run-power-cut.sh 33
 }
 
 # Runs one step, with its duration, and records a failure without stopping the other steps.
