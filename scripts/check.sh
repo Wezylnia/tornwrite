@@ -359,7 +359,8 @@ step_renode() {
 readonly ZEPHYR_APPLICATIONS=(tests/platforms/zephyr/flash_area_port:flash-area-port
     platforms/zephyr/apps/store-and-recover:store-and-recover
     tests/platforms/zephyr/lock_port:lock-port
-    platforms/zephyr/apps/shared-store-threads:shared-store-threads)
+    platforms/zephyr/apps/shared-store-threads:shared-store-threads
+    tests/platforms/zephyr/clock_port:clock-port)
 
 # Runs clang-tidy over the Zephyr sources that the application built in "$1" compiles. It reads a copy
 # of the build's compilation database without the GCC options that clang refuses, with the headers of
