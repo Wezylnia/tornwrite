@@ -16,7 +16,6 @@
 #define REPLAY_MAINTENANCE_ARGUMENTS       8
 #define REPLAY_MAINTENANCE_TRACE_ARGUMENTS 10
 #define REPLAY_MAINTENANCE_TRACE_WORD      8
-#define REPLAY_MAINTENANCE_PRELOAD_PREFIX  "preload="
 
 static bool parse_config(char **argv, struct maintenance_config *config)
 {
@@ -24,25 +23,6 @@ static bool parse_config(char **argv, struct maintenance_config *config)
            scan_cli_parse_uint32(argv[4], &config->key_count) &&
            scan_cli_parse_uint32(argv[5], &config->operation_count) &&
            scan_cli_parse_weights(argv[6], config->mix.weights, WL_OPERATION_KIND_COUNT);
-}
-
-/* Removes the optional last argument, preload=<keys>, from the count of arguments: the count
- * without it goes to `positional_out`, and its key count to `preload_out`, 0 when it is absent.
- * Returns false when its key count is not a number. */
-static bool take_preload(int argc, char **argv, int *positional_out, uint32_t *preload_out)
-{
-    const size_t prefix_length = strlen(REPLAY_MAINTENANCE_PRELOAD_PREFIX);
-
-    *positional_out = argc;
-    *preload_out = 0U;
-    if (argc > 1 &&
-        strncmp(argv[argc - 1], REPLAY_MAINTENANCE_PRELOAD_PREFIX, prefix_length) == 0) {
-        if (!scan_cli_parse_uint32(argv[argc - 1] + prefix_length, preload_out)) {
-            return false;
-        }
-        *positional_out = argc - 1;
-    }
-    return true;
 }
 
 /* Writes the trace of `trace` to the file at `path`. A diagnostic names the failure. */
@@ -95,7 +75,7 @@ int main(int argc, char **argv)
     int positional = argc;
     uint32_t preload_key_count = 0U;
 
-    if (!take_preload(argc, argv, &positional, &preload_key_count)) {
+    if (!scan_cli_take_preload(argc, argv, &positional, &preload_key_count)) {
         scan_cli_diagnose("Invalid preload key count: %s\n", argv[argc - 1]);
         return EXIT_FAILURE;
     }

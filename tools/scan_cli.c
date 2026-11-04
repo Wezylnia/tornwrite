@@ -142,6 +142,26 @@ bool scan_cli_parse_switch(const char *text, bool *value_out)
     return false;
 }
 
+/* The prefix of the optional last argument of a tool that gives the preload key count. */
+#define SCAN_CLI_PRELOAD_PREFIX "preload="
+
+bool scan_cli_take_preload(int argc, char **argv, int *positional_out, uint32_t *preload_out)
+{
+    const size_t prefix_length = strlen(SCAN_CLI_PRELOAD_PREFIX);
+    if (argc > 1 && strncmp(argv[argc - 1], SCAN_CLI_PRELOAD_PREFIX, prefix_length) == 0) {
+        uint32_t preload_key_count = 0U;
+        if (!scan_cli_parse_uint32(argv[argc - 1] + prefix_length, &preload_key_count)) {
+            return false;
+        }
+        *positional_out = argc - 1;
+        *preload_out = preload_key_count;
+        return true;
+    }
+    *positional_out = argc;
+    *preload_out = 0U;
+    return true;
+}
+
 /* Parses comma-separated decimal choice values. The empty string is the empty sequence. On success,
  * `values_out` is NULL when the sequence is empty and otherwise owned by the caller. */
 static bool scan_cli_parse_choice_list(const char *text, uint32_t **values_out, size_t *count_out)

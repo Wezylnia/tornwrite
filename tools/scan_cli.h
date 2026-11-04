@@ -44,6 +44,13 @@ bool scan_cli_parse_uint32(const char *text, uint32_t *value_out);
  * other text. */
 bool scan_cli_parse_switch(const char *text, bool *value_out);
 
+/* Takes the optional last argument of a tool, preload=<keys>, which gives the preload key count.
+ * `*positional_out` gets the count of arguments without that word, which is `argc` when the word
+ * is absent, and `*preload_out` its key count, which is 0 when the word is absent. Only the last
+ * argument after the program name is read as the word. Returns false, leaving both outputs
+ * unchanged, when the key count is not a number that fits in 32 bits. */
+bool scan_cli_take_preload(int argc, char **argv, int *positional_out, uint32_t *preload_out);
+
 /* Parses a choice argument: comma-separated decimal values that each fit in 32 bits, the empty
  * string for the empty sequence, or `@` followed by the path of a file that holds such a sequence.
  * On success, `*values_out` is NULL for the empty sequence and otherwise owned by the caller, who

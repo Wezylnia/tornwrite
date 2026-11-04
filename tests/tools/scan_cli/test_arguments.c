@@ -968,6 +968,99 @@ static void test_traced_campaign_word_reads_the_trace_pair_and_the_word(void)
     TEST_ASSERT_EQUAL_STRING("trace.txt", trace_path);
 }
 
+/* A tool whose arguments have no preload word reads every argument as a positional word. */
+static void test_take_preload_without_the_word_keeps_every_argument(void)
+{
+    char *words[] = {"tool", "a", "b"};
+    int positional = -1;
+    uint32_t preload_key_count = 9U;
+
+    TEST_ASSERT_TRUE(scan_cli_take_preload(3, words, &positional, &preload_key_count));
+    TEST_ASSERT_EQUAL_INT(3, positional);
+    TEST_ASSERT_EQUAL_UINT32(0U, preload_key_count);
+}
+
+/* A preload word at the end is removed from the positional count, and its key count is read. */
+static void test_take_preload_reads_the_last_word_and_removes_it(void)
+{
+    char *words[] = {"tool", "a", "b", "preload=12"};
+    int positional = -1;
+    uint32_t preload_key_count = 0U;
+
+    TEST_ASSERT_TRUE(scan_cli_take_preload(4, words, &positional, &preload_key_count));
+    TEST_ASSERT_EQUAL_INT(3, positional);
+    TEST_ASSERT_EQUAL_UINT32(12U, preload_key_count);
+}
+
+/* A preload word that is not the last word is an ordinary positional word. */
+static void test_take_preload_ignores_a_preload_word_before_the_last_word(void)
+{
+    char *words[] = {"tool", "preload=3", "b"};
+    int positional = -1;
+    uint32_t preload_key_count = 9U;
+
+    TEST_ASSERT_TRUE(scan_cli_take_preload(3, words, &positional, &preload_key_count));
+    TEST_ASSERT_EQUAL_INT(3, positional);
+    TEST_ASSERT_EQUAL_UINT32(0U, preload_key_count);
+}
+
+/* The program name is never read as a preload word, even when it has the prefix. */
+static void test_take_preload_never_reads_the_program_name(void)
+{
+    char *words[] = {"preload=3"};
+    int positional = -1;
+    uint32_t preload_key_count = 9U;
+
+    TEST_ASSERT_TRUE(scan_cli_take_preload(1, words, &positional, &preload_key_count));
+    TEST_ASSERT_EQUAL_INT(1, positional);
+    TEST_ASSERT_EQUAL_UINT32(0U, preload_key_count);
+}
+
+/* The largest 32-bit key count is read as itself. */
+static void test_take_preload_accepts_the_largest_32_bit_key_count(void)
+{
+    char *words[] = {"tool", "preload=4294967295"};
+    int positional = -1;
+    uint32_t preload_key_count = 0U;
+
+    TEST_ASSERT_TRUE(scan_cli_take_preload(2, words, &positional, &preload_key_count));
+    TEST_ASSERT_EQUAL_INT(1, positional);
+    TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, preload_key_count);
+}
+
+/* Each refused preload word leaves both outputs unchanged. */
+static void assert_preload_refused(char *word)
+{
+    char *words[] = {"tool", "a", word};
+    int positional = 77;
+    uint32_t preload_key_count = 5U;
+
+    TEST_ASSERT_FALSE_MESSAGE(scan_cli_take_preload(3, words, &positional, &preload_key_count),
+                              word);
+    TEST_ASSERT_EQUAL_INT(77, positional);
+    TEST_ASSERT_EQUAL_UINT32(5U, preload_key_count);
+}
+
+/* A preload word whose key count is empty, signed, non-numeric or above 32 bits is refused. */
+static void test_take_preload_refuses_a_key_count_that_is_not_a_32_bit_number(void)
+{
+    assert_preload_refused("preload=");
+    assert_preload_refused("preload=abc");
+    assert_preload_refused("preload=-1");
+    assert_preload_refused("preload=4294967296");
+}
+
+/* Runs the tests of the preload word. */
+static void run_preload_token_tests(void)
+{
+    RUN_TEST(test_take_preload_without_the_word_keeps_every_argument);
+    RUN_TEST(test_take_preload_reads_the_last_word_and_removes_it);
+    RUN_TEST(test_take_preload_ignores_a_preload_word_before_the_last_word);
+    RUN_TEST(test_take_preload_never_reads_the_program_name);
+    RUN_TEST(test_take_preload_accepts_the_largest_32_bit_key_count);
+    RUN_TEST(test_take_preload_refuses_a_key_count_that_is_not_a_32_bit_number);
+}
+
 /* Runs the tests of the campaign words and the traced campaign words. */
 static void run_campaign_word_tests(void)
 {
@@ -1040,5 +1133,6 @@ int main(void)
     RUN_TEST(test_word_after_trace_is_its_path_even_when_it_is_an_option_word);
     RUN_TEST(test_traced_options_refuse_bad_words_and_leave_outputs);
     RUN_TEST(test_options_without_a_trace_output_refuse_the_trace_word);
+    run_preload_token_tests();
     return UNITY_END();
 }

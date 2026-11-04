@@ -1,7 +1,6 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
 #include <maintenance/record.h>
 #include <maintenance/sample.h>
@@ -14,7 +13,6 @@
  * preload=<keys>, puts keys 0 to <keys> - 1 before the workload. */
 #define RUN_MAINTENANCE_UNCUT_ARGUMENTS   8
 #define RUN_MAINTENANCE_SAMPLED_ARGUMENTS 9
-#define RUN_MAINTENANCE_PRELOAD_PREFIX    "preload="
 
 /* The line that both runs print: the records written, the records that name a rule, the flash
  * operations of the workload (0 for an uncut run), the puts and commits that the library refused,
@@ -107,14 +105,9 @@ int main(int argc, char **argv)
     int positional = argc;
     uint32_t preload_key_count = 0U;
 
-    if (argc > 1 && strncmp(argv[argc - 1], RUN_MAINTENANCE_PRELOAD_PREFIX,
-                            strlen(RUN_MAINTENANCE_PRELOAD_PREFIX)) == 0) {
-        if (!scan_cli_parse_uint32(argv[argc - 1] + strlen(RUN_MAINTENANCE_PRELOAD_PREFIX),
-                                   &preload_key_count)) {
-            scan_cli_diagnose("Invalid preload key count: %s\n", argv[argc - 1]);
-            return EXIT_FAILURE;
-        }
-        positional = argc - 1;
+    if (!scan_cli_take_preload(argc, argv, &positional, &preload_key_count)) {
+        scan_cli_diagnose("Invalid preload key count: %s\n", argv[argc - 1]);
+        return EXIT_FAILURE;
     }
     if (positional != RUN_MAINTENANCE_UNCUT_ARGUMENTS &&
         positional != RUN_MAINTENANCE_SAMPLED_ARGUMENTS) {

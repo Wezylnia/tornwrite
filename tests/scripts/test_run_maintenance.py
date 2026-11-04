@@ -110,6 +110,13 @@ class RunMaintenanceTest(unittest.TestCase):
                          "Invalid seed, key count, operation count, weights or sample count\n")
         self.assertFalse(self.output.exists())
 
+    def test_a_preload_token_that_is_not_a_number_is_refused(self):
+        run = self.run_tool("preload=abc")
+        self.assertEqual(run.returncode, 1)
+        self.assertEqual(run.stdout, "")
+        self.assertEqual(run.stderr, "Invalid preload key count: preload=abc\n")
+        self.assertFalse(self.output.exists())
+
     def test_a_run_with_no_keys_fails_and_writes_no_record(self):
         run = self.run_tool(keys="0")
         self.assertEqual(run.returncode, 1)
