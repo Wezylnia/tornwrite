@@ -23,9 +23,12 @@
  * than the newest record acknowledged before the read, and was started before the read ended. A
  * snapshot holds one state of the store: the two settings hold one version, each key holds the last
  * record of its key up to the newest record of the snapshot, and the version is the one of that
- * record. When the writer is done, the readers stop; the program closes the store, opens it again
- * with fkv_open and checks the last record of each key and the last version. It prints the counts
- * of the reads, which must include reads made while a write was in progress, and the pass line. */
+ * record. A snapshot also holds the newest record acknowledged before it was taken, or a newer one.
+ * When the writer is done, the readers stop; the program closes the store, opens it again with
+ * fkv_open and checks the last record of each key and both settings. It checks that the reads
+ * include reads made while a write was in progress, and prints the pass line. Its counts are
+ * bounds, not exact values: run-freertos-store.sh runs QEMU without icount, so the interleaving of
+ * the tasks is not fixed. */
 
 #define RECORD_COUNT       6000U
 #define RECORD_KEY_COUNT   8U
@@ -284,11 +287,19 @@ static void collect_records(uint32_t started, struct snapshot_records *records)
     if (fkv_snapshot_iterator_begin_prefix(&snapshot, &record_prefix, 1U, &iterator) != FKV_OK) {
         fail("iteration of a snapshot");
     }
-    while (fkv_iterator_next(&iterator, key, sizeof(key), &key_length, value, sizeof(value),
-                             &value_length) == FKV_OK) {
+    for (;;) {
+        const enum fkv_status status = fkv_iterator_next(&iterator, key, sizeof(key), &key_length,
+                                                         value, sizeof(value), &value_length);
+
+        if (status == FKV_NOT_FOUND) {
+            break;
+        }
+        if (status != FKV_OK || key_length != RECORD_KEY_BYTES) {
+            fail("iteration of a snapshot");
+        }
         const uint32_t key_index = (uint32_t)(key[1] - (uint8_t)'0');
 
-        if (key_length != RECORD_KEY_BYTES || key_index >= RECORD_KEY_COUNT ||
+        if (key_index >= RECORD_KEY_COUNT ||
             !record_is_valid(value, value_length, key_index, 0U, started)) {
             fail("record read from a snapshot");
         } else {
@@ -321,10 +332,12 @@ static void check_one_state(const struct snapshot_records *records, uint32_t ver
 }
 
 /* Takes a snapshot and checks it: one version in both settings, no older than the version
- * acknowledged before the take and no newer than the one started after it, and one state. */
+ * acknowledged before the take and no newer than the one started after it, the newest record
+ * acknowledged before the take or a newer one, and one state. */
 static void read_snapshot(void)
 {
     const uint32_t acknowledged = versions_acknowledged;
+    const uint32_t records_before = records_acknowledged;
     struct snapshot_records records = {0};
     uint32_t version = 0U;
 
@@ -337,6 +350,9 @@ static void read_snapshot(void)
         fail("settings of a snapshot");
     }
     collect_records(records_started, &records);
+    if (records_before > 0U && (!records.any || records.newest + 1U < records_before)) {
+        fail("record of a snapshot older than the acknowledged one");
+    }
     check_one_state(&records, version);
 }
 
@@ -358,8 +374,19 @@ static void settings_task(void *parameters)
     vTaskDelete(NULL);
 }
 
-/* Opens the closed store with fkv_open and checks the last record of each key and the last version.
- */
+/* Gets the setting under key after the reopen and checks that it holds the last version. */
+static void check_setting_after_reopen(const uint8_t *key)
+{
+    uint8_t value[SETTING_VALUE_BYTES];
+    size_t length = 0U;
+
+    if (fkv_get(&reopened_store, key, SETTING_KEY_BYTES, value, sizeof(value), &length) != FKV_OK ||
+        length != SETTING_VALUE_BYTES || load_u32(value) != RECORD_COUNT / RECORDS_PER_VERSION) {
+        fail("version after reopen");
+    }
+}
+
+/* Opens the closed store with fkv_open and checks the last record of each key and both settings. */
 static void check_reopened_store(void)
 {
     const uint32_t newest = RECORD_COUNT - 1U;
@@ -379,11 +406,8 @@ static void check_reopened_store(void)
             fail("record after reopen");
         }
     }
-    if (fkv_get(&reopened_store, setting_a(), SETTING_KEY_BYTES, value, sizeof(value), &length) !=
-            FKV_OK ||
-        length != SETTING_VALUE_BYTES || load_u32(value) != RECORD_COUNT / RECORDS_PER_VERSION) {
-        fail("version after reopen");
-    }
+    check_setting_after_reopen(setting_a());
+    check_setting_after_reopen(setting_b());
     if (fkv_close(&reopened_store) != FKV_OK) {
         fail("close after reopen");
     }
