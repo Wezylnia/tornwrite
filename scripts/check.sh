@@ -110,8 +110,8 @@ production_sources() {
 # Prints the C sources of the bare-metal programs: the FreeRTOS platform, the programs that every
 # platform runs and the power-cut programs, except the host plugin, which plugin_source prints. The
 # ESP32 sources of the FreeRTOS platform are left out: they are for the Xtensa target, which the ARM
-# flags below do not describe. The espressif_qemu step compiles them with -Werror, and the host tests
-# of the heap cover its allocator.
+# flags below do not describe. The espressif_qemu step lints them with scripts/lint-espressif-sources.sh
+# and compiles them with -Werror, and the host tests of the heap cover its allocator.
 platform_sources() {
     project_files | grep '\.c$' | grep -E '^\./(platforms|emulation/qemu/power-cut)/' |
         grep -v '^\./platforms/zephyr/' | grep -v '^\./platforms/freertos/xtensa-esp-idf/' |
@@ -402,7 +402,8 @@ step_powercut() {
 }
 
 step_espressif_qemu() {
-    bash emulation/espressif-qemu/run-freertos-store.sh store-and-recover &&
+    bash scripts/lint-espressif-sources.sh &&
+        bash emulation/espressif-qemu/run-freertos-store.sh store-and-recover &&
         bash emulation/espressif-qemu/run-power-cut.sh 33
 }
 

@@ -62,19 +62,9 @@ readonly COMMON_FLAGS=(-mlongcalls -Os -ffunction-sections -fdata-sections -DESP
 readonly REPOSITORY_FLAGS=(-std=c11 -fasm -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion
     -Wstrict-prototypes -Werror)
 readonly IDF_FLAGS=(-std=gnu11 -Wall)
-readonly INCLUDES=(
-    -Iplatforms/freertos/include -Iplatforms/programs/include -I"${BOARD}" -I"${PORT}" -I"${PORT}/compat"
-    -Iengine/include -Iengine/src
-    -I"${IDF}/freertos/config/include" -I"${IDF}/freertos/config/include/freertos"
-    -I"${IDF}/freertos/config/xtensa/include" -I"${IDF}/freertos/config/xtensa/include/freertos"
-    -I"${IDF}/freertos/FreeRTOS-Kernel/include" -I"${IDF}/freertos/FreeRTOS-Kernel/include/freertos"
-    -I"${IDF}/freertos/FreeRTOS-Kernel/portable/xtensa/include"
-    -I"${IDF}/freertos/FreeRTOS-Kernel/portable/xtensa/include/freertos"
-    -I"${IDF}/freertos/esp_additions/include" -I"${IDF}/freertos/esp_additions/include/freertos"
-    -I"${IDF}/freertos/esp_additions" -I"${IDF}/freertos"
-    -I"${IDF}/xtensa/include" -I"${IDF}/xtensa/esp32/include"
-    -I"${IDF}/esp_common/include" -I"${IDF}/esp_system/include" -I"${IDF}/soc/esp32/include"
-)
+# The include directories of the build are listed in esp32-include-dirs.txt, which the lint of the ESP32
+# sources reads too.
+mapfile -t INCLUDES < platforms/freertos/esp32-include-dirs.txt
 
 rm -rf "${BUILD}"
 mkdir -p "${BUILD}/objects"
