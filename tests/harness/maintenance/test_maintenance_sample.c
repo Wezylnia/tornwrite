@@ -1587,6 +1587,28 @@ static void test_a_preloaded_flashkv_campaign_excuses_the_probes_of_its_full_sto
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
+/* A preload of two puts numbers its operations before the workload. On flashkv, with a clean cut at
+ * each flash operation of this configuration, operations 1 to 7 belong to the first preload put, 8
+ * and 9 to the second and 10 and 11 to the workload put. Cut 9 therefore interrupts operation 2,
+ * the last preload put, and cut 10 interrupts operation 3, the first workload operation. */
+static void test_a_preloaded_sample_numbers_its_preload_puts_before_the_workload(void)
+{
+    struct maintenance_config config = make_config(39U, 2U, 1U, puts_mix);
+    const struct expected_outcome last_preload_flash_operation = {
+        9U, MAINTENANCE_FAULT_CLEAN_CUT, 2U, WL_OPERATION_PUT, NULL, PASS_DETAILS};
+    const struct expected_outcome first_workload_flash_operation = {
+        10U, MAINTENANCE_FAULT_CLEAN_CUT, 3U, WL_OPERATION_PUT, NULL, PASS_DETAILS};
+    struct maintenance_sample_outcome outcome;
+
+    config.preload_key_count = 2U;
+    run_cut(flashkv_scan_target(), &config, last_preload_flash_operation.cut, 0U, &outcome);
+    expect_outcome(&outcome, &last_preload_flash_operation);
+    maintenance_sample_outcome_destroy(&outcome);
+    run_cut(flashkv_scan_target(), &config, first_workload_flash_operation.cut, 0U, &outcome);
+    expect_outcome(&outcome, &first_workload_flash_operation);
+    maintenance_sample_outcome_destroy(&outcome);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -1628,5 +1650,6 @@ int main(void)
     RUN_TEST(test_a_replay_writes_the_record_of_a_torn_program_sample_whole);
     RUN_TEST(test_a_replay_writes_the_record_of_a_torn_commit_sample_whole);
     RUN_TEST(test_a_replay_refuses_what_has_no_sample_and_writes_nothing);
+    RUN_TEST(test_a_preloaded_sample_numbers_its_preload_puts_before_the_workload);
     return UNITY_END();
 }

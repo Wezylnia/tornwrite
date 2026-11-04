@@ -182,6 +182,35 @@ static void test_a_preload_beyond_the_key_count_is_refused(void)
                       maintenance_run(flashkv_scan_target(), &config, &summary));
 }
 
+/* A preload of one key puts that key alone, and the store accepts it without a refusal. */
+static void test_a_preload_of_one_key_is_accepted_without_a_refusal(void)
+{
+    static const struct wl_mix gets_only = {{1U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U}};
+    struct maintenance_summary summary;
+    struct maintenance_config config = make_config(UINT64_C(0x4D2A7C91), 48U, 1U, gets_only);
+
+    config.preload_key_count = 1U;
+    TEST_ASSERT_EQUAL(MAINTENANCE_STATUS_OK,
+                      maintenance_run(flashkv_scan_target(), &config, &summary));
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.refused_put_count);
+    expect_no_violation(&summary);
+}
+
+/* A preload of every key is accepted, and the puts beyond the 32 keys that flashkv holds are
+ * refused: keys 32 to 47, 16 in all. */
+static void test_a_preload_of_every_key_refuses_the_puts_beyond_the_limit(void)
+{
+    static const struct wl_mix gets_only = {{1U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U}};
+    struct maintenance_summary summary;
+    struct maintenance_config config = make_config(UINT64_C(0x4D2A7C91), 48U, 1U, gets_only);
+
+    config.preload_key_count = 48U;
+    TEST_ASSERT_EQUAL(MAINTENANCE_STATUS_OK,
+                      maintenance_run(flashkv_scan_target(), &config, &summary));
+    TEST_ASSERT_EQUAL_UINT64(16U, summary.refused_put_count);
+    expect_no_violation(&summary);
+}
+
 /* The same configuration gives the same summary, and that summary holds the counts of the short
  * stream on flashkv: 9 gets (operations 13, 14, 17, 18, 24, 25, 35, 36 and 39), 11 puts (2, 4, 5,
  * 9, 10, 20, 23, 27, 29, 32 and 34), 4 deletes (7, 11, 28 and 37), 2 restarts (22 and 40), 3
@@ -960,6 +989,8 @@ int main(void)
     RUN_TEST(test_flashkv_refuses_puts_and_commits_beyond_its_key_limit);
     RUN_TEST(test_a_preload_puts_its_keys_before_the_workload);
     RUN_TEST(test_a_preload_beyond_the_key_count_is_refused);
+    RUN_TEST(test_a_preload_of_one_key_is_accepted_without_a_refusal);
+    RUN_TEST(test_a_preload_of_every_key_refuses_the_puts_beyond_the_limit);
     RUN_TEST(test_the_same_configuration_gives_the_same_summary);
     RUN_TEST(test_a_collection_that_changes_the_content_violates_its_rule);
     RUN_TEST(test_a_snapshot_that_reads_the_live_store_violates_its_rule);
