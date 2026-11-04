@@ -50,6 +50,9 @@ struct maintenance_config {
     uint32_t key_count;
     uint32_t operation_count;
     struct wl_mix mix;
+    /* The number of keys put in order, keys 0 to preload_key_count - 1, before the operations of
+     * the mix. 0 puts none. It cannot exceed key_count. */
+    uint32_t preload_key_count;
 };
 
 /* What a run did, indexed by `enum wl_operation_kind`: the operations that it executed and the

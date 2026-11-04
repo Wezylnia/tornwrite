@@ -145,6 +145,9 @@ static enum jsonl_status maintenance_put_run(struct jsonl_record *json,
     if (status == JSONL_STATUS_OK) {
         status = jsonl_put_uint(json, "operation_count", record->config->operation_count);
     }
+    if (status == JSONL_STATUS_OK && record->config->preload_key_count > 0U) {
+        status = jsonl_put_uint(json, "preload_key_count", record->config->preload_key_count);
+    }
     if (status == JSONL_STATUS_OK) {
         status = maintenance_put_counts(json, "weights", weights);
     }

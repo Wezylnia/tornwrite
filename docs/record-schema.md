@@ -264,7 +264,8 @@ kinds, in the order of the counts, are
 | `program_unit_bytes` | unsigned 64-bit integer | Program unit of the flash. |
 | `workload_seed` | unsigned 64-bit integer | Seed used to generate the workload. |
 | `key_count` | unsigned 32-bit integer | Number of workload key ids. |
-| `operation_count` | unsigned 32-bit integer | Number of workload operations. |
+| `operation_count` | unsigned 32-bit integer | Number of workload operations, not counting the preload. |
+| `preload_key_count` | unsigned 32-bit integer, present only when above `0` | Keys `0` to this count minus one, put in order before the workload operations. Their puts count in `executed_count` and `refused_put_count`. Absent when the run has no preload. |
 | `weights` | object of unsigned 32-bit integers | Weight of each operation kind in the mix, one member per kind. |
 | `executed_count` | object of unsigned 64-bit integers | Operations of each kind that the uninterrupted run executed. A put or a delete inside a transaction counts as a put or a delete, and an operation that the library refused with `NO_SPACE` counts as executed. |
 | `skipped_count` | object of unsigned 64-bit integers | Operations of each kind that the run skipped because the library lacks them: a collect, a snapshot check, a transaction with its begin, its puts and deletes and its ending. |

@@ -1564,6 +1564,29 @@ static void test_a_replay_refuses_what_has_no_sample_and_writes_nothing(void)
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
+/* A campaign over flashkv with a preload of 40 keys. The engine holds 32 keys, so the uncut run
+ * refuses exactly the preload's last 8 puts, and a sample whose recovered store holds the 32 keys
+ * refuses its probe with NO_SPACE. That refusal is excused by the full-store threshold, so no
+ * sample reports a violation. */
+static void test_a_preloaded_flashkv_campaign_excuses_the_probes_of_its_full_store(void)
+{
+    static const struct wl_mix gets_only = {{1U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U}};
+    struct maintenance_config config = make_config(UINT64_C(0x4D2A7C91), 48U, 1U, gets_only);
+    struct maintenance_sampling_summary summary;
+    FILE *stream = tmpfile();
+
+    TEST_ASSERT_NOT_NULL(stream);
+    config.preload_key_count = 40U;
+    TEST_ASSERT_EQUAL(
+        MAINTENANCE_STATUS_OK,
+        maintenance_run_sampling(flashkv_scan_target(), &config, 64U, stream, &summary));
+    TEST_ASSERT_EQUAL_UINT64(8U, summary.run.refused_put_count);
+    TEST_ASSERT_EQUAL_UINT64(64U, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -1592,6 +1615,7 @@ int main(void)
     RUN_TEST(test_a_full_store_may_refuse_the_probe_key);
     RUN_TEST(test_a_probe_refused_at_the_declared_key_limit_is_excused_without_a_refused_put);
     RUN_TEST(test_a_probe_refused_below_the_declared_key_limit_is_a_violation);
+    RUN_TEST(test_a_preloaded_flashkv_campaign_excuses_the_probes_of_its_full_store);
     RUN_TEST(test_a_refused_put_that_wrote_its_value_leaves_a_ghost_value);
     RUN_TEST(test_the_campaign_writes_one_record_for_each_sample);
     RUN_TEST(test_the_summary_counts_the_records_that_name_a_rule);

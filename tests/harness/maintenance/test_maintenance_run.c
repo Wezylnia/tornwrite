@@ -155,6 +155,33 @@ static void test_flashkv_refuses_puts_and_commits_beyond_its_key_limit(void)
     expect_no_violation(&summary);
 }
 
+/* A preload puts the keys 0 to 39 before the workload. flashkv holds 32 keys, so the preload's last
+ * 8 puts are refused; the one workload get that follows adds no refusal and no violation. */
+static void test_a_preload_puts_its_keys_before_the_workload(void)
+{
+    static const struct wl_mix gets_only = {{1U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U}};
+    struct maintenance_summary summary;
+    struct maintenance_config config = make_config(UINT64_C(0x4D2A7C91), 48U, 1U, gets_only);
+
+    config.preload_key_count = 40U;
+    TEST_ASSERT_EQUAL(MAINTENANCE_STATUS_OK,
+                      maintenance_run(flashkv_scan_target(), &config, &summary));
+    TEST_ASSERT_EQUAL_UINT64(8U, summary.refused_put_count);
+    expect_no_violation(&summary);
+}
+
+/* A preload of more keys than the key count is refused before the store is touched. */
+static void test_a_preload_beyond_the_key_count_is_refused(void)
+{
+    static const struct wl_mix gets_only = {{1U, 0U, 0U, 0U, 0U, 0U, 0U, 0U, 0U}};
+    struct maintenance_summary summary;
+    struct maintenance_config config = make_config(UINT64_C(0x4D2A7C91), 48U, 1U, gets_only);
+
+    config.preload_key_count = 49U;
+    TEST_ASSERT_EQUAL(MAINTENANCE_STATUS_INVALID_ARGUMENT,
+                      maintenance_run(flashkv_scan_target(), &config, &summary));
+}
+
 /* The same configuration gives the same summary, and that summary holds the counts of the short
  * stream on flashkv: 9 gets (operations 13, 14, 17, 18, 24, 25, 35, 36 and 39), 11 puts (2, 4, 5,
  * 9, 10, 20, 23, 27, 29, 32 and 34), 4 deletes (7, 11, 28 and 37), 2 restarts (22 and 40), 3
@@ -931,6 +958,8 @@ int main(void)
     RUN_TEST(test_littlefs_executes_the_collections_and_skips_snapshots_and_transactions);
     RUN_TEST(test_flashdb_skips_every_maintenance_operation);
     RUN_TEST(test_flashkv_refuses_puts_and_commits_beyond_its_key_limit);
+    RUN_TEST(test_a_preload_puts_its_keys_before_the_workload);
+    RUN_TEST(test_a_preload_beyond_the_key_count_is_refused);
     RUN_TEST(test_the_same_configuration_gives_the_same_summary);
     RUN_TEST(test_a_collection_that_changes_the_content_violates_its_rule);
     RUN_TEST(test_a_snapshot_that_reads_the_live_store_violates_its_rule);

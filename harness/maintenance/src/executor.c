@@ -47,14 +47,22 @@ enum maintenance_status maintenance_executor_open(struct maintenance_executor *e
     executor->choices = choices;
     executor->checks = checks;
     executor->key_count = config->key_count;
-    executor->operation_count = config->operation_count;
-    executor->operations = calloc(config->operation_count, sizeof(*executor->operations));
+    if (config->preload_key_count > config->key_count) {
+        return MAINTENANCE_STATUS_INVALID_ARGUMENT;
+    }
+    const size_t preload = config->preload_key_count;
+    executor->operation_count = preload + config->operation_count;
+    executor->operations = calloc(executor->operation_count, sizeof(*executor->operations));
     if (executor->operations == NULL) {
         return MAINTENANCE_STATUS_NO_MEMORY;
     }
+    for (size_t index = 0U; index < preload; ++index) {
+        executor->operations[index] = (struct wl_operation){
+            .kind = WL_OPERATION_PUT, .key_id = (uint32_t)index, .generation = 0U};
+    }
     const enum maintenance_status status = maintenance_from_workload(
         wl_generate_mixed(config->workload_seed, config->key_count, &config->mix,
-                          executor->operations, config->operation_count));
+                          executor->operations + preload, config->operation_count));
     if (status != MAINTENANCE_STATUS_OK) {
         return status;
     }

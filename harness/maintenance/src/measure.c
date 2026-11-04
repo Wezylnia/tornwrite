@@ -88,12 +88,11 @@ static enum maintenance_status measure_step(struct maintenance_executor *executo
 
 /* Allocates the steps and starts the trace after the operations of formatting. */
 static enum maintenance_status measure_attach(struct maintenance_executor *executor,
-                                              const struct maintenance_config *config,
                                               struct maintenance_measure *measure)
 {
     struct fsim_stats stats = {0U, 0U};
 
-    measure->steps = calloc(config->operation_count, sizeof(*measure->steps));
+    measure->steps = calloc(executor->operation_count, sizeof(*measure->steps));
     if (measure->steps == NULL) {
         return MAINTENANCE_STATUS_NO_MEMORY;
     }
@@ -117,7 +116,7 @@ enum maintenance_status maintenance_measure_run(const struct scan_target *target
     enum maintenance_status status =
         maintenance_executor_open(&executor, target, config, NULL, false);
     if (status == MAINTENANCE_STATUS_OK) {
-        status = measure_attach(&executor, config, measure_out);
+        status = measure_attach(&executor, measure_out);
     }
     for (size_t index = 0U; status == MAINTENANCE_STATUS_OK && index < executor.operation_count;
          ++index) {

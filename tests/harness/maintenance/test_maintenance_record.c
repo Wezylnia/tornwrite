@@ -113,6 +113,43 @@ static void test_the_geometry_of_the_configuration_is_written_after_the_library(
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
+/* A preloaded run writes its preload count after its operation count. A run without a preload
+ * writes no such field, as the field-order test below shows. */
+static void test_a_preloaded_configuration_writes_its_preload_count_after_the_operations(void)
+{
+    struct maintenance_config config = standard_config;
+    struct maintenance_record record = uninterrupted_record();
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+
+    config.preload_key_count = 12U;
+    record.config = &config;
+    TEST_ASSERT_EQUAL_INT(MAINTENANCE_STATUS_OK, maintenance_record_write(stream, &record));
+    expect_stream_text(
+        stream,
+        "{\"schema_version\":1,\"record_type\":\"maintenance_result\",\"library\":\"flashkv\","
+        "\"sector_size_bytes\":4096,\"sector_count\":16,\"read_unit_bytes\":1,"
+        "\"program_unit_bytes\":1,"
+        "\"workload_seed\":539365400,\"key_count\":24,\"operation_count\":300,"
+        "\"preload_key_count\":12,"
+        "\"weights\":{\"get\":6,\"put\":6,\"delete\":3,\"restart\":2,\"collect\":2,"
+        "\"snapshot_check\":3,\"transaction_begin\":4,\"transaction_commit\":3,"
+        "\"transaction_abort\":1},"
+        "\"executed_count\":{\"get\":11,\"put\":12,\"delete\":13,\"restart\":14,\"collect\":15,"
+        "\"snapshot_check\":16,\"transaction_begin\":17,\"transaction_commit\":18,"
+        "\"transaction_abort\":19},"
+        "\"skipped_count\":{\"get\":21,\"put\":22,\"delete\":23,\"restart\":24,\"collect\":25,"
+        "\"snapshot_check\":26,\"transaction_begin\":27,\"transaction_commit\":28,"
+        "\"transaction_abort\":29},"
+        "\"refused_put_count\":31,\"refused_commit_count\":32,"
+        "\"fault_model\":\"none\",\"cut_operation_index\":null,"
+        "\"interrupted_operation\":null,\"choice_sequence\":[],"
+        "\"violation_rule\":null,\"violation_operation\":null,"
+        "\"details\":\"no oracle rule was violated\"}\n");
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
 static void test_uninterrupted_run_without_a_violation_is_written_in_field_order(void)
 {
     const struct maintenance_record record = uninterrupted_record();
@@ -373,6 +410,7 @@ int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_the_geometry_of_the_configuration_is_written_after_the_library);
+    RUN_TEST(test_a_preloaded_configuration_writes_its_preload_count_after_the_operations);
     RUN_TEST(test_uninterrupted_run_without_a_violation_is_written_in_field_order);
     RUN_TEST(test_uninterrupted_run_with_a_violation_carries_its_rule_operation_and_details);
     RUN_TEST(test_sampled_run_carries_its_cut_interrupted_operation_and_choices);
