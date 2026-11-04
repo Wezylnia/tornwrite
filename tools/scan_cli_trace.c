@@ -176,6 +176,7 @@ enum scan_cli_trace_status scan_cli_trace_begin(const struct scan_target *target
         .format_and_mount = scan_cli_traced_format_and_mount,
         .mount = scan_cli_traced_mount,
         .as_store = scan_cli_traced_as_store,
+        .key_limit = target->key_limit,
     };
     bound_trace = trace;
     *trace_out = trace;

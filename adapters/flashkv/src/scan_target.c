@@ -1,5 +1,6 @@
 #include <stdbool.h>
 
+#include <flashkv/config.h>
 #include <flashkv_kv/flashkv_kv.h>
 #include <flashkv_kv/scan_target.h>
 
@@ -64,6 +65,7 @@ static const struct scan_target flashkv_scan_target_value = {
     .format_and_mount = flashkv_scan_format_and_mount,
     .mount = flashkv_scan_mount,
     .as_store = flashkv_scan_as_store,
+    .key_limit = FKV_MAX_KEYS,
 };
 
 const struct scan_target *flashkv_scan_target(void)

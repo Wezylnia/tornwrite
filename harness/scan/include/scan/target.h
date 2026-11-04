@@ -2,6 +2,7 @@
 #define SCAN_TARGET_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include <flashsim/flashsim.h>
 #include <kvapi/kvapi.h>
@@ -26,6 +27,13 @@ struct scan_target {
     enum scan_status (*mount)(void *adapter);
     /* Returns the key-value view of an instance. */
     struct kv_store (*as_store)(void *adapter);
+    /* The number of keys that the library's design holds, or 0 when it declares none. A store that
+     * holds this many keys refuses a new key with NO_SPACE, and the write probe of a recovered
+     * store that holds them may be refused for that reason. The campaigns excuse such a probe
+     * refusal of a store that holds at least the threshold of its run. The threshold is the smaller
+     * of this limit and the fewest live keys at which the run's uncut workload refused a put, and
+     * it is 0 when neither is known. */
+    uint32_t key_limit;
 };
 
 #endif
