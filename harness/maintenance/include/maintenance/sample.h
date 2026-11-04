@@ -60,9 +60,11 @@ struct maintenance_sampling_summary {
  *   inside a transaction, an abort and a refused commit name their own rules when it does not
  *   (collect_changed_content, aborted_transaction_visible).
  * Mount determinism and the write probe follow, as the scan campaigns apply them. The probe key is
- * the id equal to the key count, which the workload never uses; a recovered store that holds as
- * many keys as the library held when it refused a put may refuse the probe's new key with
- * NO_SPACE.
+ * the id equal to the key count, which the workload never uses. A recovered store that holds at
+ * least the full-store threshold of the run may refuse the probe's new key with NO_SPACE, and the
+ * threshold is the smaller of the target's declared key limit and the fewest live keys at a refused
+ * put of the uncut run, or 0 when neither is known (the threshold is `full_key_count` of the
+ * measure).
  *
  * Returns INVALID_ARGUMENT for NULL arguments, a geometry the target does not support, a zero
  * operation count or sample count, and the refusals of wl_generate_mixed; COUNTER_OVERFLOW when the

@@ -103,6 +103,7 @@ static enum maintenance_status measure_attach(struct maintenance_executor *execu
         return MAINTENANCE_STATUS_DEVICE_ERROR;
     }
     measure->base_operation_count = stats.operation_count;
+    measure->full_key_count = executor->target->key_limit;
     return MAINTENANCE_STATUS_OK;
 }
 

@@ -98,6 +98,9 @@ static unsigned int failing_put_mount;
 static bool ghost_one_key;
 static uint32_t ghost_key_id;
 static bool reading_gets;
+/* The live count of the workload keys at which the wrapped store refuses the probe key with
+ * NO_SPACE, or 0 when it refuses no probe. The store refuses no workload put. */
+static size_t probe_refusal_live_count;
 
 void setUp(void)
 {
@@ -109,6 +112,7 @@ void setUp(void)
     ghost_one_key = false;
     ghost_key_id = 0U;
     reading_gets = false;
+    probe_refusal_live_count = 0U;
 }
 
 void tearDown(void)
@@ -233,6 +237,37 @@ static struct kv_store inner_store(const struct wrapped_adapter *adapter)
     return flashkv_scan_target()->as_store(adapter->inner);
 }
 
+/* The number of keys of the probe tests, whose probe key is the next key id. */
+#define PROBE_REFUSAL_KEY_COUNT 4U
+
+/* Reports whether `key` is the probe key of a workload of PROBE_REFUSAL_KEY_COUNT keys. */
+static bool is_probe_key_of_probe_refusal_workload(const uint8_t *key, size_t key_length_bytes)
+{
+    uint8_t probe_key[WL_KEY_BYTES];
+
+    return wl_encode_key(PROBE_REFUSAL_KEY_COUNT, probe_key) == WL_STATUS_OK &&
+           key_length_bytes == sizeof(probe_key) && memcmp(key, probe_key, sizeof(probe_key)) == 0;
+}
+
+/* Counts the workload keys 0 to PROBE_REFUSAL_KEY_COUNT - 1 that the store holds. */
+static size_t live_probe_refusal_keys(const struct kv_store *store)
+{
+    size_t live = 0U;
+
+    for (uint32_t key_id = 0U; key_id < PROBE_REFUSAL_KEY_COUNT; ++key_id) {
+        uint8_t key[WL_KEY_BYTES];
+        uint8_t value[WL_VALUE_BYTES];
+        size_t length = 0U;
+
+        if (wl_encode_key(key_id, key) == WL_STATUS_OK &&
+            store->get(store->context, key, sizeof(key), value, sizeof(value), &length) ==
+                KV_STATUS_OK) {
+            ++live;
+        }
+    }
+    return live;
+}
+
 static enum kv_status wrapped_put(void *context, const uint8_t *key, size_t key_length_bytes,
                                   const uint8_t *value, size_t value_length_bytes)
 {
@@ -241,6 +276,11 @@ static enum kv_status wrapped_put(void *context, const uint8_t *key, size_t key_
 
     if (mounted_by(adapter, failing_put_mount)) {
         return KV_STATUS_IO_ERROR;
+    }
+    if (probe_refusal_live_count > 0U &&
+        is_probe_key_of_probe_refusal_workload(key, key_length_bytes) &&
+        live_probe_refusal_keys(&store) >= probe_refusal_live_count) {
+        return KV_STATUS_NO_SPACE;
     }
     return store.put(store.context, key, key_length_bytes, value, value_length_bytes);
 }
@@ -846,6 +886,81 @@ static void test_workload_sampling_above_the_engine_capacity_counts_the_refused_
     TEST_ASSERT_EQUAL_UINT(32U, step->live_before);
 }
 
+/* Returns the first step of the direct run that starts with `live` keys live. */
+static const struct direct_step *first_step_starting_with(size_t live)
+{
+    for (size_t index = 0U; index < direct.step_count; ++index) {
+        if (direct.steps[index].live_before == live) {
+            return &direct.steps[index];
+        }
+    }
+    TEST_FAIL_MESSAGE("no step of the direct run starts with that many live keys");
+    return NULL;
+}
+
+/* Runs the sample on `target` that cuts before the first flash operation of `step`, a clean cut, so
+ * that the recovered store holds the keys that the steps before `step` left live. */
+static void sample_cut_before(const struct scan_target *target,
+                              const struct scan_workload_config *config,
+                              const struct direct_step *step, struct scan_workload_outcome *outcome)
+{
+    const uint64_t cut = step->first_operation - direct.base_operation_count;
+    const uint32_t values[] = {(uint32_t)(cut - 1U), 0U};
+    struct choice_driver *choices = NULL;
+
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(values, 2U, &choices));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_run_workload_sample(target, config, choices, outcome));
+    choice_driver_destroy(choices);
+    TEST_ASSERT_EQUAL_UINT64(cut, outcome->cut_operation_index);
+}
+
+/* The workload of the two tests below has PROBE_REFUSAL_KEY_COUNT keys, so its probe key is the
+ * next key id. Its uncut run refuses no put: the wrapped store refuses only the probe key. */
+static void run_probe_refusal_workload(struct scan_workload_config *config)
+{
+    config->key_count = PROBE_REFUSAL_KEY_COUNT;
+    run_directly(config);
+    TEST_ASSERT_EQUAL_UINT64(0U, direct.refused_put_count);
+}
+
+/* The store of the wrapped target refuses the probe key with NO_SPACE while 2 keys are live, and
+ * the target declares a limit of 2 keys. The cut before the first step that starts with 2 keys live
+ * leaves those keys, so the declared limit excuses the refusal and the sample reports no violation.
+ */
+static void test_a_probe_refused_at_the_declared_key_limit_is_excused_without_a_refused_put(void)
+{
+    struct scan_workload_config config = plain_config;
+    struct scan_workload_outcome outcome;
+    struct scan_target declared = wrapped_target;
+
+    declared.key_limit = 2U;
+    probe_refusal_live_count = 2U;
+    run_probe_refusal_workload(&config);
+    sample_cut_before(&declared, &config, first_step_starting_with(2U), &outcome);
+    probe_refusal_live_count = 0U;
+    TEST_ASSERT_NULL(outcome.rule);
+    scan_workload_outcome_destroy(&outcome);
+}
+
+/* The same refusal on a target that declares 3 keys: the store holds fewer keys than that limit, so
+ * the refusal is not explained by it and the sample reports a violation. */
+static void test_a_probe_refused_below_the_declared_key_limit_is_a_violation(void)
+{
+    struct scan_workload_config config = plain_config;
+    struct scan_workload_outcome outcome;
+    struct scan_target above = wrapped_target;
+
+    above.key_limit = 3U;
+    probe_refusal_live_count = 2U;
+    run_probe_refusal_workload(&config);
+    sample_cut_before(&above, &config, first_step_starting_with(2U), &outcome);
+    probe_refusal_live_count = 0U;
+    TEST_ASSERT_NOT_NULL(outcome.rule);
+    TEST_ASSERT_EQUAL_STRING("recovery_not_writable", outcome.rule);
+    scan_workload_outcome_destroy(&outcome);
+}
+
 static void test_workload_sampling_refuses_invalid_configurations(void)
 {
     struct scan_workload_config config = plain_config;
@@ -1179,6 +1294,8 @@ int main(void)
     RUN_TEST(test_workload_sampling_restarts_after_every_interval_but_the_last);
     RUN_TEST(test_workload_sampling_counts_no_get_as_a_write);
     RUN_TEST(test_workload_sampling_above_the_engine_capacity_counts_the_refused_puts);
+    RUN_TEST(test_a_probe_refused_at_the_declared_key_limit_is_excused_without_a_refused_put);
+    RUN_TEST(test_a_probe_refused_below_the_declared_key_limit_is_a_violation);
     RUN_TEST(test_workload_sampling_refuses_invalid_configurations);
     RUN_TEST(test_workload_sample_refuses_a_replay_past_the_workload);
     RUN_TEST(test_workload_sample_reports_a_recovered_state_that_is_neither_side_of_its_cut);

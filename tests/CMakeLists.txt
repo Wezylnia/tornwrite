@@ -247,6 +247,9 @@ flash_durability_add_test(regressions.flashdb.recovery_status_reads
 flash_durability_add_test(regressions.flashkv.recorded_cuts
     SOURCE regressions/flashkv/test_flashkv_recorded_cuts.c
     LIBRARIES scan flashkv_scan_target choice)
+flash_durability_add_test(regressions.flashkv.full_store_probe_refusal
+    SOURCE regressions/flashkv/test_full_store_probe_refusal.c
+    LIBRARIES maintenance flashkv_scan_target flashkv_kv flashsim choice)
 flash_durability_add_test(regressions.flashkv.series_torn_first_record
     SOURCE regressions/flashkv/test_flashkv_series_torn_first_record.c
     LIBRARIES flashkv flashkv_kv flashsim choice)

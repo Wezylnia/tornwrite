@@ -332,8 +332,13 @@ operation count, the restart interval and the sample count.
   must leave the state before or after it; any other step, or a restart, the state before it. Both
   models track every workload key. Mount determinism and the write probe follow, as in
   [the checks of each case](#checks-of-each-case). The probe's key is the id equal to the key count,
-  which the workload never uses. A recovered store that holds as many keys as the library held when
-  it refused a new key may refuse the probe's new key with `NO_SPACE`; that is not a violation.
+  which the workload never uses. A recovered store that holds at least the full-store threshold of
+  its run may refuse the probe's new key with `NO_SPACE`; that is not a violation. The threshold is
+  the smaller of the library's declared key limit (`key_limit` of its scan target, 0 when it declares
+  none) and the fewest live keys at which the measured run refused a new key, and it is 0, so that no
+  refusal is excused, when neither is known. A store below the threshold that refuses the probe is a
+  violation. The same rule applies in the maintenance workload, which
+  [the maintenance section](#running-the-maintenance-workload) describes.
 
 The rules that the case applies, each shown reported by a test in
 `tests/harness/scan/test_workload_sample.c`:
@@ -408,8 +413,10 @@ record that names a rule, and stops before any sample.
 
   Mount determinism and the write probe follow, as in [the checks of each case](#checks-of-each-case).
   The probe key is the id equal to the key count, which the workload never uses. A recovered store
-  that holds as many keys as the library held when it refused a put may refuse the probe's new key
-  with `NO_SPACE`; that is not a violation.
+  that holds at least the full-store threshold of its run may refuse the probe's new key with
+  `NO_SPACE`; that is not a violation. The threshold is the smaller of the declared key limit and the
+  fewest live keys at a refused put of the measured run, and it is 0 when neither is known. The
+  scan campaign of [sampled cuts](#sampling-cuts-on-a-multi-key-workload) applies the same rule.
 
 The rules that the sampled runs apply, each shown reported by a test in
 `tests/harness/maintenance/test_maintenance_sample.c`:

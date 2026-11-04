@@ -215,6 +215,7 @@ enum scan_status workload_measure_run(const struct scan_target *target,
     uint64_t next = 0U;
 
     memset(measure_out, 0, sizeof(*measure_out));
+    measure_out->full_key_count = target->key_limit;
     enum scan_status status = workload_measure_allocate(config, measure_out);
     if (status == SCAN_STATUS_OK) {
         status = workload_case_create(target, config, NULL, &scan_case);

@@ -84,6 +84,7 @@ enum defect {
     DEFECT_MOUNT_ADDS_THE_PROBE_KEY,
     DEFECT_GET_FAILS_AFTER_MOUNT,
     DEFECT_PROBE_KEY_REFUSED_BY_A_LIMITED_STORE,
+    DEFECT_PROBE_REFUSED_FROM_LIVE_COUNT,
     DEFECT_READS_TOUCH_FLASH,
     DEFECT_MOUNT_LOSES_EVERY_KEY
 };
@@ -103,6 +104,9 @@ static unsigned lossy_mount;
 static unsigned failing_read = 1U;
 /* The status that DEFECT_PROBE_KEY_REFUSED_BY_A_LIMITED_STORE answers for the probe key. */
 static enum kv_status probe_status;
+/* The number of live workload keys at which DEFECT_PROBE_REFUSED_FROM_LIVE_COUNT refuses the probe
+ * key with NO_SPACE. That defect refuses no workload put. */
+static size_t probe_refusal_live_count;
 
 struct staged_operation {
     bool is_put;
@@ -200,6 +204,21 @@ static bool limits_the_store(void)
            test_defect == DEFECT_PROBE_KEY_REFUSED_BY_A_LIMITED_STORE;
 }
 
+/* Reports whether the put of `key` is the probe key, refused by
+ * DEFECT_PROBE_REFUSED_FROM_LIVE_COUNT because the store holds at least `probe_refusal_live_count`
+ * workload keys. */
+static bool refuses_probe_from_live_count(void *context, const uint8_t *key, size_t key_length)
+{
+    uint8_t probe_key[WL_KEY_BYTES];
+
+    if (test_defect != DEFECT_PROBE_REFUSED_FROM_LIVE_COUNT) {
+        return false;
+    }
+    TEST_ASSERT_EQUAL(WL_STATUS_OK, wl_encode_key(4U, probe_key));
+    return key_length == sizeof(probe_key) && memcmp(key, probe_key, sizeof(probe_key)) == 0 &&
+           live_keys(context) >= probe_refusal_live_count;
+}
+
 static enum kv_status wrapped_put(void *context, const uint8_t *key, size_t key_length,
                                   const uint8_t *value, size_t value_length)
 {
@@ -229,6 +248,9 @@ static enum kv_status wrapped_put(void *context, const uint8_t *key, size_t key_
         if (memcmp(key, probe_key, sizeof(probe_key)) == 0) {
             return probe_status;
         }
+    }
+    if (refuses_probe_from_live_count(context, key, key_length)) {
+        return KV_STATUS_NO_SPACE;
     }
     if (limits_the_store() && !holds_key(context, key, key_length) && live_keys(context) >= 2U) {
         if (test_defect == DEFECT_REFUSED_PUT_WRITES_ITS_VALUE) {
@@ -548,6 +570,28 @@ static void expect_defect_cut(enum defect defect, const struct maintenance_confi
     test_defect = defect;
     run_cut(&wrapped_target, config, expected->cut, 0U, &outcome);
     test_defect = DEFECT_NONE;
+    expect_outcome(&outcome, expected);
+    maintenance_sample_outcome_destroy(&outcome);
+}
+
+/* Runs the sample of `config` on the wrapped library, declared with a key limit of
+ * `declared_limit`, whose defect refuses the probe key with NO_SPACE once `refusal_live_count`
+ * workload keys are live. The defect refuses no workload put, so the declared limit is the only
+ * threshold of the excuse. */
+static void expect_declared_limit_cut(uint32_t declared_limit, enum defect defect,
+                                      size_t refusal_live_count,
+                                      const struct maintenance_config *config,
+                                      const struct expected_outcome *expected)
+{
+    struct scan_target declared = wrapped_target;
+    struct maintenance_sample_outcome outcome;
+
+    declared.key_limit = declared_limit;
+    test_defect = defect;
+    probe_refusal_live_count = refusal_live_count;
+    run_cut(&declared, config, expected->cut, 0U, &outcome);
+    test_defect = DEFECT_NONE;
+    probe_refusal_live_count = 0U;
     expect_outcome(&outcome, expected);
     maintenance_sample_outcome_destroy(&outcome);
 }
@@ -956,6 +1000,36 @@ static void test_a_probe_refusal_is_a_violation_when_the_library_never_refused_a
 
     probe_status = KV_STATUS_NO_SPACE;
     expect_defect_cut(DEFECT_PROBE_KEY_REFUSED_BY_A_LIMITED_STORE, &config, &expected);
+}
+
+/* The filling stream of seed 3 over 4 keys, on a store whose declared limit is 2 keys, refuses the
+ * probe key with NO_SPACE while 2 keys are live, and no workload put is refused. The cut at
+ * operation 11 leaves those 2 keys and interrupts the put of step 3, so the declared limit alone
+ * excuses the refusal. */
+static void test_a_probe_refused_at_the_declared_key_limit_is_excused_without_a_refused_put(void)
+{
+    const struct maintenance_config config = make_config(3U, 4U, 7U, filling_mix);
+    const struct expected_outcome expected = {
+        11U, MAINTENANCE_FAULT_CLEAN_CUT, 3U, WL_OPERATION_PUT, NULL, PASS_DETAILS};
+
+    expect_declared_limit_cut(2U, DEFECT_PROBE_REFUSED_FROM_LIVE_COUNT, 2U, &config, &expected);
+}
+
+/* The same store refuses the probe key while 1 key is live, below its declared limit of 2 keys: a
+ * refusal that the limit does not explain is a violation. The cut at operation 8 leaves the one key
+ * of step 1 and interrupts the put of step 2. */
+static void test_a_probe_refused_below_the_declared_key_limit_is_a_violation(void)
+{
+    const struct maintenance_config config = make_config(3U, 4U, 7U, filling_mix);
+    const struct expected_outcome expected = {
+        8U,
+        MAINTENANCE_FAULT_CLEAN_CUT,
+        2U,
+        WL_OPERATION_PUT,
+        "recovery_not_writable",
+        "store could not write, read back and remove the probe key"};
+
+    expect_declared_limit_cut(2U, DEFECT_PROBE_REFUSED_FROM_LIVE_COUNT, 1U, &config, &expected);
 }
 
 /* A second mount that fails after the first one succeeded is a divergence. */
@@ -1516,6 +1590,8 @@ int main(void)
     RUN_TEST(test_a_store_whose_reads_fail_after_the_cut_is_an_oracle_failure);
     RUN_TEST(test_a_read_that_fails_in_a_later_check_is_an_oracle_failure_of_that_check);
     RUN_TEST(test_a_full_store_may_refuse_the_probe_key);
+    RUN_TEST(test_a_probe_refused_at_the_declared_key_limit_is_excused_without_a_refused_put);
+    RUN_TEST(test_a_probe_refused_below_the_declared_key_limit_is_a_violation);
     RUN_TEST(test_a_refused_put_that_wrote_its_value_leaves_a_ghost_value);
     RUN_TEST(test_the_campaign_writes_one_record_for_each_sample);
     RUN_TEST(test_the_summary_counts_the_records_that_name_a_rule);

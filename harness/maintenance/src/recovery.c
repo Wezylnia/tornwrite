@@ -128,8 +128,10 @@ recovery_compare_second_mount(struct maintenance_executor *executor, struct choi
     return MAINTENANCE_STATUS_OK;
 }
 
-/* Reports whether the live instance holds at least `full_key_count` keys of `universe`, a store
- * that may refuse a new key. A read that fails counts the key as absent. */
+/* Reports whether the live instance holds at least the full-store threshold `full_key_count` keys
+ * of `universe`, a store that may refuse a new key. The threshold is the declared key limit or the
+ * fewest live keys at a refused put of the uncut run, whichever is smaller, and 0 excuses nothing.
+ * A read that fails counts the key as absent. */
 static bool recovery_store_is_full(const struct maintenance_executor *executor,
                                    const struct ref_model *universe, size_t full_key_count)
 {
