@@ -1,0 +1,10 @@
+/* The partition of the store: 16 pages of 4096 bytes in the second megabyte of the simulated flash
+ * of native_sim, after the board's own partitions. */
+&flash0 {
+	partitions {
+		flashkv_partition: partition@100000 {
+			label = "flashkv";
+			reg = <0x00100000 0x00010000>;
+		};
+	};
+};
