@@ -3,16 +3,23 @@
 #include <flashkv_kv/flashkv_kv.h>
 #include <flashkv_kv/scan_target.h>
 
-/* The comparison geometry, the only one the target offers to the campaign. */
-#define FLASHKV_SCAN_SECTOR_SIZE_BYTES  4096U
-#define FLASHKV_SCAN_SECTOR_COUNT       16U
-#define FLASHKV_SCAN_READ_UNIT_BYTES    1U
-#define FLASHKV_SCAN_PROGRAM_UNIT_BYTES 1U
+/* The geometries of the target: the comparison geometry, and the 7 sectors of 131,072 bytes of the
+ * STM32F407 board. The engine refuses the 4 sectors of 16,384 bytes at format, since its 2 anchor
+ * sectors leave too few data sectors for its chain limit. */
+#define FLASHKV_SCAN_SECTOR_SIZE_BYTES       4096U
+#define FLASHKV_SCAN_SECTOR_COUNT            16U
+#define FLASHKV_SCAN_LARGE_SECTOR_SIZE_BYTES 131072U
+#define FLASHKV_SCAN_LARGE_SECTOR_COUNT      7U
+#define FLASHKV_SCAN_READ_UNIT_BYTES         1U
+#define FLASHKV_SCAN_PROGRAM_UNIT_BYTES      1U
 
 static bool flashkv_scan_supports_geometry(const struct fsim_geometry *geometry)
 {
-    return geometry->sector_size_bytes == FLASHKV_SCAN_SECTOR_SIZE_BYTES &&
-           geometry->sector_count == FLASHKV_SCAN_SECTOR_COUNT &&
+    const bool comparison_layout = geometry->sector_size_bytes == FLASHKV_SCAN_SECTOR_SIZE_BYTES &&
+                                   geometry->sector_count == FLASHKV_SCAN_SECTOR_COUNT;
+    const bool large_layout = geometry->sector_size_bytes == FLASHKV_SCAN_LARGE_SECTOR_SIZE_BYTES &&
+                              geometry->sector_count == FLASHKV_SCAN_LARGE_SECTOR_COUNT;
+    return (comparison_layout || large_layout) &&
            geometry->read_unit_bytes == FLASHKV_SCAN_READ_UNIT_BYTES &&
            geometry->program_unit_bytes == FLASHKV_SCAN_PROGRAM_UNIT_BYTES;
 }

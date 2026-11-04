@@ -44,9 +44,15 @@ flash image that the engine did not write leaves.
 
 ## Scan target
 
-`flashkv_scan_target` (in `adapters/flashkv/src/scan_target.c`) names the target `flashkv`. It
-supports only the comparison geometry, 16 sectors of 4096 bytes read and programmed one byte at a
-time, and runs with `build/gcc/tools/run_scan flashkv 16x4096-prog1 <output.jsonl> <seed>`. After a
+`flashkv_scan_target` (in `adapters/flashkv/src/scan_target.c`) names the target `flashkv`. It supports
+two layouts, each read and programmed one byte at a time: the comparison geometry, 16 sectors of 4096
+bytes, and the 128-Kbyte layout of the STM32F407 board, 7 sectors of 131,072 bytes. They run with
+`build/gcc/tools/run_scan flashkv 16x4096-prog1 <output.jsonl> <seed>` and
+`build/gcc/tools/run_scan flashkv 7x131072-prog1 <output.jsonl> <seed>`.
+
+The 16-Kbyte layout of the board, 4 sectors of 16,384 bytes, is refused. The engine refuses it at format:
+its 2 anchor sectors leave 2 data sectors, the reserve of a sector allocation is 1, and the chain limit
+of `sector_allocation_chain_limit` (`engine/src/sector_allocation.c`) is then 0, below the reserve. After a
 power cut the scanner destroys the adapter, which writes nothing, and mounts the image with a new one.
 
 ## Tests
@@ -62,7 +68,10 @@ power cut the scanner destroys the adapter, which writes nothing, and mounts the
   cancellation, and snapshots): the commit's flash work, the abort that writes nothing, the wrong
   transaction states, the argument checks, the operation and key limits, a commit that a power cut
   stops, the snapshot's content at its take, and its discard by `reopen`, `mount` and `format`.
-- `tests/adapters/flashkv/test_flashkv_scan.c`: the target name and geometry, and the campaign for
-  seed `0x20261018`, whose 8 records it compares whole. It reports no violation: in the weak-sector
-  stress row the anchor of the open's snapshot does not read back in the weak first anchor sector,
-  and the open appends it again in the erased second one, so the update commits.
+- `tests/adapters/flashkv/test_flashkv_scan.c`: the target name and its two geometries, and the campaign
+  for seed `0x20261018` on each of them, whose 8 records it compares whole. Neither reports a violation.
+  On the comparison geometry, in the weak-sector stress row the anchor of the open's snapshot does not
+  read back in the weak first anchor sector, and the open appends it again in the erased second one, so
+  the update commits. On the 128-Kbyte layout the 8 rows keep the same cases at operations 22 and 23,
+  because the format takes 14 operations there; its weak-sector row is at operation 21,891, where the
+  open has read the 21,845 anchor slots of a 131,072-byte sector.
