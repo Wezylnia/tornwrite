@@ -202,8 +202,8 @@ reporting more used than total bytes. The wiki FAQ of the library
 check and that the user invokes it ("How does spiffs handle powerlosses?"), for example at start-up
 after a detected power loss ("When should I run SPIFFS_check?"). In this state `SPIFFS_info` reports
 7,781 used bytes of 52,961 (24 keys), and the probe's get returns `NOT_FOUND`, which is not one of
-the error codes that the FAQ lists. The default target never calls `SPIFFS_check` (see "Scan target"), so the scan and maintenance campaigns
-of `spiffs` measure the default mount path of the library and report this state.
+the error codes that the FAQ lists. The default target never calls `SPIFFS_check` (see "Scan target"), so the scan and maintenance
+campaigns of `spiffs` measure the default mount path of the library and report this state.
 
 ### With the check configuration
 
@@ -233,8 +233,8 @@ default store. The probe's put and get succeed, and the sample reports no violat
   a first record, a corrupt newer slot falling back to the older value, the power cut during a
   replacement, the value length limit, the generation limit, and 10,000 seeded operations compared
   with the reference model after every step.
-- `tests/adapters/spiffs/test_spiffs_scan.c`: the target names and layout of `spiffs` and `spiffs_check`, and the campaign for the
-  seed `0x20261018`, with the counts above.
+- `tests/adapters/spiffs/test_spiffs_scan.c`: the target names and layout of `spiffs` and
+  `spiffs_check`, and the campaign for the seed `0x20261018`, with the counts above.
 - `tests/regressions/spiffs/test_spiffs_check_page_move_cut.c`: the page-move sample through the
   `spiffs_check` configuration: the choices `6838,0,0` reach the same move, and the store after the
   mount has the mended page (the lookup entry, the header and the used bytes) and the probe's put and
