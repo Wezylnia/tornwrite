@@ -31,12 +31,16 @@ static struct store_recover test_program;
 static struct store_recover test_checker;
 static char output[OUTPUT_BYTES];
 static size_t output_length;
+static size_t acknowledgement_count;
+static uint32_t acknowledgements[STORE_RECOVER_OPERATION_COUNT];
 
 void setUp(void)
 {
     memset(output, 0, sizeof(output));
     output_length = 0U;
     test_device = fixture_create_device();
+    test_program.acknowledge = NULL;
+    acknowledgement_count = 0U;
 }
 
 void tearDown(void)
@@ -191,6 +195,216 @@ static void test_store_recover_check_rejects_a_value_of_no_state(void)
     TEST_ASSERT_EQUAL_UINT32(99U, matched);
 }
 
+/* The operations of the workload as the test writes them: a put of the round's value when is_put is
+ * set, and a delete otherwise. */
+struct test_step {
+    bool is_put;
+    uint8_t key;
+    uint8_t round;
+};
+
+static const struct test_step test_steps[STORE_RECOVER_OPERATION_COUNT] = {
+    {true, 'a', 1U},  {true, 'b', 1U}, {true, 'c', 1U}, {true, 'd', 1U},
+    {true, 'e', 1U},  {true, 'f', 1U}, {true, 'g', 1U}, {true, 'h', 1U},
+    {false, 'c', 0U}, {true, 'i', 2U}, {true, 'z', 3U}, {false, 'b', 0U},
+};
+
+/* Erases every sector of the device and formats the store through writer, which stays open. */
+static void erase_and_format(struct fkv_store *writer, const struct fkv_flash_port *device_port)
+{
+    for (size_t sector = 0U; sector < device_port->sector_count; ++sector) {
+        TEST_ASSERT_EQUAL_INT(FKV_PORT_OK, device_port->erase(device_port->context, sector));
+    }
+    TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_format(writer, device_port));
+}
+
+/* Formats the device and performs the first operations of the workload through writer, which stays
+ * open. */
+static void format_and_write_workload(struct fkv_store *writer, uint32_t operations)
+{
+    struct fkv_flash_port device_port = {0};
+    uint8_t value[STORE_RECOVER_VALUE_BYTES];
+
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK,
+                          flashkv_port_from_device(test_device, &device_port));
+    erase_and_format(writer, &device_port);
+    for (uint32_t step = 0U; step < operations; ++step) {
+        const struct test_step *next = &test_steps[step];
+
+        if (next->is_put) {
+            expected_value(value, next->key, next->round);
+            TEST_ASSERT_EQUAL_INT(
+                FKV_OK, fkv_put(writer, &next->key, 1U, value, STORE_RECOVER_VALUE_BYTES));
+        } else {
+            TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_delete(writer, &next->key, 1U));
+        }
+    }
+}
+
+/* Writes the first operations of the workload into a freshly formatted store and closes it. */
+static void write_workload_prefix(uint32_t operations)
+{
+    static struct fkv_store writer;
+
+    format_and_write_workload(&writer, operations);
+    TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_close(&writer));
+}
+
+/* Writes the first operations of the workload and leaves the store open, so that its last record is
+ * not a seal: the flash is unsealed, as a run that stops before its close leaves it. */
+static void leave_workload_unsealed(uint32_t operations)
+{
+    static struct fkv_store writer;
+
+    format_and_write_workload(&writer, operations);
+}
+
+/* A formatted store with no key holds the state after no operation. */
+static void test_store_recover_check_matches_the_formatted_empty_store_as_zero_operations(void)
+{
+    struct fkv_flash_port device_port = {0};
+    uint32_t matched = 99U;
+
+    write_workload_prefix(0U);
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK,
+                          flashkv_port_from_device(test_device, &device_port));
+    TEST_ASSERT_EQUAL_UINT32(0U, store_recover_check_prefix(&test_checker, &device_port, &matched));
+    TEST_ASSERT_EQUAL_UINT32(0U, matched);
+}
+
+/* After nine operations the eight puts have run and "c" is deleted: the store holds a, b and d to
+ * h, and no "c" and no "i". */
+static void test_store_recover_check_matches_a_state_where_a_key_was_deleted(void)
+{
+    struct fkv_flash_port device_port = {0};
+    uint32_t matched = 99U;
+
+    write_workload_prefix(9U);
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK,
+                          flashkv_port_from_device(test_device, &device_port));
+    TEST_ASSERT_EQUAL_UINT32(0U, store_recover_check_prefix(&test_checker, &device_port, &matched));
+    TEST_ASSERT_EQUAL_UINT32(9U, matched);
+}
+
+/* The engine refuses a port without a read function, so the store does not open and the check
+ * fails. */
+static void test_store_recover_check_fails_when_the_store_does_not_open(void)
+{
+    struct fkv_flash_port device_port = {0};
+    uint32_t matched = 99U;
+
+    write_workload_prefix(STORE_RECOVER_OPERATION_COUNT);
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK,
+                          flashkv_port_from_device(test_device, &device_port));
+    device_port.read = NULL;
+    TEST_ASSERT_EQUAL_UINT32(1U, store_recover_check_prefix(&test_checker, &device_port, &matched));
+    TEST_ASSERT_EQUAL_UINT32(99U, matched);
+}
+
+/* A store that holds the key "x" holds a key that the workload never writes, so no state matches.
+ */
+static void test_store_recover_check_fails_on_a_key_outside_the_workload(void)
+{
+    struct fkv_flash_port device_port = {0};
+    static struct fkv_store extra;
+    uint8_t key = 'x';
+    uint8_t value[STORE_RECOVER_VALUE_BYTES];
+    uint32_t matched = 99U;
+
+    write_workload_prefix(0U);
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK,
+                          flashkv_port_from_device(test_device, &device_port));
+    TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_open(&extra, &device_port));
+    expected_value(value, key, 1U);
+    TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_put(&extra, &key, 1U, value, STORE_RECOVER_VALUE_BYTES));
+    TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_close(&extra));
+    TEST_ASSERT_EQUAL_UINT32(1U, store_recover_check_prefix(&test_checker, &device_port, &matched));
+    TEST_ASSERT_EQUAL_UINT32(99U, matched);
+}
+
+/* A check of an unsealed store makes one erase and five program calls, measured with a port that
+ * counts them. When every program fails, the open cannot write, the check fails, and it writes no
+ * count. */
+static void test_store_recover_check_fails_when_the_open_cannot_write(void)
+{
+    struct failing_port_state counting = {0};
+    struct failing_port_state failing = {0};
+    struct fkv_flash_port device_port = {0};
+    struct fkv_flash_port counting_port;
+    struct fkv_flash_port failing_view;
+    uint32_t matched = 99U;
+
+    leave_workload_unsealed(STORE_RECOVER_OPERATION_COUNT);
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK,
+                          flashkv_port_from_device(test_device, &device_port));
+    counting_port = failing_port_wrap(&counting, &device_port);
+    TEST_ASSERT_EQUAL_UINT32(0U,
+                             store_recover_check_prefix(&test_checker, &counting_port, &matched));
+    TEST_ASSERT_EQUAL_UINT32(STORE_RECOVER_OPERATION_COUNT, matched);
+    TEST_ASSERT_EQUAL_size_t(1U, counting.cost.erase_count);
+    TEST_ASSERT_EQUAL_size_t(5U, counting.cost.program_count);
+
+    matched = 99U;
+    leave_workload_unsealed(STORE_RECOVER_OPERATION_COUNT);
+    failing_view = failing_port_wrap(&failing, &device_port);
+    /* failing_port_wrap clears the failure settings, so the sector limit is set after the wrap. */
+    failing.programs_fail_below_sector = device_port.sector_count;
+    TEST_ASSERT_EQUAL_UINT32(1U,
+                             store_recover_check_prefix(&test_checker, &failing_view, &matched));
+    TEST_ASSERT_EQUAL_UINT32(99U, matched);
+}
+
+/* The last flash call of the check belongs to its close, which writes the seal of the unsealed
+ * store. Every flash call from that one on fails, so the close cannot finish its seal. The check
+ * then returns 1 and leaves matched_operations as it was. */
+static void test_store_recover_check_fails_when_flash_fails_from_the_final_call(void)
+{
+    struct failing_port_state counting = {0};
+    struct failing_port_state failing = {0};
+    struct fkv_flash_port device_port = {0};
+    struct fkv_flash_port counting_port;
+    struct fkv_flash_port failing_view;
+    uint32_t matched = 99U;
+
+    leave_workload_unsealed(STORE_RECOVER_OPERATION_COUNT);
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK,
+                          flashkv_port_from_device(test_device, &device_port));
+    counting_port = failing_port_wrap(&counting, &device_port);
+    TEST_ASSERT_EQUAL_UINT32(0U,
+                             store_recover_check_prefix(&test_checker, &counting_port, &matched));
+    TEST_ASSERT_EQUAL_UINT32(STORE_RECOVER_OPERATION_COUNT, matched);
+
+    matched = 99U;
+    leave_workload_unsealed(STORE_RECOVER_OPERATION_COUNT);
+    failing_view = failing_port_wrap(&failing, &device_port);
+    failing.fail_from_call_number = counting.calls;
+    TEST_ASSERT_EQUAL_UINT32(1U,
+                             store_recover_check_prefix(&test_checker, &failing_view, &matched));
+    TEST_ASSERT_EQUAL_UINT32(99U, matched);
+}
+
+static void record_acknowledgement(uint32_t operations_acknowledged)
+{
+    acknowledgements[acknowledgement_count] = operations_acknowledged;
+    acknowledgement_count += 1U;
+}
+
+/* A run that passes acknowledges each of the twelve operations once, and the counts are 1 to 12 in
+ * order. */
+static void test_store_recover_acknowledges_each_operation_in_order(void)
+{
+    struct failing_port_state state = {0};
+
+    test_program.acknowledge = record_acknowledgement;
+    TEST_ASSERT_EQUAL_UINT32(0U, run_through(&state, &no_failure));
+    test_program.acknowledge = NULL;
+    TEST_ASSERT_EQUAL_size_t(STORE_RECOVER_OPERATION_COUNT, acknowledgement_count);
+    for (size_t index = 0U; index < STORE_RECOVER_OPERATION_COUNT; ++index) {
+        TEST_ASSERT_EQUAL_UINT32((uint32_t)index + 1U, acknowledgements[index]);
+    }
+    TEST_ASSERT_EQUAL_UINT32(STORE_RECOVER_OPERATION_COUNT, test_program.operations_acknowledged);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -201,5 +415,12 @@ int main(void)
     RUN_TEST(test_store_recover_check_matches_the_state_after_the_whole_workload);
     RUN_TEST(test_store_recover_check_matches_the_state_after_one_operation);
     RUN_TEST(test_store_recover_check_rejects_a_value_of_no_state);
+    RUN_TEST(test_store_recover_check_matches_the_formatted_empty_store_as_zero_operations);
+    RUN_TEST(test_store_recover_check_matches_a_state_where_a_key_was_deleted);
+    RUN_TEST(test_store_recover_check_fails_when_the_store_does_not_open);
+    RUN_TEST(test_store_recover_check_fails_on_a_key_outside_the_workload);
+    RUN_TEST(test_store_recover_check_fails_when_the_open_cannot_write);
+    RUN_TEST(test_store_recover_check_fails_when_flash_fails_from_the_final_call);
+    RUN_TEST(test_store_recover_acknowledges_each_operation_in_order);
     return UNITY_END();
 }

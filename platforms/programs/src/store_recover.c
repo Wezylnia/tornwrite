@@ -50,15 +50,33 @@ static bool lacks_key(struct store_recover *program, const struct fkv_store *tar
            FKV_NOT_FOUND;
 }
 
+/* Counts an acknowledged operation of the workload and passes the count to the acknowledge function
+ * of the program, when it has one. */
+static void acknowledge_operation(struct store_recover *program)
+{
+    program->operations_acknowledged += 1U;
+    if (program->acknowledge != NULL) {
+        program->acknowledge(program->operations_acknowledged);
+    }
+}
+
 static bool put_value(struct store_recover *program, uint8_t key, uint8_t round)
 {
     fill_value(program->value, key, round);
-    return fkv_put(&program->store, &key, 1U, program->value, STORE_RECOVER_VALUE_BYTES) == FKV_OK;
+    if (fkv_put(&program->store, &key, 1U, program->value, STORE_RECOVER_VALUE_BYTES) != FKV_OK) {
+        return false;
+    }
+    acknowledge_operation(program);
+    return true;
 }
 
 static bool delete_key(struct store_recover *program, uint8_t key)
 {
-    return fkv_delete(&program->store, &key, 1U) == FKV_OK;
+    if (fkv_delete(&program->store, &key, 1U) != FKV_OK) {
+        return false;
+    }
+    acknowledge_operation(program);
+    return true;
 }
 
 static bool reopen(struct store_recover *program, const struct fkv_flash_port *port)
@@ -154,7 +172,10 @@ static const char *open_without_close(struct store_recover *program,
 uint32_t store_recover_run(struct store_recover *program, const struct fkv_flash_port *port,
                            void (*print)(const char *text))
 {
-    const char *failed_step = write_and_reopen(program, port);
+    const char *failed_step;
+
+    program->operations_acknowledged = 0U;
+    failed_step = write_and_reopen(program, port);
 
     if (failed_step == NULL) {
         failed_step = delete_and_reopen(program, port);
@@ -203,6 +224,48 @@ static bool key_matches_state(struct store_recover *program, const struct fkv_st
     return lacks_key(program, target, recovery_keys[index]);
 }
 
+/* Returns true when key is one of the keys of the workload and the state holds it. */
+static bool is_present_state_key(const uint8_t *key, size_t key_length,
+                                 const bool present[RECOVERY_KEY_COUNT])
+{
+    if (key_length != 1U) {
+        return false;
+    }
+    for (size_t index = 0U; index < RECOVERY_KEY_COUNT; ++index) {
+        if ((recovery_keys[index] == key[0]) && present[index]) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Walks the live keys of the store and returns true when each of them is a key that the state
+ * holds. A key of another name, or a key of the workload that the state does not hold, fails the
+ * walk. */
+static bool holds_only_state_keys(struct store_recover *program, const struct fkv_store *target,
+                                  const bool present[RECOVERY_KEY_COUNT])
+{
+    struct fkv_iterator iterator;
+    uint8_t key[FKV_MAX_KEY_BYTES] = {0U};
+    size_t key_length = 0U;
+    size_t value_length = 0U;
+
+    if (fkv_iterator_begin_prefix(target, key, 0U, &iterator) != FKV_OK) {
+        return false;
+    }
+    for (;;) {
+        const enum fkv_status status =
+            fkv_iterator_next(&iterator, key, sizeof(key), &key_length, program->read_value,
+                              sizeof(program->read_value), &value_length);
+        if (status == FKV_NOT_FOUND) {
+            return true;
+        }
+        if ((status != FKV_OK) || !is_present_state_key(key, key_length, present)) {
+            return false;
+        }
+    }
+}
+
 /* Returns true when the store holds exactly the state after the first operations of the workload.
  */
 static bool holds_prefix(struct store_recover *program, const struct fkv_store *target,
@@ -220,23 +283,32 @@ static bool holds_prefix(struct store_recover *program, const struct fkv_store *
             return false;
         }
     }
-    return true;
+    return holds_only_state_keys(program, target, present);
 }
 
+/* Writes the count only when the check passes and its close succeeds, so a failed check writes
+ * nothing. */
 uint32_t store_recover_check_prefix(struct store_recover *program,
                                     const struct fkv_flash_port *port, uint32_t *matched_operations)
 {
     uint32_t status = 1U;
+    uint32_t matched = 0U;
 
     if (fkv_open(&program->store, port) != FKV_OK) {
         return 1U;
     }
     for (uint32_t operations = 0U; operations <= STORE_RECOVER_OPERATION_COUNT; ++operations) {
         if (holds_prefix(program, &program->store, operations)) {
-            *matched_operations = operations;
+            matched = operations;
             status = 0U;
             break;
         }
     }
-    return (fkv_close(&program->store) == FKV_OK) ? status : 1U;
+    if (fkv_close(&program->store) != FKV_OK) {
+        return 1U;
+    }
+    if (status == 0U) {
+        *matched_operations = matched;
+    }
+    return status;
 }

@@ -21,6 +21,12 @@ struct store_recover {
     struct fkv_store unsealed_store;
     uint8_t value[STORE_RECOVER_VALUE_BYTES];
     uint8_t read_value[STORE_RECOVER_VALUE_BYTES];
+    /* The operations of the workload that the last run acknowledged: each put or delete that
+     * returned FKV_OK. store_recover_run sets it to 0 and counts it up. */
+    uint32_t operations_acknowledged;
+    /* Called after each acknowledgement with the number acknowledged so far, or NULL for no calls.
+     */
+    void (*acknowledge)(uint32_t operations_acknowledged);
 };
 
 /* Runs the program on the flash behind port, which it erases first and which needs at least five
