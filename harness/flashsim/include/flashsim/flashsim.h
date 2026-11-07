@@ -190,6 +190,35 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_arm_torn_erase(struct fsim_
                                                                     size_t sector_index,
                                                                     struct choice_driver *choices);
 
+/* Arms a capture of the program request that becomes the one-based operation `operation_index`.
+ * When the device reaches that request, it copies the request and the state before it, refuses the
+ * request with POWER_CUT, and stays interrupted, so no byte changes and no operation is counted.
+ * Arming again replaces the stored request. Returns INVALID_ARGUMENT when the index is not after
+ * the completed operations, when a capture, a clean cut or a torn fault is already armed, and
+ * DEVICE_INTERRUPTED when the device is interrupted. NO_MEMORY when the copies cannot be allocated.
+ */
+FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_arm_program_capture(struct fsim_device *device,
+                                                                         uint64_t operation_index);
+
+/* Reports whether an armed capture has stored its request. Returns INVALID_ARGUMENT for NULL. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_device_program_capture_stored(const struct fsim_device *device, bool *stored_out);
+
+/* Restores the state that the capture stored, with the device powered and no torn fault armed. The
+ * capture keeps its request, so a device may be restored before each replay. Returns
+ * INVALID_ARGUMENT when no request is stored. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_device_restore_program_capture(struct fsim_device *device);
+
+/* Applies the stored request as a torn program at its operation index, as arming a torn program
+ * with `torn_choices` and then making the request would. The other draws come from the choice
+ * driver attached to the device. Returns POWER_CUT when the torn program interrupts the device, and
+ * the status of the torn program otherwise. Requires a restored device, and returns
+ * INVALID_ARGUMENT when no request is stored, DEVICE_INTERRUPTED when the device is interrupted,
+ * and the errors of fsim_device_arm_torn_program. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_device_replay_program_capture(struct fsim_device *device, struct choice_driver *torn_choices);
+
 /* Reopens an interrupted device, clearing pending faults while preserving flash bytes, erase
  * counters, weak-sector markers, and unstable-bit markers. Returns INVALID_ARGUMENT for NULL or
  * non-interrupted devices. */

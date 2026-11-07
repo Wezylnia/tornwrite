@@ -93,6 +93,29 @@ struct fsim_device {
     uint8_t *last_read_values;
     /* The status that the last counted operation returned: OK, POWER_CUT or OPERATION_FAILED. */
     enum fsim_status last_operation_status;
+    /* The program capture, or NULL before one is armed. `capture_armed` is set while its operation
+     * is pending. */
+    struct fsim_program_capture *capture;
+    bool capture_armed;
+};
+
+/* The state that a program capture keeps: the request of its operation, and the device state before
+ * the request. `stored` is set once the request and the state are copied. */
+struct fsim_program_capture {
+    uint64_t operation_index;
+    bool stored;
+    size_t address_bytes;
+    size_t length_bytes;
+    uint8_t *request_bytes;
+    uint8_t *storage;
+    uint8_t *unstable_masks;
+    uint8_t *deferred_masks;
+    uint8_t *last_read_values;
+    uint8_t *weak_sectors;
+    uint64_t *erase_counts;
+    struct fsim_stats stats;
+    uint32_t value_change_count;
+    enum fsim_status last_operation_status;
 };
 
 /* The program and erase rules of the generic NOR profile: a program keeps a bit only when the
@@ -235,5 +258,24 @@ fsim_materialize_resolving_read(struct fsim_device *device, size_t address_bytes
 /* Clears the deferred bits and the last read values of a byte range. */
 void fsim_clear_resolution_range(struct fsim_device *device, size_t address_bytes,
                                  size_t length_bytes);
+
+/* Runs a program request with `choices` drawing its values, as fsim_program does with the choice
+ * driver attached to the device. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_program_with_driver(struct fsim_device *device, size_t address_bytes, const uint8_t *buffer,
+                         size_t length_bytes, struct choice_driver *choices);
+
+/* Returns true when an armed program capture takes the operation about to run. */
+bool fsim_program_capture_is_due(const struct fsim_device *device);
+
+/* Copies the request and the device state before it into the capture of `device`, and refuses the
+ * request with POWER_CUT. The device stays interrupted and the capture is no longer armed. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_program_capture_store(struct fsim_device *device,
+                                                                    size_t address_bytes,
+                                                                    const uint8_t *buffer,
+                                                                    size_t length_bytes);
+
+/* Releases a capture and its copies. Accepts NULL. */
+void fsim_program_capture_free(struct fsim_program_capture *capture);
 
 #endif

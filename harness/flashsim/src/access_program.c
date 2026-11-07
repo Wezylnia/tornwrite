@@ -350,7 +350,7 @@ static enum fsim_status fsim_execute_program(struct fsim_device *device, size_t 
     return finish_status;
 }
 
-static FSIM_WARN_UNUSED_RESULT enum fsim_status
+FSIM_WARN_UNUSED_RESULT enum fsim_status
 fsim_program_with_driver(struct fsim_device *device, size_t address_bytes, const uint8_t *buffer,
                          size_t length_bytes, struct choice_driver *choices)
 {
@@ -371,6 +371,9 @@ fsim_program_with_driver(struct fsim_device *device, size_t address_bytes, const
         device, device->timing.program_ns_per_byte, length_bytes, &next_time_ns);
     if (operation_status != FSIM_STATUS_OK) {
         return operation_status;
+    }
+    if (fsim_program_capture_is_due(device)) {
+        return fsim_program_capture_store(device, address_bytes, buffer, length_bytes);
     }
     const bool clean_cut_is_due = fsim_clean_cut_is_due(device);
     if (clean_cut_is_due && device->clean_cut_phase == FSIM_CUT_PHASE_BEFORE) {

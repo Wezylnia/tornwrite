@@ -139,6 +139,7 @@ void fsim_device_destroy(struct fsim_device *device)
         return;
     }
 
+    fsim_program_capture_free(device->capture);
     free(device->erase_counts);
     free(device->weak_sectors);
     free(device->last_read_values);
