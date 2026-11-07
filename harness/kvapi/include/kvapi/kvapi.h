@@ -104,7 +104,8 @@ struct kv_store {
  * On every status other than OK, `value` and `*value_length_out` are unchanged.
  *
  * `remove` deletes one key. It returns INVALID_ARGUMENT for a NULL key or one the adapter does not
- * accept, and NOT_FOUND for an absent key.
+ * accept, and NOT_FOUND for an absent key. It returns NO_SPACE, changing nothing, when the store is
+ * full and cannot record the deletion.
  *
  * `sync` establishes the store's durability boundary. `reopen` drops volatile state and recovers
  * the same backing image. */

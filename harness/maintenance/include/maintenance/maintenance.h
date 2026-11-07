@@ -57,9 +57,9 @@ struct maintenance_config {
 
 /* What a run did, indexed by `enum wl_operation_kind`: the operations that it executed and the
  * operations that it skipped because the library lacks them (a collect, a snapshot check, or a
- * transaction with its begin, its operations and its ending). A put, a commit or a collect that the
- * library refused with NO_SPACE counts as executed as well. `refused_put_count` counts the puts,
- * top-level or inside a transaction, that the library refused with NO_SPACE, and
+ * transaction with its begin, its operations and its ending). A put, a delete, a commit or a
+ * collect that the library refused with NO_SPACE counts as executed as well. `refused_put_count`
+ * counts the puts, top-level or inside a transaction, that the library refused with NO_SPACE, and
  * `refused_commit_count` the commits that it refused with NO_SPACE, each followed by the abort of
  * the transaction. */
 struct maintenance_summary {
@@ -86,7 +86,7 @@ struct maintenance_summary {
  * refuses. Returns NO_MEMORY, DEVICE_ERROR when the device, the library instance, its format or its
  * mount fails, and IO_ERROR when the library answers a call with a status that a fault-free run
  * does not allow: anything but OK, NOT_FOUND for a get or a delete, and NO_SPACE for a put, a
- * transaction put, a commit or a collect. */
+ * delete, a transaction put, a commit or a collect. */
 MAINTENANCE_WARN_UNUSED_RESULT enum maintenance_status
 maintenance_run(const struct scan_target *target, const struct maintenance_config *config,
                 struct maintenance_summary *summary_out);

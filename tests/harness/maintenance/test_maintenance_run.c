@@ -262,6 +262,7 @@ enum defect {
     DEFECT_GET_FAILS,
     DEFECT_PUT_FAILS,
     DEFECT_DELETE_FAILS,
+    DEFECT_DELETE_NO_SPACE,
     DEFECT_COLLECT_FAILS,
     DEFECT_COLLECT_NO_SPACE,
     DEFECT_SNAPSHOT_TAKE_FAILS,
@@ -346,6 +347,9 @@ static enum kv_status wrapped_remove(void *context, const uint8_t *key, size_t k
     }
     if (present && test_defect == DEFECT_DELETE_DOES_NOTHING) {
         return KV_STATUS_OK;
+    }
+    if (present && test_defect == DEFECT_DELETE_NO_SPACE) {
+        return KV_STATUS_NO_SPACE;
     }
     const enum kv_status status = real.remove(context, key, key_length);
     return test_defect == DEFECT_DELETE_OK_FOR_ABSENT && status == KV_STATUS_NOT_FOUND
@@ -937,6 +941,26 @@ static void test_a_collection_refused_for_no_space_counts_as_executed_and_the_ru
     expect_no_violation(&refused);
 }
 
+/* A deletion that the library refuses with NO_SPACE, because its store is full, changes no key or
+ * value. The run counts it as executed, as it counts a refused put, and goes on: the counts match a
+ * run whose deletions succeed, and the run finds no violation. */
+static void test_a_deletion_refused_for_no_space_counts_as_executed_and_the_run_continues(void)
+{
+    struct maintenance_summary accepted;
+    struct maintenance_summary refused;
+    const struct maintenance_config config = short_stream_config();
+
+    test_defect = DEFECT_NONE;
+    TEST_ASSERT_EQUAL(MAINTENANCE_STATUS_OK, maintenance_run(&wrapped_target, &config, &accepted));
+    test_defect = DEFECT_DELETE_NO_SPACE;
+    TEST_ASSERT_EQUAL(MAINTENANCE_STATUS_OK, maintenance_run(&wrapped_target, &config, &refused));
+    test_defect = DEFECT_NONE;
+    expect_counts(accepted.executed_count, refused.executed_count);
+    expect_counts(accepted.skipped_count, refused.skipped_count);
+    TEST_ASSERT_EQUAL_UINT64(accepted.refused_put_count, refused.refused_put_count);
+    expect_no_violation(&refused);
+}
+
 /* Seed 2 over 24 keys, 6 operations of a mix with only gets and restarts: the first operation is a
  * get, before any state check has read the store, so the failing get is the run's own and
  * nothing has been counted. */
@@ -1046,6 +1070,7 @@ int main(void)
     RUN_TEST(test_the_run_stops_at_the_first_violation);
     RUN_TEST(test_an_unexpected_status_of_any_callback_is_an_io_error);
     RUN_TEST(test_a_collection_refused_for_no_space_counts_as_executed_and_the_run_continues);
+    RUN_TEST(test_a_deletion_refused_for_no_space_counts_as_executed_and_the_run_continues);
     RUN_TEST(test_a_get_that_fails_stops_the_run_before_it_is_counted);
     RUN_TEST(test_a_failed_format_or_restart_mount_is_a_device_error);
     RUN_TEST(test_the_run_refuses_invalid_arguments_and_clears_the_summary);
