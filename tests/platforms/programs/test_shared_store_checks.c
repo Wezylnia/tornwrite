@@ -10,6 +10,7 @@
 #include <unity.h>
 
 #include "engine_fixture.h"
+#include "failing_port.h"
 #include "inexact_assertions.h"
 
 /* The shared-store checks on the host, on a flashsim device of 16 sectors of 4096 bytes. The store
@@ -44,6 +45,7 @@ static struct fkv_store test_reopened;
 static struct fkv_snapshot test_snapshot;
 static struct read_failing_state test_read_state;
 static struct fkv_flash_port test_read_port;
+static struct failing_port_state test_port_state;
 
 static enum fkv_port_status read_failing_read(void *context, size_t address_bytes, uint8_t *buffer,
                                               size_t length_bytes)
@@ -380,9 +382,51 @@ static void test_shared_store_check_reopened_fails_when_any_read_fails(void)
     }
 }
 
+/* The first read that the open of the reopen check makes fails the open, so the check fails at its
+ * reopen. */
+static void test_shared_store_check_reopened_fails_at_reopen_when_the_first_read_fails(void)
+{
+    write_store(&test_store, &test_port, STORE_RECORDS);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&test_store));
+    test_read_port = read_failing_wrap(&test_read_state, &test_port);
+    test_read_state.fail_read_number = 1U;
+    TEST_ASSERT_EQUAL_STRING(
+        "reopen", shared_store_check_reopened(&test_reopened, &test_read_port, STORE_RECORDS));
+}
+
+/* A commit of version 9 after the last record leaves the settings at 9, and the check expects
+ * record_count / 4, which is 2 for eight records. */
+static void test_shared_store_check_reopened_fails_at_the_version_when_the_settings_differ(void)
+{
+    write_store(&test_store, &test_port, STORE_RECORDS);
+    commit_version(&test_store, 9U);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&test_store));
+    TEST_ASSERT_EQUAL_STRING(
+        "version after reopen",
+        shared_store_check_reopened(&test_reopened, &test_port, STORE_RECORDS));
+}
+
+/* The calls of the reopen check are 1 to 738 for its open, which recovers the store and writes a
+ * snapshot of it, and call 739 for the seal that its close writes. Failing every call from 739 on
+ * fails each attempt to write the seal, so the close fails. */
+static void test_shared_store_check_reopened_fails_at_close_when_the_seal_cannot_be_written(void)
+{
+    struct fkv_flash_port wrapped;
+
+    write_store(&test_store, &test_port, STORE_RECORDS);
+    TEST_ASSERT_EQUAL(FKV_OK, fkv_close(&test_store));
+    wrapped = failing_port_wrap(&test_port_state, &test_port);
+    test_port_state.fail_from_call_number = 739U;
+    TEST_ASSERT_EQUAL_STRING("close after reopen",
+                             shared_store_check_reopened(&test_reopened, &wrapped, STORE_RECORDS));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_shared_store_check_reopened_fails_at_reopen_when_the_first_read_fails);
+    RUN_TEST(test_shared_store_check_reopened_fails_at_the_version_when_the_settings_differ);
+    RUN_TEST(test_shared_store_check_reopened_fails_at_close_when_the_seal_cannot_be_written);
     RUN_TEST(test_shared_store_version_after_counts_the_commit_at_a_commit_boundary);
     RUN_TEST(test_shared_store_last_record_of_key_is_the_last_record_under_every_key);
     RUN_TEST(test_shared_store_record_is_valid_accepts_a_record_between_its_bounds);
