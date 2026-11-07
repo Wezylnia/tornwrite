@@ -7,7 +7,10 @@
 #include <flashkv/flash_port.h>
 #include <flashkv/lock_port.h>
 #include <flashkv/time_port.h>
-#include <tick_clock.h>
+
+/* The tick clock of platforms/programs/include/tick_clock.h. The functions here take it by pointer,
+ * so a program that holds one includes that header itself. */
+struct tick_clock;
 
 /* The functions that each board of platforms/freertos/boards/ defines, the board-independent
  * functions of platforms/freertos/src/, and the entry point that each program of
