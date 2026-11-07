@@ -193,8 +193,9 @@ static enum scan_status scan_check_second_mount(struct scan_case *scan_case,
 
 /* Reports whether the live instance holds at least the full-store threshold of the case, a store
  * that may refuse a new key. The threshold `full_key_count` is the smaller of the target's declared
- * key limit and the fewest live keys (at least one) at a refused put of the measured run, and it
- * is 0, which excuses nothing, when neither is known. A get that fails counts the key as absent. */
+ * key limit and the fewest live keys (at least one) at a refused put of a new key or a refused
+ * delete of the measured run, and it is 0, which excuses nothing, when neither is known. A get that
+ * fails counts the key as absent. */
 static bool scan_store_is_full(const struct scan_case *scan_case)
 {
     const struct kv_store store = scan_case_store(scan_case);

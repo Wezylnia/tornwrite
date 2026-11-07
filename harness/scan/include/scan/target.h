@@ -31,8 +31,8 @@ struct scan_target {
      * holds this many keys refuses a new key with NO_SPACE, and the write probe of a recovered
      * store that holds them may be refused for that reason. The campaigns excuse such a probe
      * refusal of a store that holds at least the threshold of its run. The threshold is the smaller
-     * of this limit and the fewest live keys at which the run's uncut workload refused a put with
-     * at least one key live, and it is 0 when neither is known. */
+     * of this limit and the fewest live keys at which the run's uncut workload refused a put of a
+     * new key or a delete, with at least one key live, and it is 0 when neither is known. */
     uint32_t key_limit;
 };
 

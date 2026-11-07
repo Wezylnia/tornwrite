@@ -319,9 +319,9 @@ operation count, the restart interval and the sample count.
 - **The measured run.** The workload first runs once without a fault on a freshly formatted flash.
   It records the flash operations of each workload operation and restart, the status of each
   operation, and the kind and address of each flash operation after formatting, numbered from 1 to
-  `F`. A status other than `OK`, `NOT_FOUND` for a get or a delete, or `NO_SPACE` for a put stops
-  the campaign with `IO_ERROR`. It also notes the fewest live keys, of at least one, at which the
-  library refused a new key.
+  `F`. A status other than `OK`, `NOT_FOUND` for a get, `NOT_FOUND` or `NO_SPACE` for a delete, or
+  `NO_SPACE` for a put stops the campaign with `IO_ERROR`. It also notes the fewest live keys, of at
+  least one, at which the library refused a new key or a delete.
 - **The samples.** Sample `i`, counted from 0, draws from a random driver seeded with the workload
   seed plus `i << 32`. Its first choice is the cut, uniform over 1 to `F`. On a program or an erase
   a second choice picks a clean cut (0) or a torn operation (1); a read gets a clean cut. The fault's
@@ -336,7 +336,7 @@ operation count, the restart interval and the sample count.
   threshold of its run may refuse the probe's new key with `NO_SPACE`; that is not a violation. The
   threshold is the smaller of the library's declared key limit (`key_limit` of its scan target, 0
   when it declares none) and the fewest live keys, of at least one, at which the measured run
-  refused a new key, and it is 0, so that no refusal is excused, when neither is known. A store
+  refused a new key or a delete, and it is 0, so that no refusal is excused, when neither is known. A store
   below the threshold that refuses the probe is a violation. The same rule applies in the
   maintenance workload, which [the maintenance section](#running-the-maintenance-workload)
   describes.
@@ -395,7 +395,7 @@ record that names a rule, and stops before any sample.
 - **The measured run.** The workload runs once more without checks, so that its flash operations
   are those of the workload alone, numbered from 1 to `F` after formatting. It records each step's
   kind, key and generation, whether the library accepted it, and whether it ran inside a transaction,
-  and the fewest live keys, of at least one, at which the library refused a put.
+  and the fewest live keys, of at least one, at which the library refused a put or a delete.
 - **The samples.** Sample `i`, counted from 0, draws from a random driver seeded with the workload
   seed plus `i << 32`: the cut, uniform over 1 to `F`; then, on a program or an erase, a clean cut (0)
   or a torn operation (1), a read getting a clean cut; the fault's own choices follow from the same
@@ -416,7 +416,7 @@ record that names a rule, and stops before any sample.
   [the checks of each case](#checks-of-each-case). The probe key is the id equal to the key count,
   which the workload never uses. A recovered store that holds at least the full-store threshold of
   its run may refuse the probe's new key with `NO_SPACE`; that is not a violation. The threshold is
-  the smaller of the declared key limit and the fewest live keys, of at least one, at a refused put
+  the smaller of the declared key limit and the fewest live keys, of at least one, at a refused put or a refused delete
   of the measured run, and it is 0 when neither is known. The scan campaign of
   [sampled cuts](#sampling-cuts-on-a-multi-key-workload) applies the same rule.
 

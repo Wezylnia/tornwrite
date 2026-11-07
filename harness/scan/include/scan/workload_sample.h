@@ -82,8 +82,8 @@ struct scan_workload_summary {
  * does not support, or a zero key count, operation count or sample count; COUNTER_OVERFLOW when the
  * workload has more flash operations than a choice can draw; IO_ERROR when the library fails an
  * operation of the uninterrupted workload with a status other than NOT_FOUND for a get or a delete
- * and NO_SPACE for a put, or when a record cannot be written; NO_MEMORY or DEVICE_ERROR when the
- * harness fails. */
+ * and NO_SPACE for a put or a delete, or when a record cannot be written; NO_MEMORY or
+ * DEVICE_ERROR when the harness fails. */
 SCAN_WARN_UNUSED_RESULT enum scan_status
 scan_run_workload_sampling(const struct scan_target *target,
                            const struct scan_workload_config *config, FILE *results_stream,

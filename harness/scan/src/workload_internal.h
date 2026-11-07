@@ -34,7 +34,8 @@ struct workload_measure {
     /* Whether each key id is live after the steps measured so far, and how many are. */
     bool *live;
     size_t live_count;
-    /* The fewest live keys (at least one) at which the library refused a put of a new key, or 0. */
+    /* The fewest live keys (at least one) at which the library refused a put of a new key or a
+     * delete, or 0. */
     size_t full_key_count;
 };
 

@@ -105,6 +105,11 @@ static size_t probe_refusal_live_count;
  * that refusal in the current run. */
 static bool refuse_first_put;
 static bool first_put_pending;
+/* Whether the wrapped store refuses the deletion of a present key with NO_SPACE, and changes
+ * nothing. */
+static bool refuse_removes;
+/* How many deletions the wrapped store refused with NO_SPACE in the current run. */
+static uint64_t refused_delete_count;
 
 void setUp(void)
 {
@@ -116,6 +121,8 @@ void setUp(void)
     ghost_one_key = false;
     ghost_key_id = 0U;
     reading_gets = false;
+    refuse_removes = false;
+    refused_delete_count = 0U;
     probe_refusal_live_count = 0U;
     refuse_first_put = false;
     first_put_pending = false;
@@ -330,7 +337,14 @@ static enum kv_status wrapped_remove(void *context, const uint8_t *key, size_t k
 {
     const struct wrapped_adapter *adapter = context;
     const struct kv_store store = inner_store(adapter);
+    uint8_t value[WL_VALUE_BYTES];
+    size_t length = 0U;
 
+    if (refuse_removes && store.get(store.context, key, key_length_bytes, value, sizeof(value),
+                                    &length) == KV_STATUS_OK) {
+        ++refused_delete_count;
+        return KV_STATUS_NO_SPACE;
+    }
     return store.remove(store.context, key, key_length_bytes);
 }
 
@@ -418,10 +432,16 @@ static enum scan_workload_step apply_operation(const struct kv_store *store,
         return SCAN_WORKLOAD_STEP_GET;
     }
     if (operation->kind == WL_OPERATION_DELETE) {
-        TEST_ASSERT_EQUAL_INT(live ? KV_STATUS_OK : KV_STATUS_NOT_FOUND,
-                              store->remove(store->context, key, sizeof(key)));
-        run->live_count -= live ? 1U : 0U;
-        run->live[operation->key_id] = false;
+        const bool refused = refuse_removes && live;
+        enum kv_status expected = live ? KV_STATUS_OK : KV_STATUS_NOT_FOUND;
+        if (refused) {
+            expected = KV_STATUS_NO_SPACE;
+        }
+        TEST_ASSERT_EQUAL_INT(expected, store->remove(store->context, key, sizeof(key)));
+        if (!refused) {
+            run->live_count -= live ? 1U : 0U;
+            run->live[operation->key_id] = false;
+        }
         return SCAN_WORKLOAD_STEP_DELETE;
     }
     apply_put(store, operation, key, run);
@@ -441,7 +461,8 @@ static void restart(const struct scan_target *target, struct fsim_device *device
 static void run_directly(const struct scan_workload_config *config)
 {
     first_put_pending = refuse_first_put;
-    const struct scan_target *target = flashkv_scan_target();
+    refused_delete_count = 0U;
+    const struct scan_target *target = refuse_removes ? &wrapped_target : flashkv_scan_target();
     struct fsim_device *device = NULL;
     void *adapter = NULL;
     struct wl_operation *operations = calloc(config->operation_count, sizeof(*operations));
@@ -872,6 +893,31 @@ static void test_workload_sampling_counts_no_get_as_a_write(void)
     TEST_ASSERT_EQUAL_UINT64(1U, summary.largest_write_work.read_count);
     TEST_ASSERT_EQUAL_UINT64(12U, summary.largest_write_work.read_bytes);
     expect_no_work(&summary.largest_restart_work);
+    TEST_ASSERT_EQUAL_UINT64(1U, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* The 24-key workload of the plain configuration, with every deletion of a held key refused with
+ * NO_SPACE. The run refuses 178 deletions, one for each operation of its 600 that deletes a held
+ * key, and no put: the refused deletions keep their keys, and no put is refused. The run's
+ * threshold is 15 live keys, the live count of its first refused deletion. The sample goes on past
+ * the refusals with no violation. */
+static void test_workload_sampling_goes_on_past_a_deletion_refused_for_no_space(void)
+{
+    struct scan_workload_config config = plain_config;
+    struct scan_workload_summary summary;
+    FILE *stream = open_stream();
+
+    refuse_removes = true;
+    config.sample_count = 1U;
+    run_directly(&config);
+    TEST_ASSERT_EQUAL_UINT64(0U, direct.refused_put_count);
+    TEST_ASSERT_EQUAL_UINT64(178U, refused_delete_count);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_run_workload_sampling(&wrapped_target, &config, stream, &summary));
+    refuse_removes = false;
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.refused_put_count);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
@@ -1325,6 +1371,45 @@ static void test_workload_sample_reports_a_value_under_an_absent_key_after_a_res
     expect_restart_cut("ghost_value");
 }
 
+/* The refused deletions of the probe refusal workload first find 3 live keys, and the others find 3
+ * or 4, so the threshold of its run is 3. The wrapped store refuses the probe key with NO_SPACE
+ * while 3 keys are live, and the cut before the first step that starts with 3 live keys leaves
+ * them: the threshold excuses the refusal, and the sample reports no violation. */
+static void test_a_probe_refused_at_a_deletion_threshold_is_excused(void)
+{
+    struct scan_workload_config config = plain_config;
+    struct scan_workload_outcome outcome;
+
+    refuse_removes = true;
+    probe_refusal_live_count = 3U;
+    run_probe_refusal_workload(&config);
+    sample_cut_before(&wrapped_target, &config, first_step_starting_with(3U), &outcome);
+    probe_refusal_live_count = 0U;
+    refuse_removes = false;
+    TEST_ASSERT_NULL(outcome.rule);
+    scan_workload_outcome_destroy(&outcome);
+}
+
+/* The same probe refusal one key below that threshold: the store holds 2 keys, fewer than the
+ * threshold of 3 set by the refused deletions, so the refusal is a violation. */
+static void test_a_probe_refused_below_a_deletion_threshold_is_a_violation(void)
+{
+    struct scan_workload_config config = plain_config;
+    struct scan_workload_outcome outcome;
+
+    refuse_removes = true;
+    probe_refusal_live_count = 2U;
+    run_probe_refusal_workload(&config);
+    sample_cut_before(&wrapped_target, &config, first_step_starting_with(2U), &outcome);
+    probe_refusal_live_count = 0U;
+    refuse_removes = false;
+    TEST_ASSERT_NOT_NULL(outcome.rule);
+    TEST_ASSERT_EQUAL_STRING("recovery_not_writable", outcome.rule);
+    TEST_ASSERT_EQUAL_STRING("store could not write, read back and remove the probe key",
+                             outcome.details);
+    scan_workload_outcome_destroy(&outcome);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -1333,6 +1418,9 @@ int main(void)
     RUN_TEST(test_workload_sample_replayed_from_its_choices_gives_the_same_outcome);
     RUN_TEST(test_workload_sampling_restarts_after_every_interval_but_the_last);
     RUN_TEST(test_workload_sampling_counts_no_get_as_a_write);
+    RUN_TEST(test_a_probe_refused_at_a_deletion_threshold_is_excused);
+    RUN_TEST(test_a_probe_refused_below_a_deletion_threshold_is_a_violation);
+    RUN_TEST(test_workload_sampling_goes_on_past_a_deletion_refused_for_no_space);
     RUN_TEST(test_workload_sampling_above_the_engine_capacity_counts_the_refused_puts);
     RUN_TEST(test_a_probe_refused_at_the_declared_key_limit_is_excused_without_a_refused_put);
     RUN_TEST(test_a_probe_refused_below_the_declared_key_limit_is_a_violation);

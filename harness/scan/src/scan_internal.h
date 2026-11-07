@@ -118,9 +118,9 @@ struct scan_case {
     bool retry_interrupted_update;
     /* Copied from the campaign: the erase of the device starts with a pre-program step. */
     bool erase_starts_with_pre_program;
-    /* The number of live keys at which the library refused a put of a new key in a measured run, or
-     * 0. A recovered store that holds that many keys of the case's models may refuse the write
-     * probe's new key with NO_SPACE. */
+    /* The number of live keys at which the library refused a put of a new key or a delete in a
+     * measured run, or 0. A recovered store that holds that many keys of the case's models may
+     * refuse the write probe's new key with NO_SPACE. */
     size_t full_key_count;
     /* The residency marks of a case with resident keys, and the number of residents put so far. */
     struct scan_residency residency;

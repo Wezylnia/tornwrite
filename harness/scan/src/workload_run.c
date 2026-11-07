@@ -37,13 +37,16 @@ static enum scan_workload_step workload_step_kind(enum wl_operation_kind kind)
 }
 
 /* Reports whether the uninterrupted workload accepts `status` for an operation of `kind`: OK,
- * NOT_FOUND for a get or a delete, and NO_SPACE for a put. */
+ * NOT_FOUND for a get or a delete, and NO_SPACE for a put or a delete. */
 static bool workload_status_expected(enum wl_operation_kind kind, enum kv_status status)
 {
     if (status == KV_STATUS_OK) {
         return true;
     }
-    return kind == WL_OPERATION_PUT ? status == KV_STATUS_NO_SPACE : status == KV_STATUS_NOT_FOUND;
+    if (status == KV_STATUS_NO_SPACE) {
+        return kind == WL_OPERATION_PUT || kind == WL_OPERATION_DELETE;
+    }
+    return kind != WL_OPERATION_PUT && status == KV_STATUS_NOT_FOUND;
 }
 
 /* Applies one workload operation through kvapi and sets `*status_out` to the library's status. */
@@ -157,14 +160,16 @@ static enum scan_status workload_add_step(const struct scan_case *scan_case,
 }
 
 /* Follows the live keys through an operation that the library answered with `status`, and notes
- * the live count at which it refused a put of a new key. A refusal with no live key leaves the
- * threshold unchanged, as in the maintenance measure. */
+ * the live count at which it refused a put of a new key or a delete. A refusal with no live key
+ * leaves the threshold unchanged, as in the maintenance measure. */
 static void workload_note_live_keys(struct workload_measure *measure,
                                     const struct wl_operation *operation, enum kv_status status)
 {
     bool *live = &measure->live[operation->key_id];
+    const bool refused_new_key = operation->kind == WL_OPERATION_PUT && !*live;
+    const bool refused_delete = operation->kind == WL_OPERATION_DELETE;
 
-    if (operation->kind == WL_OPERATION_PUT && status == KV_STATUS_NO_SPACE && !*live &&
+    if (status == KV_STATUS_NO_SPACE && (refused_new_key || refused_delete) &&
         measure->live_count > 0U &&
         (measure->full_key_count == 0U || measure->live_count < measure->full_key_count)) {
         measure->full_key_count = measure->live_count;
@@ -193,7 +198,8 @@ static enum scan_status workload_measure_step(struct scan_case *scan_case,
     if (!workload_status_expected(operation->kind, kv_status)) {
         return SCAN_STATUS_IO_ERROR;
     }
-    measure->refused_put_count += kv_status == KV_STATUS_NO_SPACE ? 1U : 0U;
+    measure->refused_put_count +=
+        operation->kind == WL_OPERATION_PUT && kv_status == KV_STATUS_NO_SPACE ? 1U : 0U;
     workload_note_live_keys(measure, operation, kv_status);
     status = workload_add_step(scan_case, measure, index + 1U, workload_step_kind(operation->kind),
                                operation->kind != WL_OPERATION_GET && kv_status == KV_STATUS_OK);
