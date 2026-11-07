@@ -171,7 +171,7 @@ operations, and records where the library first shows wear. It runs without powe
     sector does by its end-of-life choice. It is noted at the end of the workload operation that
     was running, with the restart and the reads that follow that operation.
   - `user_visible_error`: the first operation that the library answers with a status that the
-    workload does not accept: not OK, not NOT_FOUND for a get or a delete, not NO_SPACE for a put. A
+    workload does not accept: not OK, not NOT_FOUND for a get or a delete, not NO_SPACE for a put or a delete. A
     read of a key after a restart counts too.
   - `lost_acknowledgement`: the first answer that the model of the keys cannot explain.
   - `stop`: the end of the run.

@@ -122,6 +122,19 @@ static void test_a_put_refused_for_lack_of_space_changes_nothing(void)
     TEST_ASSERT_EQUAL_INT(ENDURANCE_OBSERVED_CONSISTENT, observe_value(&key, 5U));
 }
 
+/* A delete that the library refused for lack of space changes nothing: the key stays as the put
+ * left it, so its value is explained and its absence is not. */
+static void test_a_delete_refused_for_lack_of_space_changes_nothing(void)
+{
+    struct endurance_key key;
+
+    endurance_key_init(&key);
+    endurance_key_put(&key, KV_STATUS_OK, 5U);
+    endurance_key_remove(&key, KV_STATUS_NO_SPACE);
+    TEST_ASSERT_EQUAL_INT(ENDURANCE_OBSERVED_LOST, observe_absent(&key));
+    TEST_ASSERT_EQUAL_INT(ENDURANCE_OBSERVED_CONSISTENT, observe_value(&key, 5U));
+}
+
 /* A put answered with an I/O error leaves the old value or the new one, and no other. A read of
  * the old value fixes the key there, so the new value is lost afterwards. */
 static void test_a_put_answered_with_an_error_leaves_the_old_value_or_the_new_one(void)
@@ -449,6 +462,7 @@ int main(void)
     RUN_TEST(test_a_put_answered_ok_fixes_the_key_at_its_value);
     RUN_TEST(test_a_delete_answered_ok_makes_the_key_absent);
     RUN_TEST(test_a_put_refused_for_lack_of_space_changes_nothing);
+    RUN_TEST(test_a_delete_refused_for_lack_of_space_changes_nothing);
     RUN_TEST(test_a_put_answered_with_an_error_leaves_the_old_value_or_the_new_one);
     RUN_TEST(test_a_read_of_one_state_fixes_the_key_at_that_state);
     RUN_TEST(test_a_failed_delete_leaves_the_key_present_or_absent);

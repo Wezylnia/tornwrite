@@ -50,8 +50,9 @@ void endurance_key_init(struct endurance_key *key);
  * nothing; any other status is a failed update. */
 void endurance_key_put(struct endurance_key *key, enum kv_status status, uint32_t generation);
 
-/* Applies a delete that the library answered with `status`. OK fixes the key as absent; any other
- * status is a failed update. A NOT_FOUND answer is a read: it goes to endurance_key_observe. */
+/* Applies a delete that the library answered with `status`. OK fixes the key as absent; NO_SPACE
+ * changes nothing; any other status is a failed update. A NOT_FOUND answer is a read: it goes to
+ * endurance_key_observe. */
 void endurance_key_remove(struct endurance_key *key, enum kv_status status);
 
 /* Compares a read of key `key_id` with the allowed states. `status` is OK, with the value that the

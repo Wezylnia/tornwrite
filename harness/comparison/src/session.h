@@ -77,7 +77,7 @@ comparison_session_get(struct comparison_session *session, uint32_t key_id,
                        enum kv_status *status_out);
 
 /* Reports whether the workload accepts `status` for an operation of `kind`: OK, NOT_FOUND for a
- * get or a delete, and NO_SPACE for a put. */
+ * get or a delete, and NO_SPACE for a put or a delete. */
 bool comparison_status_expected(enum wl_operation_kind kind, enum kv_status status);
 
 /* Writes the erase count of every sector to `counts`, which holds one entry per sector. */

@@ -54,6 +54,9 @@ void endurance_key_put(struct endurance_key *key, enum kv_status status, uint32_
 
 void endurance_key_remove(struct endurance_key *key, enum kv_status status)
 {
+    if (status == KV_STATUS_NO_SPACE) {
+        return;
+    }
     if (status == KV_STATUS_OK) {
         endurance_key_certify(key, false, 0U);
     } else {

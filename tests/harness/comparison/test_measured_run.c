@@ -165,7 +165,7 @@ void test_the_workload_accepts_ok_and_the_refusal_of_each_kind(void)
         {WL_OPERATION_PUT, KV_STATUS_IO_ERROR, false},
         {WL_OPERATION_DELETE, KV_STATUS_OK, true},
         {WL_OPERATION_DELETE, KV_STATUS_NOT_FOUND, true},
-        {WL_OPERATION_DELETE, KV_STATUS_NO_SPACE, false},
+        {WL_OPERATION_DELETE, KV_STATUS_NO_SPACE, true},
         {WL_OPERATION_DELETE, KV_STATUS_IO_ERROR, false},
     };
 

@@ -214,7 +214,10 @@ bool comparison_status_expected(enum wl_operation_kind kind, enum kv_status stat
     if (status == KV_STATUS_OK) {
         return true;
     }
-    return kind == WL_OPERATION_PUT ? status == KV_STATUS_NO_SPACE : status == KV_STATUS_NOT_FOUND;
+    if (status == KV_STATUS_NO_SPACE) {
+        return kind == WL_OPERATION_PUT || kind == WL_OPERATION_DELETE;
+    }
+    return kind != WL_OPERATION_PUT && status == KV_STATUS_NOT_FOUND;
 }
 
 enum comparison_status comparison_session_apply(struct comparison_session *session,
