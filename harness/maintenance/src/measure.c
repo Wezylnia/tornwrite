@@ -47,12 +47,20 @@ static void measure_record_operation(void *context, uint64_t operation_index,
     ++measure->trace_count;
 }
 
-/* Notes the live key count at which a put was refused in the last step: the committed keys, or the
- * keys of the open transaction. */
+/* The number of puts and deletions that the library refused with NO_SPACE so far, outside or inside
+ * a transaction. */
+static uint64_t measure_refusal_count(const struct maintenance_executor *executor)
+{
+    return executor->summary.refused_put_count + executor->refused_delete_count;
+}
+
+/* Notes the live key count at which the library refused a put or a delete in the last step: the
+ * committed keys, or the keys of the open transaction. A refused delete changes no key, so the
+ * model that it is counted against holds the keys that the store holds. */
 static void measure_note_refusal(const struct maintenance_executor *executor,
                                  struct maintenance_measure *measure, uint64_t refused_before)
 {
-    if (executor->summary.refused_put_count == refused_before) {
+    if (measure_refusal_count(executor) == refused_before) {
         return;
     }
     const struct ref_model *model =
@@ -68,7 +76,7 @@ static void measure_note_refusal(const struct maintenance_executor *executor,
 static enum maintenance_status measure_step(struct maintenance_executor *executor,
                                             struct maintenance_measure *measure, size_t index)
 {
-    const uint64_t refused_before = executor->summary.refused_put_count;
+    const uint64_t refused_before = measure_refusal_count(executor);
     const enum maintenance_status status = maintenance_executor_step(executor, index);
 
     if (status != MAINTENANCE_STATUS_OK) {

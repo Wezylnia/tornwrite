@@ -30,6 +30,9 @@ struct maintenance_executor {
     bool transaction_skipped;
     struct ref_model *staged_model;
     struct maintenance_summary summary;
+    /* The deletions that the library refused with NO_SPACE. The summary keeps the fields of its
+     * record, so the count is held here. */
+    uint64_t refused_delete_count;
     /* The choice driver of the device, or NULL. */
     struct choice_driver *choices;
     /* Whether the run checks the store through the oracle and the held snapshot. A run without

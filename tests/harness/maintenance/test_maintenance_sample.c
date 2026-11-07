@@ -219,6 +219,25 @@ static bool refuses_probe_from_live_count(void *context, const uint8_t *key, siz
            live_keys(context) >= probe_refusal_live_count;
 }
 
+/* From how many live keys the wrapped store refuses the deletion of a key it holds with NO_SPACE,
+ * changing nothing, or 0 when it refuses none, and how many deletions it refused. */
+static size_t refuse_removes_from_live;
+static uint64_t refused_removes;
+
+static enum kv_status wrapped_remove(void *context, const uint8_t *key, size_t key_length)
+{
+    const struct kv_store real = real_store(context);
+    uint8_t value[WL_VALUE_BYTES];
+    size_t length = 0U;
+
+    if (refuse_removes_from_live > 0U && live_keys(context) >= refuse_removes_from_live &&
+        real.get(context, key, key_length, value, sizeof(value), &length) == KV_STATUS_OK) {
+        ++refused_removes;
+        return KV_STATUS_NO_SPACE;
+    }
+    return real.remove(context, key, key_length);
+}
+
 static enum kv_status wrapped_put(void *context, const uint8_t *key, size_t key_length,
                                   const uint8_t *value, size_t value_length)
 {
@@ -485,6 +504,7 @@ static struct kv_store wrapped_as_store(void *adapter)
     struct kv_store store = real_store(adapter);
     store.put = wrapped_put;
     store.get = wrapped_get;
+    store.remove = wrapped_remove;
     store.maintenance =
         test_defect == DEFECT_READS_TOUCH_FLASH ? &reading_maintenance : &wrapped_maintenance;
     return store;
@@ -1030,6 +1050,74 @@ static void test_a_probe_refused_below_the_declared_key_limit_is_a_violation(voi
         "store could not write, read back and remove the probe key"};
 
     expect_declared_limit_cut(2U, DEFECT_PROBE_REFUSED_FROM_LIVE_COUNT, 1U, &config, &expected);
+}
+
+/* Runs a clean cut at `expected->cut` of `config` on a store that refuses a deletion of a key it
+ * holds once `refused_from_live` workload keys are live, and whose probe key is refused with
+ * NO_SPACE once `refusal_live_count` workload keys are live. Expects `refusals` deletions refused
+ * by the uncut measure and by the run up to the cut, and the outcome `expected`. */
+static void expect_refused_delete_cut(size_t refused_from_live, size_t refusal_live_count,
+                                      const struct maintenance_config *config,
+                                      const struct expected_outcome *expected, uint64_t refusals)
+{
+    struct maintenance_sample_outcome outcome;
+
+    test_defect = DEFECT_PROBE_REFUSED_FROM_LIVE_COUNT;
+    probe_refusal_live_count = refusal_live_count;
+    refuse_removes_from_live = refused_from_live;
+    refused_removes = 0U;
+    run_cut(&wrapped_target, config, expected->cut, 0U, &outcome);
+    refuse_removes_from_live = 0U;
+    probe_refusal_live_count = 0U;
+    test_defect = DEFECT_NONE;
+    TEST_ASSERT_EQUAL_UINT64(refusals, refused_removes);
+    expect_outcome(&outcome, expected);
+    maintenance_sample_outcome_destroy(&outcome);
+}
+
+/* In the stream of seed 3 over 4 keys, 8 operations of puts and deletes, a store that refuses a
+ * deletion of a held key while 2 keys are live refuses 3 deletions in the uncut measure. Operation
+ * 3 is one of them: it takes no flash operation, so the cuts at operations 10 and 11 both interrupt
+ * operation 4, a put, with the 2 keys of operation 3 live. The probe is refused at 1 live key or
+ * more, so the recovered store is full at the threshold of 2 that the refused deletion sets, and
+ * its refusal is excused. The run to either cut refuses 4 deletions: the 3 of the measure and
+ * operation 3. */
+static void test_a_refused_delete_at_the_threshold_excuses_the_probe_of_its_full_store(void)
+{
+    const struct maintenance_config config = make_config(3U, 4U, 8U, delete_mix);
+    const struct expected_outcome cut_10 = {
+        10U, MAINTENANCE_FAULT_CLEAN_CUT, 4U, WL_OPERATION_PUT, NULL, PASS_DETAILS};
+    const struct expected_outcome cut_11 = {
+        11U, MAINTENANCE_FAULT_CLEAN_CUT, 4U, WL_OPERATION_PUT, NULL, PASS_DETAILS};
+
+    expect_refused_delete_cut(2U, 1U, &config, &cut_10, 4U);
+    expect_refused_delete_cut(2U, 1U, &config, &cut_11, 4U);
+}
+
+/* The same stream and store one key below the threshold: the cuts at operations 8 and 9 interrupt
+ * operation 2, a put, with 1 key live. That key count is below the threshold of 2, so the refused
+ * probe is a violation. No deletion is refused before operation 2, so each run refuses the 3
+ * deletions of the uncut measure only. */
+static void test_a_probe_one_key_below_a_refused_deletes_threshold_is_a_violation(void)
+{
+    const struct maintenance_config config = make_config(3U, 4U, 8U, delete_mix);
+    const struct expected_outcome cut_8 = {
+        8U,
+        MAINTENANCE_FAULT_CLEAN_CUT,
+        2U,
+        WL_OPERATION_PUT,
+        "recovery_not_writable",
+        "store could not write, read back and remove the probe key"};
+    const struct expected_outcome cut_9 = {
+        9U,
+        MAINTENANCE_FAULT_CLEAN_CUT,
+        2U,
+        WL_OPERATION_PUT,
+        "recovery_not_writable",
+        "store could not write, read back and remove the probe key"};
+
+    expect_refused_delete_cut(2U, 1U, &config, &cut_8, 3U);
+    expect_refused_delete_cut(2U, 1U, &config, &cut_9, 3U);
 }
 
 /* A second mount that fails after the first one succeeded is a divergence. */
@@ -1637,6 +1725,8 @@ int main(void)
     RUN_TEST(test_a_full_store_may_refuse_the_probe_key);
     RUN_TEST(test_a_probe_refused_at_the_declared_key_limit_is_excused_without_a_refused_put);
     RUN_TEST(test_a_probe_refused_below_the_declared_key_limit_is_a_violation);
+    RUN_TEST(test_a_refused_delete_at_the_threshold_excuses_the_probe_of_its_full_store);
+    RUN_TEST(test_a_probe_one_key_below_a_refused_deletes_threshold_is_a_violation);
     RUN_TEST(test_a_preloaded_flashkv_campaign_excuses_the_probes_of_its_full_store);
     RUN_TEST(test_a_refused_put_that_wrote_its_value_leaves_a_ghost_value);
     RUN_TEST(test_the_campaign_writes_one_record_for_each_sample);

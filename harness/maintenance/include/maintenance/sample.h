@@ -63,7 +63,7 @@ struct maintenance_sampling_summary {
  * the id equal to the key count, which the workload never uses. A recovered store that holds at
  * least the full-store threshold of the run may refuse the probe's new key with NO_SPACE, and the
  * threshold is the smaller of the target's declared key limit and the fewest live keys (at least
- * one) at a refused put of the uncut run, or 0 when neither is known (the threshold is
+ * one) at a refused put or delete of the uncut run, or 0 when neither is known (the threshold is
  * `full_key_count` of the measure).
  *
  * Returns INVALID_ARGUMENT for NULL arguments, a geometry the target does not support, a zero

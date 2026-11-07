@@ -163,6 +163,7 @@ static enum maintenance_status maintenance_execute_delete(struct maintenance_exe
     }
     const enum kv_status status = executor->store.remove(executor->store.context, key, sizeof(key));
     if (status == KV_STATUS_NO_SPACE) {
+        ++executor->refused_delete_count;
         ++executor->summary.executed_count[WL_OPERATION_DELETE];
         return maintenance_check_state(executor, executor->model, NULL,
                                        "the state after a refused delete differs from the model");
