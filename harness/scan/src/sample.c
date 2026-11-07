@@ -11,7 +11,8 @@
 /* The details of a sample result in which no sample violated a rule. */
 #define SCAN_SAMPLE_NO_VIOLATION_DETAILS "no sample violated an oracle rule"
 
-/* The inputs of one sampled cut, with the campaign and the preload plan that its samples run in. */
+/* The inputs of one sampled cut, with the campaign and the preload plan that its samples run in. A
+ * per-byte request also holds the cut state that its samples share; the per-bit model has none. */
 struct sample_request {
     const struct scan_target *target;
     const struct scan_config *config;
@@ -22,6 +23,7 @@ struct sample_request {
     enum scan_sample_model model;
     uint32_t max_value_changes;
     uint64_t sample_count;
+    struct scan_deferred_cut *cut;
 };
 
 /* Stores a copy of the choices that `driver` recorded in `result`, as the choices of the first
@@ -47,27 +49,23 @@ static enum scan_status scan_keep_sample_choices(const struct choice_driver *dri
     return SCAN_STATUS_OK;
 }
 
-/* Runs one sample with `driver` under `model`. Stores the violated rule and its details in
+/* Runs one sample of `request` with `driver`. Stores the violated rule and its details in
  * `*rule_out` and `*details_out`, and NULL in `*rule_out` when the sample passed. */
-static enum scan_status scan_run_sample(const struct scan_target *target,
-                                        const struct scan_config *config,
-                                        const struct scan_campaign *campaign,
-                                        const struct scan_preload_plan *plan,
-                                        uint64_t cut_operation_index, enum scan_sample_model model,
-                                        uint32_t max_value_changes, struct choice_driver *driver,
-                                        const char **rule_out, const char **details_out)
+static enum scan_status scan_run_sample(const struct sample_request *request,
+                                        struct choice_driver *driver, const char **rule_out,
+                                        const char **details_out)
 {
-    if (model == SCAN_SAMPLE_PER_BIT) {
+    if (request->model == SCAN_SAMPLE_PER_BIT) {
         struct scan_replay_result replay = {0};
-        const enum scan_status status = scan_run_torn_program_at(
-            campaign, config->workload_seed, cut_operation_index, driver, &replay);
+        const enum scan_status status =
+            scan_run_torn_program_at(&request->campaign, request->config->workload_seed,
+                                     request->cut_operation_index, driver, &replay);
         *rule_out = replay.violation_rule;
         *details_out = replay.details;
         return status;
     }
     struct scan_deferred_result deferred = {0};
-    const enum scan_status status = scan_run_deferred_case_planned(
-        target, config, plan, cut_operation_index, max_value_changes, driver, NULL, &deferred);
+    const enum scan_status status = scan_deferred_cut_run(request->cut, driver, NULL, &deferred);
     *rule_out = deferred.violation_rule;
     *details_out = deferred.details;
     return status;
@@ -93,8 +91,9 @@ static enum scan_status scan_tally_sample(uint64_t sample_index, const struct ch
 }
 
 /* Finds the preload plan of the request's configuration, the campaign that its samples run in, and
- * the offset of the cut in that campaign. Returns INVALID_ARGUMENT when the plan is not reached and
- * when the cut is not a program operation of the update. */
+ * the offset of the cut in that campaign. A per-byte request also creates the cut state that its
+ * samples share. Returns INVALID_ARGUMENT when the plan is not reached and when the cut is not a
+ * program operation of the update. */
 static enum scan_status scan_prepare_request(struct sample_request *request)
 {
     enum scan_status status = scan_plan_preload(request->target, request->config, &request->plan);
@@ -112,6 +111,14 @@ static enum scan_status scan_prepare_request(struct sample_request *request)
         .filler_put_count = request->plan.filler_put_count,
         .preload_before_update = request->config->preload_before_update,
     };
+    if (request->model == SCAN_SAMPLE_PER_BYTE) {
+        status = scan_deferred_cut_create(request->target, request->config, &request->plan,
+                                          request->cut_operation_index, request->max_value_changes,
+                                          &request->cut);
+        if (status != SCAN_STATUS_OK) {
+            return status;
+        }
+    }
     return scan_torn_program_offset(&request->campaign, request->config->workload_seed,
                                     request->cut_operation_index, &request->offset);
 }
@@ -130,10 +137,7 @@ static enum scan_status scan_draw_sample(const struct sample_request *request,
     }
     const char *rule = NULL;
     const char *details = NULL;
-    enum scan_status status =
-        scan_run_sample(request->target, request->config, &request->campaign, &request->plan,
-                        request->cut_operation_index, request->model, request->max_value_changes,
-                        driver, &rule, &details);
+    enum scan_status status = scan_run_sample(request, driver, &rule, &details);
     if (status == SCAN_STATUS_OK) {
         status = scan_tally_sample(sample_index, driver, rule, details, result_out);
     }
@@ -189,6 +193,7 @@ enum scan_status scan_sample_cut(const struct scan_target *target, const struct 
     if (status == SCAN_STATUS_OK) {
         status = scan_draw_samples(&request, result_out);
     }
+    scan_deferred_cut_destroy(request.cut);
     if (status != SCAN_STATUS_OK) {
         scan_sample_result_destroy(result_out);
         *result_out = (struct scan_sample_result){0};

@@ -279,9 +279,40 @@ static void test_sample_result_destroy_accepts_a_result_without_choices(void)
     TEST_ASSERT_NULL(result.choices);
 }
 
+/* The format function of the LittleFS target, and a count of its calls, which the counting target
+ * forwards to it. */
+static enum scan_status (*littlefs_format_and_mount)(void *adapter);
+static uint32_t sample_format_count;
+
+static enum scan_status counting_sample_format_and_mount(void *adapter)
+{
+    ++sample_format_count;
+    return littlefs_format_and_mount(adapter);
+}
+
+/* The four per-byte samples of the first program cut of the LittleFS update share one cut state:
+ * the flash is formatted twice, once for the measured trace of the update and once for the state
+ * that the samples restore, however many samples are drawn. */
+static void test_per_byte_samples_of_one_cut_format_the_flash_twice(void)
+{
+    struct scan_target counting = *littlefs_scan_target();
+    littlefs_format_and_mount = counting.format_and_mount;
+    counting.format_and_mount = counting_sample_format_and_mount;
+    sample_format_count = 0U;
+    struct scan_sample_result result = {0};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_sample_cut(&counting, &littlefs_config, LITTLEFS_FIRST_PROGRAM_CUT,
+                                          SCAN_SAMPLE_PER_BYTE, 2U, 4U, &result));
+    TEST_ASSERT_EQUAL_UINT64(4U, result.sample_count);
+    TEST_ASSERT_EQUAL_UINT32(2U, sample_format_count);
+    scan_sample_result_destroy(&result);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_per_byte_samples_of_one_cut_format_the_flash_twice);
     RUN_TEST(test_sample_record_with_a_violation_names_the_first_violating_sample);
     RUN_TEST(test_sample_record_without_a_violation_writes_null_and_no_choices);
     RUN_TEST(test_invalid_sample_records_write_no_bytes);
