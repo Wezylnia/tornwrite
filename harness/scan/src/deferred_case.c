@@ -158,10 +158,45 @@ static bool scan_count_not_drawn(const struct choice_driver *choices,
            value_count == 0U;
 }
 
-/* Evaluates the armed torn program of a deferred run and fills the outcome fields of `result_out`.
- * A run that draws its completed units from `choices` and never drew them is refused with
- * INVALID_ARGUMENT, or reported as exhausted when the driver ran out. The operations after the
- * checkpoint are counted only when the run reached its checkpoint. */
+/* Fills the outcome fields of `result_out` from a deferred run whose update ended with
+ * `update_status` and whose check gave `outcome`. A run that draws its completed units from
+ * `choices` and never drew them is refused with INVALID_ARGUMENT, or reported as exhausted when the
+ * driver ran out. The operations after the checkpoint are counted only when the run reached its
+ * checkpoint. */
+static enum scan_status scan_finish_deferred_case(const struct scan_case *scan_case,
+                                                  const struct choice_driver *choices,
+                                                  const struct choice_driver *torn_choices,
+                                                  enum scan_status update_status,
+                                                  const struct scan_fault_outcome *outcome,
+                                                  struct scan_deferred_result *result_out)
+{
+    if (scan_count_not_drawn(choices, torn_choices)) {
+        if (!choice_replay_exhausted(choices)) {
+            return SCAN_STATUS_INVALID_ARGUMENT;
+        }
+        result_out->choices_exhausted = true;
+        return SCAN_STATUS_OK;
+    }
+    if (update_status != SCAN_STATUS_OK) {
+        return update_status;
+    }
+    result_out->stopped = scan_case->stopped;
+    result_out->choices_exhausted = choice_replay_exhausted(choices);
+    result_out->completed_unit_count = scan_completed_units(torn_choices);
+    result_out->settled_byte_count = scan_case->settled_byte_count;
+    if (!result_out->stopped && !result_out->choices_exhausted) {
+        result_out->violation_rule = outcome->rule;
+        result_out->details = outcome->details;
+    }
+    if (!scan_case->checkpoint_reached) {
+        return SCAN_STATUS_OK;
+    }
+    return scan_count_operations_after_checkpoint(scan_case,
+                                                  &result_out->operations_after_checkpoint);
+}
+
+/* Evaluates the armed torn program of a deferred run, which applies its update, and fills the
+ * outcome fields of `result_out` as scan_finish_deferred_case does. */
 static enum scan_status scan_evaluate_deferred_case(struct scan_case *scan_case,
                                                     struct choice_driver *choices,
                                                     const struct choice_driver *torn_choices,
@@ -171,29 +206,8 @@ static enum scan_status scan_evaluate_deferred_case(struct scan_case *scan_case,
     struct scan_fault_outcome outcome = {false, NULL, NULL};
     const enum scan_status status =
         scan_evaluate_fault(scan_case, choices, cut_operation_index, &outcome);
-    if (scan_count_not_drawn(choices, torn_choices)) {
-        if (!choice_replay_exhausted(choices)) {
-            return SCAN_STATUS_INVALID_ARGUMENT;
-        }
-        result_out->choices_exhausted = true;
-        return SCAN_STATUS_OK;
-    }
-    if (status != SCAN_STATUS_OK) {
-        return status;
-    }
-    result_out->stopped = scan_case->stopped;
-    result_out->choices_exhausted = choice_replay_exhausted(choices);
-    result_out->completed_unit_count = scan_completed_units(torn_choices);
-    result_out->settled_byte_count = scan_case->settled_byte_count;
-    if (!result_out->stopped && !result_out->choices_exhausted) {
-        result_out->violation_rule = outcome.rule;
-        result_out->details = outcome.details;
-    }
-    if (!scan_case->checkpoint_reached) {
-        return SCAN_STATUS_OK;
-    }
-    return scan_count_operations_after_checkpoint(scan_case,
-                                                  &result_out->operations_after_checkpoint);
+    return scan_finish_deferred_case(scan_case, choices, torn_choices, status, &outcome,
+                                     result_out);
 }
 
 enum scan_status scan_run_deferred_case(const struct scan_target *target,
@@ -281,4 +295,162 @@ enum scan_status scan_run_deferred_case_watched(
     scan_case_destroy(&scan_case);
     choice_driver_destroy(seeded_choices);
     return status;
+}
+
+/* The state of a deferred cut: the case of the cut's campaign, held at the flash state before the
+ * program request at the cut, and the values that every run of the cut needs. `capture_choices` is
+ * the driver attached to the device while the state is captured; the case draws nothing before the
+ * cut, so no run takes its draws from it. */
+struct scan_deferred_cut {
+    struct scan_case scan_case;
+    struct choice_driver *capture_choices;
+    uint64_t cut_operation_index;
+    uint64_t workload_seed;
+    uint64_t offset;
+    bool choose_completed_units;
+};
+
+/* Creates the case of `cut` on `campaign` and runs its update up to the cut, where the capture of
+ * the device stores the request and the state before it. The update must reach the cut with a
+ * program request, and the draws before the cut must be none. */
+static enum scan_status scan_capture_cut(const struct scan_campaign *campaign,
+                                         struct scan_deferred_cut *cut)
+{
+    struct scan_case *scan_case = &cut->scan_case;
+    enum scan_status status =
+        scan_case_create(campaign, cut->workload_seed, cut->capture_choices, scan_case);
+    if (status != SCAN_STATUS_OK) {
+        return status;
+    }
+    const enum fsim_status arm_status =
+        fsim_device_arm_program_capture(scan_case->device, cut->cut_operation_index);
+    if (arm_status == FSIM_STATUS_INVALID_ARGUMENT) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    if (arm_status == FSIM_STATUS_NO_MEMORY) {
+        return SCAN_STATUS_NO_MEMORY;
+    }
+    if (arm_status != FSIM_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    status = scan_apply_update(scan_case);
+    if (status != SCAN_STATUS_OK) {
+        return status;
+    }
+    bool stored = false;
+    if (fsim_device_program_capture_stored(scan_case->device, &stored) != FSIM_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    if (!stored) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    const uint32_t *drawn_values = NULL;
+    size_t drawn_count = 0U;
+    if (choice_get_recorded(cut->capture_choices, &drawn_values, &drawn_count) !=
+        CHOICE_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    return drawn_count == 0U ? SCAN_STATUS_OK : SCAN_STATUS_DEVICE_ERROR;
+}
+
+enum scan_status scan_deferred_cut_create(const struct scan_target *target,
+                                          const struct scan_config *config,
+                                          const struct scan_preload_plan *plan,
+                                          uint64_t cut_operation_index, uint32_t max_value_changes,
+                                          struct scan_deferred_cut **cut_out)
+{
+    if (cut_out == NULL) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    *cut_out = NULL;
+    struct scan_campaign campaign = {0};
+    enum scan_status status = scan_deferred_campaign(target, config, plan, &campaign);
+    if (status != SCAN_STATUS_OK) {
+        return status;
+    }
+    struct scan_deferred_cut *cut = calloc(1U, sizeof(*cut));
+    if (cut == NULL) {
+        return SCAN_STATUS_NO_MEMORY;
+    }
+    cut->cut_operation_index = cut_operation_index;
+    cut->workload_seed = config->workload_seed;
+    cut->choose_completed_units = config->choose_completed_units;
+    cut->scan_case.resolve_at_first_read = true;
+    cut->scan_case.max_value_changes = max_value_changes;
+    if (choice_create_prefix(NULL, 0U, &cut->capture_choices) != CHOICE_STATUS_OK) {
+        free(cut);
+        return SCAN_STATUS_NO_MEMORY;
+    }
+    status = scan_capture_cut(&campaign, cut);
+    if (status != SCAN_STATUS_OK) {
+        scan_deferred_cut_destroy(cut);
+        return status;
+    }
+    cut->offset = cut_operation_index - cut->scan_case.base_operation_count;
+    scan_destroy_adapter(&cut->scan_case);
+    *cut_out = cut;
+    return SCAN_STATUS_OK;
+}
+
+/* Prepares `cut_state` for a run: its checkpoint and its per-run counters, a new instance number,
+ * and the run's driver on the device, which the restored state then uses. */
+static enum scan_status scan_begin_cut_run(struct scan_deferred_cut *cut_state,
+                                           struct choice_driver *choices,
+                                           const struct scan_checkpoint *checkpoint)
+{
+    struct scan_case *scan_case = &cut_state->scan_case;
+    scan_case->checkpoint = checkpoint;
+    scan_case->stopped = false;
+    scan_case->checkpoint_reached = false;
+    scan_case->operations_at_checkpoint = 0U;
+    scan_case->settled_byte_count = 0U;
+    scan_case->instance_number = 1U;
+    if (fsim_device_set_choice_driver(scan_case->device, choices) != FSIM_STATUS_OK ||
+        fsim_device_restore_program_capture(scan_case->device) != FSIM_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    return SCAN_STATUS_OK;
+}
+
+enum scan_status scan_deferred_cut_run(struct scan_deferred_cut *cut, struct choice_driver *choices,
+                                       const struct scan_checkpoint *checkpoint,
+                                       struct scan_deferred_result *result_out)
+{
+    if (cut == NULL || choices == NULL || result_out == NULL) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    *result_out = (struct scan_deferred_result){0};
+    struct choice_driver *seeded_choices = NULL;
+    if (!cut->choose_completed_units && choice_create_random(cut->workload_seed + cut->offset,
+                                                             &seeded_choices) != CHOICE_STATUS_OK) {
+        return SCAN_STATUS_NO_MEMORY;
+    }
+    struct choice_driver *torn_choices = cut->choose_completed_units ? choices : seeded_choices;
+    struct scan_case *scan_case = &cut->scan_case;
+    struct scan_fault_outcome outcome = {false, NULL, NULL};
+    enum scan_status status = scan_begin_cut_run(cut, choices, checkpoint);
+    if (status == SCAN_STATUS_OK && fsim_device_replay_program_capture(
+                                        scan_case->device, torn_choices) != FSIM_STATUS_POWER_CUT) {
+        status = SCAN_STATUS_IO_ERROR;
+    }
+    if (status == SCAN_STATUS_OK) {
+        status =
+            scan_evaluate_applied_fault(scan_case, choices, cut->cut_operation_index, &outcome);
+    }
+    status =
+        scan_finish_deferred_case(scan_case, choices, torn_choices, status, &outcome, result_out);
+    scan_destroy_adapter(scan_case);
+    scan_case->checkpoint = NULL;
+    choice_driver_destroy(seeded_choices);
+    return status;
+}
+
+void scan_deferred_cut_destroy(struct scan_deferred_cut *cut)
+{
+    if (cut == NULL) {
+        return;
+    }
+    scan_case_destroy(&cut->scan_case);
+    choice_driver_destroy(cut->capture_choices);
+    free(cut);
 }

@@ -20,7 +20,7 @@ static const struct scan_check_details scan_nested_details = {
 
 /* Applies the new value to a case whose flash may be cut. A rejected update is an error unless a
  * power cut interrupted it. */
-static enum scan_status scan_apply_update(struct scan_case *scan_case)
+enum scan_status scan_apply_update(struct scan_case *scan_case)
 {
     const enum scan_status update_status = scan_case_update(scan_case);
     bool interrupted = false;
@@ -173,6 +173,14 @@ enum scan_status scan_evaluate_fault(struct scan_case *scan_case, struct choice_
     if (update_status != SCAN_STATUS_OK) {
         return update_status;
     }
+    return scan_evaluate_applied_fault(scan_case, choices, target_operation_index, outcome_out);
+}
+
+enum scan_status scan_evaluate_applied_fault(struct scan_case *scan_case,
+                                             struct choice_driver *choices,
+                                             uint64_t target_operation_index,
+                                             struct scan_fault_outcome *outcome_out)
+{
     return scan_recover_and_check(scan_case, choices, target_operation_index,
                                   &outcome_out->triggered, &outcome_out->rule,
                                   &outcome_out->details);

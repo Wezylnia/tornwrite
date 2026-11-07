@@ -215,6 +215,15 @@ scan_write_record(const struct scan_campaign *campaign, FILE *stream, uint64_t s
 SCAN_WARN_UNUSED_RESULT enum scan_status
 scan_evaluate_fault(struct scan_case *scan_case, struct choice_driver *choices,
                     uint64_t target_operation_index, struct scan_fault_outcome *outcome_out);
+/* Applies the update to a case whose flash may be cut: a rejected update is an error unless a power
+ * cut interrupted it. */
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_apply_update(struct scan_case *scan_case);
+/* Checks the state that recovery finds after an update that was applied, as scan_evaluate_fault
+ * does after its update. */
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_evaluate_applied_fault(struct scan_case *scan_case, struct choice_driver *choices,
+                            uint64_t target_operation_index,
+                            struct scan_fault_outcome *outcome_out);
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_clean_target(const struct scan_campaign *campaign,
                                                            FILE *stream, uint64_t seed,
                                                            uint64_t offset, uint32_t phase,

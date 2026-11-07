@@ -107,4 +107,32 @@ SCAN_WARN_UNUSED_RESULT enum scan_status scan_run_deferred_case_watched(
     struct choice_driver *choices, const struct scan_checkpoint *checkpoint,
     const struct scan_operation_watch *watch, struct scan_deferred_result *result_out);
 
+/* The state of one deferred cut, which many runs share: the flash after the update's operations
+ * before the cut program request, with the request itself. Each run restores that state and makes
+ * its own power cut from it, so a cut is measured once however many runs it makes. A run of a cut
+ * gives the outcome that scan_run_deferred_case gives with the same choices. The bound of the
+ * value changes is fixed by the cut. */
+struct scan_deferred_cut;
+
+/* Creates the state of the cut at `cut_operation_index` under the preload plan `plan` of `config`,
+ * with `max_value_changes` as the bound of value changes of every run, and stores it in
+ * `*cut_out`. The caller releases it with scan_deferred_cut_destroy. The index must be a program
+ * request of the update after the preload. Returns INVALID_ARGUMENT for NULL arguments, for a
+ * geometry the target rejects, for a plan that is not reached, and for an index that is not a
+ * program request of the update; NO_MEMORY or DEVICE_ERROR when the state cannot be made. */
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_deferred_cut_create(const struct scan_target *target, const struct scan_config *config,
+                         const struct scan_preload_plan *plan, uint64_t cut_operation_index,
+                         uint32_t max_value_changes, struct scan_deferred_cut **cut_out);
+
+/* Runs the cut with `choices`, as scan_run_deferred_case runs a cut, and fills `result_out`. The
+ * checkpoint may be NULL. Returns NO_MEMORY, DEVICE_ERROR or IO_ERROR when the run itself fails. */
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_deferred_cut_run(struct scan_deferred_cut *cut, struct choice_driver *choices,
+                      const struct scan_checkpoint *checkpoint,
+                      struct scan_deferred_result *result_out);
+
+/* Releases the state of a cut. Accepts NULL. */
+void scan_deferred_cut_destroy(struct scan_deferred_cut *cut);
+
 #endif

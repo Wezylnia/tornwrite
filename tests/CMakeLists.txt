@@ -153,6 +153,8 @@ flash_durability_add_test(scan.degradation_campaign
     SOURCE harness/scan/test_degradation_campaign.c LIBRARIES scan littlefs_scan_target)
 flash_durability_add_test(scan.deferred_case_watch
     SOURCE harness/scan/test_deferred_case_watch.c LIBRARIES scan littlefs_scan_target)
+flash_durability_add_test(scan.deferred_cut
+    SOURCE harness/scan/test_deferred_cut.c LIBRARIES scan littlefs_scan_target)
 flash_durability_add_test(scan.preload
     SOURCE harness/scan/test_scan_preload.c LIBRARIES scan littlefs_scan_target)
 target_include_directories(test_scan_preload PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
