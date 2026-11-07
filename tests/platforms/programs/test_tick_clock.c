@@ -85,9 +85,34 @@ static void test_tick_clock_start_discards_the_ticks_counted_before(void)
     TEST_ASSERT_EQUAL_UINT64(UINT64_C(9400), tick_clock_now_ms(&clock, 1100U));
 }
 
+/* At 1024 ticks per second a tick is 0.9765625 ms, so each conversion is truncated, not rounded: 3
+ * ticks are 2 ms, and 1000 ticks are 976 ms. The reads accumulate on one clock. */
+static void test_tick_clock_truncates_the_time_at_a_rate_that_does_not_divide_1000(void)
+{
+    struct tick_clock clock;
+
+    tick_clock_start(&clock, 1024U, 0U, UINT64_C(0));
+    TEST_ASSERT_EQUAL_UINT64(UINT64_C(2), tick_clock_now_ms(&clock, 3U));
+    TEST_ASSERT_EQUAL_UINT64(UINT64_C(976), tick_clock_now_ms(&clock, 1000U));
+    TEST_ASSERT_EQUAL_UINT64(UINT64_C(999), tick_clock_now_ms(&clock, 1023U));
+    TEST_ASSERT_EQUAL_UINT64(UINT64_C(1000), tick_clock_now_ms(&clock, 1024U));
+}
+
+/* At 1 tick per second, each tick is one whole second. */
+static void test_tick_clock_counts_whole_seconds_at_the_smallest_rate(void)
+{
+    struct tick_clock clock;
+
+    tick_clock_start(&clock, 1U, 0U, UINT64_C(0));
+    TEST_ASSERT_EQUAL_UINT64(UINT64_C(1000), tick_clock_now_ms(&clock, 1U));
+    TEST_ASSERT_EQUAL_UINT64(UINT64_C(3000), tick_clock_now_ms(&clock, 3U));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_tick_clock_truncates_the_time_at_a_rate_that_does_not_divide_1000);
+    RUN_TEST(test_tick_clock_counts_whole_seconds_at_the_smallest_rate);
     RUN_TEST(test_tick_clock_reports_the_base_plus_the_ticks_counted);
     RUN_TEST(test_tick_clock_converts_ticks_at_the_tick_rate);
     RUN_TEST(test_tick_clock_counts_one_tick_below_the_wrap_boundary);
