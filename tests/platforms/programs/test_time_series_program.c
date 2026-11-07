@@ -245,9 +245,26 @@ static void test_time_series_run_fails_at_clock_read_when_the_clock_read_fails(v
     TEST_ASSERT_EQUAL_STRING("clock read", run_program(&failing_hooks, 0U));
 }
 
+/* The sixteen sectors of the device are erased by calls 1 to 16, so call 17 is the first call of
+ * the first boot's open. */
+static void test_time_series_run_fails_at_open_when_the_first_open_call_fails(void)
+{
+    TEST_ASSERT_EQUAL_STRING("open", run_program(&test_hooks, 17U));
+}
+
+/* The calls of a passing run are these: the erases 1 to 16, the first boot's open 17 to 48, the
+ * first boot's appends 49 to 54, the reboot's open 55 to 136, and the reboot's appends 137 to 140.
+ * Call 141 is the first read of the check of the records. */
+static void test_time_series_run_fails_at_read_when_the_first_read_of_the_check_fails(void)
+{
+    TEST_ASSERT_EQUAL_STRING("read", run_program(&test_hooks, 141U));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_time_series_run_fails_at_open_when_the_first_open_call_fails);
+    RUN_TEST(test_time_series_run_fails_at_read_when_the_first_read_of_the_check_fails);
     RUN_TEST(test_time_series_run_passes_when_the_clock_moves_forward);
     RUN_TEST(test_time_series_run_fails_at_append_when_the_clock_restarts_below_the_newest_time);
     RUN_TEST(test_time_series_run_fails_at_erase_when_the_first_erase_fails);
