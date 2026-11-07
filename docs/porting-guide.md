@@ -208,6 +208,9 @@ and gives it to `flashkv_zephyr_port_from_area` ([`flash_area_port.h`](../platfo
 shared store, which takes the lock of `flashkv_zephyr_lock_port`
 ([`zephyr_lock.h`](../platforms/zephyr/include/flashkv_zephyr/zephyr_lock.h)).
 
+`apps/time-series-clock` adds the same partition and runs the time-series program on it, with the clock of
+`flashkv_zephyr_clock_start` ([`zephyr_clock.h`](../platforms/zephyr/include/flashkv_zephyr/zephyr_clock.h)).
+
 ### Lock and clock
 
 A store opened with `fkv_open_shared` takes its lock from the caller (section 1). The repository has two
@@ -233,7 +236,9 @@ The FreeRTOS clock is `freertos_clock_start` in [`freertos_clock.c`](../platform
 It reads `xTaskGetTickCount` and counts the ticks with `tick_clock`
 ([`tick_clock.h`](../platforms/programs/include/tick_clock.h)). The tick counter is 32 bits and wraps, so the
 clock must be read at least once in every 2^32 ticks, which is about 49.7 days at 1000 ticks per second. The
-Zephyr module provides no clock port, so the time-series store is not provided on Zephyr.
+Zephyr module has a clock port over `k_uptime_get`: `flashkv_zephyr_clock_start` in
+[`zephyr_clock.h`](../platforms/zephyr/include/flashkv_zephyr/zephyr_clock.h) keeps the uptime at its start,
+and its time is the base plus the uptime since then. The uptime is 64 bits, so the time does not wrap.
 
 ## 6. Worked examples
 
@@ -324,7 +329,7 @@ the process exits with status 0.
 |---|---|
 | `qemu` | The programs `store-and-recover`, `shared-store-tasks` and `time-series-clock` of `platforms/freertos` pass on QEMU |
 | `renode` | Both programs pass on Renode |
-| `zephyr` | The tests of the flash area port and of the lock port, and the store-and-recover and shared-store-threads programs, pass on `native_sim`, and clang-tidy and cppcheck report nothing in the Zephyr sources |
+| `zephyr` | The tests of the flash area port, the lock port and the clock port, and the store-and-recover, shared-store-threads and time-series-clock programs, pass on `native_sim`, and clang-tidy and cppcheck report nothing in the Zephyr sources |
 | `espressif_qemu` | The store-and-recover program passes on the ESP32 board of Espressif's QEMU fork, and a power cut after operation 33 leaves a flash file that replays byte for byte and a store that the recovery program matches to a state of the workload. Local only: not run by CI |
 | `powercut` | Three seeded power cuts on QEMU each recover the state of the last acknowledged operation or of the one in progress |
 | `footprint` | The engine, compiled for Cortex-M3 with `-Os`, stays within 16384 bytes of ROM and 6144 bytes of RAM, where the RAM is the context of the key-value store, the context of the time-series store and the deepest stack of their public calls, and no function recurses ([engine-footprint.sh](../scripts/engine-footprint.sh)) |
