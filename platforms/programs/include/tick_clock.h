@@ -20,6 +20,7 @@ void tick_clock_start(struct tick_clock *clock, uint32_t ticks_per_second, uint3
                       uint64_t base_ms);
 
 /* Returns the time in whole milliseconds at the tick count current_ticks, and records that read.
+ * A read changes clock, so a clock has one reader, or its reads are made under the store lock.
  * clock must not be NULL, and it must have been started. */
 uint64_t tick_clock_now_ms(struct tick_clock *clock, uint32_t current_ticks);
 

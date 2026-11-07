@@ -31,7 +31,9 @@ struct fkv_flash_port board_flash_port(void);
 bool freertos_lock_create(struct fkv_lock_port *lock_out);
 
 /* Starts clock at base_ms on the tick counter of the kernel and fills time_out with a time port
- * that reads it. A second call restarts clock at its new base. clock must outlive the port. */
+ * that reads it. A second call restarts clock at its new base. clock must outlive the port.
+ * Each read through the port changes clock, so the port has one reader, or its reads are made
+ * under the store lock. */
 void freertos_clock_start(struct tick_clock *clock, uint64_t base_ms,
                           struct fkv_time_port *time_out);
 
