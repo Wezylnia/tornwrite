@@ -26,7 +26,8 @@ enum kv_status {
  * INVALID_ARGUMENT for a NULL context and IO_ERROR when the library or the flash fails; each
  * callback's other statuses are below.
  *
- * `collect` runs the library's explicit garbage collection. It changes no key or value.
+ * `collect` runs the library's explicit garbage collection. It changes no key or value. It returns
+ * NO_SPACE, changing nothing, when the store is full and the library cannot collect.
  *
  * `transaction_begin` opens a transaction, whose operations take effect together at the commit. It
  * returns INVALID_ARGUMENT when a transaction is already open, and so do the other transaction

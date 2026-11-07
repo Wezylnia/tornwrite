@@ -207,7 +207,8 @@ static enum maintenance_status maintenance_execute_collect(struct maintenance_ex
         ++executor->summary.skipped_count[WL_OPERATION_COLLECT];
         return MAINTENANCE_STATUS_OK;
     }
-    if (maintenance->collect(executor->store.context) != KV_STATUS_OK) {
+    const enum kv_status status = maintenance->collect(executor->store.context);
+    if (status != KV_STATUS_OK && status != KV_STATUS_NO_SPACE) {
         return MAINTENANCE_STATUS_IO_ERROR;
     }
     ++executor->summary.executed_count[WL_OPERATION_COLLECT];

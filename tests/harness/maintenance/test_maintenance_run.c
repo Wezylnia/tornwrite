@@ -263,6 +263,7 @@ enum defect {
     DEFECT_PUT_FAILS,
     DEFECT_DELETE_FAILS,
     DEFECT_COLLECT_FAILS,
+    DEFECT_COLLECT_NO_SPACE,
     DEFECT_SNAPSHOT_TAKE_FAILS,
     DEFECT_SNAPSHOT_GET_FAILS,
     DEFECT_BEGIN_FAILS,
@@ -361,6 +362,9 @@ static enum kv_status wrapped_collect(void *context)
                                                   0xEEU, 0xEEU, 0xEEU, 0xEEU};
     if (test_defect == DEFECT_COLLECT_FAILS) {
         return KV_STATUS_IO_ERROR;
+    }
+    if (test_defect == DEFECT_COLLECT_NO_SPACE) {
+        return KV_STATUS_NO_SPACE;
     }
     if (test_defect == DEFECT_COLLECT_CHANGES_CONTENT) {
         return real_store(context).put(context, key, sizeof(key), value, sizeof(value));
@@ -910,6 +914,29 @@ static void test_an_unexpected_status_of_any_callback_is_an_io_error(void)
     }
 }
 
+/* A collection that the library refuses with NO_SPACE, because its store is full, changes no key or
+ * value. The run counts it as executed, as it counts a refused put, and goes on: the counts match a
+ * run whose collection succeeds, and the run finds no violation. The short stream has one
+ * collection, at operation 15. */
+static void test_a_collection_refused_for_no_space_counts_as_executed_and_the_run_continues(void)
+{
+    struct maintenance_summary accepted;
+    struct maintenance_summary refused;
+    const struct maintenance_config config = short_stream_config();
+
+    test_defect = DEFECT_NONE;
+    TEST_ASSERT_EQUAL(MAINTENANCE_STATUS_OK, maintenance_run(&wrapped_target, &config, &accepted));
+    test_defect = DEFECT_COLLECT_NO_SPACE;
+    TEST_ASSERT_EQUAL(MAINTENANCE_STATUS_OK, maintenance_run(&wrapped_target, &config, &refused));
+    test_defect = DEFECT_NONE;
+    expect_counts(accepted.executed_count, refused.executed_count);
+    expect_counts(accepted.skipped_count, refused.skipped_count);
+    TEST_ASSERT_EQUAL_UINT64(accepted.refused_put_count, refused.refused_put_count);
+    TEST_ASSERT_EQUAL_UINT64(1U, refused.executed_count[WL_OPERATION_COLLECT]);
+    TEST_ASSERT_EQUAL_UINT64(0U, refused.skipped_count[WL_OPERATION_COLLECT]);
+    expect_no_violation(&refused);
+}
+
 /* Seed 2 over 24 keys, 6 operations of a mix with only gets and restarts: the first operation is a
  * get, before any state check has read the store, so the failing get is the run's own and
  * nothing has been counted. */
@@ -1018,6 +1045,7 @@ int main(void)
     RUN_TEST(test_a_restart_that_loses_a_key_violates_the_oracle_rule);
     RUN_TEST(test_the_run_stops_at_the_first_violation);
     RUN_TEST(test_an_unexpected_status_of_any_callback_is_an_io_error);
+    RUN_TEST(test_a_collection_refused_for_no_space_counts_as_executed_and_the_run_continues);
     RUN_TEST(test_a_get_that_fails_stops_the_run_before_it_is_counted);
     RUN_TEST(test_a_failed_format_or_restart_mount_is_a_device_error);
     RUN_TEST(test_the_run_refuses_invalid_arguments_and_clears_the_summary);
