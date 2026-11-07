@@ -102,9 +102,11 @@ EXPLORE_WARN_UNUSED_RESULT enum scan_status explore_case(const struct scan_targe
  * reports nothing. A caller that explores many cases finds the plan once and passes it to each.
  * `plan` is ignored without a preload. Returns INVALID_ARGUMENT for NULL arguments, for a zero run
  * limit, for a plan that is not reached and for a watch with a NULL function, before any run; for
- * an index that is not a program operation of the update, in the first run; NO_MEMORY or
- * DEVICE_ERROR when a run fails; and the status of `begin_run` or `end_run` when that status is not
- * OK. On any failure the result is cleared. */
+ * an index that is not a program operation of the update, before any run when no watch is given and
+ * in the first run when one is; NO_MEMORY or DEVICE_ERROR when a run fails; and the status of
+ * `begin_run` or `end_run` when that status is not OK. On any failure the result is cleared.
+ * Without a watch, the runs of the case share one cut state, which the walk creates once, so the
+ * flash before the cut is formatted and updated once for the case. */
 EXPLORE_WARN_UNUSED_RESULT enum scan_status
 explore_case_watched(const struct scan_target *target, const struct scan_config *config,
                      const struct scan_preload_plan *plan, uint64_t cut_operation_index,

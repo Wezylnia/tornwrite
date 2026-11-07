@@ -12,11 +12,13 @@
 
 /* What the checkpoint of each run records: the state set, whether pruning is on, whether the
  * current run was pruned, the driver of the current run, the choices before the checkpoint of the
- * last run that reached a new state, the first failure of the set, and the watch that observes the
- * runs, or NULL when nothing observes them. */
+ * last run that reached a new state, the first failure of the set, the watch that observes the
+ * runs, or NULL when nothing observes them, and the cut state that the runs share when nothing
+ * observes them, or NULL when a watch is set. */
 struct explore_walk {
     struct explore_state_set *states;
     const struct choice_driver *driver;
+    struct scan_deferred_cut *cut;
     bool prune_states;
     bool pruned;
     const struct scan_preload_plan *plan;
@@ -238,7 +240,9 @@ explore_run_sequence(const struct scan_target *target, const struct scan_config 
     walk->pruned = false;
     struct scan_deferred_result run = {0};
     enum scan_status status = explore_begin_run(walk, result->run_count + 1U);
-    if (status == SCAN_STATUS_OK) {
+    if (status == SCAN_STATUS_OK && walk->cut != NULL) {
+        status = scan_deferred_cut_run(walk->cut, driver, &checkpoint, &run);
+    } else if (status == SCAN_STATUS_OK) {
         status = scan_run_deferred_case_watched(
             target, config, walk->plan, cut_operation_index, limits->max_value_changes, driver,
             &checkpoint, explore_operation_watch(walk, &operation_watch), &run);
@@ -340,6 +344,10 @@ explore_case_watched(const struct scan_target *target, const struct scan_config 
                                 .watch = watch,
                                 .status = SCAN_STATUS_OK};
     enum scan_status status = explore_state_set_create(&walk.states);
+    if (status == SCAN_STATUS_OK && watch == NULL) {
+        status = scan_deferred_cut_create(target, config, plan, cut_operation_index,
+                                          limits->max_value_changes, &walk.cut);
+    }
     if (status == SCAN_STATUS_OK) {
         status =
             explore_walk_sequences(target, config, cut_operation_index, limits, &walk, result_out);
@@ -347,6 +355,7 @@ explore_case_watched(const struct scan_target *target, const struct scan_config 
     if (status == SCAN_STATUS_OK) {
         result_out->state_count = explore_state_set_count(walk.states);
     }
+    scan_deferred_cut_destroy(walk.cut);
     free(walk.passed_choices);
     explore_state_set_destroy(walk.states);
     if (status != SCAN_STATUS_OK) {

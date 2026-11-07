@@ -460,6 +460,38 @@ static void test_result_destroy_accepts_a_result_without_choices(void)
     explore_case_result_destroy(NULL);
 }
 
+/* The format function of the LittleFS target, and a count of its calls, which the counting target
+ * forwards to it. */
+static enum scan_status (*littlefs_format_and_mount)(void *adapter);
+static uint32_t format_count;
+
+static enum scan_status counting_format_and_mount(void *adapter)
+{
+    ++format_count;
+    return littlefs_format_and_mount(adapter);
+}
+
+/* The four runs of the LittleFS case at operation 33 are made on one formatted flash: the flash is
+ * formatted once for the case, and each run only restarts the library on the state the case holds.
+ * The count is exact, whatever the number of runs. */
+static void test_a_case_formats_the_flash_once_however_many_runs_it_makes(void)
+{
+    struct scan_target counting = *littlefs_scan_target();
+    littlefs_format_and_mount = counting.format_and_mount;
+    counting.format_and_mount = counting_format_and_mount;
+    format_count = 0U;
+    const struct scan_preload_plan plan = {.reached = true, .filler_put_count = 0U};
+    const struct explore_limits limits = {0U, 4096U, true};
+    struct explore_case_result result = {0};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, explore_case_watched(&counting, &littlefs_config, &plan,
+                                                               33U, &limits, NULL, &result));
+    TEST_ASSERT_TRUE(result.complete);
+    TEST_ASSERT_EQUAL_UINT64(4U, result.run_count);
+    TEST_ASSERT_EQUAL_UINT32(1U, format_count);
+    explore_case_result_destroy(&result);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -478,5 +510,6 @@ int main(void)
     RUN_TEST(test_largest_value_change_budget_is_accepted);
     RUN_TEST(test_last_program_operation_is_explored);
     RUN_TEST(test_index_after_the_last_program_operation_is_refused);
+    RUN_TEST(test_a_case_formats_the_flash_once_however_many_runs_it_makes);
     return UNITY_END();
 }
