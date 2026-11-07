@@ -30,8 +30,12 @@ static void wait_ms(void *clock_context, uint32_t milliseconds)
     k_msleep((int32_t)milliseconds);
 }
 
-static const struct time_series_hooks hooks = {
-    .clock_context = &clock, .start_clock = start_clock, .wait_ms = wait_ms};
+/* native_sim does not move the uptime between two reads with no sleep between them, so each
+ * record's time is the time read just before its append. */
+static const struct time_series_hooks hooks = {.clock_context = &clock,
+                                               .start_clock = start_clock,
+                                               .wait_ms = wait_ms,
+                                               .exact_record_times = true};
 
 /* Opens the flash area of the store as the port of the program. Returns the name of the failed
  * step, or NULL. */

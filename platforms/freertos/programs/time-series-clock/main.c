@@ -30,8 +30,12 @@ static void wait_ms(void *clock_context, uint32_t milliseconds)
     vTaskDelay(pdMS_TO_TICKS(milliseconds));
 }
 
-static const struct time_series_hooks hooks = {
-    .clock_context = &clock, .start_clock = start_clock, .wait_ms = wait_ms};
+/* The tick count of the kernel moves between the reads of the program, so the record times are
+ * bounds. */
+static const struct time_series_hooks hooks = {.clock_context = &clock,
+                                               .start_clock = start_clock,
+                                               .wait_ms = wait_ms,
+                                               .exact_record_times = false};
 
 static void series_task(void *parameters)
 {

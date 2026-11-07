@@ -76,6 +76,7 @@ void setUp(void)
     test_hooks.clock_context = &test_clock;
     test_hooks.start_clock = scripted_start_clock;
     test_hooks.wait_ms = scripted_wait_ms;
+    test_hooks.exact_record_times = true;
 }
 
 void tearDown(void)
@@ -141,6 +142,109 @@ static void test_time_series_run_fails_when_any_flash_call_fails(void)
     }
 }
 
+/* Reads the time of a clock that moves on its own: each read returns the time and then moves it on
+ * by one millisecond. */
+static enum fkv_status advancing_now_ms(void *context, uint64_t *time_ms_out)
+{
+    struct scripted_clock *clock = context;
+
+    *time_ms_out = clock->now_ms;
+    clock->now_ms += 1U;
+    return FKV_OK;
+}
+
+/* Starts a clock that moves on its own, as advancing_now_ms reads it. */
+static void advancing_start_clock(void *clock_context, uint64_t base_ms,
+                                  struct fkv_time_port *time_out)
+{
+    struct scripted_clock *clock = clock_context;
+
+    clock->now_ms = base_ms;
+    time_out->context = clock;
+    time_out->now_ms = advancing_now_ms;
+}
+
+/* Fails every read of the clock, and returns 0 as the time. */
+static enum fkv_status failing_now_ms(void *context, uint64_t *time_ms_out)
+{
+    (void)context;
+    *time_ms_out = UINT64_C(0);
+    return FKV_CLOCK_ERROR;
+}
+
+/* Starts a clock whose reads fail. */
+static void failing_start_clock(void *clock_context, uint64_t base_ms,
+                                struct fkv_time_port *time_out)
+{
+    scripted_start_clock(clock_context, base_ms, time_out);
+    time_out->now_ms = failing_now_ms;
+}
+
+/* A wait that moves the clock one millisecond less than it is asked to wait. */
+static void scripted_wait_ms_one_short(void *clock_context, uint32_t milliseconds)
+{
+    struct scripted_clock *clock = clock_context;
+
+    clock->now_ms += milliseconds - 1U;
+}
+
+/* A wait that does not move the clock. */
+static void scripted_wait_ms_standing_still(void *clock_context, uint32_t milliseconds)
+{
+    (void)clock_context;
+    (void)milliseconds;
+}
+
+/* A clock that stands still on each wait reads 0 for the first record, below the delay, as a clock
+ * whose reads return its base does. The first record time check fails. */
+static void test_time_series_run_fails_at_first_record_time_when_the_clock_stands_still(void)
+{
+    struct time_series_hooks standing_hooks = test_hooks;
+
+    standing_hooks.wait_ms = scripted_wait_ms_standing_still;
+    standing_hooks.exact_record_times = false;
+    TEST_ASSERT_EQUAL_STRING("first record time", run_program(&standing_hooks, 0U));
+}
+
+/* The first record must be at least the delay: a wait one millisecond short of it fails the check.
+ */
+static void test_time_series_run_fails_at_first_record_time_one_millisecond_below_the_delay(void)
+{
+    struct time_series_hooks short_hooks = test_hooks;
+
+    short_hooks.wait_ms = scripted_wait_ms_one_short;
+    TEST_ASSERT_EQUAL_STRING("first record time", run_program(&short_hooks, 0U));
+}
+
+/* With exact record times, a clock that moves between the read before an append and the append
+ * gives a record a time other than the one read before it. */
+static void test_time_series_run_fails_at_record_time_when_the_clock_moves_between_reads(void)
+{
+    struct time_series_hooks moving_hooks = test_hooks;
+
+    moving_hooks.start_clock = advancing_start_clock;
+    TEST_ASSERT_EQUAL_STRING("record time", run_program(&moving_hooks, 0U));
+}
+
+/* Without exact record times, the same clock passes, because the record times are only bounded. */
+static void test_time_series_run_passes_without_exact_times_when_the_clock_moves_between_reads(void)
+{
+    struct time_series_hooks moving_hooks = test_hooks;
+
+    moving_hooks.start_clock = advancing_start_clock;
+    moving_hooks.exact_record_times = false;
+    TEST_ASSERT_NULL(run_program(&moving_hooks, 0U));
+}
+
+/* A failed clock read ends the run at the read of the record time. */
+static void test_time_series_run_fails_at_clock_read_when_the_clock_read_fails(void)
+{
+    struct time_series_hooks failing_hooks = test_hooks;
+
+    failing_hooks.start_clock = failing_start_clock;
+    TEST_ASSERT_EQUAL_STRING("clock read", run_program(&failing_hooks, 0U));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -148,5 +252,10 @@ int main(void)
     RUN_TEST(test_time_series_run_fails_at_append_when_the_clock_restarts_below_the_newest_time);
     RUN_TEST(test_time_series_run_fails_at_erase_when_the_first_erase_fails);
     RUN_TEST(test_time_series_run_fails_when_any_flash_call_fails);
+    RUN_TEST(test_time_series_run_fails_at_first_record_time_when_the_clock_stands_still);
+    RUN_TEST(test_time_series_run_fails_at_first_record_time_one_millisecond_below_the_delay);
+    RUN_TEST(test_time_series_run_fails_at_record_time_when_the_clock_moves_between_reads);
+    RUN_TEST(test_time_series_run_passes_without_exact_times_when_the_clock_moves_between_reads);
+    RUN_TEST(test_time_series_run_fails_at_clock_read_when_the_clock_read_fails);
     return UNITY_END();
 }

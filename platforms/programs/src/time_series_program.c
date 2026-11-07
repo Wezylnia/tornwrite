@@ -50,10 +50,31 @@ static const char *boot_series(struct time_series_program *program)
     return NULL;
 }
 
+/* Reads the clock into the record time of record_number, when the clock's reads are exact. Returns
+ * the name of the failed step, or NULL. */
+static const char *read_record_time(struct time_series_program *program, uint32_t record_number)
+{
+    if (!program->hooks->exact_record_times) {
+        return NULL;
+    }
+    if (program->time_port.now_ms(program->time_port.context,
+                                  &program->record_time_ms[record_number]) != FKV_OK) {
+        return "clock read";
+    }
+    return NULL;
+}
+
 static const char *append_records(struct time_series_program *program, uint32_t first_record_number)
 {
     for (uint32_t offset = 0U; offset < TIME_SERIES_RECORDS_PER_BOOT; ++offset) {
-        fill_payload(program, first_record_number + offset);
+        const uint32_t record_number = first_record_number + offset;
+        const char *failed_step = NULL;
+
+        fill_payload(program, record_number);
+        failed_step = read_record_time(program, record_number);
+        if (failed_step != NULL) {
+            return failed_step;
+        }
         if (fkv_series_append(&program->series, program->payload, TIME_SERIES_PAYLOAD_BYTES) !=
             FKV_OK) {
             return "append";
@@ -85,7 +106,10 @@ static const char *reboot_series(struct time_series_program *program)
 }
 
 /* Reads every record from the oldest on. Each payload must match its record number, and each time
- * must not be below the time of the record before. */
+ * must not be below the time of the record before. The first record is written after the delay of
+ * the first boot, so its time is at least that delay: this is a bound, because a clock that moves
+ * on its own may read later. With exact record times, each time is the one read before its
+ * append. */
 static const char *check_records(struct time_series_program *program)
 {
     struct fkv_series_cursor cursor = {0U, 0U, 0U, false};
@@ -101,6 +125,13 @@ static const char *check_records(struct time_series_program *program)
         if (entry.data_length != TIME_SERIES_PAYLOAD_BYTES ||
             entry.timestamp_ms < previous_time_ms) {
             return "record order";
+        }
+        if (record_number == 0U && entry.timestamp_ms < TIME_SERIES_FIRST_BOOT_DELAY_MS) {
+            return "first record time";
+        }
+        if (program->hooks->exact_record_times &&
+            entry.timestamp_ms != program->record_time_ms[record_number]) {
+            return "record time";
         }
         if (!read_data_matches_payload(program)) {
             return "record data";
