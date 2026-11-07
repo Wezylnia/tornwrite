@@ -281,6 +281,8 @@ enum defect {
  * denies one key through the snapshot, the workload key id. */
 static enum defect test_defect;
 static unsigned test_defect_call;
+/* How many deletions of a present key the wrapped store refused with NO_SPACE in the run. */
+static uint64_t refused_delete_count;
 static unsigned get_call_count;
 static unsigned take_call_count;
 static uint32_t test_defect_key;
@@ -349,6 +351,7 @@ static enum kv_status wrapped_remove(void *context, const uint8_t *key, size_t k
         return KV_STATUS_OK;
     }
     if (present && test_defect == DEFECT_DELETE_NO_SPACE) {
+        ++refused_delete_count;
         return KV_STATUS_NO_SPACE;
     }
     const enum kv_status status = real.remove(context, key, key_length);
@@ -952,12 +955,23 @@ static void test_a_deletion_refused_for_no_space_counts_as_executed_and_the_run_
 
     test_defect = DEFECT_NONE;
     TEST_ASSERT_EQUAL(MAINTENANCE_STATUS_OK, maintenance_run(&wrapped_target, &config, &accepted));
+    refused_delete_count = 0U;
     test_defect = DEFECT_DELETE_NO_SPACE;
     TEST_ASSERT_EQUAL(MAINTENANCE_STATUS_OK, maintenance_run(&wrapped_target, &config, &refused));
     test_defect = DEFECT_NONE;
     expect_counts(accepted.executed_count, refused.executed_count);
     expect_counts(accepted.skipped_count, refused.skipped_count);
     TEST_ASSERT_EQUAL_UINT64(accepted.refused_put_count, refused.refused_put_count);
+    /* The short stream has one top-level deletion of a key that is present when it runs: operation
+     * 37 of its 40 operations, counted from 1. The other top-level deletions find their key absent,
+     * and the deletions inside transactions do not reach the wrapper's remove. */
+    TEST_ASSERT_EQUAL_UINT64(1U, refused_delete_count);
+    /* The stream has four deletions, top-level or inside transactions, and each is executed, the
+     * refused one among them. */
+    TEST_ASSERT_EQUAL_UINT64(4U, refused.executed_count[WL_OPERATION_DELETE]);
+    /* The check after the refused deletion ("the state after a refused delete differs from the
+     * model") compares the store with the model, which still holds the key; a store that had
+     * dropped it while refusing would violate that check here. */
     expect_no_violation(&refused);
 }
 

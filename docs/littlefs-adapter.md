@@ -23,7 +23,8 @@ flash callback as `LFS_ERR_IO`, which the store reports as `KV_STATUS_IO_ERROR`.
 the library write the data to another block, except in the root pair, which it cannot move: the
 library then answers `LFS_ERR_NOSPC`, reported as `KV_STATUS_NO_SPACE`, and the store keeps its
 content readable. The adapter maps missing files, space exhaustion, and allocation errors to the
-matching KV statuses.
+matching KV statuses. A removal that the library cannot record on a full store is `LFS_ERR_NOSPC` too,
+reported as `KV_STATUS_NO_SPACE`, and the key stays.
 
 The simulator's `sync` callback succeeds because simulator writes take effect immediately in host
 memory. It does not model a separate controller cache or a hardware flush command.
@@ -43,7 +44,8 @@ metadata pair that is not erased or whose commits reach past its threshold, and 
 lookahead. The adapter leaves `compact_thresh` at zero, so the threshold is the library's default of
 `block_size - block_size / 8` bytes. A compaction erases the block of the pair that is not active and
 writes the live content there; a store below the threshold changes no byte. The collection changes no
-key or value. It has no transaction or snapshot members.
+key or value. On a full store that the library cannot compact, it answers `LFS_ERR_NOSPC`, reported
+as `KV_STATUS_NO_SPACE`, and the content stays as it was. It has no transaction or snapshot members.
 
 ## Scan target
 
