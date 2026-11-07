@@ -60,9 +60,9 @@ cmake --build --preset gcc
 ctest --preset gcc
 ```
 
-Presets: `gcc`, `clang`, `gcc-sanitizers`, `clang-sanitizers` (AddressSanitizer and
-UndefinedBehaviorSanitizer) and `coverage` (gcov coverage, with the sanitizers on). Each builds into
-`build/<preset>/`.
+Presets: `gcc`, `clang`, `gcc-optimized` (gcc at `-O2` with assertions kept, for long campaigns),
+`gcc-sanitizers`, `clang-sanitizers` (AddressSanitizer and UndefinedBehaviorSanitizer) and
+`coverage` (gcov coverage, with the sanitizers on). Each builds into `build/<preset>/`.
 
 ## Checks
 

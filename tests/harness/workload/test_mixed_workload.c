@@ -277,7 +277,7 @@ static void check_generated_stream(uint64_t seed, const struct wl_mix *mix, size
 {
     static struct wl_operation operations[STREAM_LIMIT];
     const uint32_t key_count = 24U;
-    char message[96];
+    char message[160];
 
     TEST_ASSERT_EQUAL(WL_STATUS_OK, wl_generate_mixed(seed, key_count, mix, operations, count));
     const char *defect = describe_stream_defect(operations, count, key_count, classes);

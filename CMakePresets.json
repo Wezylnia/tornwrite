@@ -23,6 +23,15 @@
       "cacheVariables": { "CMAKE_C_COMPILER": "clang", "CMAKE_CXX_COMPILER": "clang++" }
     },
     {
+      "name": "gcc-optimized",
+      "inherits": "gcc",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_FLAGS_RELWITHDEBINFO": "-O2 -g",
+        "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O2 -g"
+      }
+    },
+    {
       "name": "gcc-sanitizers",
       "inherits": "gcc",
       "cacheVariables": { "FLASH_DURABILITY_ENABLE_SANITIZERS": "ON" }
@@ -49,6 +58,7 @@
   "buildPresets": [
     { "name": "gcc", "configurePreset": "gcc" },
     { "name": "clang", "configurePreset": "clang" },
+    { "name": "gcc-optimized", "configurePreset": "gcc-optimized" },
     { "name": "gcc-sanitizers", "configurePreset": "gcc-sanitizers" },
     { "name": "clang-sanitizers", "configurePreset": "clang-sanitizers" },
     { "name": "fuzz", "configurePreset": "fuzz", "targets": ["open_image_fuzz", "write_open_image_seeds"] },
@@ -57,6 +67,13 @@
   "testPresets": [
     { "name": "gcc", "configurePreset": "gcc", "execution": { "jobs": 8 }, "output": { "outputOnFailure": true } },
     { "name": "clang", "configurePreset": "clang", "execution": { "jobs": 8 }, "output": { "outputOnFailure": true } },
+    {
+      "name": "gcc-optimized",
+      "configurePreset": "gcc-optimized",
+      "execution": { "jobs": 8 },
+      "output": { "outputOnFailure": true },
+      "filter": { "exclude": { "name": "^(call_stack\\.capture|analysis\\.double_read_sites)$" } }
+    },
     { "name": "gcc-sanitizers", "configurePreset": "gcc-sanitizers", "execution": { "jobs": 8 }, "output": { "outputOnFailure": true } },
     { "name": "clang-sanitizers", "configurePreset": "clang-sanitizers", "execution": { "jobs": 8 }, "output": { "outputOnFailure": true } },
     { "name": "coverage", "configurePreset": "coverage", "execution": { "jobs": 8 }, "output": { "outputOnFailure": true } }

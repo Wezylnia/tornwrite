@@ -53,7 +53,7 @@ cd "$(dirname "$0")/.."
 
 readonly ALL_STEPS=(format build tidy cppcheck misra assertions coverage footprint library_footprint qemu renode zephyr powercut espressif_qemu)
 readonly QUICK_STEPS=(format tidy cppcheck assertions)
-readonly BUILD_PRESETS=(gcc clang gcc-sanitizers clang-sanitizers)
+readonly BUILD_PRESETS=(gcc clang gcc-optimized gcc-sanitizers clang-sanitizers)
 readonly ANALYSIS_PRESET=clang
 readonly COVERAGE_MODULES=(harness/choice harness/explore harness/flashsim harness/jsonl
     harness/oracle harness/refmodel harness/shrink

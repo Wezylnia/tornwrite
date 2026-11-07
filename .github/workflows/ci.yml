@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        preset: [gcc, clang, gcc-sanitizers, clang-sanitizers]
+        preset: [gcc, clang, gcc-optimized, gcc-sanitizers, clang-sanitizers]
     steps:
       # libclang-rt-dev holds clang's AddressSanitizer and UndefinedBehaviorSanitizer runtimes,
       # which --no-install-recommends leaves out. g++ brings the C++ compiler and the libstdc++
