@@ -430,6 +430,11 @@ flash_durability_add_test(platforms.store_recover
     LIBRARIES platform_programs flashkv_kv flashsim)
 target_include_directories(test_store_recover PRIVATE ${PROJECT_SOURCE_DIR}/engine/src
     ${PROJECT_SOURCE_DIR}/tests/engine)
+flash_durability_add_test(platforms.time_series_program
+    SOURCE platforms/programs/test_time_series_program.c
+    LIBRARIES platform_programs flashkv_kv flashsim)
+target_include_directories(test_time_series_program PRIVATE ${PROJECT_SOURCE_DIR}/engine/src
+    ${PROJECT_SOURCE_DIR}/tests ${PROJECT_SOURCE_DIR}/tests/engine)
 flash_durability_add_test(platforms.tick_clock
     SOURCE platforms/programs/test_tick_clock.c LIBRARIES platform_programs)
 flash_durability_add_test(engine.interleaved_readers
