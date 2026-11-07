@@ -7,7 +7,8 @@ if(CONFIG_FLASHKV)
     set(FLASHKV_SOURCES ${FLASHKV_ENGINE_SOURCES} ${CMAKE_CURRENT_LIST_DIR}/src/flash_area_port.c
         ${CMAKE_CURRENT_LIST_DIR}/src/zephyr_lock.c ${CMAKE_CURRENT_LIST_DIR}/src/zephyr_clock.c)
     if(CONFIG_FLASHKV_PROGRAMS)
-        list(APPEND FLASHKV_SOURCES ${FLASHKV_ROOT}/platforms/programs/src/store_recover.c
+        list(APPEND FLASHKV_SOURCES ${FLASHKV_ROOT}/platforms/programs/src/shared_store_checks.c
+            ${FLASHKV_ROOT}/platforms/programs/src/store_recover.c
             ${FLASHKV_ROOT}/platforms/programs/src/time_series_program.c)
         zephyr_include_directories(${FLASHKV_ROOT}/platforms/programs/include)
     endif()
