@@ -11,6 +11,7 @@
 #include <choice/choice.h>
 #include <esp_idf_nvs_kv/esp_idf_nvs_kv.h>
 #include <flashsim/flashsim.h>
+#include <flashsim/trace.h>
 #include <nvs.h>
 #include <refmodel/refmodel.h>
 #include <unity.h>
@@ -655,6 +656,110 @@ static void test_remove_whose_first_program_is_cut_reports_io_error_and_keeps_th
     expect_the_value_after_a_reopen(&store);
 }
 
+/* The outcome that the choice driver gives an end-of-life program: 0 completes the program and 1
+ * fails it, as the choice contract of flashsim.h states. */
+#define TEST_OUTCOME_COMPLETES 0U
+#define TEST_OUTCOME_FAILS     1U
+
+/* The most programs that run before the failed program in the test below. */
+#define TEST_PROGRAMS_BEFORE_FAILURE_LIMIT 1024U
+
+static uint64_t programs_started;
+static uint32_t test_outcomes[TEST_PROGRAMS_BEFORE_FAILURE_LIMIT + 1U];
+
+/* Counts the programs that the device starts, through its operation observer. */
+static void count_programs_started(void *context, uint64_t operation_index,
+                                   enum fsim_trace_operation operation, uint64_t address_bytes,
+                                   uint64_t length_bytes)
+{
+    (void)context;
+    (void)operation_index;
+    (void)address_bytes;
+    (void)length_bytes;
+    if (operation == FSIM_TRACE_OPERATION_PROGRAM) {
+        ++programs_started;
+    }
+}
+
+/* Creates a device of the generic profile at the endurance of 1, so that after its first erase of
+ * a sector every program draws an end-of-life outcome from the attached driver. The driver answers
+ * `outcomes` in order and then 0, which completes each later program. */
+static void create_worn_device(const uint32_t *outcomes, size_t outcome_count)
+{
+    const struct fsim_geometry geometry = {.sector_size_bytes = 4096U,
+                                           .sector_count = TEST_SECTOR_COUNT,
+                                           .read_unit_bytes = 1U,
+                                           .program_unit_bytes = 1U};
+    struct fsim_profile profile = fsim_profile_generic_nor;
+    profile.endurance_erases = 1U;
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_create(&geometry, &profile, &test_device));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_prefix(outcomes, outcome_count, &test_choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(test_device, test_choices));
+}
+
+/* Formats a store and puts one key on a device where no program fails, and returns how many
+ * programs had started when that put returned. The first program of the next put has that index. */
+static uint64_t programs_before_the_next_put(void)
+{
+    static const uint8_t first_key[] = {0x01U, 0x00U, 0x00U, 0x00U};
+    static const uint8_t first_value[] = {0xA1U, 0xA2U, 0xA3U, 0xA4U};
+    create_worn_device(NULL, 0U);
+    programs_started = 0U;
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_operation_observer(
+                                              test_device, count_programs_started, NULL));
+    TEST_ASSERT_EQUAL_INT(ESP_IDF_NVS_KV_STATUS_OK,
+                          esp_idf_nvs_kv_create(test_device, &test_adapter));
+    TEST_ASSERT_EQUAL_INT(ESP_IDF_NVS_KV_STATUS_OK, esp_idf_nvs_kv_format(test_adapter));
+    const struct kv_store store = esp_idf_nvs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, first_key, sizeof(first_key),
+                                                  first_value, sizeof(first_value)));
+    const uint64_t programs = programs_started;
+    release_store();
+    return programs;
+}
+
+/* The program that starts the second put fails on a worn sector. The page of the store then refuses
+ * its writes, so the next put reports INVALID_STATE. The adapter reinitialises NVS before its next
+ * call, which reads the first key back from the same page. The failed put is not retried. */
+static void test_failed_program_then_invalid_state_reinitialises_and_keeps_the_earlier_key(void)
+{
+    static const uint8_t key_a[] = {0x01U, 0x00U, 0x00U, 0x00U};
+    static const uint8_t key_b[] = {0x02U, 0x00U, 0x00U, 0x00U};
+    static const uint8_t key_c[] = {0x03U, 0x00U, 0x00U, 0x00U};
+    static const uint8_t value_a[] = {0xA1U, 0xA2U, 0xA3U, 0xA4U};
+    static const uint8_t value_b[] = {0xB1U, 0xB2U};
+    static const uint8_t value_c[] = {0xC1U};
+    uint8_t out[4] = {0U, 0U, 0U, 0U};
+    size_t length = 0U;
+
+    const uint64_t failing_index = programs_before_the_next_put();
+    if (failing_index >= TEST_PROGRAMS_BEFORE_FAILURE_LIMIT) {
+        TEST_FAIL_MESSAGE("the failing program lies past the outcome table");
+    }
+    memset(test_outcomes, 0, sizeof(test_outcomes));
+    test_outcomes[failing_index] = TEST_OUTCOME_FAILS;
+    create_worn_device(test_outcomes, (size_t)failing_index + 1U);
+    TEST_ASSERT_EQUAL_INT(ESP_IDF_NVS_KV_STATUS_OK,
+                          esp_idf_nvs_kv_create(test_device, &test_adapter));
+    TEST_ASSERT_EQUAL_INT(ESP_IDF_NVS_KV_STATUS_OK, esp_idf_nvs_kv_format(test_adapter));
+    const struct kv_store store = esp_idf_nvs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, key_a, sizeof(key_a), value_a, sizeof(value_a)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR,
+                          store.put(store.context, key_b, sizeof(key_b), value_b, sizeof(value_b)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR,
+                          store.put(store.context, key_c, sizeof(key_c), value_c, sizeof(value_c)));
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_OK, store.get(store.context, key_a, sizeof(key_a), out, sizeof(out), &length));
+    TEST_ASSERT_EQUAL_UINT(sizeof(value_a), length);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(value_a, out, sizeof(value_a));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, key_b, sizeof(key_b), out,
+                                                         sizeof(out), &length));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, key_c, sizeof(key_c), value_c, sizeof(value_c)));
+}
+
 /* A format of a store that holds a key erases the partition, so the key is absent afterwards. */
 static void test_format_of_a_store_that_holds_a_key_leaves_it_absent(void)
 {
@@ -784,6 +889,7 @@ int main(void)
     RUN_TEST(test_put_cut_before_its_first_operation_reports_io_error_and_keeps_earlier_entries);
     RUN_TEST(test_get_whose_value_read_is_cut_reports_io_error_and_keeps_the_value);
     RUN_TEST(test_get_and_remove_whose_lookup_read_is_cut_report_the_key_absent);
+    RUN_TEST(test_failed_program_then_invalid_state_reinitialises_and_keeps_the_earlier_key);
     RUN_TEST(test_remove_whose_first_program_is_cut_reports_io_error_and_keeps_the_value);
     RUN_TEST(test_format_of_a_store_that_holds_a_key_leaves_it_absent);
     RUN_TEST(test_format_reports_library_error_when_the_erase_of_the_last_sector_is_cut);

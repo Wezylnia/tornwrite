@@ -22,6 +22,8 @@ struct esp_idf_nvs_kv {
     /* The handle of the open namespace; 0, which NVS never hands out, while none is open. */
     nvs_handle_t handle;
     uint8_t value[ESP_IDF_NVS_KV_MAX_VALUE_BYTES];
+    /* True after a call reported ESP_ERR_NVS_INVALID_STATE, until the namespace is opened again. */
+    bool reinitialise_pending;
 };
 
 enum esp_idf_nvs_kv_status esp_idf_nvs_kv_create(struct fsim_device *device,
@@ -76,6 +78,7 @@ enum esp_idf_nvs_kv_status esp_idf_nvs_kv_mount(struct esp_idf_nvs_kv *adapter)
         return ESP_IDF_NVS_KV_STATUS_LIBRARY_ERROR;
     }
     adapter->handle = handle;
+    adapter->reinitialise_pending = false;
     return ESP_IDF_NVS_KV_STATUS_OK;
 }
 
@@ -118,6 +121,23 @@ static bool esp_idf_nvs_kv_name(const uint8_t *key, size_t key_length_bytes,
     return true;
 }
 
+/* Records that NVS reported ESP_ERR_NVS_INVALID_STATE. NVS refuses the writes of that page until it
+ * is initialised again, as nvs.h states for the status. */
+static void esp_idf_nvs_kv_note_status(struct esp_idf_nvs_kv *adapter, esp_err_t status)
+{
+    if (status == ESP_ERR_NVS_INVALID_STATE) {
+        adapter->reinitialise_pending = true;
+    }
+}
+
+/* Initialises NVS and opens the namespace again when an earlier call reported INVALID_STATE. The
+ * call that reported it is not retried. Returns false when the namespace cannot be opened. */
+static bool esp_idf_nvs_kv_reinitialise_if_pending(struct esp_idf_nvs_kv *adapter)
+{
+    return !adapter->reinitialise_pending ||
+           esp_idf_nvs_kv_mount(adapter) == ESP_IDF_NVS_KV_STATUS_OK;
+}
+
 static enum kv_status esp_idf_nvs_kv_put(void *context, const uint8_t *key, size_t key_length_bytes,
                                          const uint8_t *value, size_t value_length_bytes)
 {
@@ -128,10 +148,14 @@ static enum kv_status esp_idf_nvs_kv_put(void *context, const uint8_t *key, size
         !esp_idf_nvs_kv_name(key, key_length_bytes, name)) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
+    if (!esp_idf_nvs_kv_reinitialise_if_pending(adapter)) {
+        return KV_STATUS_IO_ERROR;
+    }
     esp_err_t status = nvs_set_blob(adapter->handle, name, value, value_length_bytes);
     if (status == ESP_OK) {
         status = nvs_commit(adapter->handle);
     }
+    esp_idf_nvs_kv_note_status(adapter, status);
     switch (status) {
     case ESP_OK:
         return KV_STATUS_OK;
@@ -155,8 +179,12 @@ static enum kv_status esp_idf_nvs_kv_get(void *context, const uint8_t *key, size
         !esp_idf_nvs_kv_name(key, key_length_bytes, name)) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
+    if (!esp_idf_nvs_kv_reinitialise_if_pending(adapter)) {
+        return KV_STATUS_IO_ERROR;
+    }
     size_t length = sizeof(adapter->value);
     const esp_err_t status = nvs_get_blob(adapter->handle, name, adapter->value, &length);
+    esp_idf_nvs_kv_note_status(adapter, status);
     if (status == ESP_ERR_NVS_NOT_FOUND) {
         return KV_STATUS_NOT_FOUND;
     }
@@ -181,21 +209,34 @@ static enum kv_status esp_idf_nvs_kv_remove(void *context, const uint8_t *key,
     if (adapter == NULL || !esp_idf_nvs_kv_name(key, key_length_bytes, name)) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
+    if (!esp_idf_nvs_kv_reinitialise_if_pending(adapter)) {
+        return KV_STATUS_IO_ERROR;
+    }
     const esp_err_t status = nvs_erase_key(adapter->handle, name);
+    esp_idf_nvs_kv_note_status(adapter, status);
     if (status == ESP_ERR_NVS_NOT_FOUND) {
         return KV_STATUS_NOT_FOUND;
     }
-    return status == ESP_OK && nvs_commit(adapter->handle) == ESP_OK ? KV_STATUS_OK
-                                                                     : KV_STATUS_IO_ERROR;
+    if (status != ESP_OK) {
+        return KV_STATUS_IO_ERROR;
+    }
+    const esp_err_t commit = nvs_commit(adapter->handle);
+    esp_idf_nvs_kv_note_status(adapter, commit);
+    return commit == ESP_OK ? KV_STATUS_OK : KV_STATUS_IO_ERROR;
 }
 
 static enum kv_status esp_idf_nvs_kv_sync(void *context)
 {
-    const struct esp_idf_nvs_kv *adapter = context;
+    struct esp_idf_nvs_kv *adapter = context;
     if (adapter == NULL) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
-    return nvs_commit(adapter->handle) == ESP_OK ? KV_STATUS_OK : KV_STATUS_IO_ERROR;
+    if (!esp_idf_nvs_kv_reinitialise_if_pending(adapter)) {
+        return KV_STATUS_IO_ERROR;
+    }
+    const esp_err_t status = nvs_commit(adapter->handle);
+    esp_idf_nvs_kv_note_status(adapter, status);
+    return status == ESP_OK ? KV_STATUS_OK : KV_STATUS_IO_ERROR;
 }
 
 static enum kv_status esp_idf_nvs_kv_reopen(void *context)

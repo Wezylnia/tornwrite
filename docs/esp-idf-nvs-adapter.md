@@ -104,6 +104,15 @@ or a remove whose lookup read fails therefore returns `NOT_FOUND`, and the keys 
 invisible until the next mount. A read that fails after the lookup, of the value itself, is
 `IO_ERROR`.
 
+A call that returns `ESP_ERR_NVS_INVALID_STATE` makes the adapter initialise NVS and open the
+namespace again (`nvs_flash_init_partition`, then `nvs_open_from_partition`) before its next store
+call, because `nvs.h` line 40 says that NVS "is in an inconsistent state due to a previous error. Call
+nvs_flash_init and nvs_open again, then retry." The call that reported the status still returns
+`IO_ERROR`, and the adapter does not retry it: the retry that the header describes is the caller's
+choice. A write after a failed program reports this status, because the page refuses its writes
+once the failed program has marked it invalid (`nvs_page.cpp`, lines 141 and 158). The reopened
+store reads a page as its flash holds it, so the keys committed earlier in that page are found.
+
 ## Scan target
 
 `esp_idf_nvs_scan_target` (`src/scan_target.c`) runs the adapter under `scan` as the target
