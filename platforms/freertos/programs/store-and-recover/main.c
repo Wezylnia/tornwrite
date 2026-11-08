@@ -3,7 +3,9 @@
 #include <stdint.h>
 
 #include <FreeRTOS.h>
+#include <decimal_text.h>
 #include <flashkv/flashkv.h>
+#include <stack_margin.h>
 #include <store_recover.h>
 #include <task.h>
 
@@ -12,45 +14,34 @@
 /* Runs the store-and-recover program of platforms/programs in a FreeRTOS task on the board's flash,
  * prints its result on the console, and ends the run with its status. */
 
-/* The stack of the store task, in words, and its priority. The run's measured peak is 2008 words,
- * and 2232 words when an interrupt lands at its deepest point: an interrupt saves its frame on the
- * stack of the task that it interrupts. The stack is 4096 words, so both fit with margin. */
-#define STORE_TASK_STACK_WORDS 4096U
+/* The stack of the store task, in bytes, and its priority. On the ESP32 board the stack peaks at
+ * 2008 bytes in a normal run and at 2232 bytes when an interrupt lands at its deepest point,
+ * because an interrupt saves its frame on the stack of the task that it interrupts. The stack is
+ * 16384 bytes on every board. The kernel counts a stack in units of StackType_t: one byte on the
+ * ESP32 and one four-byte word on the ARM boards. */
+#define STORE_TASK_STACK_BYTES 16384U
 #define STORE_TASK_PRIORITY    2U
 
 static struct store_recover program;
 static struct fkv_flash_port port;
 
-/* The store task keeps at least a quarter of its stack free at the end of the run. */
-#define STORE_TASK_MIN_FREE_WORDS (STORE_TASK_STACK_WORDS / 4U)
-
-/* Reports whether the store task kept STORE_TASK_MIN_FREE_WORDS of its stack free, by the kernel's
- * high-water mark, which holds the least free space of the task so far. */
+/* Reports whether the store task kept a quarter of its stack free. The kernel's high-water mark
+ * holds the least free space of the task so far, in units of StackType_t. */
 static bool stack_has_margin(void)
 {
-    return (uint32_t)uxTaskGetStackHighWaterMark(NULL) >= STORE_TASK_MIN_FREE_WORDS;
-}
+    const size_t free_bytes = (size_t)uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t);
 
-/* The count of an acknowledged operation has at most ten decimal digits, and the buffer holds the
- * terminating zero too. */
-#define DECIMAL_BUFFER_BYTES 11U
+    return stack_margin_holds(free_bytes, STORE_TASK_STACK_BYTES);
+}
 
 /* Prints "store-and-recover: acknowledged operation <count>" on the console, once for each
  * operation of the workload that returns OK. */
 static void print_acknowledgement(uint32_t operations_acknowledged)
 {
-    char digits[DECIMAL_BUFFER_BYTES];
-    size_t index = DECIMAL_BUFFER_BYTES - 1U;
-    uint32_t value = operations_acknowledged;
+    char digits[DECIMAL_TEXT_BYTES];
 
-    digits[index] = '\0';
-    do {
-        index -= 1U;
-        digits[index] = (char)('0' + (value % 10U));
-        value /= 10U;
-    } while (value != 0U);
     console_put_string("store-and-recover: acknowledged operation ");
-    console_put_string(&digits[index]);
+    console_put_string(decimal_text_format(operations_acknowledged, digits));
     console_put_string("\n");
 }
 
@@ -70,8 +61,8 @@ static void store_task(void *parameters)
 int main(void)
 {
     console_init();
-    if (xTaskCreate(store_task, "store", STORE_TASK_STACK_WORDS, NULL, STORE_TASK_PRIORITY, NULL) !=
-        pdPASS) {
+    if (xTaskCreate(store_task, "store", STORE_TASK_STACK_BYTES / sizeof(StackType_t), NULL,
+                    STORE_TASK_PRIORITY, NULL) != pdPASS) {
         console_put_string("store-and-recover: FAIL task\n");
         semihosting_exit(1U);
     }
