@@ -1,5 +1,6 @@
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <flashkv/flashkv.h>
@@ -13,9 +14,17 @@
 /* The store-and-recover program that every RTOS platform runs, on the host: on a flashsim device of
  * 16 sectors of 4096 bytes through a counting port, with its output captured. A run that passes
  * prints its pass line and returns 0; a run whose flash fails prints the failed step and returns 1.
- */
+ *
+ * No test reaches the error statuses of fkv_iterator_next in holds_only_state_keys.
+ * BUFFER_TOO_SMALL needs a key longer than FKV_MAX_KEY_BYTES, or a value longer than the read
+ * buffer of STORE_RECOVER_VALUE_BYTES (64 bytes, which equals the default FKV_MAX_VALUE_BYTES).
+ * fkv_put refuses both, so no stored entry is that long, unless FKV_MAX_VALUE_BYTES is configured
+ * above 64. INVALID_ARGUMENT and NOT_OPEN need a call that the check does not make: a NULL
+ * argument, or a store that is closed while the walk runs. The walk reads the store's table in
+ * memory and makes no flash call (engine/src/iterator.c), so no failing port reaches it. */
 
-#define OUTPUT_BYTES 128U
+#define OUTPUT_BYTES  128U
+#define MESSAGE_BYTES 64U
 
 /* The failures of a run, as the fields of the same names of struct failing_port_state. */
 struct run_failures {
@@ -387,6 +396,98 @@ static void test_store_recover_check_fails_when_flash_fails_from_the_final_call(
     TEST_ASSERT_EQUAL_UINT32(99U, matched);
 }
 
+/* Checks the store on the flash, sealed or unsealed, after the first operations of the workload,
+ * and requires the check to find that number of operations. */
+static void check_finds_prefix(uint32_t operations, bool sealed)
+{
+    struct fkv_flash_port device_port = {0};
+    uint32_t matched = 99U;
+    char message[MESSAGE_BYTES];
+
+    if (sealed) {
+        write_workload_prefix(operations);
+    } else {
+        leave_workload_unsealed(operations);
+    }
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK,
+                          flashkv_port_from_device(test_device, &device_port));
+    /* The message fits its buffer, so the return value is not needed. */
+    (void)snprintf(message, sizeof(message), "%s store, %u operations",
+                   sealed ? "sealed" : "unsealed", (unsigned)operations);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(
+        0U, store_recover_check_prefix(&test_checker, &device_port, &matched), message);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(operations, matched, message);
+}
+
+/* The check finds each of the thirteen prefixes of the workload on a sealed store, from none of the
+ * operations to all twelve. */
+static void test_store_recover_check_finds_every_sealed_prefix_of_the_workload(void)
+{
+    for (uint32_t operations = 0U; operations <= STORE_RECOVER_OPERATION_COUNT; ++operations) {
+        check_finds_prefix(operations, true);
+    }
+}
+
+/* The check finds each of the thirteen prefixes of the workload on an unsealed store. */
+static void test_store_recover_check_finds_every_unsealed_prefix_of_the_workload(void)
+{
+    for (uint32_t operations = 0U; operations <= STORE_RECOVER_OPERATION_COUNT; ++operations) {
+        check_finds_prefix(operations, false);
+    }
+}
+
+/* Writes the flash of a store that holds the given number of operations of the workload. */
+typedef void (*write_flash_function)(uint32_t operations);
+
+/* Runs the check on the flash that write_flash makes for the operations: first with a counting
+ * port, which learns the flash calls of the check, and then once for each of those calls. Each of
+ * these runs fails its call and every call after it, so the check cannot match a state through a
+ * later prefix. Each failing check returns 1 and leaves matched_operations as it was. */
+static void check_fails_from_each_flash_call(write_flash_function write_flash, uint32_t operations)
+{
+    struct failing_port_state counting = {0};
+    struct failing_port_state failing = {0};
+    struct fkv_flash_port device_port = {0};
+    struct fkv_flash_port counting_port;
+    struct fkv_flash_port failing_view;
+    uint32_t matched = 99U;
+    size_t call_number;
+    char message[MESSAGE_BYTES];
+
+    write_flash(operations);
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK,
+                          flashkv_port_from_device(test_device, &device_port));
+    counting_port = failing_port_wrap(&counting, &device_port);
+    TEST_ASSERT_EQUAL_UINT32(0U,
+                             store_recover_check_prefix(&test_checker, &counting_port, &matched));
+    TEST_ASSERT_EQUAL_UINT32(operations, matched);
+    for (call_number = 1U; call_number <= counting.calls; ++call_number) {
+        /* The message fits its buffer, so the return value is not needed. */
+        (void)snprintf(message, sizeof(message), "check fails from flash call %u of %u",
+                       (unsigned)call_number, (unsigned)counting.calls);
+        write_flash(operations);
+        failing_view = failing_port_wrap(&failing, &device_port);
+        failing.fail_from_call_number = call_number;
+        matched = 99U;
+        TEST_ASSERT_EQUAL_UINT32_MESSAGE(
+            1U, store_recover_check_prefix(&test_checker, &failing_view, &matched), message);
+        TEST_ASSERT_EQUAL_UINT32_MESSAGE(99U, matched, message);
+    }
+}
+
+/* A check of a sealed store fails from each of its flash calls and leaves its count as it was. */
+static void test_store_recover_check_fails_from_each_flash_call_of_a_sealed_store(void)
+{
+    check_fails_from_each_flash_call(write_workload_prefix, STORE_RECOVER_OPERATION_COUNT);
+}
+
+/* A check of an unsealed store fails from each of its flash calls, the calls of its open included,
+ * and leaves its count as it was. */
+static void test_store_recover_check_fails_from_each_flash_call_of_an_unsealed_store(void)
+{
+    check_fails_from_each_flash_call(leave_workload_unsealed, STORE_RECOVER_OPERATION_COUNT);
+}
+
 /* A margin check that reports a short stack. */
 static bool stack_margin_is_short(void)
 {
@@ -460,6 +561,10 @@ int main(void)
     RUN_TEST(test_store_recover_check_fails_on_a_key_outside_the_workload);
     RUN_TEST(test_store_recover_check_fails_when_the_open_cannot_write);
     RUN_TEST(test_store_recover_check_fails_when_flash_fails_from_the_final_call);
+    RUN_TEST(test_store_recover_check_finds_every_sealed_prefix_of_the_workload);
+    RUN_TEST(test_store_recover_check_finds_every_unsealed_prefix_of_the_workload);
+    RUN_TEST(test_store_recover_check_fails_from_each_flash_call_of_a_sealed_store);
+    RUN_TEST(test_store_recover_check_fails_from_each_flash_call_of_an_unsealed_store);
     RUN_TEST(test_store_recover_acknowledges_each_operation_in_order);
     RUN_TEST(test_store_recover_run_fails_on_a_short_stack_margin);
     RUN_TEST(test_store_recover_run_passes_with_an_ample_stack_margin);
