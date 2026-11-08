@@ -275,19 +275,23 @@ and its time is the base plus the uptime since then. The uptime is 64 bits, so t
   image, and the program unit is 4 bytes. The ROM functions erase by sector number and read and write through
   word-aligned buffers, so the port copies every transfer through a word-aligned staging buffer, and it splits a
   write at the 256-byte page boundaries. A program ANDs the data into the flash, as a NOR part does.
-- **Console.** `console.c` prints through `esp_rom_printf`. The board has no semihosting: a run ends by halting, so
-  its result is the line that the program printed, not an exit status.
+- **Console.** `console.c` prints through `esp_rom_printf`. The board has no semihosting: a run ends with a system
+  reset, which QEMU reports as the end of the run with `-no-reboot`, so its result is the line that the program
+  printed, not an exit status.
 - **Memory.** `esp32-qemu.ld` places the code in instruction RAM from `0x40080000` and the data in data RAM from
   `0x3FFB0000`. The kernel heap takes the data RAM between the static data and the top 8 KiB, which holds the
   start-up stack.
 - **FreeRTOS.** The kernel and the Xtensa port of ESP-IDF v5.5.6 on one core, with the tick at 100 Hz from the CCOUNT
   timer. The kernel heap is the first-fit allocator of `heap_first_fit.c`, which the ESP-IDF port uses in place of
-  `heap_4.c` of the upstream kernel.
+  `heap_4.c` of the upstream kernel. The store task and the recovery task each have a 16384-byte stack, and each
+  checks that a quarter of its stack stayed free before it prints its result
+  (`platforms/programs/src/stack_margin.c`).
 - **Power cut.** A build with `POWER_CUT_AFTER_OPERATIONS=<n>` traces each completed erase and program, as its
-  absolute address and data, and halts the processor after the operation `n`. The cut is between operations: an
-  operation is either complete or not begun, so the run does not model a torn program or erase. The shared
-  program prints no operation markers, so the recovery check finds a prefix of the workload, but the run does not
-  check that the prefix ends at the last acknowledged operation.
+  absolute address and data, and resets the system after the operation `n`. The cut is between operations: an
+  operation is either complete or not begun, so the run does not model a torn program or erase. The store
+  program prints an acknowledgement after each operation that returns OK, and the recovery check finds a state of
+  the workload, which the runner requires to be the state after the last acknowledged operation or after the one in
+  progress (section 7).
 - **Limits.** A solicited task switch (a yield) stops the run with a message, because the register window spill of a
   switch is not implemented (`core_hal.S`). The run must not yield. The start of the scheduler does not spill the
   register windows of the start-up code: nothing returns to those frames.
@@ -330,7 +334,7 @@ the process exits with status 0.
 | `qemu` | The programs `store-and-recover`, `shared-store-tasks` and `time-series-clock` of `platforms/freertos` pass on QEMU |
 | `renode` | Both programs pass on Renode |
 | `zephyr` | The tests of the flash area port, the lock port and the clock port, and the store-and-recover, shared-store-threads and time-series-clock programs, pass on `native_sim`, and clang-tidy and cppcheck report nothing in the Zephyr sources |
-| `espressif_qemu` | The store-and-recover program passes on the ESP32 board of Espressif's QEMU fork, and a power cut after operation 33 leaves a flash file that replays byte for byte and a store that the recovery program matches to a state of the workload. Local only: not run by CI |
+| `espressif_qemu` | The store-and-recover program passes on the ESP32 board of Espressif's QEMU fork, and power cuts after operations 11, 33 and 61 each leave a flash file that replays byte for byte and a store that the recovery program matches to a state of the workload (0, 7 and 12 operations). Local only: not run by CI |
 | `powercut` | Three seeded power cuts on QEMU each recover the state of the last acknowledged operation or of the one in progress |
 | `footprint` | The engine, compiled for Cortex-M3 with `-Os`, stays within 16384 bytes of ROM and 6144 bytes of RAM, where the RAM is the context of the key-value store, the context of the time-series store and the deepest stack of their public calls, and no function recurses ([engine-footprint.sh](../scripts/engine-footprint.sh)) |
 | `misra` | The engine sources pass the MISRA C:2012 addon of cppcheck, except for rules 8.7, 12.1 and 15.5 ([misra-deviations.md](misra-deviations.md)) |

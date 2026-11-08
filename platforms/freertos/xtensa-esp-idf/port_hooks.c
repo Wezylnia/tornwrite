@@ -1,5 +1,7 @@
-/* Platform functions of the ESP32 FreeRTOS build, for the functions the ESP-IDF port calls: the
- * console ROM, the abort, the clock, the spinlock failure and the tick hook. */
+/* Platform functions of the ESP32 FreeRTOS build, which the ESP-IDF port and the kernel call: the
+ * clock, the abort and the assertion handler, the exception handlers, the spinlock failure, the
+ * cross-core yield, the idle and tick hooks, the stack and task memory checks, and the failure of
+ * an unsupported task switch. */
 #include <stdbool.h>
 #include <stdint.h>
 
