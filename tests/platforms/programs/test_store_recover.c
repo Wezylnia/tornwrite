@@ -143,15 +143,14 @@ static void expected_value(uint8_t *value, uint8_t key, uint8_t round)
     }
 }
 
-/* Erases every sector of the device, formats the store and puts the key "a" with the given round,
- * then closes the store. The store holds one key, which the check of the workload can match only by
- * round. */
-static void format_and_put_key_a(uint8_t round)
+/* Erases every sector of the device, formats the store, puts the key "a" with the given value and
+ * closes the store. The store holds one key, which the check of the workload can match only by its
+ * value. */
+static void format_and_put_key_a_value(const uint8_t *value)
 {
     struct fkv_flash_port device_port = {0};
     static struct fkv_store writer;
     uint8_t key = 'a';
-    uint8_t value[STORE_RECOVER_VALUE_BYTES];
 
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK,
                           flashkv_port_from_device(test_device, &device_port));
@@ -159,9 +158,34 @@ static void format_and_put_key_a(uint8_t round)
         TEST_ASSERT_EQUAL_INT(FKV_PORT_OK, device_port.erase(device_port.context, sector));
     }
     TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_format(&writer, &device_port));
-    expected_value(value, key, round);
     TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_put(&writer, &key, 1U, value, STORE_RECOVER_VALUE_BYTES));
     TEST_ASSERT_EQUAL_INT(FKV_OK, fkv_close(&writer));
+}
+
+/* Formats the store and puts the key "a" with the value of the given round. */
+static void format_and_put_key_a(uint8_t round)
+{
+    uint8_t value[STORE_RECOVER_VALUE_BYTES];
+
+    expected_value(value, (uint8_t)'a', round);
+    format_and_put_key_a_value(value);
+}
+
+/* The store holds the key "a" with the value of round one, changed in its last byte. No state of
+ * the workload holds that value, so the check fails and leaves its count as it was. */
+static void test_store_recover_check_rejects_a_value_that_differs_in_its_last_byte(void)
+{
+    struct fkv_flash_port device_port = {0};
+    uint8_t value[STORE_RECOVER_VALUE_BYTES];
+    uint32_t matched = 99U;
+
+    expected_value(value, (uint8_t)'a', 1U);
+    value[STORE_RECOVER_VALUE_BYTES - 1U] = (uint8_t)(value[STORE_RECOVER_VALUE_BYTES - 1U] + 1U);
+    format_and_put_key_a_value(value);
+    TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK,
+                          flashkv_port_from_device(test_device, &device_port));
+    TEST_ASSERT_EQUAL_UINT32(1U, store_recover_check_prefix(&test_checker, &device_port, &matched));
+    TEST_ASSERT_EQUAL_UINT32(99U, matched);
 }
 
 /* The whole workload has run, and the store holds the state after all its operations. */
@@ -565,6 +589,7 @@ int main(void)
     RUN_TEST(test_store_recover_check_finds_every_unsealed_prefix_of_the_workload);
     RUN_TEST(test_store_recover_check_fails_from_each_flash_call_of_a_sealed_store);
     RUN_TEST(test_store_recover_check_fails_from_each_flash_call_of_an_unsealed_store);
+    RUN_TEST(test_store_recover_check_rejects_a_value_that_differs_in_its_last_byte);
     RUN_TEST(test_store_recover_acknowledges_each_operation_in_order);
     RUN_TEST(test_store_recover_run_fails_on_a_short_stack_margin);
     RUN_TEST(test_store_recover_run_passes_with_an_ample_stack_margin);
