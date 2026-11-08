@@ -1,7 +1,11 @@
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include <heap_first_fit.h>
+#include <inexact_assertions.h>
+#include <input_generator.h>
 #include <sys/mman.h>
 #include <unity.h>
 
@@ -28,8 +32,9 @@ void tearDown(void)
 {
 }
 
-/* The region is aligned at its start, so a start one byte past an aligned address keeps only 15 of
- * its 16 bytes. */
+/* A start one byte past an aligned address begins the region at the next aligned address, 7 bytes
+ * later, and the region ends at the last aligned address within the 16 bytes that follow the start.
+ * That leaves 8 bytes, below the minimum block of 16 bytes. */
 void test_heap_init_rejects_region_below_minimum_block_size(void)
 {
     TEST_ASSERT_EQUAL_INT(HEAP_FIRST_FIT_ERROR_REGION_TOO_SMALL,
@@ -228,6 +233,260 @@ void test_heap_allocate_reuses_the_first_hole_that_fits(void)
     TEST_ASSERT_EQUAL_size_t(224U, heap_first_fit_free_bytes(&heap));
 }
 
+/* The seeded model check. The model keeps one entry for each unit of the region, a unit being
+ * HEAP_FIRST_FIT_ALIGN_BYTES long. It applies the rules of heap_first_fit.h in its own code: a
+ * request takes the first run of free units that holds its header and payload, rounded up to whole
+ * units; the block is split off when the rest of the run holds a block of its own, and takes the
+ * whole run otherwise; a freed block joins the free units beside it. */
+#define SEEDED_RUN_COUNT 3U
+#define CASES_PER_SEED   1000U
+#define UNIT_BYTES       HEAP_FIRST_FIT_ALIGN_BYTES
+#define UNIT_COUNT       (REGION_BYTES / UNIT_BYTES)
+#define MESSAGE_BYTES    64U
+
+_Static_assert(HEAP_FIRST_FIT_HEADER_BYTES == UNIT_BYTES,
+               "the model holds a block header in one unit");
+
+enum model_unit {
+    MODEL_FREE,
+    MODEL_HEADER,
+    MODEL_PAYLOAD,
+};
+
+struct model {
+    enum model_unit unit[UNIT_COUNT];
+    /* The units of the block whose header is at the index, or zero where no block starts. */
+    size_t block_units[UNIT_COUNT];
+    size_t free_bytes;
+    size_t minimum_free_bytes;
+};
+
+/* How many times each case of an allocation or a free was reached. */
+struct case_counts {
+    size_t split;
+    size_t exact_fit;
+    size_t refusal;
+    size_t merge_previous;
+    size_t merge_next;
+    size_t merge_both;
+};
+
+/* A block that the test holds: the index of its header unit and the pointer that the heap gave out.
+ */
+struct live_block {
+    size_t header_unit;
+    void *pointer;
+};
+
+/* The heap, the model, the blocks that the test holds, and the counts of the cases. */
+struct model_check {
+    struct heap_first_fit heap;
+    struct model model;
+    struct live_block live[UNIT_COUNT];
+    size_t live_count;
+    struct case_counts counts;
+};
+
+static void model_reset(struct model *model)
+{
+    for (size_t index = 0U; index < UNIT_COUNT; ++index) {
+        model->unit[index] = MODEL_FREE;
+        model->block_units[index] = 0U;
+    }
+    model->free_bytes = REGION_BYTES;
+    model->minimum_free_bytes = REGION_BYTES;
+}
+
+/* Returns the units that a request of size_bytes takes: its header and payload, rounded up to whole
+ * units. */
+static size_t units_for_request(size_t size_bytes)
+{
+    return (size_bytes + HEAP_FIRST_FIT_HEADER_BYTES + UNIT_BYTES - 1U) / UNIT_BYTES;
+}
+
+/* Returns the unit after the free run that starts at start, or start when that unit is in use. */
+static size_t free_run_end(const struct model *model, size_t start)
+{
+    size_t end = start;
+
+    while ((end < UNIT_COUNT) && (model->unit[end] == MODEL_FREE)) {
+        end += 1U;
+    }
+    return end;
+}
+
+/* Takes the block of a request out of the free run that starts at start_unit and holds run_units
+ * units. The block is split off when the rest of the run holds a block of its own, and it takes the
+ * whole run otherwise. Returns the header unit of the block. */
+static size_t take_run(struct model *model, size_t start_unit, size_t run_units,
+                       size_t needed_units, struct case_counts *counts)
+{
+    const size_t rest_bytes = (run_units - needed_units) * UNIT_BYTES;
+    size_t block_units = run_units;
+
+    if (rest_bytes >= HEAP_FIRST_FIT_MIN_BLOCK_BYTES) {
+        block_units = needed_units;
+        counts->split += 1U;
+    } else if (rest_bytes == 0U) {
+        counts->exact_fit += 1U;
+    }
+    model->unit[start_unit] = MODEL_HEADER;
+    model->block_units[start_unit] = block_units;
+    for (size_t index = 1U; index < block_units; ++index) {
+        model->unit[start_unit + index] = MODEL_PAYLOAD;
+    }
+    model->free_bytes -= block_units * UNIT_BYTES;
+    if (model->free_bytes < model->minimum_free_bytes) {
+        model->minimum_free_bytes = model->free_bytes;
+    }
+    return start_unit;
+}
+
+/* Allocates a request in the model: the first free run that holds it gives the block. Returns the
+ * header unit of the block, or UNIT_COUNT when no run holds it. */
+static size_t model_allocate(struct model *model, size_t size_bytes, struct case_counts *counts)
+{
+    const size_t needed_units = units_for_request(size_bytes);
+    size_t index = 0U;
+
+    while (index < UNIT_COUNT) {
+        const size_t run_end = free_run_end(model, index);
+
+        if (run_end == index) {
+            index += 1U;
+        } else if ((run_end - index) >= needed_units) {
+            return take_run(model, index, run_end - index, needed_units, counts);
+        } else {
+            index = run_end;
+        }
+    }
+    counts->refusal += 1U;
+    return UNIT_COUNT;
+}
+
+/* Frees the block whose header is at header_unit, and joins its units to the free units beside it.
+ */
+static void model_free(struct model *model, size_t header_unit, struct case_counts *counts)
+{
+    const size_t block_units = model->block_units[header_unit];
+    const size_t end_unit = header_unit + block_units;
+    const bool previous_free = (header_unit > 0U) && (model->unit[header_unit - 1U] == MODEL_FREE);
+    const bool next_free = (end_unit < UNIT_COUNT) && (model->unit[end_unit] == MODEL_FREE);
+
+    for (size_t index = header_unit; index < end_unit; ++index) {
+        model->unit[index] = MODEL_FREE;
+    }
+    model->block_units[header_unit] = 0U;
+    model->free_bytes += block_units * UNIT_BYTES;
+    if (previous_free && next_free) {
+        counts->merge_both += 1U;
+    } else if (previous_free) {
+        counts->merge_previous += 1U;
+    } else if (next_free) {
+        counts->merge_next += 1U;
+    }
+}
+
+/* Returns the size of the next request of a seeded run: one to 120 bytes, 121 to 200 bytes, or the
+ * size of exactly k units, which is 8 * k - 8 bytes for k from 2 to 16. */
+static size_t next_request_bytes(struct input_generator *generator)
+{
+    const uint64_t kind = input_generator_below(generator, 4U);
+
+    if (kind == 0U) {
+        return 121U + (size_t)input_generator_below(generator, 80U);
+    }
+    if (kind == 1U) {
+        const uint64_t units = 2U + input_generator_below(generator, 15U);
+
+        return (size_t)((units * UNIT_BYTES) - HEAP_FIRST_FIT_HEADER_BYTES);
+    }
+    return 1U + (size_t)input_generator_below(generator, 120U);
+}
+
+/* Allocates a request in the heap and in the model, and requires them to give the same pointer. */
+static void allocate_in_both(struct model_check *check, size_t size_bytes, const char *message)
+{
+    const size_t header_unit = model_allocate(&check->model, size_bytes, &check->counts);
+    void *expected = NULL;
+    void *actual = heap_first_fit_allocate(&check->heap, size_bytes);
+
+    if (header_unit != UNIT_COUNT) {
+        expected = &region[(header_unit * UNIT_BYTES) + HEAP_FIRST_FIT_HEADER_BYTES];
+        check->live[check->live_count].header_unit = header_unit;
+        check->live[check->live_count].pointer = actual;
+        check->live_count += 1U;
+    }
+    TEST_ASSERT_EQUAL_PTR_MESSAGE(expected, actual, message);
+}
+
+/* Frees the live block at index pick in the heap and in the model. */
+static void free_in_both(struct model_check *check, size_t pick, const char *message)
+{
+    const struct live_block block = check->live[pick];
+
+    check->live[pick] = check->live[check->live_count - 1U];
+    check->live_count -= 1U;
+    model_free(&check->model, block.header_unit, &check->counts);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(HEAP_FIRST_FIT_OK,
+                                  heap_first_fit_free(&check->heap, block.pointer), message);
+}
+
+/* Runs one case: a request, or a free of a live block, as the generator chooses. Then the free and
+ * minimum counts of the heap are compared with those of the model. */
+static void run_case(struct model_check *check, struct input_generator *generator,
+                     const char *message)
+{
+    const bool allocate =
+        (check->live_count == 0U) || (input_generator_below(generator, 100U) < 55U);
+
+    if (allocate) {
+        allocate_in_both(check, next_request_bytes(generator), message);
+    } else {
+        free_in_both(check, (size_t)input_generator_below(generator, check->live_count), message);
+    }
+    TEST_ASSERT_EQUAL_size_t_MESSAGE(check->model.free_bytes,
+                                     heap_first_fit_free_bytes(&check->heap), message);
+    TEST_ASSERT_EQUAL_size_t_MESSAGE(check->model.minimum_free_bytes,
+                                     heap_first_fit_minimum_free_bytes(&check->heap), message);
+}
+
+/* Runs CASES_PER_SEED cases from one seed, on a heap and a model that start empty. */
+static void run_seeded_cases(struct model_check *check, uint64_t seed)
+{
+    struct input_generator generator = {seed};
+    char message[MESSAGE_BYTES];
+
+    TEST_ASSERT_EQUAL_INT(HEAP_FIRST_FIT_OK,
+                          heap_first_fit_init(&check->heap, region, REGION_BYTES));
+    model_reset(&check->model);
+    check->live_count = 0U;
+    for (size_t case_index = 0U; case_index < CASES_PER_SEED; ++case_index) {
+        /* The message fits its buffer, so the return value is not needed. */
+        (void)snprintf(message, sizeof(message), "seed %llu, case %zu", (unsigned long long)seed,
+                       case_index);
+        run_case(check, &generator, message);
+    }
+}
+
+/* The heap agrees with the model on every pointer and on both free counts across three seeded runs
+ * of requests and frees, and every case of an allocation and of a free is reached. */
+void test_heap_matches_first_fit_model_over_seeded_requests(void)
+{
+    static const uint64_t seeds[SEEDED_RUN_COUNT] = {UINT64_C(1), UINT64_C(7), UINT64_C(2026)};
+    struct model_check check = {0};
+
+    for (size_t index = 0U; index < SEEDED_RUN_COUNT; ++index) {
+        run_seeded_cases(&check, seeds[index]);
+    }
+    ASSERT_CLASS_REACHED(check.counts.split);
+    ASSERT_CLASS_REACHED(check.counts.exact_fit);
+    ASSERT_CLASS_REACHED(check.counts.refusal);
+    ASSERT_CLASS_REACHED(check.counts.merge_previous);
+    ASSERT_CLASS_REACHED(check.counts.merge_next);
+    ASSERT_CLASS_REACHED(check.counts.merge_both);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -248,5 +507,6 @@ int main(void)
     RUN_TEST(test_heap_init_rejects_region_that_runs_past_the_address_space);
     RUN_TEST(test_heap_allocate_request_that_overflows_returns_null);
     RUN_TEST(test_heap_allocate_reuses_the_first_hole_that_fits);
+    RUN_TEST(test_heap_matches_first_fit_model_over_seeded_requests);
     return UNITY_END();
 }
