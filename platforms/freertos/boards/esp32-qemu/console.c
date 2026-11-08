@@ -1,6 +1,7 @@
 #include <stdint.h>
 
 #include "board.h"
+#include "esp32_board.h"
 #include "esp_rom_sys.h"
 
 /* The console of the ESP32 board: the ROM printing function, whose output QEMU shows on the host.

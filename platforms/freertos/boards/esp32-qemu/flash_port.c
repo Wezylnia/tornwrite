@@ -5,10 +5,8 @@
 #include <flashkv/flash_port.h>
 
 #include "board.h"
+#include "esp32_board.h"
 #include "esp_rom_sys.h"
-
-/* Defined in console.c: resets the system, which ends the run. */
-void board_system_reset(void);
 
 /* The flash of the ESP32 board: the store is five sectors of 4096 bytes at flash address 0x100000,
  * above the image of the boot loader and the program. The ROM functions erase by sector number, and
@@ -16,7 +14,7 @@ void board_system_reset(void);
  * word-aligned staging buffer.
  *
  * A build with POWER_CUT_AFTER_OPERATIONS defined traces each completed erase and program, and
- * halts the processor after the operation with that number. */
+ * resets the system after the operation with that number. */
 
 #define STORE_BASE_ADDRESS_BYTES 0x100000U
 #define STORE_SECTOR_BYTES       4096U
@@ -50,7 +48,7 @@ static void print_hex(const uint8_t *bytes, size_t length_bytes)
 }
 
 /* Counts the operation that has just completed. When it is the operation of the power cut, the
- * processor halts, so that no later operation runs. */
+ * system resets, so that no later operation runs. */
 static void finish_traced_operation(void)
 {
     operations_completed += 1U;
