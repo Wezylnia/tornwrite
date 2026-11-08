@@ -172,6 +172,33 @@ write, never a part of one, and a closed store once a close or a failing write h
   put that compacts, a close and a put whose flash fails. `test_shared_store.c`: the holds of the lock
   in each call. `test_snapshot.c`: a snapshot keeps the entries of its take after later writes.
 
+### 12. Regions that a cut may have left unstable
+
+A region that a cut left unstable never decides an acknowledged state, and the engine writes no mark
+for such a region, or for a failing sector, to flash.
+
+- **Why.** A torn program or erase leaves bits that can read differently on every read. The engine
+  keeps the content of such a region out of every decision without recording where the region is:
+  - a verified record is applied from its RAM copy, and flash is not read again (recovery);
+  - a sector is erased in full before its header is written, so a sector that a cut left half erased
+    is erased again at its next use (guarantee 6);
+  - an anchor slot is read back after its program, and the next anchor skips the slot after the last
+    slot that is not erased (anchors 2 and 3);
+  - an open that finds an empty active sector of a time series erases it and programs its header
+    again before any record goes into it.
+
+  A sector whose erase or program fails is retired in RAM for the session: allocation takes another
+  sector, and the write is redone elsewhere (guarantee 9). The retirement is not written, because a
+  mark in a failing region can itself be torn and read two ways at the next open. After a reopen, the
+  sector fails again at its next erase or program and is retired again, at the cost of one erase or
+  program per failing sector and session.
+- **Tests.** `test_recovery.c`: `test_open_reads_each_record_once_and_each_header_once`.
+  `test_power_cut.c`: the tests of guarantee 6. `test_open_snapshot.c`:
+  `test_open_skips_one_anchor_slot_before_its_next_anchor`. `test_anchor_sectors.c`:
+  `test_open_whose_anchor_does_not_read_back_anchors_in_the_other_sector`. `test_series_append.c`:
+  `test_series_open_erases_and_reprograms_an_empty_active_sector`. `test_failing_sectors.c`:
+  `test_failed_sector_is_skipped_for_the_rest_of_the_session`.
+
 ## Worst-case cost
 
 `fkv_worst_case_cost` reports the most erases, program calls, program bytes, read calls and read
