@@ -24,6 +24,7 @@
 static struct fsim_device *test_device;
 static struct esp_idf_nvs_kv *test_adapter;
 static struct choice_driver *test_choices;
+static struct choice_driver *test_outcome_choices;
 static struct ref_model *test_model;
 static struct wl_operation *test_operations;
 
@@ -32,8 +33,8 @@ static const uint8_t test_key[] = {0x6BU, 0x00U, 0x00U, 0x00U};
 
 #define TEST_SECTOR_COUNT 16U
 
-/* Releases the store of the current test: the model, the operations, the choice driver, the adapter
- * and the device. A NULL pointer is skipped. */
+/* Releases the store of the current test: the model, the operations, the choice drivers, the
+ * adapter and the device. A NULL pointer is skipped. */
 static void release_store(void)
 {
     ref_model_destroy(test_model);
@@ -42,6 +43,8 @@ static void release_store(void)
     test_operations = NULL;
     choice_driver_destroy(test_choices);
     test_choices = NULL;
+    choice_driver_destroy(test_outcome_choices);
+    test_outcome_choices = NULL;
     esp_idf_nvs_kv_destroy(test_adapter);
     test_adapter = NULL;
     fsim_device_destroy(test_device);
@@ -661,11 +664,14 @@ static void test_remove_whose_first_program_is_cut_reports_io_error_and_keeps_th
 #define TEST_OUTCOME_COMPLETES 0U
 #define TEST_OUTCOME_FAILS     1U
 
-/* The most programs that run before the failed program in the test below. */
-#define TEST_PROGRAMS_BEFORE_FAILURE_LIMIT 1024U
+/* The program that the failing-program tests fail: the 32-byte entry at page address 192, which is
+ * the first entry of the second put (key 0x02). The nine programs before it are the page header at
+ * address 0, the namespace entry at 64 with its state write at 32, and the three entries of the
+ * first put (96, 128 and 160), each with its state write at 32.
+ * test_second_put_starts_at_the_failing_program_index counts them with a dry run. */
+#define TEST_FAILING_PROGRAM_INDEX 9U
 
 static uint64_t programs_started;
-static uint32_t test_outcomes[TEST_PROGRAMS_BEFORE_FAILURE_LIMIT + 1U];
 
 /* Counts the programs that the device starts, through its operation observer. */
 static void count_programs_started(void *context, uint64_t operation_index,
@@ -681,6 +687,20 @@ static void count_programs_started(void *context, uint64_t operation_index,
     }
 }
 
+static uint64_t operations_started;
+
+static void count_operations_started(void *context, uint64_t operation_index,
+                                     enum fsim_trace_operation operation, uint64_t address_bytes,
+                                     uint64_t length_bytes)
+{
+    (void)context;
+    (void)operation_index;
+    (void)operation;
+    (void)address_bytes;
+    (void)length_bytes;
+    ++operations_started;
+}
+
 /* Creates a device of the generic profile at the endurance of 1, so that after its first erase of
  * a sector every program draws an end-of-life outcome from the attached driver. The driver answers
  * `outcomes` in order and then 0, which completes each later program. */
@@ -694,8 +714,9 @@ static void create_worn_device(const uint32_t *outcomes, size_t outcome_count)
     profile.endurance_erases = 1U;
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_create(&geometry, &profile, &test_device));
     TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
-                          choice_create_prefix(outcomes, outcome_count, &test_choices));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(test_device, test_choices));
+                          choice_create_prefix(outcomes, outcome_count, &test_outcome_choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_set_choice_driver(test_device, test_outcome_choices));
 }
 
 /* Formats a store and puts one key on a device where no program fails, and returns how many
@@ -719,45 +740,116 @@ static uint64_t programs_before_the_next_put(void)
     return programs;
 }
 
-/* The program that starts the second put fails on a worn sector. The page of the store then refuses
- * its writes, so the next put reports INVALID_STATE. The adapter reinitialises NVS before its next
- * call, which reads the first key back from the same page. The failed put is not retried. */
-static void test_failed_program_then_invalid_state_reinitialises_and_keeps_the_earlier_key(void)
-{
-    static const uint8_t key_a[] = {0x01U, 0x00U, 0x00U, 0x00U};
-    static const uint8_t key_b[] = {0x02U, 0x00U, 0x00U, 0x00U};
-    static const uint8_t key_c[] = {0x03U, 0x00U, 0x00U, 0x00U};
-    static const uint8_t value_a[] = {0xA1U, 0xA2U, 0xA3U, 0xA4U};
-    static const uint8_t value_b[] = {0xB1U, 0xB2U};
-    static const uint8_t value_c[] = {0xC1U};
-    uint8_t out[4] = {0U, 0U, 0U, 0U};
-    size_t length = 0U;
+/* Keys and values of the tests of the reinitialisation. Key A is committed before the failed
+ * program, the put of key B fails, and the put of key C reports INVALID_STATE, which leaves the
+ * reinitialisation pending for the next call. */
+static const uint8_t reinit_key_a[] = {0x01U, 0x00U, 0x00U, 0x00U};
+static const uint8_t reinit_key_b[] = {0x02U, 0x00U, 0x00U, 0x00U};
+static const uint8_t reinit_key_c[] = {0x03U, 0x00U, 0x00U, 0x00U};
+static const uint8_t reinit_value_a[] = {0xA1U, 0xA2U, 0xA3U, 0xA4U};
+static const uint8_t reinit_value_b[] = {0xB1U, 0xB2U};
+static const uint8_t reinit_value_c[] = {0xC1U};
 
-    const uint64_t failing_index = programs_before_the_next_put();
-    if (failing_index >= TEST_PROGRAMS_BEFORE_FAILURE_LIMIT) {
-        TEST_FAIL_MESSAGE("the failing program lies past the outcome table");
-    }
-    memset(test_outcomes, 0, sizeof(test_outcomes));
-    test_outcomes[failing_index] = TEST_OUTCOME_FAILS;
-    create_worn_device(test_outcomes, (size_t)failing_index + 1U);
+/* Creates a store whose program at TEST_FAILING_PROGRAM_INDEX fails, formats it, and runs the three
+ * puts above. Returns the store, whose reinitialisation is pending. */
+static struct kv_store store_with_pending_reinitialisation(void)
+{
+    uint32_t outcomes[TEST_FAILING_PROGRAM_INDEX + 1U];
+    memset(outcomes, 0, sizeof(outcomes));
+    outcomes[TEST_FAILING_PROGRAM_INDEX] = TEST_OUTCOME_FAILS;
+    create_worn_device(outcomes, TEST_FAILING_PROGRAM_INDEX + 1U);
     TEST_ASSERT_EQUAL_INT(ESP_IDF_NVS_KV_STATUS_OK,
                           esp_idf_nvs_kv_create(test_device, &test_adapter));
     TEST_ASSERT_EQUAL_INT(ESP_IDF_NVS_KV_STATUS_OK, esp_idf_nvs_kv_format(test_adapter));
     const struct kv_store store = esp_idf_nvs_kv_as_store(test_adapter);
-    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
-                          store.put(store.context, key_a, sizeof(key_a), value_a, sizeof(value_a)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, reinit_key_a, sizeof(reinit_key_a),
+                                                  reinit_value_a, sizeof(reinit_value_a)));
     TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR,
-                          store.put(store.context, key_b, sizeof(key_b), value_b, sizeof(value_b)));
+                          store.put(store.context, reinit_key_b, sizeof(reinit_key_b),
+                                    reinit_value_b, sizeof(reinit_value_b)));
     TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR,
-                          store.put(store.context, key_c, sizeof(key_c), value_c, sizeof(value_c)));
+                          store.put(store.context, reinit_key_c, sizeof(reinit_key_c),
+                                    reinit_value_c, sizeof(reinit_value_c)));
+    return store;
+}
+
+/* The program at TEST_FAILING_PROGRAM_INDEX is the first entry of the second put. Its failure makes
+ * the page refuse its writes, so the third put reports INVALID_STATE. The adapter reinitialises NVS
+ * before its next call, which reads the first key back from the same page. The failed put is not
+ * retried. */
+static void test_failed_program_then_invalid_state_reinitialises_and_keeps_the_earlier_key(void)
+{
+    uint8_t out[4] = {0U, 0U, 0U, 0U};
+    size_t length = 0U;
+    const struct kv_store store = store_with_pending_reinitialisation();
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, reinit_key_a, sizeof(reinit_key_a),
+                                                  out, sizeof(out), &length));
+    TEST_ASSERT_EQUAL_UINT(sizeof(reinit_value_a), length);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(reinit_value_a, out, sizeof(reinit_value_a));
     TEST_ASSERT_EQUAL_INT(
-        KV_STATUS_OK, store.get(store.context, key_a, sizeof(key_a), out, sizeof(out), &length));
-    TEST_ASSERT_EQUAL_UINT(sizeof(value_a), length);
-    TEST_ASSERT_EQUAL_HEX8_ARRAY(value_a, out, sizeof(value_a));
-    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, key_b, sizeof(key_b), out,
-                                                         sizeof(out), &length));
+        KV_STATUS_NOT_FOUND,
+        store.get(store.context, reinit_key_b, sizeof(reinit_key_b), out, sizeof(out), &length));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, reinit_key_c, sizeof(reinit_key_c),
+                                                  reinit_value_c, sizeof(reinit_value_c)));
+}
+
+/* The dry run counts the programs of the format and of the first put: nine. The first program of
+ * the second put therefore has the index that the failing program of the store above uses. */
+static void test_second_put_starts_at_the_failing_program_index(void)
+{
+    TEST_ASSERT_EQUAL_UINT64(TEST_FAILING_PROGRAM_INDEX, programs_before_the_next_put());
+}
+
+/* A remove that follows the pending reinitialisation runs on the reopened namespace. Without the
+ * reinitialisation, the invalid page refuses the lookup and the remove reports NOT_FOUND. */
+static void test_remove_after_invalid_state_reinitialises_before_erasing(void)
+{
+    uint8_t out[4] = {0U, 0U, 0U, 0U};
+    size_t length = 0U;
+    const struct kv_store store = store_with_pending_reinitialisation();
     TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
-                          store.put(store.context, key_c, sizeof(key_c), value_c, sizeof(value_c)));
+                          store.remove(store.context, reinit_key_a, sizeof(reinit_key_a)));
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_NOT_FOUND,
+        store.get(store.context, reinit_key_a, sizeof(reinit_key_a), out, sizeof(out), &length));
+}
+
+/* A sync that follows the pending reinitialisation reopens the namespace first, so the key
+ * committed before the failed program stays readable. The sync starts 157 device operations, all of
+ * them the mount that the reinitialisation runs: NVSHandleSimple::commit makes no device operation,
+ * so without the reinitialisation the sync starts none. */
+static void test_sync_after_invalid_state_reinitialises_before_committing(void)
+{
+    uint8_t out[4] = {0U, 0U, 0U, 0U};
+    size_t length = 0U;
+    const struct kv_store store = store_with_pending_reinitialisation();
+    operations_started = 0U;
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_operation_observer(
+                                              test_device, count_operations_started, NULL));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.sync(store.context));
+    TEST_ASSERT_EQUAL_UINT64(157U, operations_started);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, reinit_key_a, sizeof(reinit_key_a),
+                                                  out, sizeof(out), &length));
+    TEST_ASSERT_EQUAL_UINT(sizeof(reinit_value_a), length);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(reinit_value_a, out, sizeof(reinit_value_a));
+}
+
+/* A power cut before the first read of the reinitialisation makes its mount fail, so the sync
+ * reports IO_ERROR and does not commit. The flash is unchanged, so the earlier key reads back after
+ * the reopen. */
+static void
+test_sync_whose_reinitialisation_first_read_is_cut_reports_io_error_and_keeps_the_key(void)
+{
+    uint8_t out[4] = {0U, 0U, 0U, 0U};
+    size_t length = 0U;
+    const struct kv_store store = store_with_pending_reinitialisation();
+    cut_before_operation(1U);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR, store.sync(store.context));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.reopen(store.context));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, reinit_key_a, sizeof(reinit_key_a),
+                                                  out, sizeof(out), &length));
+    TEST_ASSERT_EQUAL_UINT(sizeof(reinit_value_a), length);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(reinit_value_a, out, sizeof(reinit_value_a));
 }
 
 /* A format of a store that holds a key erases the partition, so the key is absent afterwards. */
@@ -890,6 +982,10 @@ int main(void)
     RUN_TEST(test_get_whose_value_read_is_cut_reports_io_error_and_keeps_the_value);
     RUN_TEST(test_get_and_remove_whose_lookup_read_is_cut_report_the_key_absent);
     RUN_TEST(test_failed_program_then_invalid_state_reinitialises_and_keeps_the_earlier_key);
+    RUN_TEST(test_second_put_starts_at_the_failing_program_index);
+    RUN_TEST(test_remove_after_invalid_state_reinitialises_before_erasing);
+    RUN_TEST(test_sync_after_invalid_state_reinitialises_before_committing);
+    RUN_TEST(test_sync_whose_reinitialisation_first_read_is_cut_reports_io_error_and_keeps_the_key);
     RUN_TEST(test_remove_whose_first_program_is_cut_reports_io_error_and_keeps_the_value);
     RUN_TEST(test_format_of_a_store_that_holds_a_key_leaves_it_absent);
     RUN_TEST(test_format_reports_library_error_when_the_erase_of_the_last_sector_is_cut);

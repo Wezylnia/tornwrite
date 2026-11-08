@@ -122,7 +122,9 @@ static bool esp_idf_nvs_kv_name(const uint8_t *key, size_t key_length_bytes,
 }
 
 /* Records that NVS reported ESP_ERR_NVS_INVALID_STATE. NVS refuses the writes of that page until it
- * is initialised again, as nvs.h states for the status. */
+ * is initialised again, as nvs.h states for the status. Only put and get record it: nvs_erase_key
+ * finds its entry through a lookup that reports an invalid page as not found, and nvs_commit
+ * returns ESP_OK without a storage call (NVSHandleSimple::commit). */
 static void esp_idf_nvs_kv_note_status(struct esp_idf_nvs_kv *adapter, esp_err_t status)
 {
     if (status == ESP_ERR_NVS_INVALID_STATE) {
@@ -213,7 +215,6 @@ static enum kv_status esp_idf_nvs_kv_remove(void *context, const uint8_t *key,
         return KV_STATUS_IO_ERROR;
     }
     const esp_err_t status = nvs_erase_key(adapter->handle, name);
-    esp_idf_nvs_kv_note_status(adapter, status);
     if (status == ESP_ERR_NVS_NOT_FOUND) {
         return KV_STATUS_NOT_FOUND;
     }
@@ -221,7 +222,6 @@ static enum kv_status esp_idf_nvs_kv_remove(void *context, const uint8_t *key,
         return KV_STATUS_IO_ERROR;
     }
     const esp_err_t commit = nvs_commit(adapter->handle);
-    esp_idf_nvs_kv_note_status(adapter, commit);
     return commit == ESP_OK ? KV_STATUS_OK : KV_STATUS_IO_ERROR;
 }
 
@@ -235,7 +235,6 @@ static enum kv_status esp_idf_nvs_kv_sync(void *context)
         return KV_STATUS_IO_ERROR;
     }
     const esp_err_t status = nvs_commit(adapter->handle);
-    esp_idf_nvs_kv_note_status(adapter, status);
     return status == ESP_OK ? KV_STATUS_OK : KV_STATUS_IO_ERROR;
 }
 
