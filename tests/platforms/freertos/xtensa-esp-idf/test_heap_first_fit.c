@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include <heap_first_fit.h>
 #include <inexact_assertions.h>
@@ -22,6 +23,16 @@ static struct heap_first_fit heap;
 static void heap_over_region(void)
 {
     TEST_ASSERT_EQUAL_INT(HEAP_FIRST_FIT_OK, heap_first_fit_init(&heap, region, REGION_BYTES));
+}
+
+/* Writes a block header at address: the size of the block, then the state word of the allocated
+ * block whose header is allocated_header. The size word comes first and the state word second, as
+ * heap_first_fit.c keeps them. */
+static void write_allocated_header(uint8_t *address, uint32_t size_bytes,
+                                   const uint8_t *allocated_header)
+{
+    memcpy(address, &size_bytes, sizeof(size_bytes));
+    memcpy(address + sizeof(size_bytes), allocated_header + sizeof(size_bytes), sizeof(uint32_t));
 }
 
 void setUp(void)
@@ -265,6 +276,7 @@ struct model {
 struct case_counts {
     size_t split;
     size_t exact_fit;
+    size_t whole_run_with_remainder;
     size_t refusal;
     size_t merge_previous;
     size_t merge_next;
@@ -329,6 +341,8 @@ static size_t take_run(struct model *model, size_t start_unit, size_t run_units,
         counts->split += 1U;
     } else if (rest_bytes == 0U) {
         counts->exact_fit += 1U;
+    } else {
+        counts->whole_run_with_remainder += 1U;
     }
     model->unit[start_unit] = MODEL_HEADER;
     model->block_units[start_unit] = block_units;
@@ -481,15 +495,76 @@ void test_heap_matches_first_fit_model_over_seeded_requests(void)
     }
     ASSERT_CLASS_REACHED(check.counts.split);
     ASSERT_CLASS_REACHED(check.counts.exact_fit);
+    ASSERT_CLASS_REACHED(check.counts.whole_run_with_remainder);
     ASSERT_CLASS_REACHED(check.counts.refusal);
     ASSERT_CLASS_REACHED(check.counts.merge_previous);
     ASSERT_CLASS_REACHED(check.counts.merge_next);
     ASSERT_CLASS_REACHED(check.counts.merge_both);
 }
 
+/* The region of 3 bytes at region + 1 begins its first block at region + 8 and ends at region + 0,
+ * 8 bytes before that start. The rejected region leaves the heap as it was. */
+void test_heap_init_rejects_region_whose_aligned_start_lies_past_its_end(void)
+{
+    heap_over_region();
+    TEST_ASSERT_EQUAL_INT(HEAP_FIRST_FIT_ERROR_REGION_TOO_SMALL,
+                          heap_first_fit_init(&heap, region + 1, 3U));
+    TEST_ASSERT_EQUAL_size_t(REGION_BYTES, heap_first_fit_free_bytes(&heap));
+}
+
+/* The region ends at region + 256. Its last block is allocated and takes the whole region, and the
+ * eight bytes before the end hold a block header of 8 bytes, which the free refuses at the end. */
+void test_heap_free_rejects_pointer_at_the_region_end(void)
+{
+    heap_over_region();
+    TEST_ASSERT_EQUAL_PTR(
+        region + 8U, heap_first_fit_allocate(&heap, REGION_BYTES - HEAP_FIRST_FIT_HEADER_BYTES));
+    write_allocated_header(region + REGION_BYTES - HEAP_FIRST_FIT_HEADER_BYTES, 8U, region);
+    TEST_ASSERT_EQUAL_INT(HEAP_FIRST_FIT_ERROR_BAD_POINTER,
+                          heap_first_fit_free(&heap, region + REGION_BYTES));
+    TEST_ASSERT_EQUAL_size_t(0U, heap_first_fit_free_bytes(&heap));
+}
+
+/* The region starts one header after the start of an aligned array. Its first block is allocated,
+ * and the eight bytes before the region hold a block header of 8 bytes, which the free refuses at
+ * the start of the region. */
+void test_heap_free_rejects_pointer_before_the_region_start(void)
+{
+    static _Alignas(HEAP_FIRST_FIT_ALIGN_BYTES)
+        uint8_t bordered[HEAP_FIRST_FIT_HEADER_BYTES + REGION_BYTES];
+    uint8_t *const bordered_region = bordered + HEAP_FIRST_FIT_HEADER_BYTES;
+
+    TEST_ASSERT_EQUAL_INT(HEAP_FIRST_FIT_OK,
+                          heap_first_fit_init(&heap, bordered_region, REGION_BYTES));
+    TEST_ASSERT_NOT_NULL(heap_first_fit_allocate(&heap, 8U));
+    write_allocated_header(bordered, 8U, bordered_region);
+    TEST_ASSERT_EQUAL_size_t(240U, heap_first_fit_free_bytes(&heap));
+    TEST_ASSERT_EQUAL_INT(HEAP_FIRST_FIT_ERROR_BAD_POINTER,
+                          heap_first_fit_free(&heap, bordered_region));
+    TEST_ASSERT_EQUAL_size_t(240U, heap_first_fit_free_bytes(&heap));
+}
+
+/* The allocated block has 16 bytes of payload, from region + 8 to region + 24. The pointer
+ * region + 17 is misaligned, and the eight bytes before it, from region + 9, lie in that payload,
+ * where a block header of 8 bytes is written. The free refuses the misaligned pointer. */
+void test_heap_free_rejects_misaligned_pointer_inside_an_allocated_block(void)
+{
+    heap_over_region();
+    TEST_ASSERT_EQUAL_PTR(region + 8U, heap_first_fit_allocate(&heap, 16U));
+    TEST_ASSERT_EQUAL_size_t(232U, heap_first_fit_free_bytes(&heap));
+    write_allocated_header(region + 9U, 8U, region);
+    TEST_ASSERT_EQUAL_INT(HEAP_FIRST_FIT_ERROR_BAD_POINTER,
+                          heap_first_fit_free(&heap, region + 17U));
+    TEST_ASSERT_EQUAL_size_t(232U, heap_first_fit_free_bytes(&heap));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_heap_init_rejects_region_whose_aligned_start_lies_past_its_end);
+    RUN_TEST(test_heap_free_rejects_pointer_at_the_region_end);
+    RUN_TEST(test_heap_free_rejects_pointer_before_the_region_start);
+    RUN_TEST(test_heap_free_rejects_misaligned_pointer_inside_an_allocated_block);
     RUN_TEST(test_heap_init_rejects_region_below_minimum_block_size);
     RUN_TEST(test_heap_init_accepts_region_of_exact_minimum_block_size);
     RUN_TEST(test_heap_init_rejects_region_above_uint32_bytes);
