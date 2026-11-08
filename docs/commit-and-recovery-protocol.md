@@ -179,13 +179,15 @@ for such a region, or for a failing sector, to flash.
 
 - **Why.** A torn program or erase leaves bits that can read differently on every read. The engine
   keeps the content of such a region out of every decision without recording where the region is:
-  - a verified record is applied from its RAM copy, and flash is not read again (recovery);
+  - a verified record is applied from its RAM copy, and flash is not read again
+    ([`disk-format.md`](disk-format.md), "Recovery (open)");
   - a sector is erased in full before its header is written, so a sector that a cut left half erased
     is erased again at its next use (guarantee 6);
   - an anchor slot is read back after its program, and the next anchor skips the slot after the last
-    slot that is not erased (anchors 2 and 3);
+    slot that is not erased ([`disk-format.md`](disk-format.md), "Anchors", rules 2 and 3);
   - an open that finds an empty active sector of a time series erases it and programs its header
-    again before any record goes into it.
+    again before any record goes into it ([`disk-format.md`](disk-format.md), "Time-series store",
+    "Power cuts").
 
   A sector whose erase or program fails is retired in RAM for the session: allocation takes another
   sector, and the write is redone elsewhere (guarantee 9). The retirement is not written, because a
