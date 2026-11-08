@@ -446,6 +446,12 @@ target_include_directories(test_shared_store_checks PRIVATE ${PROJECT_SOURCE_DIR
     ${PROJECT_SOURCE_DIR}/tests ${PROJECT_SOURCE_DIR}/tests/engine)
 flash_durability_add_test(platforms.tick_clock
     SOURCE platforms/programs/test_tick_clock.c LIBRARIES platform_programs)
+flash_durability_add_test(platforms.decimal_text
+    SOURCE platforms/programs/test_decimal_text.c
+    LIBRARIES platform_programs)
+flash_durability_add_test(platforms.stack_margin
+    SOURCE platforms/programs/test_stack_margin.c
+    LIBRARIES platform_programs)
 flash_durability_add_test(engine.interleaved_readers
     SOURCE engine/test_interleaved_readers.c LIBRARIES flashkv_kv flashsim)
 target_include_directories(test_interleaved_readers PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
@@ -620,3 +626,4 @@ target_include_directories(heap_first_fit PUBLIC ${PROJECT_SOURCE_DIR}/platforms
 flash_durability_add_test(platforms.heap_first_fit
     SOURCE platforms/freertos/xtensa-esp-idf/test_heap_first_fit.c
     LIBRARIES heap_first_fit)
+target_include_directories(test_heap_first_fit PRIVATE ${PROJECT_SOURCE_DIR}/tests)
