@@ -51,6 +51,17 @@ choice_create_replay(const uint32_t *values, size_t value_count, struct choice_d
 CHOICE_WARN_UNUSED_RESULT enum choice_status
 choice_create_prefix(const uint32_t *values, size_t value_count, struct choice_driver **driver_out);
 
+/* Creates a prefix driver with an answer for one bound. A pick whose bound is `answered_bound`
+ * answers `answered_value` and consumes no entry of `values`; every other pick takes the next entry
+ * and answers 0 after the last, as choice_create_prefix does. `answered_bound` must be nonzero and
+ * `answered_value` must lie below it. A NULL sequence is valid only when `value_count` is zero. The
+ * caller owns the returned driver and destroys it with `choice_driver_destroy`; clears `driver_out`
+ * on failure. Returns INVALID_ARGUMENT, COUNTER_OVERFLOW, or NO_MEMORY when creation fails. */
+CHOICE_WARN_UNUSED_RESULT enum choice_status
+choice_create_prefix_with_answer_for_bound(const uint32_t *values, size_t value_count,
+                                           uint32_t answered_bound, uint32_t answered_value,
+                                           struct choice_driver **driver_out);
+
 /* Creates a bound-table driver that copies `values`. It answers a pick by its bound, not by its
  * position: `values[i]` answers every pick whose bound is i + 1, and no pick consumes an entry. A
  * pick whose bound lies past the table is refused with EXHAUSTED, which also marks the driver for

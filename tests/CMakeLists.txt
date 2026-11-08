@@ -15,6 +15,9 @@ target_include_directories(test_choice PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(choice.by_bound
     SOURCE harness/choice/test_choice_by_bound.c LIBRARIES choice)
 target_include_directories(test_choice_by_bound PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+flash_durability_add_test(choice.answer_for_bound
+    SOURCE harness/choice/test_choice_answer_for_bound.c LIBRARIES choice)
+target_include_directories(test_choice_answer_for_bound PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 
 flash_durability_add_test(flashsim.core
     SOURCE harness/flashsim/test_flashsim_core.c LIBRARIES flashsim)

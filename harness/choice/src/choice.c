@@ -20,6 +20,9 @@ struct choice_driver {
     size_t replay_index;
     bool replay_exhausted;
     bool replay_rejected;
+    bool has_answered_bound;
+    uint32_t answered_bound;
+    uint32_t answered_value;
     uint32_t *recorded_values;
     uint32_t *recorded_bounds;
     size_t recorded_count;
@@ -175,6 +178,28 @@ choice_create_prefix(const uint32_t *values, size_t value_count, struct choice_d
     return choice_create_sequence(values, value_count, CHOICE_DRIVER_MODE_PREFIX, driver_out);
 }
 
+CHOICE_WARN_UNUSED_RESULT enum choice_status
+choice_create_prefix_with_answer_for_bound(const uint32_t *values, size_t value_count,
+                                           uint32_t answered_bound, uint32_t answered_value,
+                                           struct choice_driver **driver_out)
+{
+    if (driver_out == NULL || answered_bound == 0U || answered_value >= answered_bound) {
+        if (driver_out != NULL) {
+            *driver_out = NULL;
+        }
+        return CHOICE_STATUS_INVALID_ARGUMENT;
+    }
+    const enum choice_status status =
+        choice_create_sequence(values, value_count, CHOICE_DRIVER_MODE_PREFIX, driver_out);
+    if (status != CHOICE_STATUS_OK) {
+        return status;
+    }
+    (*driver_out)->has_answered_bound = true;
+    (*driver_out)->answered_bound = answered_bound;
+    (*driver_out)->answered_value = answered_value;
+    return CHOICE_STATUS_OK;
+}
+
 /* Produces the value of a bound-table driver: the entry `upper_bound - 1`, which no pick consumes.
  * A bound past the table marks the driver exhausted and returns EXHAUSTED. Returns
  * VALUE_OUT_OF_RANGE for an entry that is not below the bound. */
@@ -201,6 +226,10 @@ choice_next_sequence_value(struct choice_driver *driver, uint32_t upper_bound, u
 {
     if (driver->mode == CHOICE_DRIVER_MODE_BY_BOUND) {
         return choice_next_table_value(driver, upper_bound, value_out);
+    }
+    if (driver->has_answered_bound && upper_bound == driver->answered_bound) {
+        *value_out = driver->answered_value;
+        return CHOICE_STATUS_OK;
     }
     if (driver->replay_index >= driver->replay_count) {
         if (driver->mode == CHOICE_DRIVER_MODE_REPLAY) {
@@ -229,6 +258,7 @@ CHOICE_WARN_UNUSED_RESULT enum choice_status choice_pick(struct choice_driver *d
     uint32_t value = 0U;
     const bool from_sequence = driver->mode != CHOICE_DRIVER_MODE_RANDOM &&
                                driver->mode != CHOICE_DRIVER_MODE_RANDOM_UNRECORDED;
+    const bool answered_pick = driver->has_answered_bound && upper_bound == driver->answered_bound;
     if (from_sequence) {
         const enum choice_status sequence_status =
             choice_next_sequence_value(driver, upper_bound, &value);
@@ -249,7 +279,7 @@ CHOICE_WARN_UNUSED_RESULT enum choice_status choice_pick(struct choice_driver *d
         ++driver->recorded_count;
     }
     if (from_sequence) {
-        if (driver->replay_index < driver->replay_count) {
+        if (!answered_pick && driver->replay_index < driver->replay_count) {
             ++driver->replay_index;
         }
     } else {
