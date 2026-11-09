@@ -259,7 +259,8 @@ void test_progress_oracle_record_of_a_flashkv_cut_is_checked_and_names_no_rule(v
     TEST_ASSERT_EQUAL_STRING(
         "{\"schema_version\":1,\"record_type\":\"comparison_progress_oracle\","
         "\"library\":\"flashkv\",\"workload_seed\":1294630033,\"cut_position\":1,"
-        "\"interruption_count\":1,\"checked\":true,\"rule\":\"none\",\"store_status\":0,"
+        "\"interruption_count\":1,\"cut_kind\":\"clean\",\"checked\":true,\"rule\":\"none\","
+        "\"store_status\":0,"
         "\"keys_checked\":24}\n",
         first_bytes);
 }
@@ -284,8 +285,34 @@ void test_progress_oracle_record_of_a_failed_read_names_oracle_execution_failed(
     TEST_ASSERT_EQUAL_STRING(
         "{\"schema_version\":1,\"record_type\":\"comparison_progress_oracle\","
         "\"library\":\"flashkv\",\"workload_seed\":1294630033,\"cut_position\":1,"
-        "\"interruption_count\":1,\"checked\":true,\"rule\":\"oracle_execution_failed\","
+        "\"interruption_count\":1,\"cut_kind\":\"clean\",\"checked\":true,"
+        "\"rule\":\"oracle_execution_failed\","
         "\"store_status\":-5,\"keys_checked\":24}\n",
+        first_bytes);
+}
+
+/* The outcome of a check of a torn cut is written with the cut kind torn, and its rule and status
+ * are those of the check, as for a clean cut. */
+void test_progress_oracle_record_of_a_torn_cut_names_the_cut_kind_torn(void)
+{
+    struct comparison_recovery_progress outcome;
+
+    memset(&outcome, 0, sizeof(outcome));
+    outcome.cut_position = 1U;
+    outcome.interruption_count = 1U;
+    outcome.cut_kind = COMPARISON_CUT_TORN;
+    outcome.oracle.checked = true;
+    outcome.oracle.rule = ORACLE_RULE_NONE;
+    outcome.oracle.store_status = KV_STATUS_OK;
+    outcome.oracle.keys_checked = 24U;
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
+                      comparison_write_progress_oracle_record(first, "flashkv", &config, &outcome));
+    read_all(first, first_bytes);
+    TEST_ASSERT_EQUAL_STRING(
+        "{\"schema_version\":1,\"record_type\":\"comparison_progress_oracle\","
+        "\"library\":\"flashkv\",\"workload_seed\":1294630033,\"cut_position\":1,"
+        "\"interruption_count\":1,\"cut_kind\":\"torn\",\"checked\":true,\"rule\":\"none\","
+        "\"store_status\":0,\"keys_checked\":24}\n",
         first_bytes);
 }
 
@@ -303,5 +330,6 @@ int main(void)
     RUN_TEST(test_progress_records_with_zero_budget_divisor_are_rejected);
     RUN_TEST(test_progress_oracle_record_of_a_flashkv_cut_is_checked_and_names_no_rule);
     RUN_TEST(test_progress_oracle_record_of_a_failed_read_names_oracle_execution_failed);
+    RUN_TEST(test_progress_oracle_record_of_a_torn_cut_names_the_cut_kind_torn);
     return UNITY_END();
 }

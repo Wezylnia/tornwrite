@@ -48,6 +48,10 @@ comparison_put_oracle_record(struct jsonl_record *json, const char *library,
         status = jsonl_put_uint(json, "interruption_count", progress->interruption_count);
     }
     if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_string(json, "cut_kind",
+                                  progress->cut_kind == COMPARISON_CUT_TORN ? "torn" : "clean");
+    }
+    if (status == JSONL_STATUS_OK) {
         status = comparison_put_oracle_outcome(json, &progress->oracle);
     }
     return status;

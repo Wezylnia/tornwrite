@@ -521,6 +521,7 @@ before the cut and the state after it.
 | `workload_seed` | unsigned 64-bit integer | Seed of the workload. |
 | `cut_position` | unsigned 64-bit integer | Cut position, from 1 to 16. |
 | `interruption_count` | unsigned 64-bit integer | Recoveries to interrupt before the final one: 1, 2, 4 or 8. |
+| `cut_kind` | string, `clean` or `torn` | Kind of the cut of the put: `clean` for a power cut, `torn` for a torn program. |
 | `checked` | boolean | Whether the check ran; `false` when the final recovery's mount failed. |
 | `rule` | string | The rule that the store broke: `cut_partial_value` when some workload key holds neither its value before the cut nor its value after it (the check compares every key of the store with both states, not only the cut key); `oracle_execution_failed` when a store read failed during the check; `none` when the check found no violation or did not run. |
 | `store_status` | integer | Key-value status of the read that decided the outcome: the observed status of the read that the check judged a violation or a failure; `0` when the check found no violation. |
