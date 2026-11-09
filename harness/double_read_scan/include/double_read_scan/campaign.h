@@ -24,6 +24,17 @@ struct double_read_scan_summary {
     bool preload_not_reached;
 };
 
+/* The options of a double-read campaign beyond its bounds. With `run_results`, the campaign writes
+ * one double_read_run_result record per run after the site records of each case. `cut_indices`
+ * lists the one-based cuts to explore, as `cut_count` values in any order, and a `cut_count` of 0
+ * explores every program operation of the update. A listed cut that is not a program operation of
+ * the update is refused. */
+struct double_read_scan_options {
+    bool run_results;
+    const uint64_t *cut_indices;
+    size_t cut_count;
+};
+
 /* Explores every program operation of the update in order, as explore_run_campaign does, with the
  * double-read checker on each run of each case. For each case it writes to `stream` the case's
  * explore_result record, then one double_read_site record per site of the case: the events of one
@@ -39,5 +50,13 @@ DOUBLE_READ_WARN_UNUSED_RESULT enum double_read_status
 double_read_scan_run_campaign(const struct scan_target *target, const struct scan_config *config,
                               const struct explore_limits *limits, FILE *stream,
                               struct double_read_scan_summary *summary_out);
+
+/* Explores like double_read_scan_run_campaign, with the options `options`, which must not be NULL.
+ * Returns its statuses, and INVALID_ARGUMENT for a NULL `options` and for a listed cut that is not
+ * a program operation of the update, before any run. */
+DOUBLE_READ_WARN_UNUSED_RESULT enum double_read_status double_read_scan_run_campaign_with_options(
+    const struct scan_target *target, const struct scan_config *config,
+    const struct explore_limits *limits, const struct double_read_scan_options *options,
+    FILE *stream, struct double_read_scan_summary *summary_out);
 
 #endif

@@ -48,6 +48,15 @@ DOUBLE_READ_WARN_UNUSED_RESULT enum double_read_status
 double_read_scan_sites_write(const struct double_read_scan_site_table *table, FILE *stream,
                              const struct double_read_run *run);
 
+/* Stores in `*numbers_out` the one-based numbers of the sites that hold an event of the run that
+ * `log` holds, in ascending order, and their count in `*count_out`. The caller frees the array with
+ * free; it is NULL when the count is 0. Returns NO_MEMORY when the array cannot be allocated, and
+ * INVALID_ARGUMENT, storing nothing, when an event of the log has no site in the table. */
+DOUBLE_READ_WARN_UNUSED_RESULT enum double_read_status
+double_read_scan_sites_numbers_of_run(const struct double_read_scan_site_table *table,
+                                      const struct double_read_scan_log *log,
+                                      uint64_t **numbers_out, size_t *count_out);
+
 /* Frees the sites of the table, which is then zeroed. */
 void double_read_scan_sites_release(struct double_read_scan_site_table *table);
 

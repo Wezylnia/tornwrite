@@ -140,6 +140,81 @@ double_read_scan_sites_write(const struct double_read_scan_site_table *table, FI
     return DOUBLE_READ_STATUS_OK;
 }
 
+/* Returns the index of the site of the entry's kind and call stack, or the number of sites when the
+ * table has none. */
+static size_t find_site_index(const struct double_read_scan_site_table *table,
+                              const struct double_read_scan_entry *entry)
+{
+    for (size_t index = 0U; index < table->count; ++index) {
+        if (site_matches(&table->sites[index], entry)) {
+            return index;
+        }
+    }
+    return table->count;
+}
+
+/* Stores the one-based numbers of the marked sites, in ascending order, in a new array. */
+static enum double_read_status collect_marked_numbers(const bool *marked, size_t site_count,
+                                                      uint64_t **numbers_out, size_t *count_out)
+{
+    size_t count = 0U;
+    for (size_t index = 0U; index < site_count; ++index) {
+        if (marked[index]) {
+            ++count;
+        }
+    }
+    if (count == 0U) {
+        return DOUBLE_READ_STATUS_OK;
+    }
+    uint64_t *numbers = malloc(count * sizeof(*numbers));
+    if (numbers == NULL) {
+        return DOUBLE_READ_STATUS_NO_MEMORY;
+    }
+    size_t position = 0U;
+    for (size_t index = 0U; index < site_count; ++index) {
+        if (marked[index]) {
+            numbers[position++] = (uint64_t)index + 1U;
+        }
+    }
+    *numbers_out = numbers;
+    *count_out = count;
+    return DOUBLE_READ_STATUS_OK;
+}
+
+enum double_read_status
+double_read_scan_sites_numbers_of_run(const struct double_read_scan_site_table *table,
+                                      const struct double_read_scan_log *log,
+                                      uint64_t **numbers_out, size_t *count_out)
+{
+    bool *marked = NULL;
+    if (table->count > 0U) {
+        marked = calloc(table->count, sizeof(*marked));
+        if (marked == NULL) {
+            return DOUBLE_READ_STATUS_NO_MEMORY;
+        }
+    }
+    enum double_read_status status = DOUBLE_READ_STATUS_OK;
+    for (size_t index = 0U; status == DOUBLE_READ_STATUS_OK && index < log->entry_count; ++index) {
+        const size_t site = find_site_index(table, &log->entries[index]);
+        if (site == table->count) {
+            status = DOUBLE_READ_STATUS_INVALID_ARGUMENT;
+        } else {
+            marked[site] = true;
+        }
+    }
+    uint64_t *numbers = NULL;
+    size_t count = 0U;
+    if (status == DOUBLE_READ_STATUS_OK) {
+        status = collect_marked_numbers(marked, table->count, &numbers, &count);
+    }
+    free(marked);
+    if (status == DOUBLE_READ_STATUS_OK) {
+        *numbers_out = numbers;
+        *count_out = count;
+    }
+    return status;
+}
+
 void double_read_scan_sites_release(struct double_read_scan_site_table *table)
 {
     for (size_t index = 0U; index < table->count; ++index) {

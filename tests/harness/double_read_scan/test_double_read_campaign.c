@@ -12,6 +12,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <double_read/double_read.h>
@@ -286,9 +287,239 @@ static void test_campaign_that_fails_in_a_later_case_clears_the_summary(void)
     TEST_ASSERT_EQUAL_INT(0, fclose(short_stream));
 }
 
+/* LittleFS on the same geometry, with the choice of completed units. Its case of cut 33 at the
+ * bound of one value change has 316 runs, 56 of them pruned, and 4 violating runs, the first of
+ * them run 310, which breaks recovery_not_writable. Its explore_units_result record and its 13 site
+ * records are those of the double-read repeat of 2026-11-08, and the test reads the records of this
+ * campaign. */
+static const struct scan_config littlefs_units_config = {
+    .flash_geometry = {.sector_size_bytes = 4096U,
+                       .sector_count = 16U,
+                       .read_unit_bytes = 1U,
+                       .program_unit_bytes = 1U},
+    .workload_seed = UINT64_C(0x20261018),
+    .choose_completed_units = true,
+};
+
+#define RESULT_LINE_CAPACITY 4096U
+#define RESULT_LINE_COUNT    512U
+#define VIOLATING_SITE_COUNT 13U
+#define VIOLATING_RUN_COUNT  316U
+
+/* Reads the lines of `stream` into `lines`, closes it, and returns their number. */
+static size_t read_result_lines(FILE *stream, char lines[][RESULT_LINE_CAPACITY])
+{
+    size_t count = 0U;
+
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
+    while (count < RESULT_LINE_COUNT && fgets(lines[count], RESULT_LINE_CAPACITY, stream) != NULL) {
+        ++count;
+    }
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+    return count;
+}
+
+/* Returns the decimal value that follows `key` in `line`, such as "\"run_number\":". */
+static uint64_t field_value(const char *line, const char *key)
+{
+    const char *value = strstr(line, key);
+
+    TEST_ASSERT_NOT_NULL(value);
+    return strtoull(value + strlen(key), NULL, 10);
+}
+
+/* Stores the site numbers of a run result line in `numbers`, in order, and returns their count. */
+static size_t site_numbers_of(const char *line, uint64_t *numbers, size_t capacity)
+{
+    static const char key[] = "\"site_numbers\":[";
+    const char *cursor = strstr(line, key);
+    size_t count = 0U;
+
+    TEST_ASSERT_NOT_NULL(cursor);
+    cursor += strlen(key);
+    while (*cursor != ']') {
+        char *end = NULL;
+        const unsigned long long number = strtoull(cursor, &end, 10);
+
+        if (end == cursor || count >= capacity) {
+            TEST_FAIL_MESSAGE("malformed site numbers in a run result");
+        }
+        numbers[count++] = number;
+        cursor = end;
+        if (*cursor == ',') {
+            ++cursor;
+        }
+    }
+    return count;
+}
+
+/* The site records of the lines, in their order: their run counts go in `site_run_counts`, from the
+ * index 1, and their number is returned. */
+static size_t collect_site_run_counts(char lines[][RESULT_LINE_CAPACITY], size_t line_count,
+                                      uint64_t *site_run_counts)
+{
+    size_t sites = 0U;
+
+    for (size_t index = 0U; index < line_count; ++index) {
+        if (strstr(lines[index], "\"record_type\":\"double_read_site\"") != NULL) {
+            ++sites;
+            site_run_counts[sites] = field_value(lines[index], "\"run_count\":");
+        }
+    }
+    return sites;
+}
+
+/* What the run result lines of a campaign hold. */
+struct run_result_totals {
+    size_t runs;
+    size_t violating;
+    size_t pruned;
+    size_t first_violating_line;
+};
+
+/* Counts the run result lines, and adds each site number that a line names to `listed`. A site
+ * number outside the site records fails the test. */
+static struct run_result_totals count_run_results(char lines[][RESULT_LINE_CAPACITY],
+                                                  size_t line_count, uint64_t *listed)
+{
+    static uint64_t numbers[VIOLATING_SITE_COUNT];
+    struct run_result_totals totals = {0U, 0U, 0U, 0U};
+
+    for (size_t index = 0U; index < line_count; ++index) {
+        if (strstr(lines[index], "\"record_type\":\"double_read_run_result\"") != NULL) {
+            const size_t count = site_numbers_of(lines[index], numbers, VIOLATING_SITE_COUNT);
+
+            ++totals.runs;
+            totals.pruned += strstr(lines[index], "\"pruned\":true") != NULL;
+            if (strstr(lines[index], "\"violation_rule\":\"") != NULL) {
+                ++totals.violating;
+                if (totals.violating == 1U) {
+                    totals.first_violating_line = index;
+                }
+            }
+            for (size_t position = 0U; position < count; ++position) {
+                if (numbers[position] == 0U || numbers[position] > VIOLATING_SITE_COUNT) {
+                    TEST_FAIL_MESSAGE("a run result names a site number outside the site records");
+                }
+                ++listed[numbers[position]];
+            }
+        }
+    }
+    return totals;
+}
+
+/* The run results name the site records that hold their events. For each site record, the number of
+ * run results that name it is its run count; the 316 runs, 4 violating runs and 56 pruned runs are
+ * the counts of the case's explore record, and the first violating run is run 310. */
+static void test_run_results_agree_with_the_site_records_of_a_violating_littlefs_case(void)
+{
+    static char lines[RESULT_LINE_COUNT][RESULT_LINE_CAPACITY];
+    static const uint64_t cut_list[1] = {33U};
+    static const struct double_read_scan_options options = {
+        .run_results = true, .cut_indices = cut_list, .cut_count = 1U};
+    const struct explore_limits limits = {1U, 4096U, true};
+    struct double_read_scan_summary summary = {0};
+    uint64_t site_run_counts[VIOLATING_SITE_COUNT + 1U] = {0};
+    uint64_t listed[VIOLATING_SITE_COUNT + 1U] = {0};
+    FILE *stream = open_stream();
+
+    TEST_ASSERT_EQUAL_INT(DOUBLE_READ_STATUS_OK, double_read_scan_run_campaign_with_options(
+                                                     littlefs_scan_target(), &littlefs_units_config,
+                                                     &limits, &options, stream, &summary));
+    const size_t line_count = read_result_lines(stream, lines);
+    const size_t sites = collect_site_run_counts(lines, line_count, site_run_counts);
+    const struct run_result_totals totals = count_run_results(lines, line_count, listed);
+
+    TEST_ASSERT_EQUAL_UINT(VIOLATING_SITE_COUNT, sites);
+    TEST_ASSERT_EQUAL_UINT(VIOLATING_RUN_COUNT, totals.runs);
+    TEST_ASSERT_EQUAL_UINT(4U, totals.violating);
+    TEST_ASSERT_EQUAL_UINT(56U, totals.pruned);
+    TEST_ASSERT_EQUAL_UINT64(310U,
+                             field_value(lines[totals.first_violating_line], "\"run_number\":"));
+    TEST_ASSERT_NOT_NULL(
+        strstr(lines[totals.first_violating_line], "\"violation_rule\":\"recovery_not_writable\""));
+    TEST_ASSERT_EQUAL_UINT64(VIOLATING_RUN_COUNT, summary.run_count);
+    TEST_ASSERT_EQUAL_UINT64(4U, summary.violating_run_count);
+    for (size_t site = 1U; site <= sites; ++site) {
+        TEST_ASSERT_EQUAL_UINT64(site_run_counts[site], listed[site]);
+    }
+}
+
+/* Runs the LittleFS campaign with the bounds of the cut-list tests and `options`, into `stream`. */
+static void run_cut_list_campaign(const struct double_read_scan_options *options, FILE *stream,
+                                  struct double_read_scan_summary *summary)
+{
+    const struct explore_limits limits = {0U, 4096U, true};
+
+    TEST_ASSERT_EQUAL_INT(DOUBLE_READ_STATUS_OK, double_read_scan_run_campaign_with_options(
+                                                     littlefs_scan_target(), &littlefs_config,
+                                                     &limits, options, stream, summary));
+}
+
+static void test_cut_list_writes_the_records_of_the_listed_case_only(void)
+{
+    static char all_lines[LINE_COUNT][LINE_CAPACITY];
+    static char cut_lines[LINE_COUNT][LINE_CAPACITY];
+    static const uint64_t cut_list[1] = {35U};
+    static const struct double_read_scan_options everything = {0};
+    static const struct double_read_scan_options only_35 = {
+        .run_results = false, .cut_indices = cut_list, .cut_count = 1U};
+    const struct double_read_scan_options *campaigns[2] = {&everything, &only_35};
+    FILE *streams[2] = {open_stream(), open_stream()};
+    struct double_read_scan_summary summary;
+    size_t expected = 0U;
+
+    /* One call site runs both campaigns, so that the call stacks of their records are the same. */
+    for (size_t campaign = 0U; campaign < 2U; ++campaign) {
+        run_cut_list_campaign(campaigns[campaign], streams[campaign], &summary);
+    }
+    const size_t all_count = read_lines(streams[0], all_lines, LINE_COUNT);
+    const size_t cut_count = read_lines(streams[1], cut_lines, LINE_COUNT);
+    for (size_t index = 0U; index < all_count; ++index) {
+        if (strstr(all_lines[index], "\"cut_operation_index\":35,") != NULL) {
+            TEST_ASSERT_EQUAL_STRING(all_lines[index], cut_lines[expected]);
+            ++expected;
+        }
+    }
+    TEST_ASSERT_EQUAL_UINT(7U, expected);
+    TEST_ASSERT_EQUAL_UINT(expected, cut_count);
+}
+
+/* A cut that is not a program operation of the update, and a cut list with no array, are refused
+ * before any run: nothing is written and the summary is cleared. */
+static void test_cut_list_with_a_cut_that_is_not_a_program_target_is_refused(void)
+{
+    static const uint64_t not_a_target[1] = {34U};
+    static const struct double_read_scan_options refused = {
+        .run_results = false, .cut_indices = not_a_target, .cut_count = 1U};
+    static const struct double_read_scan_options no_array = {
+        .run_results = false, .cut_indices = NULL, .cut_count = 1U};
+    const struct explore_limits limits = {0U, 4096U, true};
+    struct double_read_scan_summary summary;
+    FILE *stream = open_stream();
+
+    memset(&summary, 0xA5, sizeof(summary));
+    TEST_ASSERT_EQUAL_INT(DOUBLE_READ_STATUS_INVALID_ARGUMENT,
+                          double_read_scan_run_campaign_with_options(littlefs_scan_target(),
+                                                                     &littlefs_config, &limits,
+                                                                     &refused, stream, &summary));
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.run_count);
+    TEST_ASSERT_EQUAL_INT(DOUBLE_READ_STATUS_INVALID_ARGUMENT,
+                          double_read_scan_run_campaign_with_options(littlefs_scan_target(),
+                                                                     &littlefs_config, &limits,
+                                                                     &no_array, stream, &summary));
+    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
+    TEST_ASSERT_EQUAL_INT64(INT64_C(0), (int64_t)ftell(stream));
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_run_results_agree_with_the_site_records_of_a_violating_littlefs_case);
+    RUN_TEST(test_cut_list_writes_the_records_of_the_listed_case_only);
+    RUN_TEST(test_cut_list_with_a_cut_that_is_not_a_program_target_is_refused);
     RUN_TEST(test_campaign_writes_each_case_record_and_then_its_sites);
     RUN_TEST(test_campaign_writes_the_chosen_units_switch_into_its_records);
     RUN_TEST(test_campaign_refuses_bad_arguments_and_clears_the_summary);

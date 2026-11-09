@@ -50,5 +50,33 @@ class ExploreDoubleReadsTest(unittest.TestCase):
         self.assertEqual(run.stderr, "Invalid max runs per case, expected a positive integer: 0\n")
 
 
+    def test_the_runs_word_writes_one_run_result_per_run_of_each_case(self):
+        run = self.run_tool("0", "4096", "on", "runs")
+        self.assertEqual(run.returncode, 0)
+        lines = [json.loads(line) for line in self.output.read_text(encoding="utf-8").splitlines()]
+        run_results = [line for line in lines if line["record_type"] == "double_read_run_result"]
+        self.assertEqual(
+            [line["cut_operation_index"] for line in run_results],
+            [33] * 4 + [35] * 4 + [117] * 4,
+        )
+        self.assertEqual([line["run_number"] for line in run_results], [1, 2, 3, 4] * 3)
+        self.assertEqual([line["violation_rule"] for line in run_results], [None] * 12)
+
+    def test_the_cuts_word_writes_the_records_of_the_listed_case_only(self):
+        run = self.run_tool("0", "4096", "on", "cuts=35")
+        self.assertEqual(run.returncode, 0)
+        lines = [json.loads(line) for line in self.output.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(
+            [(line["record_type"], line["cut_operation_index"]) for line in lines],
+            [("explore_result", 35)] + [("double_read_site", 35)] * 6,
+        )
+
+    def test_a_cut_that_is_not_a_program_target_is_refused_with_no_output(self):
+        run = self.run_tool("0", "4096", "on", "cuts=34")
+        self.assertEqual(run.returncode, 1)
+        self.assertEqual(run.stdout, "")
+        self.assertEqual(self.output.read_text(encoding="utf-8"), "")
+
+
 if __name__ == "__main__":
     unittest.main()
