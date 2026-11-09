@@ -21,11 +21,14 @@
  * the commits the entry small is missing from the root listing and lfs_stat reports it absent. The
  * first change of the volume completes the move, and the entry is back.
  *
- * The cuts are clean: the program with the given index and every later program or erase is dropped.
- * The program indices are those of the rename, counted from its first program, so program 0 is the
- * first commit's first program, and program 1 is its second program. The device is the generic NOR
- * profile of 16 sectors of 4096 bytes, one-byte read and program units. The littlefs geometry is
- * the issue's: block size 4096, 16 blocks, read and program size 16, cache 256, lookahead 128. */
+ * A cut before operation k is clean: operation k does not start, and every later operation fails
+ * until the device is reopened. The operation indices are one-based and count every device
+ * operation from the device's creation, reads included. FIRST_RENAME_PROGRAM and
+ * SECOND_RENAME_PROGRAM are the indices of the rename's first and second program: a cut before the
+ * first drops both commits, and a cut before the second keeps the first commit. The device is the
+ * generic NOR profile of 16 sectors of 4096 bytes, one-byte read and program units. The littlefs
+ * geometry is the issue's: block size 4096, 16 blocks, read and program size 16, cache 256,
+ * lookahead 128. */
 
 #define BLOCK_SIZE_BYTES 4096U
 #define BLOCK_COUNT      16U
@@ -180,6 +183,8 @@ static size_t list_directory(const char *path, char names[][LFS_NAME_MAX + 1], s
         if (count == capacity) {
             TEST_FAIL_MESSAGE("the listing is longer than the names array");
         }
+        /* The name has at most LFS_NAME_MAX bytes and the slot holds LFS_NAME_MAX + 1, so the copy
+         * is never truncated and the result of snprintf cannot change the listing. */
         (void)snprintf(names[count], sizeof(names[count]), "%s", info.name);
         ++count;
     }
@@ -265,11 +270,37 @@ static void test_cut_between_the_commits_hides_the_entry_after_the_moved_one(voi
     TEST_ASSERT_EQUAL_INT(LFS_ERR_NOENT, lfs_stat(&test_volume.filesystem, "/small", &info));
 }
 
+/* A cut between the commits, then one change of the volume after the restart. The change lists
+ * small again, lfs_stat finds it, and the moved entry stays in /dir. */
+static void test_the_first_change_after_a_cut_between_the_commits_lists_the_entry_again(void)
+{
+    char names[LISTING_CAPACITY][LFS_NAME_MAX + 1];
+    struct lfs_info info;
+    const int rename_status = rename_with_clean_cut_before(SECOND_RENAME_PROGRAM);
+    restart();
+    create_file("/later");
+
+    TEST_ASSERT_EQUAL_INT(LFS_ERR_IO, rename_status);
+    TEST_ASSERT_EQUAL_UINT(6U, list_directory("/", names, LISTING_CAPACITY));
+    TEST_ASSERT_EQUAL_STRING(".", names[0]);
+    TEST_ASSERT_EQUAL_STRING("..", names[1]);
+    TEST_ASSERT_EQUAL_STRING("dir", names[2]);
+    TEST_ASSERT_EQUAL_STRING("keep", names[3]);
+    TEST_ASSERT_EQUAL_STRING("later", names[4]);
+    TEST_ASSERT_EQUAL_STRING("small", names[5]);
+    TEST_ASSERT_EQUAL_UINT(4U, list_directory("/dir", names, LISTING_CAPACITY));
+    TEST_ASSERT_EQUAL_STRING("moved", names[2]);
+    TEST_ASSERT_EQUAL_STRING("x", names[3]);
+    TEST_ASSERT_EQUAL_INT(0, lfs_stat(&test_volume.filesystem, "/small", &info));
+    TEST_ASSERT_EQUAL_INT(LFS_TYPE_REG, info.type);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_the_first_two_programs_of_the_rename_have_the_recorded_indices);
     RUN_TEST(test_cut_before_the_first_program_lists_every_entry);
     RUN_TEST(test_cut_between_the_commits_hides_the_entry_after_the_moved_one);
+    RUN_TEST(test_the_first_change_after_a_cut_between_the_commits_lists_the_entry_again);
     return UNITY_END();
 }
