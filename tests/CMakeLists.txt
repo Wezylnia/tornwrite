@@ -107,6 +107,10 @@ flash_durability_add_test(comparison.cut_recovery
 target_include_directories(test_cut_recovery PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 flash_durability_add_test(comparison.recovery_progress
     SOURCE harness/comparison/test_recovery_progress.c LIBRARIES comparison flashkv_scan_target)
+flash_durability_add_test(comparison.progress_oracle
+    SOURCE harness/comparison/test_progress_oracle.c LIBRARIES comparison littlefs_scan_target)
+target_include_directories(test_progress_oracle PRIVATE
+    ${PROJECT_SOURCE_DIR}/harness/comparison/src)
 flash_durability_add_test(comparison.operation_observer
     SOURCE harness/comparison/test_operation_observer.c LIBRARIES comparison flashkv_scan_target)
 flash_durability_add_test(comparison.comparison_record

@@ -506,6 +506,28 @@ Each work object holds:
 
 Every field is required. The status codes are those of `enum kv_status` and `enum scan_status`.
 
+## Comparison progress oracle record
+
+One `comparison_progress_oracle` record after each `comparison_recovery_progress` record, with the
+same cut position and count, written by `measure_recovery_progress`. The check reads every key of
+the workload through the store after the final recovery, and compares the store with the state
+before the cut and the state after it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `comparison_progress_oracle` | Record discriminator. |
+| `library` | string | Library name. |
+| `workload_seed` | unsigned 64-bit integer | Seed of the workload. |
+| `cut_position` | unsigned 64-bit integer | Cut position, from 1 to 16. |
+| `interruption_count` | unsigned 64-bit integer | Recoveries to interrupt before the final one: 1, 2, 4 or 8. |
+| `checked` | boolean | Whether the check ran; `false` when the final recovery's mount failed. |
+| `rule` | string | Name of the rule that the store broke: `confirmed_write_missing`, `ghost_value`, `cut_partial_value`, `deleted_key_resurrected`, `recovery_not_writable`, `mount_divergence` or `transaction_partial`; `none` when the check found no violation or did not run. |
+| `store_status` | integer | Key-value status that the oracle reports with its rule; `0` when the reads succeeded. |
+| `keys_checked` | unsigned 64-bit integer | Workload keys that the check read; `0` when it did not run. |
+
+Every field is required. The status code is that of `enum kv_status`.
+
 ## Comparison endurance record
 
 One `comparison_endurance` record per run of `comparison_measure_endurance`: one library, one seed,
