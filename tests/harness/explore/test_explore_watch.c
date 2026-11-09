@@ -625,25 +625,29 @@ static const struct scan_config littlefs_units_config = {
     .choose_completed_units = true,
 };
 
-/* Each run is reported once, in order, and no run of the case without a violation has a rule: the
- * outcome calls are the runs of the case, and their pruned calls are its pruned runs. */
+/* The LittleFS case of cut 33 with completed units and no value change has 155 runs, 40 of them
+ * pruned, and no violation. Each run is reported once, in order, with no rule, and the pruned calls
+ * are the 40 pruned runs, so a watch that dropped them would fail the count. */
 static void test_run_outcome_reports_every_littlefs_run_in_order_with_no_rule(void)
 {
     struct watch_recorder recorder;
     memset(&recorder, 0, sizeof(recorder));
     const struct explore_run_watch watch = recorder_watch(&recorder);
     const struct explore_limits limits = {0U, 4096U, true};
-    struct explore_case_result result =
-        explore_watched_or_fail(littlefs_scan_target(), &littlefs_config, 33U, &limits, &watch);
+    struct explore_case_result result = explore_watched_or_fail(
+        littlefs_scan_target(), &littlefs_units_config, 33U, &limits, &watch);
     size_t pruned = 0U;
 
-    TEST_ASSERT_EQUAL_UINT64(4U, recorder.outcome_count);
+    TEST_ASSERT_EQUAL_UINT64(155U, result.run_count);
+    TEST_ASSERT_EQUAL_UINT64(40U, result.pruned_run_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, result.violating_run_count);
+    TEST_ASSERT_EQUAL_UINT64(155U, recorder.outcome_count);
     for (size_t index = 0U; index < recorder.outcome_count; ++index) {
         TEST_ASSERT_EQUAL_UINT64(index + 1U, recorder.outcomes[index].run_number);
         TEST_ASSERT_NULL(recorder.outcomes[index].violation_rule);
         pruned += recorder.outcomes[index].pruned;
     }
-    TEST_ASSERT_EQUAL_UINT64(result.pruned_run_count, pruned);
+    TEST_ASSERT_EQUAL_UINT64(40U, pruned);
     explore_case_result_destroy(&result);
 }
 
