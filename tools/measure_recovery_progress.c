@@ -57,8 +57,8 @@ int main(int argc, char **argv)
         (void)fprintf(stderr, "cannot open records file: %s\n", argv[3]);
         return 1;
     }
-    status = tool_write_progress(records, argv[1], target, strtoull(argv[2], NULL, 16),
-                                 budget_divisor);
+    status =
+        tool_write_progress(records, argv[1], target, strtoull(argv[2], NULL, 16), budget_divisor);
     if (fclose(records) != 0 || status != COMPARISON_STATUS_OK) {
         /* A failed diagnostic write does not change the exit status. */
         (void)fprintf(stderr, "measure_recovery_progress failed: status %d\n", (int)status);

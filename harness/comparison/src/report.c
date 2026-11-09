@@ -159,9 +159,9 @@ static enum comparison_status comparison_write_position_progress(
     for (size_t index = 0U; status == COMPARISON_STATUS_OK && index < count_total; ++index) {
         struct comparison_recovery_progress progress = {0};
 
-        status = comparison_measure_recovery_progress(
-            config, library, run, position, comparison_progress_counts[index],
-            budget_divisor, &progress);
+        status = comparison_measure_recovery_progress(config, library, run, position,
+                                                      comparison_progress_counts[index],
+                                                      budget_divisor, &progress);
         if (status == COMPARISON_STATUS_OK) {
             status =
                 comparison_write_recovery_progress_record(stream, library_name, config, &progress);

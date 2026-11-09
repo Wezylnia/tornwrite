@@ -422,7 +422,8 @@ COMPARISON_WARN_UNUSED_RESULT enum comparison_status comparison_write_seed_recor
  * recoveries, one comparison_recovery_progress record each. Every record names `library_name`
  * and holds the budget divisor `budget_divisor`, the divisor of the reference recovery's flash
  * operations. Returns INVALID_ARGUMENT for NULL pointers and a zero divisor, and otherwise the
- * statuses of comparison_measure_run, comparison_measure_recovery_progress and the record writer. */
+ * statuses of comparison_measure_run, comparison_measure_recovery_progress and the record writer.
+ */
 COMPARISON_WARN_UNUSED_RESULT enum comparison_status
 comparison_write_progress_records(FILE *stream, const char *library_name,
                                   const struct comparison_library *library,
