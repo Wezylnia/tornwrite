@@ -82,8 +82,9 @@ struct double_read_run_result {
 /* Writes one double_read_run_result record, followed by LF, to `stream`: the case of `run`, and the
  * outcome of one of its runs. Returns INVALID_ARGUMENT, writing nothing, for the invalid runs of
  * double_read_write_event, a NULL result, a run number of 0, site numbers missing for their count,
- * a site number of 0, and site numbers that are not strictly ascending; the other statuses of
- * double_read_write_event otherwise. */
+ * a site number of 0, site numbers that are not strictly ascending, and a pruned run with a
+ * violation rule, as a pruned run violates no rule; the other statuses of double_read_write_event
+ * otherwise. */
 DOUBLE_READ_WARN_UNUSED_RESULT enum double_read_status
 double_read_write_run_result(FILE *stream, const struct double_read_run *run,
                              const struct double_read_run_result *result);

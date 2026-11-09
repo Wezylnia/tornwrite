@@ -402,6 +402,35 @@ static void test_invalid_run_result_records_write_no_bytes(void)
     expect_invalid_run_result(&valid_run, &result);
     result.site_numbers = repeated_sites;
     expect_invalid_run_result(&valid_run, &result);
+    result = valid_result;
+    result.pruned = true;
+    result.violation_rule = "cut_partial_value";
+    expect_invalid_run_result(&valid_run, &result);
+}
+
+/* The largest run number and site number, written in full, with the rule of a run that is not
+ * pruned. */
+static void test_largest_run_result_values_are_written_in_full(void)
+{
+    static const uint64_t largest_site[1] = {UINT64_MAX};
+    const struct double_read_run run = littlefs_run();
+    const struct double_read_run_result result = {.run_number = UINT64_MAX,
+                                                  .pruned = false,
+                                                  .violation_rule = "recovery_not_writable",
+                                                  .site_numbers = largest_site,
+                                                  .site_count = 1U};
+    FILE *stream = open_stream();
+
+    TEST_ASSERT_EQUAL_INT(DOUBLE_READ_STATUS_OK,
+                          double_read_write_run_result(stream, &run, &result));
+    expect_stream_text(
+        stream,
+        "{\"schema_version\":1,\"record_type\":\"double_read_run_result\",\"library\":\"littlefs\","
+        "\"workload_seed\":539365400,\"cut_operation_index\":33,\"max_value_changes\":1,"
+        "\"retry_interrupted_update\":false,\"preload_before_update\":false,\"choose_completed_"
+        "units\":true,"
+        "\"run_number\":18446744073709551615,\"pruned\":false,"
+        "\"violation_rule\":\"recovery_not_writable\",\"site_numbers\":[18446744073709551615]}\n");
 }
 
 static void test_read_only_stream_reports_io_error(void)
@@ -434,6 +463,7 @@ int main(void)
     RUN_TEST(test_run_result_record_is_written_as_one_line_in_field_order);
     RUN_TEST(test_run_result_of_a_pruned_run_has_null_rule_and_empty_site_list);
     RUN_TEST(test_invalid_run_result_records_write_no_bytes);
+    RUN_TEST(test_largest_run_result_values_are_written_in_full);
     RUN_TEST(test_read_only_stream_reports_io_error);
     return UNITY_END();
 }

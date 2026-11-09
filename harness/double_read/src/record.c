@@ -231,9 +231,12 @@ static bool run_result_numbers_are_valid(const struct double_read_run_result *re
     return true;
 }
 
+/* Tells whether the outcome is a run that the record can name: a number of at least 1, site numbers
+ * that are valid, and no violation rule for a pruned run. */
 static bool run_result_is_valid(const struct double_read_run_result *result)
 {
-    return result != NULL && result->run_number > 0U && run_result_numbers_are_valid(result);
+    return result != NULL && result->run_number > 0U && run_result_numbers_are_valid(result) &&
+           (!result->pruned || result->violation_rule == NULL);
 }
 
 /* Writes the fields of the outcome of a run, from `run_number` to `site_numbers`. */
