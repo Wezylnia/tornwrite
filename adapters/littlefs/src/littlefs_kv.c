@@ -20,6 +20,7 @@ struct lfs_kv {
     struct lfs_config config;
     lfs_t filesystem;
     bool mounted;
+    enum lfs_kv_put_mode put_mode;
     uint8_t read_buffer[LFS_KV_CACHE_SIZE_BYTES];
     uint8_t program_buffer[LFS_KV_CACHE_SIZE_BYTES];
     uint8_t lookahead_buffer[LFS_KV_LOOKAHEAD_SIZE_BYTES];
@@ -118,14 +119,17 @@ static bool lfs_kv_geometry_fits_device(const struct fsim_device *device,
            (geometry->program_size_bytes % flash_geometry.program_unit_bytes) == 0U;
 }
 
-LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_create(struct fsim_device *device,
-                                                           const struct lfs_kv_geometry *geometry,
-                                                           struct lfs_kv **adapter_out)
+LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status
+lfs_kv_create_with_put_mode(struct fsim_device *device, const struct lfs_kv_geometry *geometry,
+                            enum lfs_kv_put_mode put_mode, struct lfs_kv **adapter_out)
 {
     if (adapter_out == NULL) {
         return LFS_KV_STATUS_INVALID_ARGUMENT;
     }
     *adapter_out = NULL;
+    if (put_mode != LFS_KV_PUT_STAGED && put_mode != LFS_KV_PUT_IN_PLACE) {
+        return LFS_KV_STATUS_INVALID_ARGUMENT;
+    }
     if (device == NULL || !lfs_kv_geometry_valid(geometry) ||
         !lfs_kv_geometry_fits_device(device, geometry)) {
         return LFS_KV_STATUS_INVALID_ARGUMENT;
@@ -135,6 +139,7 @@ LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_create(struct fsim_device *d
         return LFS_KV_STATUS_NO_MEMORY;
     }
     adapter->device = device;
+    adapter->put_mode = put_mode;
     adapter->geometry = *geometry;
     adapter->config.context = adapter;
     adapter->config.read = lfs_kv_read_block;
@@ -154,6 +159,13 @@ LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_create(struct fsim_device *d
     adapter->config.lookahead_buffer = adapter->lookahead_buffer;
     *adapter_out = adapter;
     return LFS_KV_STATUS_OK;
+}
+
+LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_create(struct fsim_device *device,
+                                                           const struct lfs_kv_geometry *geometry,
+                                                           struct lfs_kv **adapter_out)
+{
+    return lfs_kv_create_with_put_mode(device, geometry, LFS_KV_PUT_STAGED, adapter_out);
 }
 
 LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_format_and_mount(struct lfs_kv *adapter)
@@ -236,6 +248,26 @@ static bool lfs_kv_make_path(const uint8_t *key, size_t key_length_bytes, char p
     return true;
 }
 
+/* Writes the value into the key's file, truncating it first, with no staging file and no rename. A
+ * power cut between the truncation and the write leaves the key with a shorter or empty value. */
+static enum kv_status lfs_kv_put_in_place(struct lfs_kv *adapter, const char *key_path,
+                                          const uint8_t *value, size_t value_length_bytes)
+{
+    lfs_file_t file;
+    int error = lfs_file_open(&adapter->filesystem, &file, key_path,
+                              LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC);
+    if (error < 0) {
+        return lfs_kv_map_error(error);
+    }
+    const lfs_ssize_t written =
+        lfs_file_write(&adapter->filesystem, &file, value, (lfs_size_t)value_length_bytes);
+    if (written < 0 || (size_t)written != value_length_bytes) {
+        return lfs_kv_close_after_failure(
+            adapter, &file, written < 0 ? lfs_kv_map_error((int)written) : KV_STATUS_IO_ERROR);
+    }
+    return lfs_kv_map_error(lfs_file_close(&adapter->filesystem, &file));
+}
+
 static enum kv_status lfs_kv_put(void *context, const uint8_t *key, size_t key_length_bytes,
                                  const uint8_t *value, size_t value_length_bytes)
 {
@@ -249,6 +281,12 @@ static enum kv_status lfs_kv_put(void *context, const uint8_t *key, size_t key_l
         return KV_STATUS_INVALID_ARGUMENT;
     }
 
+    switch (adapter->put_mode) {
+    case LFS_KV_PUT_IN_PLACE:
+        return lfs_kv_put_in_place(adapter, key_path, value, value_length_bytes);
+    case LFS_KV_PUT_STAGED:
+        break;
+    }
     lfs_file_t file;
     int error = lfs_file_open(&adapter->filesystem, &file, staging_path,
                               LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC);

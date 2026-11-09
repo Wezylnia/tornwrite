@@ -10,6 +10,7 @@
 #include <choice/choice.h>
 #include <flashsim/flashsim.h>
 #include <littlefs_kv/littlefs_kv.h>
+#include <littlefs_kv/scan_target.h>
 #include <refmodel/refmodel.h>
 #include <unity.h>
 #include <workload/workload.h>
@@ -638,9 +639,118 @@ static void test_get_accepts_a_null_buffer_only_with_a_zero_capacity(void)
     TEST_ASSERT_EQUAL_UINT32(77U, output_length);
 }
 
+/* The flash image of the test device, read whole by the in-place tests. */
+static uint8_t test_flash_image[32U * 4096U];
+
+static enum lfs_kv_status create_format_test_store_with_mode(enum lfs_kv_put_mode put_mode)
+{
+    const struct lfs_kv_geometry geometry = {.block_size_bytes = 4096U,
+                                             .block_count = 32U,
+                                             .read_size_bytes = 16U,
+                                             .program_size_bytes = 16U};
+    enum lfs_kv_status status =
+        lfs_kv_create_with_put_mode(test_device, &geometry, put_mode, &test_adapter);
+
+    if (status == LFS_KV_STATUS_OK) {
+        status = lfs_kv_format_and_mount(test_adapter);
+    }
+    return status;
+}
+
+/* Returns how many times `text` occurs in the flash image of the test device, read at the call. */
+static size_t flash_image_occurrences(const char *text)
+{
+    const size_t text_length = strlen(text);
+    size_t count = 0U;
+
+    TEST_ASSERT_EQUAL(FSIM_STATUS_OK,
+                      fsim_read(test_device, 0U, test_flash_image, sizeof(test_flash_image)));
+    for (size_t offset = 0U; offset + text_length <= sizeof(test_flash_image); ++offset) {
+        if (memcmp(test_flash_image + offset, text, text_length) == 0) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+static void test_in_place_put_names_the_key_file_and_writes_no_staging_file(void)
+{
+    const uint8_t key[] = {0xA5U, 0x5AU};
+    const uint8_t value[] = {1U, 2U, 3U};
+
+    TEST_ASSERT_EQUAL(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL(LFS_KV_STATUS_OK, create_format_test_store_with_mode(LFS_KV_PUT_IN_PLACE));
+    struct kv_store store = lfs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL(KV_STATUS_OK,
+                      store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    /* LittleFS writes a file's name once, in the commit that creates the file (lfs.c lines 3125 to
+     * 3128): the key's name occurs once, and the staging name does not occur. */
+    TEST_ASSERT_EQUAL_UINT(1U, flash_image_occurrences("ka55a"));
+    TEST_ASSERT_EQUAL_UINT(0U, flash_image_occurrences("ta55a"));
+}
+
+static void test_staged_put_leaves_the_staging_name_in_flash(void)
+{
+    const uint8_t key[] = {0xA5U, 0x5AU};
+    const uint8_t value[] = {1U, 2U, 3U};
+
+    TEST_ASSERT_EQUAL(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL(LFS_KV_STATUS_OK, create_format_test_store_with_mode(LFS_KV_PUT_STAGED));
+    struct kv_store store = lfs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL(KV_STATUS_OK,
+                      store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    /* The staging name is written once, by the commit that creates the staging file (lfs.c lines
+     * 3125 to 3128). The rename that follows writes the key's name and deletes the staging entry
+     * without rewriting its name (lfs.c lines 4062 to 4070), so the staging name occurs once. */
+    TEST_ASSERT_EQUAL_UINT(1U, flash_image_occurrences("ta55a"));
+}
+
+static void test_create_with_a_put_mode_outside_the_enumeration_is_rejected(void)
+{
+    const struct lfs_kv_geometry geometry = {.block_size_bytes = 4096U,
+                                             .block_count = 32U,
+                                             .read_size_bytes = 16U,
+                                             .program_size_bytes = 16U};
+
+    TEST_ASSERT_EQUAL(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL(LFS_KV_STATUS_INVALID_ARGUMENT,
+                      lfs_kv_create_with_put_mode(
+                          test_device, &geometry,
+                          /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) */
+                          (enum lfs_kv_put_mode) - 1, &test_adapter));
+    TEST_ASSERT_NULL(test_adapter);
+}
+
+/* The in-place scan target creates its adapter in the in-place put mode: a put names the key file
+ * and writes no staging file. */
+static void test_in_place_scan_target_puts_in_place(void)
+{
+    const uint8_t key[] = {0xA5U, 0x5AU};
+    const uint8_t value[] = {1U, 2U, 3U};
+    const struct scan_target *target = littlefs_in_place_scan_target();
+    void *adapter = NULL;
+
+    TEST_ASSERT_EQUAL_STRING("littlefs_in_place", target->name);
+    TEST_ASSERT_EQUAL(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL(SCAN_STATUS_OK, target->create(test_device, &adapter));
+    TEST_ASSERT_EQUAL(SCAN_STATUS_OK, target->format_and_mount(adapter));
+    struct kv_store store = target->as_store(adapter);
+    TEST_ASSERT_EQUAL(KV_STATUS_OK,
+                      store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    /* As in the in-place test: the key's name is written once, by the create commit (lfs.c lines
+     * 3125 to 3128), and no staging name is written. */
+    TEST_ASSERT_EQUAL_UINT(1U, flash_image_occurrences("ka55a"));
+    TEST_ASSERT_EQUAL_UINT(0U, flash_image_occurrences("ta55a"));
+    target->destroy(adapter);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_in_place_put_names_the_key_file_and_writes_no_staging_file);
+    RUN_TEST(test_staged_put_leaves_the_staging_name_in_flash);
+    RUN_TEST(test_create_with_a_put_mode_outside_the_enumeration_is_rejected);
+    RUN_TEST(test_in_place_scan_target_puts_in_place);
     RUN_TEST(test_format_mount_put_get_delete_and_remount);
     RUN_TEST(test_get_too_small_preserves_output);
     RUN_TEST(test_get_accepts_a_null_buffer_only_with_a_zero_capacity);

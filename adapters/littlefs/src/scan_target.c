@@ -10,7 +10,9 @@ static bool lfs_scan_supports_geometry(const struct fsim_geometry *geometry)
            geometry->sector_size_bytes % geometry->program_unit_bytes == 0U;
 }
 
-static enum scan_status lfs_scan_create(struct fsim_device *device, void **adapter_out)
+static enum scan_status lfs_scan_create_with_put_mode(struct fsim_device *device,
+                                                      enum lfs_kv_put_mode put_mode,
+                                                      void **adapter_out)
 {
     struct fsim_geometry flash_geometry = {0U, 0U, 0U, 0U};
     if (fsim_device_get_geometry(device, &flash_geometry) != FSIM_STATUS_OK) {
@@ -23,11 +25,21 @@ static enum scan_status lfs_scan_create(struct fsim_device *device, void **adapt
         .program_size_bytes = flash_geometry.program_unit_bytes,
     };
     struct lfs_kv *adapter = NULL;
-    if (lfs_kv_create(device, &geometry, &adapter) != LFS_KV_STATUS_OK) {
+    if (lfs_kv_create_with_put_mode(device, &geometry, put_mode, &adapter) != LFS_KV_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
     *adapter_out = adapter;
     return SCAN_STATUS_OK;
+}
+
+static enum scan_status lfs_scan_create(struct fsim_device *device, void **adapter_out)
+{
+    return lfs_scan_create_with_put_mode(device, LFS_KV_PUT_STAGED, adapter_out);
+}
+
+static enum scan_status lfs_in_place_scan_create(struct fsim_device *device, void **adapter_out)
+{
+    return lfs_scan_create_with_put_mode(device, LFS_KV_PUT_IN_PLACE, adapter_out);
 }
 
 static void lfs_scan_destroy(void *adapter)
@@ -64,4 +76,19 @@ static const struct scan_target littlefs_scan_target_value = {
 const struct scan_target *littlefs_scan_target(void)
 {
     return &littlefs_scan_target_value;
+}
+
+static const struct scan_target littlefs_in_place_scan_target_value = {
+    .name = "littlefs_in_place",
+    .supports_geometry = lfs_scan_supports_geometry,
+    .create = lfs_in_place_scan_create,
+    .destroy = lfs_scan_destroy,
+    .format_and_mount = lfs_scan_format_and_mount,
+    .mount = lfs_scan_mount,
+    .as_store = lfs_scan_as_store,
+};
+
+const struct scan_target *littlefs_in_place_scan_target(void)
+{
+    return &littlefs_in_place_scan_target_value;
 }

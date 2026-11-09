@@ -216,7 +216,7 @@ target_include_directories(test_adapter_workload PRIVATE ${PROJECT_SOURCE_DIR}/t
 
 flash_durability_add_test(littlefs.kv
     SOURCE adapters/littlefs/test_littlefs_kv.c
-    LIBRARIES littlefs_kv workload refmodel oracle flashsim)
+    LIBRARIES littlefs_kv littlefs_scan_target workload refmodel oracle flashsim)
 target_include_directories(test_littlefs_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters)
 flash_durability_add_test(littlefs.collect
     SOURCE adapters/littlefs/test_littlefs_collect.c

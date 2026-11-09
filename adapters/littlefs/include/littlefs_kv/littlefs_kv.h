@@ -25,6 +25,12 @@ enum lfs_kv_status {
     LFS_KV_STATUS_LITTLEFS_ERROR = -4
 };
 
+/* The ways a put writes a key's file. STAGED writes the value to a staging file and renames it over
+ * the key's file, so a power cut leaves the old value or the new one. IN_PLACE truncates the key's
+ * file and writes the value into it, with no staging file and no rename, so a power cut between the
+ * two steps can leave the key with a shorter value. */
+enum lfs_kv_put_mode { LFS_KV_PUT_STAGED = 0, LFS_KV_PUT_IN_PLACE = 1 };
+
 struct lfs_kv_geometry {
     size_t block_size_bytes;
     size_t block_count;
@@ -40,6 +46,12 @@ struct lfs_kv;
 LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_create(struct fsim_device *device,
                                                            const struct lfs_kv_geometry *geometry,
                                                            struct lfs_kv **adapter_out);
+
+/* Creates an adapter as lfs_kv_create does, with the put mode `put_mode`. Returns INVALID_ARGUMENT
+ * for a mode outside enum lfs_kv_put_mode, and otherwise the statuses of lfs_kv_create. */
+LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status
+lfs_kv_create_with_put_mode(struct fsim_device *device, const struct lfs_kv_geometry *geometry,
+                            enum lfs_kv_put_mode put_mode, struct lfs_kv **adapter_out);
 
 /* Formats the configured blocks and mounts the new filesystem. Returns INVALID_ARGUMENT,
  * ALREADY_MOUNTED, or LITTLEFS_ERROR when LittleFS fails. */

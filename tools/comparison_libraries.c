@@ -14,10 +14,15 @@
 /* The libraries of the comparison, in the order of the cross-library report. The key limit of each
  * library comes from its scan target. */
 static const struct comparison_library_entry comparison_libraries[] = {
-    {"littlefs", littlefs_scan_target}, {"flashdb", flashdb_scan_target},
-    {"spiffs", spiffs_scan_target},     {"spiffs_check", spiffs_check_scan_target},
-    {"flashkv", flashkv_scan_target},   {"zephyr_nvs", zephyr_nvs_scan_target},
-    {"zms", zms_scan_target},           {"esp_idf_nvs", esp_idf_nvs_scan_target},
+    {"littlefs", littlefs_scan_target},
+    {"littlefs_in_place", littlefs_in_place_scan_target},
+    {"flashdb", flashdb_scan_target},
+    {"spiffs", spiffs_scan_target},
+    {"spiffs_check", spiffs_check_scan_target},
+    {"flashkv", flashkv_scan_target},
+    {"zephyr_nvs", zephyr_nvs_scan_target},
+    {"zms", zms_scan_target},
+    {"esp_idf_nvs", esp_idf_nvs_scan_target},
 };
 
 const struct comparison_library_entry *comparison_libraries_find(const char *name)
