@@ -39,11 +39,11 @@
 #
 # The quick mode (`check.sh quick`) lists the files that differ from HEAD and the new files with
 # scripts/quick-changed-files.sh, and prints their number and their names. It then runs format,
-# tidy, cppcheck and assertions on those files, fixing their format in place first, and builds
-# nothing. If git cannot list the files, the run fails. With no changed file, the steps pass with
-# nothing to check. Header files take part in the format step only; tidy and cppcheck read the .c
-# files that include them. The sources that build only in a Zephyr application need its build, so
-# the zephyr step analyses them, and the quick mode formats them only.
+# tidy, cppcheck and assertions on those files, and builds nothing. If git cannot list the files,
+# the run fails. With no changed file, the steps pass with nothing to check. Header files take part
+# in the format step only; tidy and cppcheck read the .c files that include them. The sources that
+# build only in a Zephyr application need its build, so the zephyr step analyses them, and the quick
+# mode checks their format only.
 #
 # Every named step runs, even after one fails. Each step prints its duration, and the run ends with
 # "=== failed: <steps>" and exit status 1 when any step failed, or "=== passed: <steps>" otherwise.
@@ -159,10 +159,9 @@ configure_and_build() {
     cmake --build --preset "$1"
 }
 
+# Reports every file that clang-format would change, with clang-format's diagnostic. It never
+# rewrites a file, in a quick run or in the full check.
 step_format() {
-    if [ -n "${CHECK_QUICK:-}" ]; then
-        project_files | xargs -r clang-format -i
-    fi
     project_files | xargs -r clang-format --dry-run --Werror
 }
 
