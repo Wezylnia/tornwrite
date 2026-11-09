@@ -178,7 +178,8 @@ void test_null_arguments_are_rejected(void)
 }
 
 /* Writes to `stream` the progress record of each cut position with 1, 2, 4 and 8 interrupted
- * recoveries and the budget divisor `budget_divisor`, measured one at a time on the measured run. */
+ * recoveries and the budget divisor `budget_divisor`, measured one at a time on the measured run.
+ */
 static void write_each_progress_record(FILE *stream, uint32_t budget_divisor)
 {
     static const uint32_t counts[TEST_PROGRESS_COUNTS_PER_POSITION] = {1U, 2U, 4U, 8U};
@@ -187,9 +188,9 @@ static void write_each_progress_record(FILE *stream, uint32_t budget_divisor)
     TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_measure_run(&config, &library, &run));
     for (uint32_t position = 1U; position <= COMPARISON_CUT_POSITION_COUNT; ++position) {
         for (size_t index = 0U; index < TEST_PROGRESS_COUNTS_PER_POSITION; ++index) {
-            TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
-                              comparison_measure_recovery_progress(
-                                  &config, &library, &run, position, counts[index], budget_divisor, &progress));
+            TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_measure_recovery_progress(
+                                                        &config, &library, &run, position,
+                                                        counts[index], budget_divisor, &progress));
             TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_write_recovery_progress_record(
                                                         stream, "flashkv", &config, &progress));
         }
@@ -198,8 +199,8 @@ static void write_each_progress_record(FILE *stream, uint32_t budget_divisor)
 
 void test_progress_records_are_each_cut_position_with_1_2_4_and_8_interruptions_in_order(void)
 {
-    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_write_progress_records(
-                                                first, "flashkv", &library, &config, 2U));
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
+                      comparison_write_progress_records(first, "flashkv", &library, &config, 2U));
     write_each_progress_record(second, 2U);
     read_all(first, first_bytes);
     read_all(second, second_bytes);
@@ -225,8 +226,8 @@ void test_progress_records_with_null_arguments_are_rejected(void)
 
 void test_progress_records_with_budget_divisor_three_are_measured_with_divisor_three(void)
 {
-    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_write_progress_records(
-                                                first, "flashkv", &library, &config, 3U));
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
+                      comparison_write_progress_records(first, "flashkv", &library, &config, 3U));
     write_each_progress_record(second, 3U);
     read_all(first, first_bytes);
     read_all(second, second_bytes);
@@ -237,9 +238,10 @@ void test_progress_records_with_budget_divisor_three_are_measured_with_divisor_t
 
 void test_progress_records_with_zero_budget_divisor_are_rejected(void)
 {
-    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT, comparison_write_progress_records(
-                                                              first, "flashkv", &library, &config,
-                                                              0U));
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT,
+                      comparison_write_progress_records(first, "flashkv", &library, &config, 0U));
+    TEST_ASSERT_EQUAL_INT(0, fflush(first));
+    TEST_ASSERT_EQUAL_INT64(0, ftell(first));
 }
 
 int main(void)
