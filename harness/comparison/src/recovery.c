@@ -8,6 +8,7 @@
 #include <scan/scan.h>
 #include <workload/workload.h>
 
+#include "progress_oracle.h"
 #include "session.h"
 
 /* The generation of the probe write that checks a recovered store. The probe key is the key id
@@ -287,10 +288,12 @@ static void comparison_keep_final(const struct comparison_boot *boot,
     progress_out->probe_status = boot->probe_status;
 }
 
-/* Runs the interrupted recoveries on the cut device of `session`, then the final recovery. */
+/* Runs the interrupted recoveries on the cut device of `session`, then the final recovery, and
+ * checks the store after the final recovery. */
 static enum comparison_status
 comparison_run_interrupted(struct comparison_session *session,
-                           const struct comparison_config *config,
+                           const struct comparison_config *config, const struct comparison_run *run,
+                           const struct wl_operation *operations, size_t cut_step,
                            struct comparison_recovery_progress *progress_out)
 {
     struct comparison_work first = {0};
@@ -317,6 +320,10 @@ comparison_run_interrupted(struct comparison_session *session,
     }
     if (status == COMPARISON_STATUS_OK) {
         comparison_keep_final(&boot, progress_out);
+    }
+    if (status == COMPARISON_STATUS_OK && progress_out->mount_status == SCAN_STATUS_OK) {
+        status = comparison_check_final_state(session, config, run, operations, cut_step,
+                                              &progress_out->oracle);
     }
     return status;
 }
@@ -365,7 +372,8 @@ static enum comparison_status comparison_measure_interrupted(
         comparison_open_cut(config, library, run, operations, cut_step, &session, &cut);
 
     if (status == COMPARISON_STATUS_OK) {
-        status = comparison_run_interrupted(&session, config, progress_out);
+        status =
+            comparison_run_interrupted(&session, config, run, operations, cut_step, progress_out);
     }
     comparison_session_destroy(&session);
     return status;

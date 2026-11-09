@@ -193,6 +193,8 @@ static void write_each_progress_record(FILE *stream, uint32_t budget_divisor)
                                                         counts[index], budget_divisor, &progress));
             TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_write_recovery_progress_record(
                                                         stream, "flashkv", &config, &progress));
+            TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_write_progress_oracle_record(
+                                                        stream, "flashkv", &config, &progress));
         }
     }
 }
@@ -244,6 +246,24 @@ void test_progress_records_with_zero_budget_divisor_are_rejected(void)
     TEST_ASSERT_EQUAL_INT64(0, ftell(first));
 }
 
+void test_progress_oracle_record_of_a_flashkv_cut_is_checked_and_names_no_rule(void)
+{
+    struct comparison_recovery_progress measured;
+
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_measure_run(&config, &library, &run));
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_measure_recovery_progress(
+                                                &config, &library, &run, 1U, 1U, 2U, &measured));
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_write_progress_oracle_record(
+                                                first, "flashkv", &config, &measured));
+    read_all(first, first_bytes);
+    TEST_ASSERT_EQUAL_STRING(
+        "{\"schema_version\":1,\"record_type\":\"comparison_progress_oracle\","
+        "\"library\":\"flashkv\",\"workload_seed\":1294630033,\"cut_position\":1,"
+        "\"interruption_count\":1,\"checked\":true,\"rule\":\"none\",\"store_status\":0,"
+        "\"keys_checked\":24}\n",
+        first_bytes);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -256,5 +276,6 @@ int main(void)
     RUN_TEST(test_progress_records_with_null_arguments_are_rejected);
     RUN_TEST(test_progress_records_with_budget_divisor_three_are_measured_with_divisor_three);
     RUN_TEST(test_progress_records_with_zero_budget_divisor_are_rejected);
+    RUN_TEST(test_progress_oracle_record_of_a_flashkv_cut_is_checked_and_names_no_rule);
     return UNITY_END();
 }

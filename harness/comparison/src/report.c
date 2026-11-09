@@ -166,6 +166,10 @@ static enum comparison_status comparison_write_position_progress(
             status =
                 comparison_write_recovery_progress_record(stream, library_name, config, &progress);
         }
+        if (status == COMPARISON_STATUS_OK) {
+            status =
+                comparison_write_progress_oracle_record(stream, library_name, config, &progress);
+        }
     }
     return status;
 }

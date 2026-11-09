@@ -9,6 +9,7 @@
 #include <flashsim/flashsim.h>
 #include <flashsim/trace.h>
 #include <kvapi/kvapi.h>
+#include <oracle/oracle.h>
 #include <scan/scan.h>
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -256,6 +257,17 @@ comparison_measure_recovery(const struct comparison_config *config,
  * operations of the reference recovery, rounded up. */
 #define COMPARISON_PROGRESS_BUDGET_DIVISOR 2U
 
+/* The check of the store after the final recovery of a progress measure, with the atomicity rule of
+ * oracle_check_cut_atomicity. `checked` is false when the final mount failed and nothing was read;
+ * otherwise `rule` is the rule that the check found broken, or ORACLE_RULE_NONE, `store_status` is
+ * the status of the store reads, and `keys_checked` is the number of workload keys read once. */
+struct comparison_progress_oracle {
+    bool checked;
+    enum oracle_rule rule;
+    enum kv_status store_status;
+    uint32_t keys_checked;
+};
+
 /* The recovery of one power cut after a count of interrupted recoveries. A recovery is a mount
  * after the device is reopened and, when the mount succeeds, the probe write.
  * `reference_work` is the work of a recovery of the cut that nothing interrupts, and
@@ -280,6 +292,7 @@ struct comparison_recovery_progress {
     enum scan_status mount_status;
     bool probed;
     enum kv_status probe_status;
+    struct comparison_progress_oracle oracle;
 };
 
 /* Cuts the power where comparison_measure_recovery cuts it for `cut_position`, and measures the
@@ -296,6 +309,15 @@ COMPARISON_WARN_UNUSED_RESULT enum comparison_status comparison_measure_recovery
     const struct comparison_config *config, const struct comparison_library *library,
     const struct comparison_run *run, uint32_t cut_position, uint32_t interruption_count,
     uint32_t budget_divisor, struct comparison_recovery_progress *progress_out);
+
+/* Writes one comparison_progress_oracle record of the final recovery of `progress`, followed by LF,
+ * to `stream`. The record names `library` and gives the cut, the count and the outcome of the check
+ * in `progress->oracle`. Returns INVALID_ARGUMENT for NULL pointers, and NO_MEMORY,
+ * COUNTER_OVERFLOW, or IO_ERROR when the record cannot be built or written. */
+COMPARISON_WARN_UNUSED_RESULT enum comparison_status
+comparison_write_progress_oracle_record(FILE *stream, const char *library,
+                                        const struct comparison_config *config,
+                                        const struct comparison_recovery_progress *progress);
 
 /* Writes one comparison_step record, followed by LF, to `stream`. `step_index` is the position of
  * the step in its run. Returns INVALID_ARGUMENT for NULL pointers; NO_MEMORY, COUNTER_OVERFLOW, or
@@ -419,7 +441,8 @@ COMPARISON_WARN_UNUSED_RESULT enum comparison_status comparison_write_seed_recor
 
 /* Writes the recovery progress records of one seed of the comparison to `stream`: it measures the
  * run, then for each cut position, in order, the progress after 1, 2, 4 and 8 interrupted
- * recoveries, one comparison_recovery_progress record each. Every record names `library_name`
+ * recoveries, one comparison_recovery_progress record and one comparison_progress_oracle record
+ * each. Every record names `library_name`
  * and holds the budget divisor `budget_divisor`, the divisor of the reference recovery's flash
  * operations. Returns INVALID_ARGUMENT for NULL pointers and a zero divisor, and otherwise the
  * statuses of comparison_measure_run, comparison_measure_recovery_progress and the record writer.
