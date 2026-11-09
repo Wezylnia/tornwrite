@@ -1,10 +1,11 @@
 /* The oracle check of the final recovery of the progress measure, on the LittleFS adapter in its
  * in-place put mode and in its staged mode, with the standard comparison workload of seed
  * 0x20261018 (24 keys and 2000 operations). Each test measures the run of its library first.
- * Statuses of comparison_check_final_state: INVALID_ARGUMENT, IO_ERROR and DEVICE_ERROR are reached
- * below. NO_MEMORY needs a failed host allocation, which no input of this harness causes, so it has
- * no test here. The mount and read failures wrap the in-place target: its mount fails on the call
- * that the test names, and its reads fail from that call on. */
+ * Statuses of comparison_check_final_state reached below: INVALID_ARGUMENT and DEVICE_ERROR. A
+ * failed store read during the check is not a status of the call: its outcome records it, and a
+ * test below asserts that record. NO_MEMORY needs a failed host allocation, which no input of this
+ * harness causes, so it has no test here. The mount and read failures wrap the in-place target: its
+ * mount fails on the call that the test names, and its reads fail from that call on. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -182,19 +183,23 @@ void test_failed_final_mount_leaves_the_check_unchecked(void)
     TEST_ASSERT_EQUAL_UINT32(0U, progress.oracle.keys_checked);
 }
 
-/* The check reads each key through the store after the final mount. A read that fails there is a
- * store error of the oracle, which the measure reports as IO_ERROR without a checked outcome. */
-void test_failed_read_after_the_final_mount_fails_the_check_with_an_io_error(void)
+/* The check reads every key through the store after the final mount, and a read that fails there
+ * is an outcome of the check. The check runs to its end and records the failure, with the status of
+ * the read that it judged first, and the measure goes on: the final recovery's mount and probe are
+ * unchanged. Every key is read, so all of them count as read. */
+void test_failed_read_after_the_final_mount_is_recorded_as_an_execution_failure(void)
 {
     const uint32_t final_mount_call = count_mounts_of_one_interrupted_measure();
 
     hook_mount_calls = 0U;
     hook_fail_reads_from_call = final_mount_call;
-    TEST_ASSERT_EQUAL(
-        COMPARISON_STATUS_IO_ERROR,
-        comparison_measure_recovery_progress(&config, &library, &run, TEST_CUT_POSITION, 1U,
-                                             COMPARISON_PROGRESS_BUDGET_DIVISOR, &progress));
-    TEST_ASSERT_FALSE(progress.oracle.checked);
+    measure_position(1U);
+    TEST_ASSERT_EQUAL(SCAN_STATUS_OK, progress.mount_status);
+    TEST_ASSERT_TRUE(progress.oracle.checked);
+    TEST_ASSERT_TRUE(progress.oracle.execution_failed);
+    TEST_ASSERT_EQUAL(ORACLE_RULE_NONE, progress.oracle.rule);
+    TEST_ASSERT_EQUAL(KV_STATUS_IO_ERROR, progress.oracle.store_status);
+    TEST_ASSERT_EQUAL_UINT32(TEST_KEY_COUNT, progress.oracle.keys_checked);
 }
 
 /* Each null argument, a cut step past the end of the run, and an operation index outside the
@@ -217,6 +222,18 @@ void test_final_state_check_rejects_null_and_out_of_range_arguments_with_invalid
     TEST_ASSERT_EQUAL(
         COMPARISON_STATUS_INVALID_ARGUMENT,
         comparison_check_final_state(&session, &config, &run, operations, run.step_count, &oracle));
+    TEST_ASSERT_EQUAL(
+        COMPARISON_STATUS_INVALID_ARGUMENT,
+        comparison_check_final_state(&session, NULL, &run, operations, TEST_SECOND_STEP, &oracle));
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT,
+                      comparison_check_final_state(&session, &config, NULL, operations,
+                                                   TEST_SECOND_STEP, &oracle));
+    struct comparison_step *steps = run.steps;
+    run.steps = NULL;
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT,
+                      comparison_check_final_state(&session, &config, &run, operations,
+                                                   TEST_SECOND_STEP, &oracle));
+    run.steps = steps;
     run.steps[TEST_SECOND_STEP].operation_index = config.operation_count;
     TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT,
                       comparison_check_final_state(&session, &config, &run, operations,
@@ -250,7 +267,7 @@ int main(void)
     RUN_TEST(test_in_place_put_cut_at_position_ten_violates_the_atomicity_rule);
     RUN_TEST(test_staged_put_cut_at_the_same_position_passes_the_atomicity_check);
     RUN_TEST(test_failed_final_mount_leaves_the_check_unchecked);
-    RUN_TEST(test_failed_read_after_the_final_mount_fails_the_check_with_an_io_error);
+    RUN_TEST(test_failed_read_after_the_final_mount_is_recorded_as_an_execution_failure);
     RUN_TEST(test_final_state_check_rejects_null_and_out_of_range_arguments_with_invalid_argument);
     RUN_TEST(test_put_to_an_untracked_key_fails_the_check_with_device_error);
     return UNITY_END();

@@ -258,12 +258,16 @@ comparison_measure_recovery(const struct comparison_config *config,
 #define COMPARISON_PROGRESS_BUDGET_DIVISOR 2U
 
 /* The check of the store after the final recovery of a progress measure, with the atomicity rule of
- * oracle_check_cut_atomicity. `checked` is false when the final mount failed and nothing was read;
- * otherwise `rule` is the rule that the check found broken, or ORACLE_RULE_NONE, `store_status` is
- * the status of the store reads, and `keys_checked` is the number of workload keys read once. */
+ * oracle_check_cut_atomicity. `checked` is false when the final mount failed and nothing was read.
+ * Otherwise `rule` is the rule that the check found broken, or ORACLE_RULE_NONE. `execution_failed`
+ * is set when a store read failed during the check; then `rule` is ORACLE_RULE_NONE and
+ * `store_status` is the status of the read that the check judged first. `store_status` is the
+ * status that the oracle reports with the rule otherwise. `keys_checked` is the number of workload
+ * keys read once. */
 struct comparison_progress_oracle {
     bool checked;
     enum oracle_rule rule;
+    bool execution_failed;
     enum kv_status store_status;
     uint32_t keys_checked;
 };

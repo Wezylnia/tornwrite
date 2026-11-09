@@ -16,8 +16,10 @@
  * comparison_generate_operations gives them. The reference of the check accepts a put or a delete
  * that the run accepted, and skips a refused put and every get. Writes the outcome to `oracle_out`
  * and sets its `checked` field. Returns INVALID_ARGUMENT for NULL pointers, a cut step outside the
- * run, and an operation index outside the workload; NO_MEMORY; IO_ERROR when a store read fails;
- * and DEVICE_ERROR when a key or a value cannot be encoded or the reference refuses a put. */
+ * run, and an operation index outside the workload; NO_MEMORY; and DEVICE_ERROR when a key or a
+ * value cannot be encoded or the reference refuses a put. A store read that fails is not a status
+ * of the call: the call returns OK, sets `execution_failed` and copies the status of the failed
+ * read to `store_status`, and the check still reads every key. */
 COMPARISON_WARN_UNUSED_RESULT enum comparison_status comparison_check_final_state(
     const struct comparison_session *session, const struct comparison_config *config,
     const struct comparison_run *run, const struct wl_operation *operations, size_t cut_step,

@@ -9,12 +9,14 @@
 #include "record_fields.h"
 
 /* Puts the fields of the oracle check, in the order of docs/record-schema.md. The rule of a check
- * that found no violation, and of a measure that did not check, is "none". */
+ * that found no violation, and of a measure that did not check, is "none"; a check whose store read
+ * failed names "oracle_execution_failed". */
 static enum jsonl_status
 comparison_put_oracle_outcome(struct jsonl_record *json,
                               const struct comparison_progress_oracle *oracle)
 {
-    const char *rule_name = oracle_rule_name(oracle->rule);
+    const char *rule_name =
+        oracle->execution_failed ? "oracle_execution_failed" : oracle_rule_name(oracle->rule);
     enum jsonl_status status = jsonl_put_bool(json, "checked", oracle->checked);
 
     if (status == JSONL_STATUS_OK) {

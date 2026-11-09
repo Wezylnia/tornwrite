@@ -264,6 +264,31 @@ void test_progress_oracle_record_of_a_flashkv_cut_is_checked_and_names_no_rule(v
         first_bytes);
 }
 
+/* A check whose store read failed writes the failed read's status and names the execution failure
+ * as its rule, with no violation. The outcome is given directly, not measured. */
+void test_progress_oracle_record_of_a_failed_read_names_oracle_execution_failed(void)
+{
+    struct comparison_recovery_progress outcome;
+
+    memset(&outcome, 0, sizeof(outcome));
+    outcome.cut_position = 1U;
+    outcome.interruption_count = 1U;
+    outcome.oracle.checked = true;
+    outcome.oracle.execution_failed = true;
+    outcome.oracle.rule = ORACLE_RULE_NONE;
+    outcome.oracle.store_status = KV_STATUS_IO_ERROR;
+    outcome.oracle.keys_checked = 24U;
+    TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK,
+                      comparison_write_progress_oracle_record(first, "flashkv", &config, &outcome));
+    read_all(first, first_bytes);
+    TEST_ASSERT_EQUAL_STRING(
+        "{\"schema_version\":1,\"record_type\":\"comparison_progress_oracle\","
+        "\"library\":\"flashkv\",\"workload_seed\":1294630033,\"cut_position\":1,"
+        "\"interruption_count\":1,\"checked\":true,\"rule\":\"oracle_execution_failed\","
+        "\"store_status\":-5,\"keys_checked\":24}\n",
+        first_bytes);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -277,5 +302,6 @@ int main(void)
     RUN_TEST(test_progress_records_with_budget_divisor_three_are_measured_with_divisor_three);
     RUN_TEST(test_progress_records_with_zero_budget_divisor_are_rejected);
     RUN_TEST(test_progress_oracle_record_of_a_flashkv_cut_is_checked_and_names_no_rule);
+    RUN_TEST(test_progress_oracle_record_of_a_failed_read_names_oracle_execution_failed);
     return UNITY_END();
 }
