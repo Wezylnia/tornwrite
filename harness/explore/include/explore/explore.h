@@ -51,7 +51,10 @@ struct explore_case_result {
  * deferred run reports it; after the run, `end_run` receives the run's number and the choices that
  * the run took, which live only for the call. A pruned run is a run; a run that fails gets no
  * `end_run` call. A status other than OK from
- * `begin_run` or `end_run` stops the exploration with that status. */
+ * `begin_run` or `end_run` stops the exploration with that status. When `run_outcome` is not NULL,
+ * it receives each run after the run ends, before `end_run`: the run's number, whether the run was
+ * pruned, and the oracle rule that the run violated, or NULL. A pruned run violates no rule, and a
+ * run with a rule is one that the explore result counts as violating. */
 struct explore_run_watch {
     enum scan_status (*begin_run)(void *context, uint64_t run_number);
     void (*operation)(void *context, const struct fsim_device *device, uint64_t operation_index,
@@ -59,6 +62,8 @@ struct explore_run_watch {
                       uint64_t length_bytes, uint32_t instance);
     enum scan_status (*end_run)(void *context, uint64_t run_number, const uint32_t *choices,
                                 size_t choice_count);
+    void (*run_outcome)(void *context, uint64_t run_number, bool pruned,
+                        const char *violation_rule);
     void *context;
 };
 

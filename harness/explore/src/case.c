@@ -191,6 +191,16 @@ static enum scan_status explore_begin_run(const struct explore_walk *walk, uint6
     return walk->watch->begin_run(walk->watch->context, run_number);
 }
 
+/* Calls `run_outcome` of the walk's watch with the number of the run that ended, whether it was
+ * pruned, and the rule that the run violated, or NULL. */
+static void explore_report_outcome(const struct explore_walk *walk, uint64_t run_number,
+                                   bool pruned, const char *violation_rule)
+{
+    if (walk->watch != NULL && walk->watch->run_outcome != NULL) {
+        walk->watch->run_outcome(walk->watch->context, run_number, pruned, violation_rule);
+    }
+}
+
 /* Calls `end_run` of the walk's watch with the number of the run that ended and the choices that
  * `driver` recorded for it. */
 static enum scan_status explore_end_run(const struct explore_walk *walk, uint64_t run_number,
@@ -254,6 +264,8 @@ explore_run_sequence(const struct scan_target *target, const struct scan_config 
         status = explore_account_run(result, walk, &run, driver);
     }
     if (status == SCAN_STATUS_OK) {
+        explore_report_outcome(walk, result->run_count, walk->pruned,
+                               walk->pruned ? NULL : run.violation_rule);
         status = explore_end_run(walk, result->run_count, driver);
     }
     if (status == SCAN_STATUS_OK) {

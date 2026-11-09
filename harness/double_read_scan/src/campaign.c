@@ -113,8 +113,10 @@ static enum double_read_status explore_case_sites(const struct scan_target *targ
 {
     struct campaign_case campaign_case = {.cut_operation_index = cut_operation_index,
                                           .failure = DOUBLE_READ_STATUS_OK};
-    const struct explore_run_watch watch = {begin_run, double_read_scan_log_observe, end_run,
-                                            &campaign_case};
+    const struct explore_run_watch watch = {.begin_run = begin_run,
+                                            .operation = double_read_scan_log_observe,
+                                            .end_run = end_run,
+                                            .context = &campaign_case};
     struct explore_case_result result = {0};
     const enum scan_status explored =
         explore_case_watched(target, config, plan, cut_operation_index, limits, &watch, &result);

@@ -66,6 +66,17 @@ struct run_operation {
     uint32_t instance;
 };
 
+/* Capacity of the run outcomes that the recorder keeps. Its counts go on past it. */
+#define OUTCOME_CAPACITY 512U
+
+/* One run outcome call of the watch: the run's number, whether it was pruned, and the rule it
+ * violated, or NULL. */
+struct run_outcome_call {
+    uint64_t run_number;
+    bool pruned;
+    const char *violation_rule;
+};
+
 /* What the watch saw. A begin or end call returns `begin_failure` or `end_failure` at the run
  * numbered `begin_fails_at_run` or `end_fails_at_run`, and OK at every other run. Run numbers start
  * at one, so a zero failure run never matches. */
@@ -81,6 +92,8 @@ struct watch_recorder {
     enum scan_status begin_failure;
     uint64_t end_fails_at_run;
     enum scan_status end_failure;
+    size_t outcome_count;
+    struct run_outcome_call outcomes[OUTCOME_CAPACITY];
 };
 
 /* Stores a begin call and opens its run. The call's status is the failure at its run, or OK. */
@@ -135,12 +148,27 @@ static void recorder_operation(void *context, const struct fsim_device *device,
     ++recorder->operation_count;
 }
 
+/* Stores the outcome of a run. */
+static void recorder_outcome(void *context, uint64_t run_number, bool pruned,
+                             const char *violation_rule)
+{
+    struct watch_recorder *recorder = context;
+    if (recorder->outcome_count < OUTCOME_CAPACITY) {
+        struct run_outcome_call *call = &recorder->outcomes[recorder->outcome_count];
+        call->run_number = run_number;
+        call->pruned = pruned;
+        call->violation_rule = violation_rule;
+    }
+    ++recorder->outcome_count;
+}
+
 /* Returns a watch that reports to `recorder`. */
 static struct explore_run_watch recorder_watch(struct watch_recorder *recorder)
 {
     const struct explore_run_watch watch = {.begin_run = recorder_begin_run,
                                             .operation = recorder_operation,
                                             .end_run = recorder_end_run,
+                                            .run_outcome = recorder_outcome,
                                             .context = recorder};
     return watch;
 }
@@ -586,9 +614,83 @@ static void test_run_that_the_scan_refuses_gets_a_begin_and_no_end(void)
     TEST_ASSERT_EQUAL_UINT64(0U, recorder.operation_count);
 }
 
+/* The LittleFS case of cut 33 with the choice of completed units, as the explore_units_result
+ * records of the double-read repeat of 2026-11-08 name it. */
+static const struct scan_config littlefs_units_config = {
+    .flash_geometry = {.sector_size_bytes = 4096U,
+                       .sector_count = 16U,
+                       .read_unit_bytes = 1U,
+                       .program_unit_bytes = 1U},
+    .workload_seed = UINT64_C(0x20261018),
+    .choose_completed_units = true,
+};
+
+/* Each run is reported once, in order, and no run of the case without a violation has a rule: the
+ * outcome calls are the runs of the case, and their pruned calls are its pruned runs. */
+static void test_run_outcome_reports_every_littlefs_run_in_order_with_no_rule(void)
+{
+    struct watch_recorder recorder;
+    memset(&recorder, 0, sizeof(recorder));
+    const struct explore_run_watch watch = recorder_watch(&recorder);
+    const struct explore_limits limits = {0U, 4096U, true};
+    struct explore_case_result result =
+        explore_watched_or_fail(littlefs_scan_target(), &littlefs_config, 33U, &limits, &watch);
+    size_t pruned = 0U;
+
+    TEST_ASSERT_EQUAL_UINT64(4U, recorder.outcome_count);
+    for (size_t index = 0U; index < recorder.outcome_count; ++index) {
+        TEST_ASSERT_EQUAL_UINT64(index + 1U, recorder.outcomes[index].run_number);
+        TEST_ASSERT_NULL(recorder.outcomes[index].violation_rule);
+        pruned += recorder.outcomes[index].pruned;
+    }
+    TEST_ASSERT_EQUAL_UINT64(result.pruned_run_count, pruned);
+    explore_case_result_destroy(&result);
+}
+
+/* The LittleFS case of cut 33 with the bound of one value change: 316 runs, 56 of them pruned, and
+ * 4 violating runs, the first of which is run 310 and breaks recovery_not_writable. The counts are
+ * those of the case's explore_units_result record in the double-read repeat. A pruned run violates
+ * no rule. */
+static void test_run_outcome_reports_the_violating_runs_of_a_littlefs_case(void)
+{
+    struct watch_recorder recorder;
+    memset(&recorder, 0, sizeof(recorder));
+    const struct explore_run_watch watch = recorder_watch(&recorder);
+    const struct explore_limits limits = {1U, 4096U, true};
+    struct explore_case_result result = explore_watched_or_fail(
+        littlefs_scan_target(), &littlefs_units_config, 33U, &limits, &watch);
+    size_t violating = 0U;
+    size_t pruned = 0U;
+    size_t violating_and_pruned = 0U;
+
+    TEST_ASSERT_EQUAL_UINT64(316U, result.run_count);
+    TEST_ASSERT_EQUAL_UINT64(316U, recorder.outcome_count);
+    TEST_ASSERT_EQUAL_UINT64(4U, result.violating_run_count);
+    TEST_ASSERT_EQUAL_UINT64(310U, result.first_violation_run);
+    TEST_ASSERT_EQUAL_STRING("recovery_not_writable", result.violation_rule);
+    for (size_t index = 0U; index < 309U; ++index) {
+        TEST_ASSERT_EQUAL_UINT64(index + 1U, recorder.outcomes[index].run_number);
+        TEST_ASSERT_NULL(recorder.outcomes[index].violation_rule);
+    }
+    TEST_ASSERT_EQUAL_UINT64(310U, recorder.outcomes[309U].run_number);
+    TEST_ASSERT_EQUAL_STRING("recovery_not_writable", recorder.outcomes[309U].violation_rule);
+    for (size_t index = 0U; index < recorder.outcome_count; ++index) {
+        const struct run_outcome_call *call = &recorder.outcomes[index];
+        violating += call->violation_rule != NULL;
+        pruned += call->pruned;
+        violating_and_pruned += (call->violation_rule != NULL) & call->pruned;
+    }
+    TEST_ASSERT_EQUAL_UINT64(4U, violating);
+    TEST_ASSERT_EQUAL_UINT64(56U, pruned);
+    TEST_ASSERT_EQUAL_UINT64(0U, violating_and_pruned);
+    explore_case_result_destroy(&result);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_run_outcome_reports_every_littlefs_run_in_order_with_no_rule);
+    RUN_TEST(test_run_outcome_reports_the_violating_runs_of_a_littlefs_case);
     RUN_TEST(test_watch_brackets_each_littlefs_run_with_its_begin_and_end);
     RUN_TEST(test_watch_reports_the_instance_boundaries_of_each_littlefs_run);
     RUN_TEST(test_watched_littlefs_case_matches_the_unwatched_case);
