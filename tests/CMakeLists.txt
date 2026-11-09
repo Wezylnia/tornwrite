@@ -281,6 +281,9 @@ flash_durability_add_test(regressions.zms.remount_data_address
 flash_durability_add_test(regressions.zms.torn_entry_offset
     SOURCE regressions/zms/test_zms_torn_entry_offset.c
     LIBRARIES maintenance zms_scan_target zms_kv kvapi workload choice flashsim)
+flash_durability_add_test(regressions.zms.write_after_torn_data_write
+    SOURCE regressions/zms/test_zms_write_after_torn_data_write.c
+    LIBRARIES zms_kv kvapi flashsim choice)
 flash_durability_add_test(regressions.esp_idf_nvs.recorded_cuts
     SOURCE regressions/esp_idf_nvs/test_esp_idf_nvs_recorded_cuts.c
     LIBRARIES scan esp_idf_nvs_scan_target esp_idf_nvs_kv workload choice flashsim)
