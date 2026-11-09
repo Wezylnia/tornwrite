@@ -24,7 +24,7 @@ static enum comparison_status comparison_apply_to_model(struct ref_model *model,
         return COMPARISON_STATUS_DEVICE_ERROR;
     }
     if (operation->kind == WL_OPERATION_DELETE) {
-        (void)store.remove(store.context, key, sizeof(key));
+        (void)store.remove(store.context, key, sizeof(key)); /* either way the key ends absent */
         return COMPARISON_STATUS_OK;
     }
     if (wl_encode_value(operation->key_id, operation->generation, value) != WL_STATUS_OK) {
