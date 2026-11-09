@@ -35,6 +35,12 @@ bool comparison_writer_arguments_valid(const FILE *stream, const char *library,
     return stream != NULL && library != NULL && config != NULL;
 }
 
+/* The record name of a cut kind: `torn` for a torn program, `clean` otherwise. */
+const char *comparison_cut_kind_name(enum comparison_cut_kind kind)
+{
+    return kind == COMPARISON_CUT_TORN ? "torn" : "clean";
+}
+
 /* The record name of a step kind. */
 static const char *comparison_step_name(enum comparison_step_kind kind)
 {

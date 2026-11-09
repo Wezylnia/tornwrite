@@ -217,6 +217,35 @@ void test_each_interrupted_recovery_does_exactly_its_budget(void)
                              progress.interrupted_work.operation_count);
 }
 
+/* Adds the work `work` to `sum`, field by field. */
+static void add_work(struct comparison_work *sum, const struct comparison_work *work)
+{
+    sum->operation_count += work->operation_count;
+    sum->flash.erase_count += work->flash.erase_count;
+    sum->flash.program_count += work->flash.program_count;
+    sum->flash.program_bytes += work->flash.program_bytes;
+    sum->flash.read_count += work->flash.read_count;
+    sum->flash.read_bytes += work->flash.read_bytes;
+    sum->simulated_time_ns += work->simulated_time_ns;
+}
+
+void test_interrupted_works_each_hold_one_budget_and_sum_to_the_interrupted_work(void)
+{
+    struct comparison_work summed = {0};
+    char message[TEST_MESSAGE_BYTES];
+
+    measure_progress(1U, 4U);
+    TEST_ASSERT_EQUAL_UINT32(4U, progress.interrupted_count);
+    for (uint32_t index = 0U; index < progress.interrupted_count; ++index) {
+        (void)snprintf(message, sizeof(message), "recovery %u", (unsigned)index);
+        TEST_ASSERT_EQUAL_UINT64_MESSAGE(progress.budget_operation_count,
+                                         progress.interrupted_works[index].operation_count,
+                                         message);
+        add_work(&summed, &progress.interrupted_works[index]);
+    }
+    expect_same_work(&progress.interrupted_work, &summed);
+}
+
 void test_flashkv_open_cut_while_reading_leaves_the_next_recovery_unchanged(void)
 {
     measure_progress(1U, 2U);
@@ -320,6 +349,7 @@ int main(void)
     RUN_TEST(test_budget_is_the_reference_operations_divided_by_the_divisor_rounded_up);
     RUN_TEST(test_budget_of_the_whole_reference_lets_the_first_recovery_finish);
     RUN_TEST(test_each_interrupted_recovery_does_exactly_its_budget);
+    RUN_TEST(test_interrupted_works_each_hold_one_budget_and_sum_to_the_interrupted_work);
     RUN_TEST(test_flashkv_open_cut_while_reading_leaves_the_next_recovery_unchanged);
     RUN_TEST(test_zero_interruptions_give_the_reference_recovery);
     RUN_TEST(test_largest_interruption_count_is_accepted_and_one_more_is_rejected);

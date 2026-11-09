@@ -308,6 +308,7 @@ comparison_run_interrupted(struct comparison_session *session,
         if (status != COMPARISON_STATUS_OK || !boot.interrupted) {
             break;
         }
+        progress_out->interrupted_works[progress_out->interrupted_count] = boot.work;
         ++progress_out->interrupted_count;
         status = comparison_session_snapshot(session, &last);
     }

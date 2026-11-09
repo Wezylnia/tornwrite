@@ -16,6 +16,9 @@ comparison_status_from_jsonl(enum jsonl_status status);
 bool comparison_writer_arguments_valid(const FILE *stream, const char *library,
                                        const struct comparison_config *config);
 
+/* Returns the record name of a cut kind: `clean` for a power cut, `torn` for a torn program. */
+const char *comparison_cut_kind_name(enum comparison_cut_kind kind);
+
 /* Begins the record object and puts the fields that every comparison record starts with: the
  * schema version, the record type, the library and the workload seed. */
 COMPARISON_WARN_UNUSED_RESULT enum jsonl_status

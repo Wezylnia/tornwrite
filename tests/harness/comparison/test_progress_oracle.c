@@ -195,6 +195,8 @@ void test_failed_read_after_the_final_mount_is_recorded_as_an_execution_failure(
     hook_fail_reads_from_call = final_mount_call;
     measure_position(1U);
     TEST_ASSERT_EQUAL(SCAN_STATUS_OK, progress.mount_status);
+    TEST_ASSERT_TRUE(progress.probed);
+    TEST_ASSERT_EQUAL(KV_STATUS_OK, progress.probe_status);
     TEST_ASSERT_TRUE(progress.oracle.checked);
     TEST_ASSERT_TRUE(progress.oracle.execution_failed);
     TEST_ASSERT_EQUAL(ORACLE_RULE_NONE, progress.oracle.rule);

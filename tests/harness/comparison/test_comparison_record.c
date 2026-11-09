@@ -322,13 +322,18 @@ void test_progress_record_of_interrupted_recoveries_whose_probe_was_written(void
     progress.probe_status = KV_STATUS_OK;
     set_work(&progress.reference_work, 20U);
     set_work(&progress.interrupted_work, 40U);
+    set_work(&progress.interrupted_works[0], 30U);
+    set_work(&progress.interrupted_works[1], 37U);
+    set_work(&progress.interrupted_works[2], 44U);
+    set_work(&progress.interrupted_works[3], 51U);
     set_work(&progress.final_work, 60U);
     TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_write_recovery_progress_record(
                                                 stream, "flashkv", &config, &progress));
-    expect_line("{\"schema_version\":1,\"record_type\":\"comparison_recovery_progress\","
+    expect_line("{\"schema_version\":2,\"record_type\":\"comparison_recovery_progress\","
                 "\"library\":\"flashkv\",\"workload_seed\":1234,\"cut_position\":3,"
                 "\"step_index\":9,\"cut_operation_index\":15,\"interruption_count\":4,"
-                "\"budget_divisor\":2,\"budget_operation_count\":11,\"interrupted_count\":4,"
+                "\"cut_kind\":\"clean\",\"budget_divisor\":2,\"budget_operation_count\":11,"
+                "\"interrupted_count\":4,"
                 "\"finished_within_budget\":false,\"mount_status\":0,\"probe_status\":0,"
                 "\"reference_work\":{\"operation_count\":20,\"erase_count\":21,"
                 "\"program_count\":22,\"program_bytes\":23,\"read_count\":24,\"read_bytes\":25,"
@@ -336,6 +341,19 @@ void test_progress_record_of_interrupted_recoveries_whose_probe_was_written(void
                 "\"interrupted_work\":{\"operation_count\":40,\"erase_count\":41,"
                 "\"program_count\":42,\"program_bytes\":43,\"read_count\":44,\"read_bytes\":45,"
                 "\"simulated_time_ns\":46},"
+                "\"interrupted_works\":["
+                "{\"operation_count\":30,\"erase_count\":31,\"program_count\":32,"
+                "\"program_bytes\":33,\"read_count\":34,\"read_bytes\":35,"
+                "\"simulated_time_ns\":36},"
+                "{\"operation_count\":37,\"erase_count\":38,\"program_count\":39,"
+                "\"program_bytes\":40,\"read_count\":41,\"read_bytes\":42,"
+                "\"simulated_time_ns\":43},"
+                "{\"operation_count\":44,\"erase_count\":45,\"program_count\":46,"
+                "\"program_bytes\":47,\"read_count\":48,\"read_bytes\":49,"
+                "\"simulated_time_ns\":50},"
+                "{\"operation_count\":51,\"erase_count\":52,\"program_count\":53,"
+                "\"program_bytes\":54,\"read_count\":55,\"read_bytes\":56,"
+                "\"simulated_time_ns\":57}],"
                 "\"final_work\":{\"operation_count\":60,\"erase_count\":61,"
                 "\"program_count\":62,\"program_bytes\":63,\"read_count\":64,\"read_bytes\":65,"
                 "\"simulated_time_ns\":66}}\n");
@@ -354,10 +372,11 @@ void test_progress_record_of_a_recovery_within_the_budget_whose_mount_failed(voi
     progress.mount_status = SCAN_STATUS_IO_ERROR;
     TEST_ASSERT_EQUAL(COMPARISON_STATUS_OK, comparison_write_recovery_progress_record(
                                                 stream, "flashkv", &config, &progress));
-    expect_line("{\"schema_version\":1,\"record_type\":\"comparison_recovery_progress\","
+    expect_line("{\"schema_version\":2,\"record_type\":\"comparison_recovery_progress\","
                 "\"library\":\"flashkv\",\"workload_seed\":1234,\"cut_position\":16,"
                 "\"step_index\":0,\"cut_operation_index\":0,\"interruption_count\":2,"
-                "\"budget_divisor\":1,\"budget_operation_count\":1,\"interrupted_count\":1,"
+                "\"cut_kind\":\"clean\",\"budget_divisor\":1,\"budget_operation_count\":1,"
+                "\"interrupted_count\":1,"
                 "\"finished_within_budget\":true,\"mount_status\":-4,\"probe_status\":null,"
                 "\"reference_work\":{\"operation_count\":0,\"erase_count\":0,"
                 "\"program_count\":0,\"program_bytes\":0,\"read_count\":0,\"read_bytes\":0,"
@@ -365,6 +384,9 @@ void test_progress_record_of_a_recovery_within_the_budget_whose_mount_failed(voi
                 "\"interrupted_work\":{\"operation_count\":0,\"erase_count\":0,"
                 "\"program_count\":0,\"program_bytes\":0,\"read_count\":0,\"read_bytes\":0,"
                 "\"simulated_time_ns\":0},"
+                "\"interrupted_works\":[{\"operation_count\":0,\"erase_count\":0,"
+                "\"program_count\":0,\"program_bytes\":0,\"read_count\":0,\"read_bytes\":0,"
+                "\"simulated_time_ns\":0}],"
                 "\"final_work\":{\"operation_count\":0,\"erase_count\":0,"
                 "\"program_count\":0,\"program_bytes\":0,\"read_count\":0,\"read_bytes\":0,"
                 "\"simulated_time_ns\":0}}\n");
@@ -382,6 +404,18 @@ void test_progress_record_with_null_arguments_is_rejected_and_writes_nothing(voi
                                                               stream, "flashkv", NULL, &progress));
     TEST_ASSERT_EQUAL(COMPARISON_STATUS_INVALID_ARGUMENT,
                       comparison_write_recovery_progress_record(stream, "flashkv", &config, NULL));
+    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
+    TEST_ASSERT_EQUAL_INT64(0, ftell(stream));
+}
+
+void test_progress_record_with_too_many_interrupted_recoveries_is_rejected(void)
+{
+    struct comparison_recovery_progress progress = {0};
+
+    progress.interrupted_count = COMPARISON_PROGRESS_MAX_INTERRUPTIONS + 1U;
+    TEST_ASSERT_EQUAL(
+        COMPARISON_STATUS_INVALID_ARGUMENT,
+        comparison_write_recovery_progress_record(stream, "flashkv", &config, &progress));
     TEST_ASSERT_EQUAL_INT(0, fflush(stream));
     TEST_ASSERT_EQUAL_INT64(0, ftell(stream));
 }
@@ -415,6 +449,7 @@ int main(void)
     RUN_TEST(test_progress_record_of_interrupted_recoveries_whose_probe_was_written);
     RUN_TEST(test_progress_record_of_a_recovery_within_the_budget_whose_mount_failed);
     RUN_TEST(test_progress_record_with_null_arguments_is_rejected_and_writes_nothing);
+    RUN_TEST(test_progress_record_with_too_many_interrupted_recoveries_is_rejected);
     RUN_TEST(test_progress_record_to_a_read_only_stream_fails_with_an_io_error);
     return UNITY_END();
 }

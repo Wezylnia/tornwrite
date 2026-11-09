@@ -474,7 +474,7 @@ succeeds, the probe put.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | integer, `1` | Record schema version. |
+| `schema_version` | integer, `2` | Record schema version. |
 | `record_type` | string, `comparison_recovery_progress` | Record discriminator. |
 | `library` | string | Library name. |
 | `workload_seed` | unsigned 64-bit integer | Seed of the workload. |
@@ -482,6 +482,7 @@ succeeds, the probe put.
 | `step_index` | unsigned 64-bit integer | Step of the run that the cut interrupts. |
 | `cut_operation_index` | unsigned 64-bit integer | One-based flash operation of the cut, counted after formatting. |
 | `interruption_count` | unsigned 64-bit integer | Recoveries to interrupt before the final one: 1, 2, 4 or 8. |
+| `cut_kind` | string, `clean` or `torn` | Kind of the cut of the put that the cut position selects: `clean` for a power cut, `torn` for a torn program. |
 | `budget_divisor` | unsigned 64-bit integer | Divisor of the reference recovery's flash operations that gives the budget: `2`. |
 | `budget_operation_count` | unsigned 64-bit integer | Flash operations after which each interrupted recovery is cut: the reference recovery's divided by `budget_divisor`, rounded up. |
 | `interrupted_count` | unsigned 64-bit integer | Recoveries that the power cut; fewer than `interruption_count` when one finished within the budget. |
@@ -490,6 +491,7 @@ succeeds, the probe put.
 | `probe_status` | integer or `null` | Key-value status of the final recovery's probe put; `null` when its mount failed. |
 | `reference_work` | object | Work of a recovery of the same cut that nothing interrupts, with the fields below. |
 | `interrupted_work` | object | Summed work of the interrupted recoveries, with the fields below. |
+| `interrupted_works` | array of objects | Work of each interrupted recovery, in the order they ran: `interrupted_count` objects, each with the fields below. |
 | `final_work` | object | Work of the final recovery, with the fields below. |
 
 Each work object holds:
@@ -505,6 +507,8 @@ Each work object holds:
 | `simulated_time_ns` | unsigned 64-bit integer | Simulated time. |
 
 Every field is required. The status codes are those of `enum kv_status` and `enum scan_status`.
+
+Version 1 records have no `cut_kind` and no `interrupted_works`. A reader takes their cut as `clean` and treats their interrupted work as not measured per recovery; it does not infer the per-recovery work from `interrupted_work`.
 
 ## Comparison progress oracle record
 

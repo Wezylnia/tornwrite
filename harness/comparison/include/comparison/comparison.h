@@ -282,7 +282,8 @@ struct comparison_progress_oracle {
  * `budget_operation_count` is its flash operations divided by `budget_divisor`, rounded up: the
  * power is cut in each interrupted recovery after that many operations. `interrupted_count` is the
  * number of recoveries that the power cut, at most `interruption_count`, and `interrupted_work`
- * their summed work. `finished_within_budget` is set when a recovery finished before its cut; that
+ * their summed work. `interrupted_works[i]` is the work of the i-th of them, in run order.
+ * `finished_within_budget` is set when a recovery finished before its cut; that
  * recovery is then the final one. `final_work`, `mount_status`, `probed` and `probe_status`
  * describe the final recovery, which runs without a cut. */
 struct comparison_recovery_progress {
@@ -296,6 +297,7 @@ struct comparison_recovery_progress {
     uint64_t budget_operation_count;
     uint32_t interrupted_count;
     struct comparison_work interrupted_work;
+    struct comparison_work interrupted_works[COMPARISON_PROGRESS_MAX_INTERRUPTIONS];
     bool finished_within_budget;
     struct comparison_work final_work;
     enum scan_status mount_status;
@@ -344,7 +346,8 @@ comparison_write_recovery_record(FILE *stream, const char *library,
                                  const struct comparison_recovery *recovery);
 
 /* Writes one comparison_recovery_progress record, followed by LF, to `stream`. The probe status is
- * null when the final recovery's mount failed. The status rules are those of
+ * null when the final recovery's mount failed. An interrupted count above
+ * COMPARISON_PROGRESS_MAX_INTERRUPTIONS is INVALID_ARGUMENT; the other status rules are those of
  * comparison_write_step_record. */
 COMPARISON_WARN_UNUSED_RESULT enum comparison_status
 comparison_write_recovery_progress_record(FILE *stream, const char *library,
