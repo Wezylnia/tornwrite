@@ -310,6 +310,100 @@ static void test_invalid_site_records_write_no_bytes(void)
 }
 
 /* A stream that cannot be written makes both writers return IO_ERROR. */
+static const uint64_t run_result_sites[2] = {1U, 3U};
+
+static void test_run_result_record_is_written_as_one_line_in_field_order(void)
+{
+    const struct double_read_run run = littlefs_run();
+    const struct double_read_run_result result = {.run_number = 7U,
+                                                  .pruned = false,
+                                                  .violation_rule = "recovery_not_writable",
+                                                  .site_numbers = run_result_sites,
+                                                  .site_count = 2U};
+    FILE *stream = open_stream();
+
+    TEST_ASSERT_EQUAL_INT(DOUBLE_READ_STATUS_OK,
+                          double_read_write_run_result(stream, &run, &result));
+    expect_stream_text(
+        stream,
+        "{\"schema_version\":1,\"record_type\":\"double_read_run_result\",\"library\":\"littlefs\","
+        "\"workload_seed\":539365400,\"cut_operation_index\":33,\"max_value_changes\":1,"
+        "\"retry_interrupted_update\":false,\"preload_before_update\":false,"
+        "\"choose_completed_units\":true,\"run_number\":7,\"pruned\":false,"
+        "\"violation_rule\":\"recovery_not_writable\",\"site_numbers\":[1,3]}\n");
+}
+
+/* A pruned run with no violation and no site, in a case with a cut of one. */
+static void test_run_result_of_a_pruned_run_has_null_rule_and_empty_site_list(void)
+{
+    struct double_read_run run = littlefs_run();
+    const struct double_read_run_result result = {.run_number = 1U,
+                                                  .pruned = true,
+                                                  .violation_rule = NULL,
+                                                  .site_numbers = NULL,
+                                                  .site_count = 0U};
+    FILE *stream = open_stream();
+
+    run.cut_operation_index = 1U;
+    TEST_ASSERT_EQUAL_INT(DOUBLE_READ_STATUS_OK,
+                          double_read_write_run_result(stream, &run, &result));
+    expect_stream_text(
+        stream,
+        "{\"schema_version\":1,\"record_type\":\"double_read_run_result\",\"library\":\"littlefs\","
+        "\"workload_seed\":539365400,\"cut_operation_index\":1,\"max_value_changes\":1,"
+        "\"retry_interrupted_update\":false,\"preload_before_update\":false,"
+        "\"choose_completed_units\":true,\"run_number\":1,\"pruned\":true,"
+        "\"violation_rule\":null,\"site_numbers\":[]}\n");
+}
+
+static void expect_invalid_run_result(const struct double_read_run *run,
+                                      const struct double_read_run_result *result)
+{
+    FILE *stream = open_stream();
+
+    TEST_ASSERT_EQUAL_INT(DOUBLE_READ_STATUS_INVALID_ARGUMENT,
+                          double_read_write_run_result(stream, run, result));
+    expect_stream_text(stream, "");
+}
+
+/* A site number of 0, numbers out of order, a repeated number, a run number of 0 and a missing list
+ * are refused, and nothing is written. */
+static void test_invalid_run_result_records_write_no_bytes(void)
+{
+    static const uint64_t zero_site[2] = {0U, 3U};
+    static const uint64_t unsorted_sites[2] = {3U, 1U};
+    static const uint64_t repeated_sites[2] = {1U, 1U};
+    const struct double_read_run valid_run = littlefs_run();
+    const struct double_read_run_result valid_result = {.run_number = 2U,
+                                                        .pruned = false,
+                                                        .violation_rule = NULL,
+                                                        .site_numbers = run_result_sites,
+                                                        .site_count = 2U};
+    struct double_read_run run = valid_run;
+    struct double_read_run_result result = valid_result;
+
+    TEST_ASSERT_EQUAL_INT(DOUBLE_READ_STATUS_INVALID_ARGUMENT,
+                          double_read_write_run_result(NULL, &run, &result));
+    expect_invalid_run_result(NULL, &result);
+    expect_invalid_run_result(&run, NULL);
+    run.library = NULL;
+    expect_invalid_run_result(&run, &result);
+    run = valid_run;
+    run.cut_operation_index = 0U;
+    expect_invalid_run_result(&run, &result);
+    result.run_number = 0U;
+    expect_invalid_run_result(&valid_run, &result);
+    result = valid_result;
+    result.site_numbers = NULL;
+    expect_invalid_run_result(&valid_run, &result);
+    result.site_numbers = zero_site;
+    expect_invalid_run_result(&valid_run, &result);
+    result.site_numbers = unsorted_sites;
+    expect_invalid_run_result(&valid_run, &result);
+    result.site_numbers = repeated_sites;
+    expect_invalid_run_result(&valid_run, &result);
+}
+
 static void test_read_only_stream_reports_io_error(void)
 {
     const struct double_read_run run = littlefs_run();
@@ -337,6 +431,9 @@ int main(void)
     RUN_TEST(test_site_record_with_one_event_in_the_first_run);
     RUN_TEST(test_invalid_event_records_write_no_bytes);
     RUN_TEST(test_invalid_site_records_write_no_bytes);
+    RUN_TEST(test_run_result_record_is_written_as_one_line_in_field_order);
+    RUN_TEST(test_run_result_of_a_pruned_run_has_null_rule_and_empty_site_list);
+    RUN_TEST(test_invalid_run_result_records_write_no_bytes);
     RUN_TEST(test_read_only_stream_reports_io_error);
     return UNITY_END();
 }

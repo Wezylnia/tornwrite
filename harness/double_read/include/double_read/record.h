@@ -67,4 +67,25 @@ DOUBLE_READ_WARN_UNUSED_RESULT enum double_read_status
 double_read_write_site(FILE *stream, const struct double_read_run *run,
                        const struct double_read_site *site);
 
+/* The outcome of one run of a case, for a double_read_run_result record: its one-based number,
+ * whether it was pruned, the oracle rule it violated or NULL, and the one-based numbers of the
+ * case's site records that hold an event of the run, in ascending order. `site_numbers` may be NULL
+ * when `site_count` is 0. */
+struct double_read_run_result {
+    uint64_t run_number;
+    bool pruned;
+    const char *violation_rule;
+    const uint64_t *site_numbers;
+    size_t site_count;
+};
+
+/* Writes one double_read_run_result record, followed by LF, to `stream`: the case of `run`, and the
+ * outcome of one of its runs. Returns INVALID_ARGUMENT, writing nothing, for the invalid runs of
+ * double_read_write_event, a NULL result, a run number of 0, site numbers missing for their count,
+ * a site number of 0, and site numbers that are not strictly ascending; the other statuses of
+ * double_read_write_event otherwise. */
+DOUBLE_READ_WARN_UNUSED_RESULT enum double_read_status
+double_read_write_run_result(FILE *stream, const struct double_read_run *run,
+                             const struct double_read_run_result *result);
+
 #endif

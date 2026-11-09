@@ -169,6 +169,25 @@ The events of one kind with one call stack over the explored runs of one case.
 
 Every field is required. `event_count` is at least `run_count`, and both are at least 1.
 
+## Double-read run result record
+
+One run of a double-read exploration: its number, whether it was pruned, the oracle rule it violated, and
+the site records that hold one of its events. A campaign that writes these records writes one per run, in
+the order of the runs, after the double-read site records of the case. A site number is the one-based
+position of a site record among the site records of its case, in the order they are written.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `double_read_run_result` | Record discriminator. |
+| `library` … `choose_completed_units` | | As in the double-read event record. |
+| `run_number` | unsigned 64-bit integer | One-based number of the run in the exploration of the case. |
+| `pruned` | boolean | Whether the run stopped at a checkpoint state, as `pruned_run_count` of the explore result record counts it. |
+| `violation_rule` | string or `null` | Oracle rule that the run violated, or `null`. A pruned run violates no rule. |
+| `site_numbers` | array of unsigned 64-bit integers | Site numbers, in ascending order, of the site records that hold an event of the run. |
+
+Every field is required. Each site number is at least 1, and no site number appears twice.
+
 ## Degradation result record
 
 One run of the degradation case at one program operation of the update: the deferred torn-program case in

@@ -215,6 +215,80 @@ enum double_read_status double_read_write_event(FILE *stream, const struct doubl
     return write_record(stream, "double_read_event", run, event, stack, NULL);
 }
 
+/* Tells whether the site numbers of the result are each at least 1 and strictly ascending, with a
+ * list for a non-zero count. */
+static bool run_result_numbers_are_valid(const struct double_read_run_result *result)
+{
+    if (result->site_count > 0U && result->site_numbers == NULL) {
+        return false;
+    }
+    for (size_t index = 0U; index < result->site_count; ++index) {
+        const uint64_t number = result->site_numbers[index];
+        if (number == 0U || (index > 0U && number <= result->site_numbers[index - 1U])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool run_result_is_valid(const struct double_read_run_result *result)
+{
+    return result != NULL && result->run_number > 0U && run_result_numbers_are_valid(result);
+}
+
+/* Writes the fields of the outcome of a run, from `run_number` to `site_numbers`. */
+static enum jsonl_status put_run_result(struct jsonl_record *json,
+                                        const struct double_read_run_result *result)
+{
+    enum jsonl_status status = jsonl_put_uint(json, "run_number", result->run_number);
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_bool(json, "pruned", result->pruned);
+    }
+    if (status == JSONL_STATUS_OK && result->violation_rule == NULL) {
+        status = jsonl_put_null(json, "violation_rule");
+    } else if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_string(json, "violation_rule", result->violation_rule);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_key(json, "site_numbers");
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_begin_array(json);
+    }
+    for (size_t index = 0U; status == JSONL_STATUS_OK && index < result->site_count; ++index) {
+        status = jsonl_add_uint(json, result->site_numbers[index]);
+    }
+    return status == JSONL_STATUS_OK ? jsonl_end_array(json) : status;
+}
+
+enum double_read_status double_read_write_run_result(FILE *stream,
+                                                     const struct double_read_run *run,
+                                                     const struct double_read_run_result *result)
+{
+    if (stream == NULL || !run_is_valid(run) || !run_result_is_valid(result)) {
+        return DOUBLE_READ_STATUS_INVALID_ARGUMENT;
+    }
+    struct jsonl_record *json = NULL;
+    enum jsonl_status status = jsonl_record_create(&json);
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_begin_object(json);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = put_run(json, "double_read_run_result", run);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = put_run_result(json, result);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_end_object(json);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_write_line(json, stream);
+    }
+    jsonl_record_destroy(json);
+    return status_from_jsonl(status);
+}
+
 enum double_read_status double_read_write_site(FILE *stream, const struct double_read_run *run,
                                                const struct double_read_site *site)
 {
