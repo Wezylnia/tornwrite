@@ -220,7 +220,9 @@ receives the records. The library's own diagnostic lines go to standard output, 
 its output to a file of its own. The raw records of a campaign stay outside the repository, in
 `~/comparison-runs/`. The name `spiffs_check` runs the SPIFFS configuration whose mounts run `SPIFFS_check`
 ([the SPIFFS adapter](spiffs-adapter.md#scan-target)); its records sit beside those of `spiffs`, which is
-the default configuration. The names are listed in `tools/comparison_libraries.c`.
+the default configuration. The name `littlefs_in_place` runs the LittleFS configuration whose puts run in
+place ([the LittleFS adapter](littlefs-adapter.md#geometry-and-storage)); its records sit beside those of
+`littlefs`. The names are listed in `tools/comparison_libraries.c`.
 
 ```bash
 run_comparison flashkv 4D2A7C91 ~/comparison-runs/flashkv-4D2A7C91.jsonl > ~/comparison-runs/flashkv-4D2A7C91.out

@@ -32,6 +32,7 @@
 | `double_read_scan` | `harness/double_read_scan` | The double-read checker on deferred runs of scan cases. `src/run_log.c` keeps the checker and the events of one run, each with the call stack at the event. `src/double_read_scan.c` runs one case once (`double_read_scan_run`) and, after the run, writes its `double_read_event` records with the choices that the run took. `src/campaign.c` explores every program operation of the update with the checker on each run (`double_read_scan_run_campaign`) and writes each case's `explore_result` record, then its `double_read_site` records, which `src/site_table.c` gathers by event kind and call stack | `double_read`, `call_stack`, `scan`, `explore`, `choice` |
 | `littlefs_kv` | `adapters/littlefs` | LittleFS on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, LittleFS |
 | `littlefs_scan_target` | `adapters/littlefs` (`src/scan_target.c`) | Scan target that runs LittleFS for `scan` | `littlefs_kv`, `scan` |
+| `littlefs_in_place_scan_target` | `adapters/littlefs` (`src/scan_target.c`) | Scan target that runs LittleFS with in-place puts for `scan` | `littlefs_kv`, `scan` |
 | `flashdb_kv` | `adapters/flashdb` | FlashDB key-value database in FAL mode on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, `flashdb_vendor` |
 | `flashdb_scan_target` | `adapters/flashdb` (`src/scan_target.c`) | Scan target that runs FlashDB for `scan` | `flashdb_kv`, `scan` |
 | `spiffs_kv` | `adapters/spiffs` | SPIFFS file system used as a key-value store on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, `spiffs_vendor` |
@@ -149,7 +150,7 @@ A module directory has the same shape everywhere:
 Module prefixes: `jsonl_`, `choice_`, `fsim_`, `kv_`, `ref_`, `wl_`, `oracle_`, `scan_`, `explore_`,
 `shrink_`, `lfs_kv_`,
 `flashdb_kv_`, `spiffs_kv_`, `flashkv_` (the engine's adapter), `zephyr_nvs_`, `zms_`,
-`esp_idf_nvs_partition_`, `esp_idf_nvs_kv_` and `fkv_` (the engine). The scan targets are `littlefs_scan_target`, `flashdb_scan_target`, `spiffs_scan_target`,
+`esp_idf_nvs_partition_`, `esp_idf_nvs_kv_` and `fkv_` (the engine). The scan targets are `littlefs_scan_target`, `littlefs_in_place_scan_target`, `flashdb_scan_target`, `spiffs_scan_target`,
 `flashkv_scan_target`, `zephyr_nvs_scan_target`, `zms_scan_target` and `esp_idf_nvs_scan_target`, and the shared argument helpers of the scan tools use `scan_cli_`. The
 compatibility headers in `adapters/zephyr_nvs/compat` and `adapters/zms/compat` keep the names of the Zephyr headers and
 interfaces they replace. The ZMS flash driver defines those calls under the prefix `zms_flash_device_`, and its

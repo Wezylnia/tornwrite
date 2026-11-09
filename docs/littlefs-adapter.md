@@ -15,8 +15,11 @@ Binary keys are encoded as lowercase hexadecimal filenames. A key can contain 1â
 prefix plus two hexadecimal characters per byte must fit LittleFS's configured 31-character name
 limit. A value holds 1 to 256 bytes (`LFS_KV_MAX_VALUE_BYTES`); `get` reads it into a fixed
 buffer of the adapter and copies it to the caller only when the read and the close succeed, so the
-adapter allocates nothing. A value update writes a staging file, closes it, and renames it to the
-key's path.
+adapter allocates nothing. A value update in the default put mode, `LFS_KV_PUT_STAGED`, writes a staging file, closes it, and
+renames it to the key's path. The put mode `LFS_KV_PUT_IN_PLACE` truncates the key's file and writes
+the value into it, with no staging file and no rename, so a power cut between the two steps can leave
+the key with a shorter or empty value. The put mode is chosen when the adapter is created with
+`lfs_kv_create_with_put_mode` and does not change afterwards.
 The adapter reports a program or an erase that the flash fails (`FSIM_STATUS_OPERATION_FAILED`, a
 worn sector) to LittleFS as `LFS_ERR_CORRUPT`, the library's bad block, and any other failure of a
 flash callback as `LFS_ERR_IO`, which the store reports as `KV_STATUS_IO_ERROR`. A bad block makes
@@ -57,6 +60,10 @@ campaigns run with `build/gcc/tools/run_scan littlefs <geometry> <output.jsonl> 
 example in `8x256-prog16` or `16x4096-prog1`, or on `4x16384-prog1` and `7x131072-prog1`, the layouts
 of the STM32F407 boards.
 
+`littlefs_in_place_scan_target` names the target `littlefs_in_place`. It has the same geometry and
+callbacks as `littlefs`, but its adapter runs in the in-place put mode. The tools select the target
+by that name.
+
 ## Recorded cut at operation 193
 
 The recorded torn program of seed `0x2026102F` (8x256-prog16, operation 193) completes 8 units and
@@ -77,8 +84,10 @@ cut that returns `IO_ERROR`, and the NULL adapter.
 failed program of the block of a value move the value to the next block, and a failed erase of the
 root pair leaves `NO_SPACE` with the first value readable.
 `tests/adapters/littlefs/test_littlefs_kv.c` checks format and mount, CRUD across remount, buffer
-preservation on errors, key-length limits, geometry mismatch, weak-sector choices, and 10,000 seeded
-operations against the reference model. `tests/harness/scan/test_scan.c` checks the scan campaign's
+preservation on errors, key-length limits, geometry mismatch, weak-sector choices, 10,000 seeded
+operations against the reference model, both put modes (the in-place put writes the key's file with
+no staging file, the staged put leaves its staging name in flash, and a put mode outside the
+enumeration is refused), and the put of the in-place scan target. `tests/harness/scan/test_scan.c` checks the scan campaign's
 JSONL records, fault-model coverage, zero oracle violations, and byte-for-byte determinism for a
 fixed seed. `tests/regressions/littlefs/test_littlefs_recorded_cuts.c` replays the recorded cut of
 seed `0x2026102F`, pins its CRC word and unstable mask, the probe put and the read-back, and a
