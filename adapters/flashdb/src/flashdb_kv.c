@@ -31,6 +31,9 @@ struct flashdb_kv {
     struct fsim_geometry geometry;
     const char *partition_name;
     struct fdb_kvdb kvdb;
+    struct fdb_default_kv default_values;
+    struct fdb_default_kv_node default_nodes[FLASHDB_KV_MAX_DEFAULT_VALUES];
+    char default_names[FLASHDB_KV_MAX_DEFAULT_VALUES][FLASHDB_KV_NAME_CAPACITY];
     bool database_open;
 };
 
@@ -139,8 +142,13 @@ bool flashdb_kv_supports_geometry(const struct fsim_geometry *geometry)
     return geometry != NULL && flashdb_layout_is_supported(geometry);
 }
 
-enum flashdb_kv_status flashdb_kv_create(struct fsim_device *device,
-                                         struct flashdb_kv **adapter_out)
+static bool flashdb_fill_defaults(struct flashdb_kv *adapter,
+                                  const struct flashdb_kv_default *defaults, size_t default_count);
+
+enum flashdb_kv_status flashdb_kv_create_with_defaults(struct fsim_device *device,
+                                                       const struct flashdb_kv_default *defaults,
+                                                       size_t default_count,
+                                                       struct flashdb_kv **adapter_out)
 {
     if (adapter_out == NULL) {
         return FLASHDB_KV_STATUS_INVALID_ARGUMENT;
@@ -168,12 +176,23 @@ enum flashdb_kv_status flashdb_kv_create(struct fsim_device *device,
     if (adapter == NULL) {
         return FLASHDB_KV_STATUS_NO_MEMORY;
     }
+    if (!flashdb_fill_defaults(adapter, defaults, default_count)) {
+        free(adapter);
+        return FLASHDB_KV_STATUS_INVALID_ARGUMENT;
+    }
     adapter->device = device;
     adapter->geometry = geometry;
     adapter->partition_name = partition_name;
     flashdb_bound_adapter = adapter;
     *adapter_out = adapter;
     return FLASHDB_KV_STATUS_OK;
+}
+
+/* Creates an adapter without default values. */
+enum flashdb_kv_status flashdb_kv_create(struct fsim_device *device,
+                                         struct flashdb_kv **adapter_out)
+{
+    return flashdb_kv_create_with_defaults(device, NULL, 0U, adapter_out);
 }
 
 /* Initializes the database from a zeroed state, so no field left by an earlier open can affect this
@@ -184,8 +203,8 @@ static enum flashdb_kv_status flashdb_open(struct flashdb_kv *adapter)
     memset(&adapter->kvdb, 0, sizeof(adapter->kvdb));
     uint32_t sector_size_bytes = (uint32_t)adapter->geometry.sector_size_bytes;
     fdb_kvdb_control(&adapter->kvdb, FDB_KVDB_CTRL_SET_SEC_SIZE, &sector_size_bytes);
-    if (fdb_kvdb_init(&adapter->kvdb, FLASHDB_KV_DATABASE_NAME, adapter->partition_name, NULL,
-                      NULL) != FDB_NO_ERR) {
+    if (fdb_kvdb_init(&adapter->kvdb, FLASHDB_KV_DATABASE_NAME, adapter->partition_name,
+                      &adapter->default_values, NULL) != FDB_NO_ERR) {
         return FLASHDB_KV_STATUS_LIBRARY_ERROR;
     }
     adapter->database_open = true;
@@ -239,6 +258,45 @@ static bool flashdb_encode_name(const uint8_t *key, size_t key_length_bytes,
         name[(2U * index) + 1U] = digits[(size_t)(key[index] & FLASHDB_KV_HEX_DIGIT_MASK)];
     }
     name[2U * key_length_bytes] = '\0';
+    return true;
+}
+
+/* Returns true when an earlier default of the adapter has the same name as default `index`. */
+static bool flashdb_name_is_repeated(const struct flashdb_kv *adapter, size_t index)
+{
+    for (size_t earlier = 0U; earlier < index; ++earlier) {
+        if (strcmp(adapter->default_names[earlier], adapter->default_names[index]) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Copies the defaults into the adapter: each key becomes a hexadecimal KVDB name, and each default
+ * becomes one node of the library's default list. A value is not copied; the library reads it where
+ * the caller keeps it, so the pointer takes the library's void * type. Returns false for a NULL
+ * list with a count, a count above FLASHDB_KV_MAX_DEFAULT_VALUES, a key that flashdb_encode_name
+ * refuses, an empty or NULL value, or a key that an earlier default has. */
+static bool flashdb_fill_defaults(struct flashdb_kv *adapter,
+                                  const struct flashdb_kv_default *defaults, size_t default_count)
+{
+    if (default_count > FLASHDB_KV_MAX_DEFAULT_VALUES || (defaults == NULL && default_count > 0U)) {
+        return false;
+    }
+    for (size_t index = 0U; index < default_count; ++index) {
+        const struct flashdb_kv_default *source = &defaults[index];
+        if (!flashdb_encode_name(source->key, source->key_length_bytes,
+                                 adapter->default_names[index]) ||
+            source->value == NULL || source->value_length_bytes == 0U ||
+            flashdb_name_is_repeated(adapter, index)) {
+            return false;
+        }
+        adapter->default_nodes[index].key = adapter->default_names[index];
+        adapter->default_nodes[index].value = (void *)source->value;
+        adapter->default_nodes[index].value_len = source->value_length_bytes;
+    }
+    adapter->default_values.kvs = adapter->default_nodes;
+    adapter->default_values.num = default_count;
     return true;
 }
 

@@ -66,6 +66,26 @@ avoid this second read. Under the fault model, where an unstable bit takes a new
 the copied bytes can differ from the bytes that passed the check. This is the library's behaviour,
 not an adapter read.
 
+## Default values
+
+`flashdb_kv_create_with_defaults` gives the database up to `FLASHDB_KV_MAX_DEFAULT_VALUES` default
+values. Each has a key of 1 to 16 bytes and a value of one or more bytes, and the keys must differ.
+The adapter encodes the keys and keeps the library's list of defaults, and it reads the values from
+the caller's memory, so the caller keeps them valid while the adapter lives. `flashdb_kv_create` is
+`flashdb_kv_create_with_defaults` with no defaults.
+
+The library writes the defaults when a mount finds that every sector header fails its check, which
+is the case on blank flash, so the first format writes them. A mount of a database whose sector
+headers are valid keeps the stored values, and writes no default.
+
+The library's loop that writes the defaults does not keep the result of each write, and a power cut
+in the first format can leave a default unwritten while the mount reports success. This is
+[FlashDB#106](https://github.com/armink/FlashDB/issues/106). The test
+`test_clean_cut_in_first_format_can_leave_a_default_unwritten` in
+`tests/adapters/flashdb/test_flashdb_kv.c` cuts the first format before each of its 155 operations:
+the 16 cuts in the sector erases make the format return `DEVICE_ERROR`, and the cut points 20 to 119
+leave the first default absent after the mount.
+
 ## Scan target
 
 `flashdb_scan_target` (in `adapters/flashdb/src/scan_target.c`) names the target `flashdb`. It

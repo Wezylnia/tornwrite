@@ -751,6 +751,293 @@ static uint64_t run_seeded_workload(uint64_t seed, size_t operation_total,
     return erases;
 }
 
+/* Default values of the tests of flashdb_kv_create_with_defaults: two keys of one byte, with values
+ * of two and one bytes. */
+static const uint8_t default_key_a[] = {0x61U};
+static const uint8_t default_key_b[] = {0x62U};
+static const uint8_t default_value_a[] = {0x31U, 0x32U};
+static const uint8_t default_value_b[] = {0x33U};
+static const struct flashdb_kv_default default_values[] = {
+    {.key = default_key_a,
+     .key_length_bytes = sizeof(default_key_a),
+     .value = default_value_a,
+     .value_length_bytes = sizeof(default_value_a)},
+    {.key = default_key_b,
+     .key_length_bytes = sizeof(default_key_b),
+     .value = default_value_b,
+     .value_length_bytes = sizeof(default_value_b)},
+};
+
+static enum flashdb_kv_status
+create_test_adapter_with_defaults(const struct flashdb_kv_default *defaults, size_t default_count)
+{
+    return flashdb_kv_create_with_defaults(test_device, defaults, default_count, &test_adapter);
+}
+
+/* Takes the defaults: the adapter is created, and destroyed again. */
+static void expect_defaults_taken(const struct flashdb_kv_default *defaults, size_t default_count)
+{
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK,
+                          create_test_adapter_with_defaults(defaults, default_count));
+    flashdb_kv_destroy(test_adapter);
+    test_adapter = NULL;
+}
+
+/* Refuses the defaults with INVALID_ARGUMENT, and leaves the adapter NULL. */
+static void expect_defaults_refused(const struct flashdb_kv_default *defaults, size_t default_count)
+{
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_INVALID_ARGUMENT,
+                          create_test_adapter_with_defaults(defaults, default_count));
+    TEST_ASSERT_NULL(test_adapter);
+}
+
+/* The first format writes every default value, and the store reads each one before any put. */
+static void test_format_with_defaults_stores_each_default_value(void)
+{
+    uint8_t output[2] = {0U, 0U};
+    size_t output_length = 0U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK,
+                          create_test_adapter_with_defaults(default_values, 2U));
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_format(test_adapter));
+    const struct kv_store store = flashdb_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.get(store.context, default_key_a, sizeof(default_key_a), output,
+                                    sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT(2U, output_length);
+    TEST_ASSERT_EQUAL_HEX8(0x31U, output[0]);
+    TEST_ASSERT_EQUAL_HEX8(0x32U, output[1]);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.get(store.context, default_key_b, sizeof(default_key_b), output,
+                                    sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT(1U, output_length);
+    TEST_ASSERT_EQUAL_HEX8(0x33U, output[0]);
+}
+
+/* A count of zero takes no list, and a NULL list with a count is refused. */
+static void test_create_with_defaults_takes_no_list_when_the_count_is_zero(void)
+{
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    expect_defaults_taken(NULL, 0U);
+}
+
+static void test_create_with_defaults_refuses_a_null_list_with_a_count(void)
+{
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    expect_defaults_refused(NULL, 1U);
+}
+
+/* The list takes FLASHDB_KV_MAX_DEFAULT_VALUES entries, and refuses one more. */
+static void test_create_with_defaults_takes_the_maximum_count_and_refuses_one_more(void)
+{
+    static const uint8_t keys[FLASHDB_KV_MAX_DEFAULT_VALUES + 1U] = {
+        0x41U, 0x42U, 0x43U, 0x44U, 0x45U, 0x46U, 0x47U, 0x48U, 0x49U};
+    static const uint8_t value[] = {0x01U};
+    struct flashdb_kv_default defaults[FLASHDB_KV_MAX_DEFAULT_VALUES + 1U];
+
+    for (size_t index = 0U; index < sizeof(defaults) / sizeof(defaults[0]); ++index) {
+        defaults[index].key = &keys[index];
+        defaults[index].key_length_bytes = 1U;
+        defaults[index].value = value;
+        defaults[index].value_length_bytes = sizeof(value);
+    }
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    expect_defaults_taken(defaults, FLASHDB_KV_MAX_DEFAULT_VALUES);
+    expect_defaults_refused(defaults, FLASHDB_KV_MAX_DEFAULT_VALUES + 1U);
+}
+
+/* A key takes one to FLASHDB_KV_MAX_KEY_BYTES bytes; an empty key and a longer key are refused. */
+static void test_create_with_defaults_takes_keys_of_one_to_sixteen_bytes(void)
+{
+    static const uint8_t key[FLASHDB_KV_MAX_KEY_BYTES + 1U] = {0x4BU};
+    static const uint8_t value[] = {0x01U};
+    struct flashdb_kv_default defaults = {
+        .key = key, .key_length_bytes = 0U, .value = value, .value_length_bytes = sizeof(value)};
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    expect_defaults_refused(&defaults, 1U);
+    defaults.key_length_bytes = FLASHDB_KV_MAX_KEY_BYTES + 1U;
+    expect_defaults_refused(&defaults, 1U);
+    defaults.key_length_bytes = FLASHDB_KV_MAX_KEY_BYTES;
+    expect_defaults_taken(&defaults, 1U);
+    defaults.key_length_bytes = 1U;
+    expect_defaults_taken(&defaults, 1U);
+}
+
+/* A value takes one or more bytes, and a NULL value with a length is refused. */
+static void test_create_with_defaults_refuses_empty_or_missing_values(void)
+{
+    static const uint8_t key[] = {0x4CU};
+    static const uint8_t value[] = {0x01U};
+    struct flashdb_kv_default defaults = {
+        .key = key, .key_length_bytes = sizeof(key), .value = value, .value_length_bytes = 0U};
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    expect_defaults_refused(&defaults, 1U);
+    defaults.value = NULL;
+    defaults.value_length_bytes = sizeof(value);
+    expect_defaults_refused(&defaults, 1U);
+}
+
+/* Two defaults with one key are refused, because the database would hold two values for it. */
+static void test_create_with_defaults_refuses_a_repeated_key(void)
+{
+    static const uint8_t key[] = {0x4DU};
+    static const uint8_t value[] = {0x01U};
+    const struct flashdb_kv_default defaults[] = {
+        {.key = key,
+         .key_length_bytes = sizeof(key),
+         .value = value,
+         .value_length_bytes = sizeof(value)},
+        {.key = key,
+         .key_length_bytes = sizeof(key),
+         .value = value,
+         .value_length_bytes = sizeof(value)},
+    };
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    expect_defaults_refused(defaults, 2U);
+}
+
+/* A value stored before the database is mounted again is kept: a default is written only by the
+ * first format, so a mount does not replace the stored value. */
+static void test_mount_with_defaults_keeps_a_stored_value(void)
+{
+    static const uint8_t stored_value[] = {0x7AU};
+    uint8_t output[2] = {0U, 0U};
+    size_t output_length = 0U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK,
+                          create_test_adapter_with_defaults(default_values, 2U));
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_format(test_adapter));
+    const struct kv_store store = flashdb_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, default_key_a, sizeof(default_key_a),
+                                    stored_value, sizeof(stored_value)));
+    flashdb_kv_destroy(test_adapter);
+    test_adapter = NULL;
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK,
+                          create_test_adapter_with_defaults(default_values, 2U));
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_mount(test_adapter));
+    const struct kv_store mounted = flashdb_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          mounted.get(mounted.context, default_key_a, sizeof(default_key_a), output,
+                                      sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT(1U, output_length);
+    TEST_ASSERT_EQUAL_HEX8(0x7AU, output[0]);
+}
+
+/* FlashDB#106. The library writes the default values in fdb_kv_set_default
+ * (third_party/flashdb/src/fdb_kvdb.c), which the mount calls only when every sector header fails
+ * its check. A cut that leaves some sector headers valid and others blank, or leaves all headers
+ * valid, makes the next mount skip fdb_kv_set_default, so an unwritten default stays unwritten, and
+ * the mount reports success. The loop of fdb_kv_set_default also drops the result of each write, so
+ * a cut inside a default's write is not reported either. The test cuts the first format before each
+ * of its 155 operations, mounts the flash again, and reads the first default. The uncut format's
+ * operations are: 1 to 16 erase the sectors, 17 to 64 read and program each sector header (the last
+ * header is programmed at operation 64), 65 to 96 erase and program each sector again, 97 to 112
+ * read the sector headers, and 113 to 119 write the first default; operations 120 to 155 write the
+ * second default and read the headers. The 16 erases return DEVICE_ERROR from flashdb_kv_format,
+ * and the other 139 cut points return OK. A cut before operation 20 leaves sector 0 with a valid
+ * header and the others blank, so the cut points 20 to 119 lose the first default; the cut points 1
+ * to 19 leave every header blank, and the cut points 120 to 155 find the first default written. */
+/* Returns the number of operations of the first format of a fresh device that has the defaults. */
+static uint64_t count_first_format_operations(void)
+{
+    struct fsim_stats stats = {0U, 0U};
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK,
+                          create_test_adapter_with_defaults(default_values, 2U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
+    const uint64_t operations_before_format = stats.operation_count;
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_format(test_adapter));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
+    flashdb_kv_destroy(test_adapter);
+    test_adapter = NULL;
+    fsim_device_destroy(test_device);
+    test_device = NULL;
+    return stats.operation_count - operations_before_format;
+}
+
+/* Cuts the first format of a fresh device before its operation `cut`, mounts the flash again with
+ * the defaults, and reads the first default. Returns the status of the format and of the read. */
+static void read_first_default_after_cut_of_first_format(uint64_t cut,
+                                                         enum flashdb_kv_status *format_status_out,
+                                                         enum kv_status *read_status_out)
+{
+    static const uint32_t cut_before_the_operation[] = {0U};
+    uint8_t output[2] = {0U, 0U};
+    size_t output_length = 0U;
+    struct fsim_stats stats = {0U, 0U};
+    struct choice_driver *choices = NULL;
+    bool interrupted = false;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK,
+                          create_test_adapter_with_defaults(default_values, 2U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_replay(cut_before_the_operation, 1U, &choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_arm_clean_cut(
+                                              test_device, stats.operation_count + cut, choices));
+    *format_status_out = flashdb_kv_format(test_adapter);
+    flashdb_kv_destroy(test_adapter);
+    test_adapter = NULL;
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_is_interrupted(test_device, &interrupted));
+    if (interrupted) {
+        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_reopen(test_device));
+    }
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK,
+                          create_test_adapter_with_defaults(default_values, 2U));
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_mount(test_adapter));
+    const struct kv_store store = flashdb_kv_as_store(test_adapter);
+    *read_status_out = store.get(store.context, default_key_a, sizeof(default_key_a), output,
+                                 sizeof(output), &output_length);
+    flashdb_kv_destroy(test_adapter);
+    test_adapter = NULL;
+    fsim_device_destroy(test_device);
+    test_device = NULL;
+    choice_driver_destroy(choices);
+}
+
+static void test_clean_cut_in_first_format_can_leave_a_default_unwritten(void)
+{
+    const uint64_t format_operations = count_first_format_operations();
+    size_t format_failures = 0U;
+    size_t kept_count = 0U;
+    size_t lost_count = 0U;
+    uint64_t first_lost = 0U;
+    uint64_t last_lost = 0U;
+
+    for (uint64_t cut = 1U; cut <= format_operations; ++cut) {
+        enum flashdb_kv_status format_status = FLASHDB_KV_STATUS_OK;
+        enum kv_status read_status = KV_STATUS_OK;
+        read_first_default_after_cut_of_first_format(cut, &format_status, &read_status);
+        if (format_status != FLASHDB_KV_STATUS_OK) {
+            ++format_failures;
+        }
+        if (read_status == KV_STATUS_NOT_FOUND) {
+            if (lost_count == 0U) {
+                first_lost = cut;
+            }
+            last_lost = cut;
+            ++lost_count;
+        } else if (read_status == KV_STATUS_OK) {
+            ++kept_count;
+        }
+    }
+    TEST_ASSERT_EQUAL_UINT64(155U, format_operations);
+    TEST_ASSERT_EQUAL_UINT64(16U, (uint64_t)format_failures);
+    TEST_ASSERT_EQUAL_UINT64(format_operations, (uint64_t)(kept_count + lost_count));
+    TEST_ASSERT_EQUAL_UINT64(55U, (uint64_t)kept_count);
+    TEST_ASSERT_EQUAL_UINT64(100U, (uint64_t)lost_count);
+    TEST_ASSERT_EQUAL_UINT64(20U, first_lost);
+    TEST_ASSERT_EQUAL_UINT64(119U, last_lost);
+}
+
 /* Three seeds from a fixed list. The 4,000 operations of the first seed program 64,033 bytes, close
  * to the 65,536 bytes of the 16 sectors, so FlashDB's garbage collection (gc_collect) formats the
  * two oldest sectors: its trace shows the erases of sectors 0 and 1, in that order. The 1,000
@@ -788,6 +1075,15 @@ static const struct test_entry tests[] = {
     TEST_ENTRY(test_put_into_a_full_partition_reports_no_space),
     TEST_ENTRY(test_put_cut_into_a_full_partition_reports_io_error),
     TEST_ENTRY(test_put_into_a_full_16k_partition_reports_no_space),
+    TEST_ENTRY(test_format_with_defaults_stores_each_default_value),
+    TEST_ENTRY(test_create_with_defaults_takes_no_list_when_the_count_is_zero),
+    TEST_ENTRY(test_create_with_defaults_refuses_a_null_list_with_a_count),
+    TEST_ENTRY(test_create_with_defaults_takes_the_maximum_count_and_refuses_one_more),
+    TEST_ENTRY(test_create_with_defaults_takes_keys_of_one_to_sixteen_bytes),
+    TEST_ENTRY(test_create_with_defaults_refuses_empty_or_missing_values),
+    TEST_ENTRY(test_create_with_defaults_refuses_a_repeated_key),
+    TEST_ENTRY(test_mount_with_defaults_keeps_a_stored_value),
+    TEST_ENTRY(test_clean_cut_in_first_format_can_leave_a_default_unwritten),
     TEST_ENTRY(test_seeded_workloads_match_reference_and_erase_sectors),
 };
 
