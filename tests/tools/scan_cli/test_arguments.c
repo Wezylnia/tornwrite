@@ -1092,6 +1092,57 @@ static void run_preload_token_tests(void)
     RUN_TEST(test_take_preload_refuses_a_key_count_that_is_not_a_32_bit_number);
 }
 
+/* The exploration words are read after the seven positional arguments: the preload, the units and
+ * the resident word in any order, and the resident word with the preload sets the resident output.
+ */
+static void test_exploration_words_set_the_resident_and_units_outputs(void)
+{
+    char *words[] = {"tool",          "a",      "b", "c", "d", "e", "f", "g", "units",
+                     "resident-keys", "preload"};
+    bool retry = true;
+    bool preload = false;
+    bool units = false;
+    bool resident = false;
+
+    TEST_ASSERT_TRUE(
+        scan_cli_parse_exploration_options(8, 11, words, &retry, &preload, &units, &resident));
+    TEST_ASSERT_FALSE(retry);
+    TEST_ASSERT_TRUE(preload);
+    TEST_ASSERT_TRUE(units);
+    TEST_ASSERT_TRUE(resident);
+}
+
+/* The resident word alone is refused, and the outputs keep their values. */
+static void test_exploration_refuses_the_resident_word_without_the_preload(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "resident-keys"};
+    bool retry = false;
+    bool preload = true;
+    bool units = true;
+    bool resident = false;
+
+    TEST_ASSERT_FALSE(
+        scan_cli_parse_exploration_options(8, 9, words, &retry, &preload, &units, &resident));
+    TEST_ASSERT_FALSE(retry);
+    TEST_ASSERT_TRUE(preload);
+    TEST_ASSERT_TRUE(units);
+    TEST_ASSERT_FALSE(resident);
+}
+
+/* Exploration has no pre-programming profile, so the pre-programming word is refused. */
+static void test_exploration_refuses_the_pre_programming_word(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "preload", "pre-programming-nor"};
+    bool retry = false;
+    bool preload = false;
+    bool units = false;
+    bool resident = false;
+
+    TEST_ASSERT_FALSE(
+        scan_cli_parse_exploration_options(8, 10, words, &retry, &preload, &units, &resident));
+    TEST_ASSERT_FALSE(preload);
+}
+
 /* Runs the tests of the campaign words and the traced campaign words. */
 static void run_campaign_word_tests(void)
 {
@@ -1103,6 +1154,9 @@ static void run_campaign_word_tests(void)
     RUN_TEST(test_resident_word_alone_is_refused);
     RUN_TEST(test_resident_word_is_refused_by_a_tool_without_it);
     RUN_TEST(test_repeated_resident_word_is_refused);
+    RUN_TEST(test_exploration_words_set_the_resident_and_units_outputs);
+    RUN_TEST(test_exploration_refuses_the_resident_word_without_the_preload);
+    RUN_TEST(test_exploration_refuses_the_pre_programming_word);
     RUN_TEST(test_traced_resident_word_reads_with_the_trace_pair);
     RUN_TEST(test_traced_campaign_word_reads_the_trace_pair_and_the_word);
 }

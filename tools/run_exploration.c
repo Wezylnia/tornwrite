@@ -49,16 +49,17 @@ int main(int argc, char **argv)
     if (argc < 8) {
         scan_cli_diagnose("Usage: %s <library> <geometry> <output.jsonl> <seed> "
                           "<max value changes> <max runs per case> <on|off pruning> "
-                          "[retry] [preload] [units]\n",
+                          "[retry] [preload] [units] [resident-keys]\n",
                           argv[0]);
         return EXIT_FAILURE;
     }
     bool retry = false;
     bool preload = false;
     bool units = false;
-    if (!scan_cli_parse_options(8, argc, argv, &retry, &preload, &units)) {
-        scan_cli_diagnose(
-            "Invalid optional word: expected retry, preload or units, each at most once\n");
+    bool resident = false;
+    if (!scan_cli_parse_exploration_options(8, argc, argv, &retry, &preload, &units, &resident)) {
+        scan_cli_diagnose("Invalid optional word: expected retry, preload, units or resident-keys "
+                          "(which needs preload), each at most once\n");
         return EXIT_FAILURE;
     }
     struct scan_cli_exploration_request request;
@@ -68,6 +69,7 @@ int main(int argc, char **argv)
     request.config.retry_interrupted_update = retry;
     request.config.preload_before_update = preload;
     request.config.choose_completed_units = units;
+    request.config.resident_keys = resident;
     struct explore_summary summary = {0};
     if (!explore_into_file(&request, &summary) || !print_summary(&summary)) {
         return EXIT_FAILURE;

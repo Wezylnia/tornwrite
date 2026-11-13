@@ -106,6 +106,13 @@ bool scan_cli_parse_resident_campaign_options(int first, int argc, char **argv, 
                                               bool *preload_out, bool *pre_programming_out,
                                               bool *resident_out);
 
+/* Parses the optional words of a tool that explores a scan case: the words retry, preload, units
+ * and resident-keys, each at most once. The word resident-keys needs the word preload, and the word
+ * pre-programming-nor is refused. Sets the outputs only on success, and returns false, leaving them
+ * unchanged, for any other word. */
+bool scan_cli_parse_exploration_options(int first, int argc, char **argv, bool *retry_out,
+                                        bool *preload_out, bool *units_out, bool *resident_out);
+
 /* Parses the optional words of a tool that replays a scan case with resident keys and writes a
  * trace: the words of scan_cli_parse_resident_campaign_options and the pair "trace <path>". The
  * refusals are those of scan_cli_parse_resident_campaign_options. */

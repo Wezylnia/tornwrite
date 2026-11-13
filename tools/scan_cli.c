@@ -388,6 +388,20 @@ bool scan_cli_parse_resident_campaign_options(int first, int argc, char **argv, 
     return true;
 }
 
+bool scan_cli_parse_exploration_options(int first, int argc, char **argv, bool *retry_out,
+                                        bool *preload_out, bool *units_out, bool *resident_out)
+{
+    struct scan_cli_words words = {false, false, false, NULL, false, false};
+    if (!scan_cli_read_words(first, argc, argv, true, false, false, true, &words)) {
+        return false;
+    }
+    *retry_out = words.retry;
+    *preload_out = words.preload;
+    *units_out = words.units;
+    *resident_out = words.resident;
+    return true;
+}
+
 bool scan_cli_parse_resident_traced_campaign_options(int first, int argc, char **argv,
                                                      bool *retry_out, bool *preload_out,
                                                      const char **trace_path_out,
