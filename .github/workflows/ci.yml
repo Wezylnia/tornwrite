@@ -102,4 +102,4 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE" &&
           bash scripts/fetch-esp-idf.sh
       - name: Check
-        run: bash scripts/check.sh format tidy cppcheck misra assertions coverage footprint library_footprint qemu renode zephyr powercut
+        run: bash scripts/check.sh format tidy cppcheck misra assertions coverage footprint library_footprint qemu renode zephyr powercut flashdb32

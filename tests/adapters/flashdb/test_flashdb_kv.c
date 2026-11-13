@@ -7,8 +7,10 @@
  * length of one partition, and every other geometry is refused before the partition is looked up.
  */
 
+#include <inttypes.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -992,10 +994,13 @@ static uint64_t count_first_format_operations(void)
 }
 
 /* Cuts the first format of a fresh device before its operation `cut`, mounts the flash again with
- * the defaults, and reads the first default. Returns the status of the format and of the read. */
+ * the defaults, and reads the first default. Returns the status of the format and of the read, and
+ * the value that the read returned when it succeeded. */
 static void read_first_default_after_cut_of_first_format(uint64_t cut,
                                                          enum flashdb_kv_status *format_status_out,
-                                                         enum kv_status *read_status_out)
+                                                         enum kv_status *read_status_out,
+                                                         uint8_t value_out[2],
+                                                         size_t *value_length_out)
 {
     static const uint32_t cut_before_the_operation[] = {0U};
     uint8_t output[2] = {0U, 0U};
@@ -1025,6 +1030,8 @@ static void read_first_default_after_cut_of_first_format(uint64_t cut,
     const struct kv_store store = flashdb_kv_as_store(test_adapter);
     *read_status_out = store.get(store.context, default_key_a, sizeof(default_key_a), output,
                                  sizeof(output), &output_length);
+    memcpy(value_out, output, sizeof(output));
+    *value_length_out = output_length;
     flashdb_kv_destroy(test_adapter);
     test_adapter = NULL;
     fsim_device_destroy(test_device);
@@ -1032,39 +1039,46 @@ static void read_first_default_after_cut_of_first_format(uint64_t cut,
     choice_driver_destroy(choices);
 }
 
+/* Length of the message that names a cut in a failing assertion. */
+#define FIRST_FORMAT_MESSAGE_BYTES 64U
+
+/* The first format of a fresh device, cut before each of its 155 operations in turn. The cuts 1 to
+ * 16 fail the format with DEVICE_ERROR. The cuts 20 to 119 leave the first default unwritten, so
+ * the read finds no key. Every other cut keeps the default, which reads back as the bytes 0x31
+ * 0x32. Each assertion depends only on the cut index. */
 static void test_clean_cut_in_first_format_can_leave_a_default_unwritten(void)
 {
     const uint64_t format_operations = count_first_format_operations();
-    size_t format_failures = 0U;
-    size_t kept_count = 0U;
-    size_t lost_count = 0U;
-    uint64_t first_lost = 0U;
-    uint64_t last_lost = 0U;
+    const uint8_t first_default[2] = {0x31U, 0x32U};
 
+    TEST_ASSERT_EQUAL_UINT64(155U, format_operations);
     for (uint64_t cut = 1U; cut <= format_operations; ++cut) {
         enum flashdb_kv_status format_status = FLASHDB_KV_STATUS_OK;
         enum kv_status read_status = KV_STATUS_OK;
-        read_first_default_after_cut_of_first_format(cut, &format_status, &read_status);
-        if (format_status != FLASHDB_KV_STATUS_OK) {
-            ++format_failures;
-        }
-        if (read_status == KV_STATUS_NOT_FOUND) {
-            if (lost_count == 0U) {
-                first_lost = cut;
-            }
-            last_lost = cut;
-            ++lost_count;
-        } else if (read_status == KV_STATUS_OK) {
-            ++kept_count;
+        uint8_t value[2] = {0U, 0U};
+        size_t value_length = 0U;
+        char message[FIRST_FORMAT_MESSAGE_BYTES];
+        const enum flashdb_kv_status expected_format_status =
+            (cut <= 16U) ? FLASHDB_KV_STATUS_DEVICE_ERROR : FLASHDB_KV_STATUS_OK;
+
+        read_first_default_after_cut_of_first_format(cut, &format_status, &read_status, value,
+                                                     &value_length);
+        (void)snprintf(message, sizeof(message), "first format cut %" PRIu64 ": format status",
+                       cut);
+        TEST_ASSERT_EQUAL_INT_MESSAGE(expected_format_status, format_status, message);
+        if (cut >= 20U && cut <= 119U) {
+            (void)snprintf(message, sizeof(message), "first format cut %" PRIu64 ": default lost",
+                           cut);
+            TEST_ASSERT_EQUAL_INT_MESSAGE(KV_STATUS_NOT_FOUND, read_status, message);
+        } else {
+            (void)snprintf(message, sizeof(message), "first format cut %" PRIu64 ": default kept",
+                           cut);
+            TEST_ASSERT_EQUAL_INT_MESSAGE(KV_STATUS_OK, read_status, message);
+            TEST_ASSERT_EQUAL_UINT64_MESSAGE((uint64_t)2U, (uint64_t)value_length, message);
+            TEST_ASSERT_EQUAL_UINT8_ARRAY_MESSAGE(first_default, value, sizeof(first_default),
+                                                  message);
         }
     }
-    TEST_ASSERT_EQUAL_UINT64(155U, format_operations);
-    TEST_ASSERT_EQUAL_UINT64(16U, (uint64_t)format_failures);
-    TEST_ASSERT_EQUAL_UINT64(format_operations, (uint64_t)(kept_count + lost_count));
-    TEST_ASSERT_EQUAL_UINT64(55U, (uint64_t)kept_count);
-    TEST_ASSERT_EQUAL_UINT64(100U, (uint64_t)lost_count);
-    TEST_ASSERT_EQUAL_UINT64(20U, first_lost);
-    TEST_ASSERT_EQUAL_UINT64(119U, last_lost);
 }
 
 /* Three seeds from a fixed list. The 4,000 operations of the first seed program 64,033 bytes, close

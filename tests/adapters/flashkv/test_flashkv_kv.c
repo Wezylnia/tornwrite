@@ -16,6 +16,7 @@
 
 #include "adapter_workload.h"
 #include "engine_fixture.h"
+#include "inexact_assertions.h"
 
 /* The seeded workloads: keys of the reference model, and operations per session before a reopen. */
 #define SEEDED_KEY_COUNT              24U
@@ -72,6 +73,8 @@ void tearDown(void)
  * in units of test_program_unit_bytes, which is one byte unless a test sets it. */
 static void create_unformatted_store(void)
 {
+    test_program_count = 0U;
+    test_misaligned_program_count = 0U;
     const struct fsim_geometry geometry = {.sector_size_bytes = 4096U,
                                            .sector_count = 16U,
                                            .read_unit_bytes = 1U,
@@ -500,7 +503,7 @@ static void run_sessions(size_t operation_total, const uint64_t *expected_sector
  * must match after every step. The workload must meet a get and a delete of an absent key, and the
  * sessions must erase each sector as expected_sector_erases says. */
 static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t expected_absent_gets,
-                                size_t expected_absent_deletes,
+                                size_t expected_absent_deletes, uint64_t expected_programs,
                                 const uint64_t *expected_sector_erases)
 {
     size_t absent_gets = 0U;
@@ -518,7 +521,7 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t ex
     TEST_ASSERT_EQUAL_UINT64(expected_absent_gets, absent_gets);
     TEST_ASSERT_EQUAL_UINT64(expected_absent_deletes, absent_deletes);
     run_sessions(operation_total, expected_sector_erases);
-    TEST_ASSERT_TRUE(test_program_count > 0U);
+    TEST_ASSERT_EQUAL_UINT64(expected_programs, test_program_count);
     TEST_ASSERT_EQUAL_UINT64(0U, test_misaligned_program_count);
     ref_model_destroy(test_model);
     test_model = NULL;
@@ -536,7 +539,19 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t ex
  * which these runs do not reach. The first run pins 64 allocations, 4 * 14 + 8, so sectors 0 to 7
  * are erased 5 times and sectors 8 to 13 4 times. The second run pins 20 allocations, 14 + 6, so
  * sectors 0 to 5 are erased twice and sectors 6 to 13 once. The third run pins 21 allocations,
- * 14 + 7, so sectors 0 to 6 are erased twice and sectors 7 to 13 once. */
+ * 14 + 7, so sectors 0 to 6 are erased twice and sectors 7 to 13 once.
+ *
+ * The programs of a run are counted per operation in the trace. A put of a new key, an overwrite
+ * and a delete of a present key each program their record and commit slot, two words in most
+ * operations, and some programs more (3, 5 or 6 in one operation). A reopen programs 4, a get
+ * programs nothing, and the format programs one anchor record. Seed 0x7A11CE (10000 operations,
+ * 10 reopens) programs 10,205: the format 1, the new puts 1,675 operations with 3,377 programs
+ * (1,656 of 2, 16 of 3, 1 of 5 and 2 of 6), the overwrites 1,703 with 3,444 (1,680 of 2, 18 of 3
+ * and 5 of 6), the deletes of present keys 1,661 with 3,343 (1,649 of 2, 9 of 3 and 3 of 6), and
+ * the reopens 40. Seed 0x20261018 (3000 operations, 3 reopens) programs 3,049: the format 1, the
+ * new puts 1,014, the overwrites 1,035, the deletes 987 and the reopens 12. Seed 0x20261019
+ * programs 3,122: the format 1, the new puts 1,077, the overwrites 991, the deletes 1,041 and the
+ * reopens 12. The four-byte runs of the same seeds program the same counts (see below). */
 static void test_seeded_workloads_with_reopens_match_reference_and_erase_sectors(void)
 {
     static const uint64_t erases_of_64[FIXTURE_SECTOR_COUNT] = {5U, 5U, 5U, 5U, 5U, 5U, 5U, 5U,
@@ -546,15 +561,21 @@ static void test_seeded_workloads_with_reopens_match_reference_and_erase_sectors
     static const uint64_t erases_of_21[FIXTURE_SECTOR_COUNT] = {2U, 2U, 2U, 2U, 2U, 2U, 2U, 1U,
                                                                 1U, 1U, 1U, 1U, 1U, 1U, 0U, 0U};
 
-    run_seeded_workload(UINT64_C(0x7A11CE), 10000U, 1667U, 1673U, erases_of_64);
-    run_seeded_workload(UINT64_C(0x20261018), 3000U, 467U, 523U, erases_of_20);
-    run_seeded_workload(UINT64_C(0x20261019), 3000U, 481U, 477U, erases_of_21);
+    run_seeded_workload(UINT64_C(0x7A11CE), 10000U, 1667U, 1673U, 10205U, erases_of_64);
+    run_seeded_workload(UINT64_C(0x20261018), 3000U, 467U, 523U, 3049U, erases_of_20);
+    run_seeded_workload(UINT64_C(0x20261019), 3000U, 481U, 477U, 3122U, erases_of_21);
 }
 
 /* Keys and values whose sizes are not multiples of four are stored on the 4-byte program unit: a
  * 3-byte key with a 5-byte value, and a 1-byte key with a 13-byte value. The records must round to
  * the unit, so every program starts and ends on a multiple of four, and both values read back after
- * a reopen. */
+ * a reopen. The 12 programs follow from the record layout: a record is a 12-byte header and its key
+ * and value, so the first record is 20 bytes and the second 26, rounded to 28; each is written with
+ * its 4-byte commit slot, 24 and 32 bytes. The format programs the 12-byte anchor record (1). The
+ * first put lays out sector 0: its two 16-byte header words and the 12-byte anchor (3), then its
+ * 24-byte record and one 16-byte word (2), and the second put its 32-byte record and one 16-byte
+ * word (2). The reopen programs 4: the 16-byte header of sector 1, a 44-byte snapshot, its 16-byte
+ * word and a second 12-byte anchor. */
 static void test_programs_on_the_four_byte_unit_are_aligned_for_odd_key_and_value_sizes(void)
 {
     static const uint8_t key_three[] = {0x61U, 0x62U, 0x63U};
@@ -581,13 +602,16 @@ static void test_programs_on_the_four_byte_unit_are_aligned_for_odd_key_and_valu
                                                   sizeof(output), &output_length));
     TEST_ASSERT_EQUAL_UINT(sizeof(value_thirteen), output_length);
     TEST_ASSERT_EQUAL_MEMORY(value_thirteen, output, sizeof(value_thirteen));
-    TEST_ASSERT_TRUE(test_program_count > 0U);
+    TEST_ASSERT_EQUAL_UINT64(12U, test_program_count);
     TEST_ASSERT_EQUAL_UINT64(0U, test_misaligned_program_count);
 }
 
 /* The seeded workloads of the first test, on the comparison geometry with 4-byte program units. The
  * generator is the same, so the absent gets and deletes are the same counts; the erases are pinned
- * for this unit. */
+ * for this unit. A record is a 12-byte header, the key and the value: 32 bytes for the seeded
+ * workload, which has 4-byte keys and 16-byte values. Every record is already a multiple of four,
+ * so rounding to the four-byte unit changes no record size, and the trace of each seed on this unit
+ * programs the same counts and erases the same sectors as on the one-byte unit. */
 static void
 test_seeded_workloads_on_the_four_byte_program_unit_match_reference_and_erase_sectors(void)
 {
@@ -599,9 +623,9 @@ test_seeded_workloads_on_the_four_byte_program_unit_match_reference_and_erase_se
                                                                 1U, 1U, 1U, 1U, 1U, 1U, 0U, 0U};
 
     test_program_unit_bytes = 4U;
-    run_seeded_workload(UINT64_C(0x7A11CE), 10000U, 1667U, 1673U, erases_of_64);
-    run_seeded_workload(UINT64_C(0x20261018), 3000U, 467U, 523U, erases_of_20);
-    run_seeded_workload(UINT64_C(0x20261019), 3000U, 481U, 477U, erases_of_21);
+    run_seeded_workload(UINT64_C(0x7A11CE), 10000U, 1667U, 1673U, 10205U, erases_of_64);
+    run_seeded_workload(UINT64_C(0x20261018), 3000U, 467U, 523U, 3049U, erases_of_20);
+    run_seeded_workload(UINT64_C(0x20261019), 3000U, 481U, 477U, 3122U, erases_of_21);
 }
 
 /* The run keeps one session open over all 10,000 operations and pins 60 allocations, 4 * 14 + 4.

@@ -14,6 +14,7 @@
 #include <workload/workload.h>
 
 #include "adapter_workload.h"
+#include "inexact_assertions.h"
 
 /* The seeded workloads: keys of the reference model, and the total of the sector count. */
 #define SEEDED_KEY_COUNT        24U
@@ -97,7 +98,8 @@ static uint64_t total_erase_count(void)
  * the reference model after every step, and returns the number of sector erases it made. Every
  * program of the device must start and end on a multiple of the four-byte unit. */
 static uint64_t run_seeded_workload(uint64_t seed, size_t operation_total,
-                                    size_t expected_absent_gets, size_t expected_absent_deletes)
+                                    size_t expected_absent_gets, size_t expected_absent_deletes,
+                                    uint64_t expected_programs)
 {
     size_t absent_gets = 0U;
     size_t absent_deletes = 0U;
@@ -120,7 +122,7 @@ static uint64_t run_seeded_workload(uint64_t seed, size_t operation_total,
     const uint64_t erases_before = total_erase_count();
     TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_total));
     const uint64_t erases = total_erase_count() - erases_before;
-    TEST_ASSERT_TRUE(test_program_count > 0U);
+    TEST_ASSERT_EQUAL_UINT64(expected_programs, test_program_count);
     TEST_ASSERT_EQUAL_UINT64(0U, test_misaligned_program_count);
     ref_model_destroy(test_model);
     test_model = NULL;
@@ -154,21 +156,42 @@ static void test_supports_geometry_takes_the_word_unit_on_the_comparison_layout(
     TEST_ASSERT_FALSE(flashdb_kv_supports_geometry(&narrow_sectors));
 }
 
-/* The three seeds of the one-byte build, on the four-byte unit: the same absent gets and deletes.
- * The first seed's long workload erases 8 sectors here, where the one-byte build erases 2, measured
- * with the same seed. The records and the sector headers are rounded up to whole words
- * (FDB_WG_ALIGN in third_party/flashdb/inc/fdb_low_lvl.h), so the store fills sooner. The other two
- * seeds erase no sector in either build. */
+/* The three seeds on the four-byte unit have the absent gets and deletes of the one-byte build.
+ * Each program count is the trace total of the run: the create phase, then the workload.
+ *
+ * The create phase programs 96 words: 6 per sector of 16 sectors, 4 of 4 bytes and 2 of 12 bytes.
+ * The trace attributes each workload operation its programs. Seed 0x7A11CE (4000 operations)
+ * programs 8,816: 668 puts of a new key with 5 programs, 9 with 6 and 2 with 10; 645 overwrites
+ * with 7, 17 with 8 and 6 with 12; 655 deletes of a present key with 1 and 12 with 2; gets and
+ * deletes of absent keys program nothing. That makes 3,340 + 54 + 20 + 4,515 + 136 + 72 + 655 +
+ * 24 = 8,816, so the run totals 8,912 with the create phase. Seed 0x20261018 (1000 operations)
+ * programs 2,220: 170 new puts of 5 and 4 of 6, 161 overwrites of 7 and 7 of 8, 161 deletes of 1
+ * and 1 of 2, which is 2,220 with the create phase 2,316. Seed 0x20261019 programs 2,234: 179 new
+ * puts of 5 and 4 of 6, 158 overwrites of 7 and 4 of 8, 169 deletes of 1 and 4 of 2, which is
+ * 2,234 with the create phase 2,330.
+ *
+ * The one-byte build erases 2 sectors in the first seed's workload and this build erases 8. The
+ * trace of seed 0x7A11CE shows the 8 erases, of sectors 0 to 7 in that order, each the reclaim of
+ * the oldest sector. The 15 data sectors fill with 53,128 program bytes of the workload (the 16th
+ * is kept empty for the collector), and each later reclaim follows about 3,560 more bytes: at
+ * 56,680, 60,248, 63,864, 67,384, 70,960, 74,536 and 78,100 bytes. The workload programs 78,432
+ * bytes, so the eighth reclaim is the last one before its operations end. The other two seeds
+ * program too few bytes to fill the store and erase no sector. */
 static void test_seeded_workloads_on_the_word_unit_match_reference_and_erase_sectors(void)
 {
-    TEST_ASSERT_EQUAL_UINT64(8U, run_seeded_workload(UINT64_C(0x7A11CE), 4000U, 697U, 679U));
-    TEST_ASSERT_EQUAL_UINT64(0U, run_seeded_workload(UINT64_C(0x20261018), 1000U, 154U, 166U));
-    TEST_ASSERT_EQUAL_UINT64(0U, run_seeded_workload(UINT64_C(0x20261019), 1000U, 143U, 151U));
+    TEST_ASSERT_EQUAL_UINT64(8U, run_seeded_workload(UINT64_C(0x7A11CE), 4000U, 697U, 679U, 8912U));
+    TEST_ASSERT_EQUAL_UINT64(0U,
+                             run_seeded_workload(UINT64_C(0x20261018), 1000U, 154U, 166U, 2316U));
+    TEST_ASSERT_EQUAL_UINT64(0U,
+                             run_seeded_workload(UINT64_C(0x20261019), 1000U, 143U, 151U, 2330U));
 }
 
 /* A 3-byte key with a 5-byte value and a 1-byte key with a 13-byte value are stored on the word
  * unit: every program starts and ends on a multiple of four, and both values read back after a
- * reopen. */
+ * reopen. The 110 programs are the 96 of the create phase (see the seeded test) and 14 of the
+ * workload. The trace lists the first put's 8 programs at offsets 4, 36, 56, 76, 80, 84, 88 and 40,
+ * of 4, 4, 20, 4, 4, 4, 4 and 4 bytes, and the second put's 6 at offsets 92, 112, 132, 136, 148
+ * and 96, of 4, 20, 4, 12, 4 and 4 bytes. The reopen writes none. */
 static void test_programs_on_the_word_unit_are_aligned_for_odd_key_and_value_sizes(void)
 {
     static const uint8_t key_three[] = {0x61U, 0x62U, 0x63U};
@@ -194,7 +217,7 @@ static void test_programs_on_the_word_unit_are_aligned_for_odd_key_and_value_siz
                                                   sizeof(output), &output_length));
     TEST_ASSERT_EQUAL_UINT(sizeof(value_thirteen), output_length);
     TEST_ASSERT_EQUAL_MEMORY(value_thirteen, output, sizeof(value_thirteen));
-    TEST_ASSERT_TRUE(test_program_count > 0U);
+    TEST_ASSERT_EQUAL_UINT64(110U, test_program_count);
     TEST_ASSERT_EQUAL_UINT64(0U, test_misaligned_program_count);
 }
 

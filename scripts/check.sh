@@ -17,6 +17,9 @@
 #             recurses (scripts/engine-footprint.sh)
 #   library_footprint  the static ROM, static RAM and stack of each of the seven libraries are measured,
 #             and no library function recurses (scripts/library-footprint.sh)
+#   flashdb32 the FlashDB adapter in its four-byte program-unit build: that tree is configured on
+#             the sanitizer preset, its word-unit test is built, linted and checked by cppcheck,
+#             and every FlashDB test runs there (step_flashdb32)
 #   qemu     the store-and-recover and shared-store-tasks programs on FreeRTOS pass on the ARM MPS2
 #             AN385 board of QEMU (emulation/qemu/run-freertos-store.sh)
 #   renode    the store-and-recover and shared-store-tasks programs on FreeRTOS pass on the STM32F407
@@ -52,7 +55,7 @@ set -uo pipefail
 readonly SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.."
 
-readonly ALL_STEPS=(format build tidy cppcheck misra assertions coverage footprint library_footprint qemu renode zephyr powercut espressif_qemu)
+readonly ALL_STEPS=(format build tidy cppcheck misra assertions coverage footprint library_footprint qemu renode zephyr powercut espressif_qemu flashdb32)
 readonly QUICK_STEPS=(format tidy cppcheck assertions)
 readonly BUILD_PRESETS=(gcc clang gcc-optimized gcc-sanitizers clang-sanitizers)
 readonly ANALYSIS_PRESET=clang
@@ -147,6 +150,12 @@ test_sources() {
     project_files | grep '\.c$' | grep '^\./tests/' | grep -v '^\./tests/platforms/zephyr/' || true
 }
 
+# The test sources of the analysis build. The word-unit test is compiled only in the four-byte
+# program-unit tree, so step_flashdb32 checks it there and the analysis build leaves it out.
+analysis_test_sources() {
+    test_sources | grep -v '^\./tests/adapters/flashdb/test_flashdb_word_units\.c$' || true
+}
+
 # Writes the changed and new project files of a quick run to CHANGED_FILES_LIST and prints them.
 # Fails when git cannot list them.
 write_changed_files() {
@@ -182,7 +191,7 @@ run_clang_tidy_parallel() {
 step_tidy() {
     cmake --preset "${ANALYSIS_PRESET}" >/dev/null
     local status=0
-    { production_sources; test_sources; } | run_clang_tidy_parallel || status=1
+    { production_sources; analysis_test_sources; } | run_clang_tidy_parallel || status=1
     local platform_files=()
     mapfile -t platform_files < <(platform_sources)
     if [ "${#platform_files[@]}" -gt 0 ]; then
@@ -226,7 +235,7 @@ step_cppcheck() {
     done < <(production_sources)
     while IFS= read -r source; do
         test_filters+=("--file-filter=${source#./}")
-    done < <(test_sources)
+    done < <(analysis_test_sources)
     local status=0
     if [ "${#production_filters[@]}" -gt 0 ]; then
         run_cppcheck "${production_filters[@]}" || status=1
@@ -317,6 +326,26 @@ check_inexact_counts() {
 step_assertions() {
     check_inexact_fixtures
     check_inexact_counts
+}
+
+# The FlashDB adapter in its four-byte program-unit build. The word-unit test exists only in that
+# build, so the step configures that tree on the sanitizer preset, builds it, lints and checks the
+# word-unit test against its compilation database, and runs every FlashDB test in it.
+readonly FLASHDB_WORD_TREE=build/gcc-sanitizers-flashdb-word
+readonly FLASHDB_WORD_UNIT_TEST=tests/adapters/flashdb/test_flashdb_word_units.c
+
+step_flashdb32() {
+    cmake --preset gcc-sanitizers -B "${FLASHDB_WORD_TREE}" \
+        -DFLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS=32 >/dev/null
+    cmake --build "${FLASHDB_WORD_TREE}"
+    local status=0
+    clang-tidy --quiet -p "${FLASHDB_WORD_TREE}" "${FLASHDB_WORD_UNIT_TEST}" \
+        2> >(grep -v 'warnings generated' >&2) || status=1
+    cppcheck --project="${FLASHDB_WORD_TREE}/compile_commands.json" -j "$(nproc)" \
+        --cppcheck-build-dir="${FLASHDB_WORD_TREE}/cppcheck" "${CPPCHECK_OPTIONS[@]}" \
+        --library=tests/unity.cfg --file-filter="${FLASHDB_WORD_UNIT_TEST}" || status=1
+    ctest --test-dir "${FLASHDB_WORD_TREE}" -R flashdb --output-on-failure || status=1
+    return "${status}"
 }
 
 step_coverage() {
@@ -446,7 +475,7 @@ main() {
     local step
     for step in "${steps[@]}"; do
         case "${step}" in
-        format | build | tidy | cppcheck | misra | assertions | coverage | footprint | library_footprint | qemu | renode | zephyr | powercut | espressif_qemu) ;;
+        format | build | tidy | cppcheck | misra | assertions | coverage | footprint | library_footprint | qemu | renode | zephyr | powercut | espressif_qemu | flashdb32) ;;
         *)
             echo "unknown step: ${step} (expected one of: ${ALL_STEPS[*]} or quick)" >&2
             exit 2

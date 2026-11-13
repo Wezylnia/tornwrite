@@ -42,9 +42,9 @@ struct flashdb_kv_default {
 };
 
 /* Returns whether the adapter takes a device of `geometry`: 16 sectors of 4096 bytes, 4 sectors of
- * 16,384 bytes, or 7 sectors of 131,072 bytes, each programmed in the program unit of the build (one byte, or four bytes when the write granularity
- * is 32 bits). Returns false
- * for a NULL geometry. */
+ * 16,384 bytes, or 7 sectors of 131,072 bytes, each programmed in the program unit of the build
+ * (one byte, or four bytes when the write granularity is 32 bits). Returns false for a NULL
+ * geometry. */
 bool flashdb_kv_supports_geometry(const struct fsim_geometry *geometry);
 
 /* Creates an adapter over `device`. The library reaches the flash through one global binding, so

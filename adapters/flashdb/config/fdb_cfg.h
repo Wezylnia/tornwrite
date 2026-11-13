@@ -4,9 +4,9 @@
 /* Key-value database only. The time-series and file storage modes are not compiled. */
 #define FDB_USING_KVDB
 
-/* Flash storage goes through the Flash Abstraction Layer. The write granularity in bits is set by the
- * build: one bit for NOR flash, programmed one byte at a time, or 32 bits for a device whose program
- * unit is a four-byte word. */
+/* Flash storage goes through the Flash Abstraction Layer. The write granularity in bits is set by
+ * the build: one bit for NOR flash, programmed one byte at a time, or 32 bits for a device whose
+ * program unit is a four-byte word. */
 #define FDB_USING_FAL_MODE
 #ifndef FLASHDB_KV_WRITE_GRAN_BITS
 #define FLASHDB_KV_WRITE_GRAN_BITS 1

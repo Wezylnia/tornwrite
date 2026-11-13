@@ -251,6 +251,7 @@ if(FLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS EQUAL 32)
     flash_durability_add_test(flashdb.word_units
         SOURCE adapters/flashdb/test_flashdb_word_units.c LIBRARIES flashdb_kv workload refmodel oracle flashsim)
     target_include_directories(test_flashdb_word_units PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters)
+    target_include_directories(test_flashdb_word_units PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 endif()
 flash_durability_add_test(flashdb.scan
     SOURCE adapters/flashdb/test_flashdb_scan.c
@@ -491,7 +492,7 @@ flash_durability_add_test(flashkv.kv
     SOURCE adapters/flashkv/test_flashkv_kv.c
     LIBRARIES flashkv_kv workload refmodel oracle flashsim choice)
 target_include_directories(test_flashkv_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters
-    ${PROJECT_SOURCE_DIR}/tests/engine ${PROJECT_SOURCE_DIR}/engine/src)
+    ${PROJECT_SOURCE_DIR}/tests ${PROJECT_SOURCE_DIR}/tests/engine ${PROJECT_SOURCE_DIR}/engine/src)
 flash_durability_add_test(flashkv.maintenance
     SOURCE adapters/flashkv/test_flashkv_maintenance.c
     LIBRARIES flashkv_kv flashsim choice)

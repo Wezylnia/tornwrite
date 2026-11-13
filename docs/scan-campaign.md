@@ -22,7 +22,7 @@ is opened.
 nRF52840 flash in the [fault model](fault-model.md). `littlefs`, `littlefs_in_place`, `flashkv`, `zms` and
 `zephyr_nvs` accept it. The default `flashdb` build programs one byte at a time, so `flashdb_kv_supports_geometry` in
 `adapters/flashdb/src/flashdb_kv.c` refuses it. The build with `FLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS=32`
-takes it, see [the FlashDB adapter](flashdb-adapter.md). The other targets refuse it through the program unit that
+takes it ([the FlashDB adapter](flashdb-adapter.md)). The other targets refuse it through the program unit that
 their adapters fix: `spiffs_kv_supports_geometry` in `adapters/spiffs/src/spiffs_kv.c` and
 `esp_idf_nvs_scan_supports_geometry` in `adapters/esp_idf_nvs/src/scan_target.c`. `run_scan` refuses the campaign with `SCAN_STATUS_INVALID_ARGUMENT`
 (status -1) and exits with code 1.
