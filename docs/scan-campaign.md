@@ -29,6 +29,10 @@ their adapters fix: `spiffs_kv_supports_geometry` in `adapters/spiffs/src/spiffs
 `adapters/esp_idf_nvs/src/scan_target.c`. `run_scan` refuses the campaign with `SCAN_STATUS_INVALID_ARGUMENT`
 (status -1) and exits with code 1.
 
+`8x256-prog16` (sectors of 256 bytes, with 16-byte program units) is taken by `littlefs` and
+`littlefs_in_place`. The other targets refuse it through their program units, which are one byte or four
+bytes (`flashkv`) or, for FlashDB, the unit of its build, and FlashDB also refuses the 256-byte sectors.
+
 The output path is opened in binary write mode and is replaced if it already exists. The seed accepts
 C integer syntax, including decimal and `0x` hexadecimal. The process exits successfully only when
 the campaign completes without oracle violations and the output file flushes and closes cleanly.
