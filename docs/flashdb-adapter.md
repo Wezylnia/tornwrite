@@ -25,6 +25,10 @@ The layouts satisfy the library's requirements, which are read from the submodul
   library's STM32F4 sample port uses 8 bits (`docs/configuration.md`); one bit is also valid on the
   STM32F407, whose writes change bits from 1 to 0 without an erase, so the STM32F407 layouts differ
   from the 4096-byte one only in their sectors.
+- The Flash Abstraction Layer's `write_gran` field (`third_party/flashdb/port/fal/inc/fal_def.h`) is
+  set to the same value, but the library does not read it: no file in `third_party/flashdb/src` or
+  `third_party/flashdb/port/fal/src` reads it. The granularity that decides the record layout is
+  `FDB_WRITE_GRAN`, through `FDB_WG_ALIGN` in `third_party/flashdb/inc/fdb_low_lvl.h`.
 
 ## Partition table and device binding
 

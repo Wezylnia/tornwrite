@@ -101,6 +101,7 @@ struct fal_flash_dev flashdb_fal_flash_device = {
             .read = flashdb_fal_read,
             .write = flashdb_fal_write,
             .erase = flashdb_fal_erase},
+    /* The library does not read this field; FDB_WRITE_GRAN sets the record layout. */
     .write_gran = FDB_WRITE_GRAN,
 };
 
