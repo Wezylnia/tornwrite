@@ -303,6 +303,22 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status
 fsim_device_get_erase_base(const struct fsim_device *device, size_t address_bytes,
                            enum fsim_erase_base *base_out);
 
+/* Makes a read of an unstable byte keep the value that an earlier read of the byte drew, in
+ * resolution at first read: a byte that has a last read value returns it with no draw, until
+ * fsim_device_release_held_reads. A byte that no read has covered draws as usual. Returns
+ * INVALID_ARGUMENT for a NULL device, for a device that has run an operation and for a device that
+ * does not resolve at first read. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_device_hold_reads_until_released(struct fsim_device *device);
+
+/* Releases every hold of a device that holds reads: the next read of each byte that has a last
+ * read value draws again, under the value-change bound, and holds the drawn value. The bytes, the
+ * masks, the last read values and the value-change count stay as they are. The call is not an
+ * operation: no counter, clock, armed fault or observer sees it, and it draws no choice. It is
+ * allowed in any device state, an interrupted one included, and it changes nothing on a device
+ * that does not hold reads. Returns INVALID_ARGUMENT for a NULL device. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_release_held_reads(struct fsim_device *device);
+
 /* The value that the reads of a byte last drew for its unstable bits in resolution at first read:
  * none since the byte was last erased, all zeros, or all ones. */
 enum fsim_last_read { FSIM_LAST_READ_NONE = 0, FSIM_LAST_READ_ZERO = 1, FSIM_LAST_READ_ONE = 2 };

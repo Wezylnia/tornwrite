@@ -112,9 +112,14 @@ struct fsim_device {
      * an interrupted erase is an fsim_erase_base value; a zeroed array holds FSIM_ERASE_BASE_NONE.
      */
     bool resolve_erases_at_first_access;
+    /* Reads hold their drawn values until released; see fsim_device_hold_reads_until_released. */
+    bool hold_reads_until_released;
     uint32_t max_erase_deviations;
     uint32_t erase_deviation_count;
     uint8_t *erase_bases;
+    /* The hold of each byte's last read value: not zero while the value is held; a zeroed array
+     * holds no byte. */
+    uint8_t *read_holds;
     /* The last value that a read of each byte drew, as an fsim_last_read value; a zeroed array
      * holds FSIM_LAST_READ_NONE. */
     uint8_t *last_read_values;
@@ -139,6 +144,7 @@ struct fsim_program_capture {
     uint8_t *deferred_masks;
     uint8_t *last_read_values;
     uint8_t *erase_bases;
+    uint8_t *read_holds;
     uint8_t *weak_sectors;
     uint64_t *erase_counts;
     struct fsim_stats stats;
@@ -235,6 +241,7 @@ struct fsim_snapshot {
     uint8_t *deferred_masks;
     uint8_t *last_read_values;
     uint8_t *erase_bases;
+    uint8_t *read_holds;
 };
 
 /* Returns true when the sector that holds `address_bytes` is weak. */
@@ -295,7 +302,7 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status
 fsim_materialize_resolving_read(struct fsim_device *device, size_t address_bytes, uint8_t *buffer,
                                 size_t length_bytes, struct choice_driver *choices);
 
-/* Clears the deferred bits, the erase bases and the last read values of a byte range. */
+/* Clears the deferred bits, the erase bases, the last read values and the holds of a byte range. */
 void fsim_clear_resolution_range(struct fsim_device *device, size_t address_bytes,
                                  size_t length_bytes);
 

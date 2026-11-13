@@ -48,6 +48,26 @@ enum fsim_status fsim_device_resolve_erases_at_first_access(struct fsim_device *
     return FSIM_STATUS_OK;
 }
 
+enum fsim_status fsim_device_hold_reads_until_released(struct fsim_device *device)
+{
+    if (device == NULL || device->stats.operation_count != 0U || !device->resolve_at_first_read) {
+        return FSIM_STATUS_INVALID_ARGUMENT;
+    }
+
+    device->hold_reads_until_released = true;
+    return FSIM_STATUS_OK;
+}
+
+enum fsim_status fsim_device_release_held_reads(struct fsim_device *device)
+{
+    if (device == NULL) {
+        return FSIM_STATUS_INVALID_ARGUMENT;
+    }
+
+    memset(device->read_holds, 0, device->size_bytes);
+    return FSIM_STATUS_OK;
+}
+
 /* Stores the unstable bits of a byte at the value opposite to the one that its last read drew,
  * then clears its unstable mask and its last read value. */
 static void fsim_settle_byte(struct fsim_device *device, size_t byte_index)
@@ -60,6 +80,7 @@ static void fsim_settle_byte(struct fsim_device *device, size_t byte_index)
     }
     device->unstable_masks[byte_index] = 0U;
     device->last_read_values[byte_index] = (uint8_t)FSIM_LAST_READ_NONE;
+    device->read_holds[byte_index] = 0U;
 }
 
 enum fsim_status fsim_device_settle_read_unstable_bytes(struct fsim_device *device,
@@ -101,12 +122,14 @@ void fsim_snapshot_free(struct fsim_snapshot *snapshot)
     free(snapshot->unstable_masks);
     free(snapshot->deferred_masks);
     free(snapshot->last_read_values);
+    free(snapshot->read_holds);
     free(snapshot->erase_bases);
     snapshot->stored_bytes = NULL;
     snapshot->unstable_masks = NULL;
     snapshot->deferred_masks = NULL;
     snapshot->last_read_values = NULL;
     snapshot->erase_bases = NULL;
+    snapshot->read_holds = NULL;
 }
 
 enum fsim_status fsim_snapshot_take(const struct fsim_device *device, size_t address_bytes,
@@ -127,9 +150,11 @@ enum fsim_status fsim_snapshot_take(const struct fsim_device *device, size_t add
         fsim_duplicate_range(&device->last_read_values[address_bytes], length_bytes);
     snapshot_out->erase_bases =
         fsim_duplicate_range(&device->erase_bases[address_bytes], length_bytes);
+    snapshot_out->read_holds =
+        fsim_duplicate_range(&device->read_holds[address_bytes], length_bytes);
     if (snapshot_out->stored_bytes == NULL || snapshot_out->unstable_masks == NULL ||
         snapshot_out->deferred_masks == NULL || snapshot_out->last_read_values == NULL ||
-        snapshot_out->erase_bases == NULL) {
+        snapshot_out->erase_bases == NULL || snapshot_out->read_holds == NULL) {
         fsim_snapshot_free(snapshot_out);
         return FSIM_STATUS_NO_MEMORY;
     }
@@ -145,6 +170,7 @@ void fsim_snapshot_restore(struct fsim_device *device, const struct fsim_snapsho
     memcpy(&device->deferred_masks[address_bytes], snapshot->deferred_masks, length_bytes);
     memcpy(&device->last_read_values[address_bytes], snapshot->last_read_values, length_bytes);
     memcpy(&device->erase_bases[address_bytes], snapshot->erase_bases, length_bytes);
+    memcpy(&device->read_holds[address_bytes], snapshot->read_holds, length_bytes);
     device->value_change_count = snapshot->value_change_count;
     device->mixed_byte_count = snapshot->mixed_byte_count;
     device->erase_deviation_count = snapshot->erase_deviation_count;
@@ -156,6 +182,7 @@ void fsim_clear_resolution_range(struct fsim_device *device, size_t address_byte
     memset(&device->deferred_masks[address_bytes], 0, length_bytes);
     memset(&device->last_read_values[address_bytes], 0, length_bytes);
     memset(&device->erase_bases[address_bytes], 0, length_bytes);
+    memset(&device->read_holds[address_bytes], 0, length_bytes);
 }
 
 /* Returns the number of set bits of `mask`. */
@@ -362,13 +389,15 @@ enum fsim_status fsim_defer_interrupted_erase(struct fsim_device *device, size_t
     return FSIM_STATUS_OK;
 }
 
-/* Draws the value that a read of an unstable byte observes. Once the change count reaches its
- * bound, a byte with a last value keeps that value without a draw. */
+/* Draws the value that a read of an unstable byte observes. A byte with a last value keeps that
+ * value without a draw once the change count reaches its bound, and while its read is held. */
 static enum fsim_status fsim_draw_unstable_value(struct fsim_device *device, size_t byte_index,
                                                  struct choice_driver *choices, uint32_t *value_out)
 {
     const bool has_last_value = device->last_read_values[byte_index] != FSIM_LAST_READ_NONE;
-    if (has_last_value && device->value_change_count == device->max_value_changes) {
+    const bool read_is_held = device->read_holds[byte_index] != 0U;
+    if (has_last_value &&
+        (device->value_change_count == device->max_value_changes || read_is_held)) {
         *value_out = device->last_read_values[byte_index] == FSIM_LAST_READ_ONE ? 1U : 0U;
         return FSIM_STATUS_OK;
     }
@@ -385,6 +414,7 @@ static enum fsim_status fsim_draw_unstable_value(struct fsim_device *device, siz
         ++device->value_change_count;
     }
     device->last_read_values[byte_index] = drawn_value;
+    device->read_holds[byte_index] = device->hold_reads_until_released ? 1U : 0U;
     return FSIM_STATUS_OK;
 }
 
