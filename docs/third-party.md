@@ -32,9 +32,9 @@
 ## EasyFlash
 
 - Repository: [armink/EasyFlash](https://github.com/armink/EasyFlash)
-- Checked commit: `45d22e238adbabb4a070835fcf0c05673b35ec71` (default branch, 2026-11-13); not yet vendored
+- Pinned commit: `45d22e238adbabb4a070835fcf0c05673b35ec71` (default branch, 2026-11-13), the submodule `third_party/easyflash`
 - License: MIT License, Copyright (c) 2014-2020 Armink, in `LICENSE` at that commit. A Gitee mirror of the library states GPL-3.0; the upstream file governs.
-- Status: licence checked; the library is not in the repository yet
+- Status: vendored as a submodule at the pinned commit; the adapter is not yet written
 
 ## LevelX
 

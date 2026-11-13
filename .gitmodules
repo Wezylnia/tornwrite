@@ -42,3 +42,6 @@
 	url = https://github.com/zephyrproject-rtos/zephyr
 	shallow = true
 	update = none
+[submodule "third_party/easyflash"]
+	path = third_party/easyflash
+	url = https://github.com/armink/EasyFlash.git
