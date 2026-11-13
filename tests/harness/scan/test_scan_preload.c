@@ -217,34 +217,6 @@ static void test_clean_cut_after_filler_puts_passes_the_mount_comparison(void)
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
-/* The plan of flashkv is reached at 77 filler puts. The first erase of the uninterrupted update
- * comes at that count and at no smaller one: operation 1 of the update erases sector 1, which the
- * preload left blank (tests/harness/scan/test_scan_programmed_erases.c, the flashkv test of a blank
- * sector). */
-static void test_flashkv_preload_plan_is_reached_at_77_filler_puts(void)
-{
-    struct scan_preload_plan plan = {false, 1U};
-
-    TEST_ASSERT_EQUAL_INT(
-        SCAN_STATUS_OK, scan_plan_preload(flashkv_scan_target(), &preloaded_16x4096_config, &plan));
-    TEST_ASSERT_TRUE(plan.reached);
-    TEST_ASSERT_EQUAL_UINT32(77U, plan.filler_put_count);
-}
-
-/* The plan of ZMS is reached at 125 filler puts. The first erase of the uninterrupted update comes
- * at that count and at no smaller one: operation 5 erases sector 1 and operation 141 erases sector
- * 2, both blank when they are erased (tests/harness/scan/test_scan_programmed_erases.c, the ZMS
- * test of blank sectors). */
-static void test_zms_preload_plan_is_reached_at_125_filler_puts(void)
-{
-    struct scan_preload_plan plan = {false, 1U};
-
-    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
-                          scan_plan_preload(zms_scan_target(), &preloaded_16x4096_config, &plan));
-    TEST_ASSERT_TRUE(plan.reached);
-    TEST_ASSERT_EQUAL_UINT32(125U, plan.filler_put_count);
-}
-
 /* Measures the uninterrupted update of `target` after `count` filler puts, with the plain preload
  * and the workload seed. The caller frees the operations of the returned trace. */
 static struct scan_update_trace measure_update_at(const struct scan_target *target, uint32_t count)
@@ -303,6 +275,71 @@ static void expect_collection_erase(const struct scan_update_trace *trace, size_
                                  preloaded_16x4096_config.flash_geometry.sector_size_bytes,
                              operation->address_bytes);
     TEST_ASSERT_TRUE(operation->erases_programmed_sector);
+}
+
+/* Asserts that operation `number` of `trace`, counted from 1, erases `sector`, and that the erase
+ * is a collection exactly when `collection` is true. */
+static void expect_erase_operation(const struct scan_update_trace *trace, size_t number,
+                                   size_t sector, bool collection)
+{
+    if (number > trace->count) {
+        TEST_FAIL_MESSAGE("operation number past the update");
+    }
+    const struct scan_update_operation *operation = &trace->operations[number - 1U];
+    TEST_ASSERT_EQUAL_INT(FSIM_TRACE_OPERATION_ERASE, operation->kind);
+    TEST_ASSERT_EQUAL_UINT64((uint64_t)sector *
+                                 preloaded_16x4096_config.flash_geometry.sector_size_bytes,
+                             operation->address_bytes);
+    TEST_ASSERT_EQUAL_INT(collection ? 1 : 0, operation->erases_programmed_sector ? 1 : 0);
+}
+
+/* The plan of flashkv is reached at 77 filler puts, and no smaller count reaches an erase. With 76
+ * filler puts the update makes no erase. With 77 its four operations include one erase, operation
+ * 1, which erases sector 1; the preload left that sector blank
+ * (tests/harness/scan/test_scan_programmed_erases.c, the flashkv test of a blank sector). */
+static void test_flashkv_preload_plan_is_reached_at_77_filler_puts(void)
+{
+    struct scan_preload_plan plan = {false, 1U};
+
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK, scan_plan_preload(flashkv_scan_target(), &preloaded_16x4096_config, &plan));
+    TEST_ASSERT_TRUE(plan.reached);
+    TEST_ASSERT_EQUAL_UINT32(77U, plan.filler_put_count);
+
+    struct scan_update_trace before = measure_update_at(flashkv_scan_target(), 76U);
+    TEST_ASSERT_EQUAL_UINT64(0U, count_erases(&before));
+    free(before.operations);
+
+    struct scan_update_trace planned = measure_update_at(flashkv_scan_target(), 77U);
+    TEST_ASSERT_EQUAL_UINT64(4U, planned.count);
+    TEST_ASSERT_EQUAL_UINT64(1U, count_erases(&planned));
+    expect_erase_operation(&planned, 1U, 1U, false);
+    free(planned.operations);
+}
+
+/* The plan of ZMS is reached at 125 filler puts, and no smaller count reaches an erase. With 124
+ * filler puts the update makes no erase. With 125 its 274 operations include two erases: operation
+ * 5 erases sector 1 and operation 141 erases sector 2, and the preload left both blank
+ * (tests/harness/scan/test_scan_programmed_erases.c, the ZMS test of blank sectors). */
+static void test_zms_preload_plan_is_reached_at_125_filler_puts(void)
+{
+    struct scan_preload_plan plan = {false, 1U};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_plan_preload(zms_scan_target(), &preloaded_16x4096_config, &plan));
+    TEST_ASSERT_TRUE(plan.reached);
+    TEST_ASSERT_EQUAL_UINT32(125U, plan.filler_put_count);
+
+    struct scan_update_trace before = measure_update_at(zms_scan_target(), 124U);
+    TEST_ASSERT_EQUAL_UINT64(0U, count_erases(&before));
+    free(before.operations);
+
+    struct scan_update_trace planned = measure_update_at(zms_scan_target(), 125U);
+    TEST_ASSERT_EQUAL_UINT64(274U, planned.count);
+    TEST_ASSERT_EQUAL_UINT64(2U, count_erases(&planned));
+    expect_erase_operation(&planned, 5U, 1U, false);
+    expect_erase_operation(&planned, 141U, 2U, false);
+    free(planned.operations);
 }
 
 /* The collection plan of flashkv is reached at 1088 filler puts. With 1087 filler puts the update
