@@ -54,6 +54,11 @@ struct scan_config {
      * seeded with the workload seed plus the cut's offset draws it, as in the eager campaign. Only
      * the deferred case reads this switch. */
     bool choose_completed_units;
+    /* When true with preload_before_update, the filler count of the preload is the collection plan
+     * of scan_plan_collection rather than the erase plan, so that the update erases a sector that
+     * holds programmed bytes. Resident keys and the absence of the preload refuse it, as
+     * scan_plan_collection does. */
+    bool preload_collection;
 };
 
 /* The filler puts that precede the update of a configuration. `reached` is false when no count up
@@ -81,10 +86,11 @@ struct scan_summary {
 
 /* Finds the preload plan of `config` for `target`: the smallest filler count from 0 whose
  * uninterrupted update erases a sector, measured on a freshly formatted store with the workload
- * seed. Without a preload, the plan is reached with no filler puts. Returns INVALID_ARGUMENT for
- * null arguments, and for a geometry the target does not support when the preload is on; NO_MEMORY
- * or DEVICE_ERROR when a measurement fails, and IO_ERROR when the library rejects a filler put or
- * the update. */
+ * seed. With `preload_collection`, the plan is the collection plan of scan_plan_collection instead.
+ * Without a preload, the plan is reached with no filler puts. Returns INVALID_ARGUMENT for null
+ * arguments, for the refusals of scan_plan_collection when `preload_collection` is set, and for a
+ * geometry the target does not support when the preload is on; NO_MEMORY or DEVICE_ERROR when a
+ * measurement fails, and IO_ERROR when the library rejects a filler put or the update. */
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_plan_preload(const struct scan_target *target,
                                                            const struct scan_config *config,
                                                            struct scan_preload_plan *plan_out);

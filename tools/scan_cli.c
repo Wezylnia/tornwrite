@@ -281,6 +281,7 @@ struct scan_cli_words {
     const char *trace_path;
     bool pre_programming;
     bool resident;
+    bool collection;
 };
 
 /* Takes the word at `*index_inout` when it is the word trace followed by a path, and moves the
@@ -296,15 +297,30 @@ static bool scan_cli_take_trace_pair(int argc, char **argv, int *index_inout, co
     return true;
 }
 
-/* Reads the words from index `first` to `argc` - 1. The words units, trace and pre-programming-nor
- * are read only when `units_allowed`, `trace_allowed` and `pre_programming_allowed` say that the
- * tool takes them. Each word, and the trace pair, is given at most once. Stores the words in
- * `words_out` only on success. */
+/* Returns false for a word that lacks the word it needs: resident-keys without preload, and
+ * collection without preload or together with resident-keys. */
+static bool scan_cli_words_are_consistent(const struct scan_cli_words *words)
+{
+    if (words->resident && !words->preload) {
+        return false;
+    }
+    if (words->collection && (!words->preload || words->resident)) {
+        return false;
+    }
+    return true;
+}
+
+/* Reads the words from index `first` to `argc` - 1. The words units, trace, pre-programming-nor,
+ * resident-keys and collection are read only when `units_allowed`, `trace_allowed`,
+ * `pre_programming_allowed`, `resident_allowed` and `collection_allowed` say that the tool takes
+ * them. The word collection refuses resident-keys. Each word, and the trace pair, is given at most
+ * once. Stores the words in `words_out` only on success. */
 static bool scan_cli_read_words(int first, int argc, char **argv, bool units_allowed,
                                 bool trace_allowed, bool pre_programming_allowed,
-                                bool resident_allowed, struct scan_cli_words *words_out)
+                                bool resident_allowed, bool collection_allowed,
+                                struct scan_cli_words *words_out)
 {
-    struct scan_cli_words words = {false, false, false, NULL, false, false};
+    struct scan_cli_words words = {false, false, false, NULL, false, false, false};
     for (int index = first; index < argc; ++index) {
         if (strcmp(argv[index], "retry") == 0 && !words.retry) {
             words.retry = true;
@@ -321,11 +337,14 @@ static bool scan_cli_read_words(int first, int argc, char **argv, bool units_all
         } else if (resident_allowed && strcmp(argv[index], "resident-keys") == 0 &&
                    !words.resident) {
             words.resident = true;
+        } else if (collection_allowed && strcmp(argv[index], "collection") == 0 &&
+                   !words.collection) {
+            words.collection = true;
         } else {
             return false;
         }
     }
-    if (words.resident && !words.preload) {
+    if (!scan_cli_words_are_consistent(&words)) {
         return false;
     }
     *words_out = words;
@@ -335,8 +354,9 @@ static bool scan_cli_read_words(int first, int argc, char **argv, bool units_all
 bool scan_cli_parse_options(int first, int argc, char **argv, bool *retry_out, bool *preload_out,
                             bool *units_out)
 {
-    struct scan_cli_words words = {false, false, false, NULL, false, false};
-    if (!scan_cli_read_words(first, argc, argv, units_out != NULL, false, false, false, &words)) {
+    struct scan_cli_words words = {false, false, false, NULL, false, false, false};
+    if (!scan_cli_read_words(first, argc, argv, units_out != NULL, false, false, false, false,
+                             &words)) {
         return false;
     }
     *retry_out = words.retry;
@@ -350,8 +370,8 @@ bool scan_cli_parse_options(int first, int argc, char **argv, bool *retry_out, b
 bool scan_cli_parse_campaign_options(int first, int argc, char **argv, bool *retry_out,
                                      bool *preload_out, bool *pre_programming_out)
 {
-    struct scan_cli_words words = {false, false, false, NULL, false, false};
-    if (!scan_cli_read_words(first, argc, argv, false, false, true, false, &words)) {
+    struct scan_cli_words words = {false, false, false, NULL, false, false, false};
+    if (!scan_cli_read_words(first, argc, argv, false, false, true, false, false, &words)) {
         return false;
     }
     *retry_out = words.retry;
@@ -363,8 +383,8 @@ bool scan_cli_parse_campaign_options(int first, int argc, char **argv, bool *ret
 bool scan_cli_parse_traced_options(int first, int argc, char **argv, bool *retry_out,
                                    bool *preload_out, const char **trace_path_out)
 {
-    struct scan_cli_words words = {false, false, false, NULL, false, false};
-    if (!scan_cli_read_words(first, argc, argv, false, true, false, false, &words)) {
+    struct scan_cli_words words = {false, false, false, NULL, false, false, false};
+    if (!scan_cli_read_words(first, argc, argv, false, true, false, false, false, &words)) {
         return false;
     }
     *retry_out = words.retry;
@@ -377,8 +397,8 @@ bool scan_cli_parse_resident_campaign_options(int first, int argc, char **argv, 
                                               bool *preload_out, bool *pre_programming_out,
                                               bool *resident_out)
 {
-    struct scan_cli_words words = {false, false, false, NULL, false, false};
-    if (!scan_cli_read_words(first, argc, argv, false, false, true, true, &words)) {
+    struct scan_cli_words words = {false, false, false, NULL, false, false, false};
+    if (!scan_cli_read_words(first, argc, argv, false, false, true, true, false, &words)) {
         return false;
     }
     *retry_out = words.retry;
@@ -389,16 +409,18 @@ bool scan_cli_parse_resident_campaign_options(int first, int argc, char **argv, 
 }
 
 bool scan_cli_parse_exploration_options(int first, int argc, char **argv, bool *retry_out,
-                                        bool *preload_out, bool *units_out, bool *resident_out)
+                                        bool *preload_out, bool *units_out, bool *resident_out,
+                                        bool *collection_out)
 {
-    struct scan_cli_words words = {false, false, false, NULL, false, false};
-    if (!scan_cli_read_words(first, argc, argv, true, false, false, true, &words)) {
+    struct scan_cli_words words = {false, false, false, NULL, false, false, false};
+    if (!scan_cli_read_words(first, argc, argv, true, false, false, true, true, &words)) {
         return false;
     }
     *retry_out = words.retry;
     *preload_out = words.preload;
     *units_out = words.units;
     *resident_out = words.resident;
+    *collection_out = words.collection;
     return true;
 }
 
@@ -407,8 +429,8 @@ bool scan_cli_parse_resident_traced_campaign_options(int first, int argc, char *
                                                      const char **trace_path_out,
                                                      bool *pre_programming_out, bool *resident_out)
 {
-    struct scan_cli_words words = {false, false, false, NULL, false, false};
-    if (!scan_cli_read_words(first, argc, argv, false, true, true, true, &words)) {
+    struct scan_cli_words words = {false, false, false, NULL, false, false, false};
+    if (!scan_cli_read_words(first, argc, argv, false, true, true, true, false, &words)) {
         return false;
     }
     *retry_out = words.retry;
@@ -423,8 +445,8 @@ bool scan_cli_parse_traced_campaign_options(int first, int argc, char **argv, bo
                                             bool *preload_out, const char **trace_path_out,
                                             bool *pre_programming_out)
 {
-    struct scan_cli_words words = {false, false, false, NULL, false, false};
-    if (!scan_cli_read_words(first, argc, argv, false, true, true, false, &words)) {
+    struct scan_cli_words words = {false, false, false, NULL, false, false, false};
+    if (!scan_cli_read_words(first, argc, argv, false, true, true, false, false, &words)) {
         return false;
     }
     *retry_out = words.retry;

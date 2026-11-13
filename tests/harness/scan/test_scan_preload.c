@@ -433,9 +433,53 @@ static void test_collection_plan_refuses_resident_keys_and_no_preload(void)
                           scan_plan_collection(flashkv_scan_target(), &plain, &plan));
 }
 
+/* With the collection switch, scan_plan_preload returns the collection plan. For Zephyr NVS the
+ * erase plan is reached at 168 filler puts, and the collection plan at 2534, the count that
+ * test_zephyr_nvs_collection_plan_is_reached_at_2534_filler_puts pins; the switch selects the
+ * second.
+ */
+static void test_plan_with_the_collection_switch_is_the_collection_plan(void)
+{
+    struct scan_config collection = preloaded_16x4096_config;
+    struct scan_preload_plan erase_plan = {false, 1U};
+    struct scan_preload_plan plan = {false, 1U};
+    collection.preload_collection = true;
+
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK,
+        scan_plan_preload(zephyr_nvs_scan_target(), &preloaded_16x4096_config, &erase_plan));
+    TEST_ASSERT_TRUE(erase_plan.reached);
+    TEST_ASSERT_EQUAL_UINT32(168U, erase_plan.filler_put_count);
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_plan_preload(zephyr_nvs_scan_target(), &collection, &plan));
+    TEST_ASSERT_TRUE(plan.reached);
+    TEST_ASSERT_EQUAL_UINT32(2534U, plan.filler_put_count);
+}
+
+/* The collection switch refuses resident keys and a configuration without the preload, as
+ * scan_plan_collection does. */
+static void test_collection_switch_refuses_resident_keys_and_no_preload(void)
+{
+    struct scan_config resident = preloaded_16x4096_config;
+    struct scan_config plain = preloaded_16x4096_config;
+    struct scan_preload_plan plan = {false, 0U};
+    resident.preload_collection = true;
+    resident.resident_keys = true;
+    plain.preload_collection = true;
+    plain.preload_before_update = false;
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          scan_plan_preload(zephyr_nvs_scan_target(), &resident, &plan));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          scan_plan_preload(zephyr_nvs_scan_target(), &plain, &plan));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_plan_with_the_collection_switch_is_the_collection_plan);
+    RUN_TEST(test_collection_switch_refuses_resident_keys_and_no_preload);
     RUN_TEST(test_flashkv_preload_plan_is_reached_at_77_filler_puts);
     RUN_TEST(test_zms_preload_plan_is_reached_at_125_filler_puts);
     RUN_TEST(test_flashkv_collection_plan_is_reached_at_1088_filler_puts);

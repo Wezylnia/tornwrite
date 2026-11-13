@@ -94,6 +94,9 @@ enum scan_status scan_plan_preload(const struct scan_target *target,
     if (target == NULL || config == NULL || plan_out == NULL) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
+    if (config->preload_collection) {
+        return scan_plan_collection(target, config, plan_out);
+    }
     *plan_out = (struct scan_preload_plan){.reached = true, .filler_put_count = 0U};
     if (config->resident_keys && !config->preload_before_update) {
         return SCAN_STATUS_INVALID_ARGUMENT;

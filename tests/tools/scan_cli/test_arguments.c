@@ -1103,9 +1103,10 @@ static void test_exploration_words_set_the_resident_and_units_outputs(void)
     bool preload = false;
     bool units = false;
     bool resident = false;
+    bool collection = false;
 
-    TEST_ASSERT_TRUE(
-        scan_cli_parse_exploration_options(8, 11, words, &retry, &preload, &units, &resident));
+    TEST_ASSERT_TRUE(scan_cli_parse_exploration_options(8, 11, words, &retry, &preload, &units,
+                                                        &resident, &collection));
     TEST_ASSERT_FALSE(retry);
     TEST_ASSERT_TRUE(preload);
     TEST_ASSERT_TRUE(units);
@@ -1120,9 +1121,10 @@ static void test_exploration_refuses_the_resident_word_without_the_preload(void)
     bool preload = true;
     bool units = true;
     bool resident = false;
+    bool collection = false;
 
-    TEST_ASSERT_FALSE(
-        scan_cli_parse_exploration_options(8, 9, words, &retry, &preload, &units, &resident));
+    TEST_ASSERT_FALSE(scan_cli_parse_exploration_options(8, 9, words, &retry, &preload, &units,
+                                                         &resident, &collection));
     TEST_ASSERT_FALSE(retry);
     TEST_ASSERT_TRUE(preload);
     TEST_ASSERT_TRUE(units);
@@ -1137,10 +1139,60 @@ static void test_exploration_refuses_the_pre_programming_word(void)
     bool preload = false;
     bool units = false;
     bool resident = false;
+    bool collection = false;
 
-    TEST_ASSERT_FALSE(
-        scan_cli_parse_exploration_options(8, 10, words, &retry, &preload, &units, &resident));
+    TEST_ASSERT_FALSE(scan_cli_parse_exploration_options(8, 10, words, &retry, &preload, &units,
+                                                         &resident, &collection));
     TEST_ASSERT_FALSE(preload);
+}
+
+/* The collection word with the preload sets the collection output, and the resident output is
+ * written too, with false, since the tool took no resident word. */
+static void test_exploration_collection_word_with_the_preload_sets_the_collection_output(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "preload", "collection"};
+    bool retry = false;
+    bool preload = false;
+    bool units = false;
+    bool resident = true;
+    bool collection = false;
+
+    TEST_ASSERT_TRUE(scan_cli_parse_exploration_options(8, 10, words, &retry, &preload, &units,
+                                                        &resident, &collection));
+    TEST_ASSERT_TRUE(preload);
+    TEST_ASSERT_TRUE(collection);
+    TEST_ASSERT_FALSE(resident);
+}
+
+/* The collection word alone is refused, and the collection output keeps its value. */
+static void test_exploration_refuses_the_collection_word_without_the_preload(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "collection"};
+    bool retry = false;
+    bool preload = false;
+    bool units = false;
+    bool resident = false;
+    bool collection = false;
+
+    TEST_ASSERT_FALSE(scan_cli_parse_exploration_options(8, 9, words, &retry, &preload, &units,
+                                                         &resident, &collection));
+    TEST_ASSERT_FALSE(collection);
+}
+
+/* The collection word refuses resident keys, since the collection plan does not measure them. */
+static void test_exploration_refuses_the_collection_word_with_resident_keys(void)
+{
+    char *words[] = {"tool",          "a",         "b", "c", "d", "e", "f", "g", "preload",
+                     "resident-keys", "collection"};
+    bool retry = false;
+    bool preload = false;
+    bool units = false;
+    bool resident = false;
+    bool collection = false;
+
+    TEST_ASSERT_FALSE(scan_cli_parse_exploration_options(8, 11, words, &retry, &preload, &units,
+                                                         &resident, &collection));
+    TEST_ASSERT_FALSE(collection);
 }
 
 /* Runs the tests of the campaign words and the traced campaign words. */
@@ -1157,6 +1209,9 @@ static void run_campaign_word_tests(void)
     RUN_TEST(test_exploration_words_set_the_resident_and_units_outputs);
     RUN_TEST(test_exploration_refuses_the_resident_word_without_the_preload);
     RUN_TEST(test_exploration_refuses_the_pre_programming_word);
+    RUN_TEST(test_exploration_collection_word_with_the_preload_sets_the_collection_output);
+    RUN_TEST(test_exploration_refuses_the_collection_word_without_the_preload);
+    RUN_TEST(test_exploration_refuses_the_collection_word_with_resident_keys);
     RUN_TEST(test_traced_resident_word_reads_with_the_trace_pair);
     RUN_TEST(test_traced_campaign_word_reads_the_trace_pair_and_the_word);
 }
