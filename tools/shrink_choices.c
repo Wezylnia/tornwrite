@@ -61,6 +61,7 @@ static bool write_shortened_record(const struct scan_cli_replay_request *request
         .details = result.details,
         .retry = retry,
         .preload = preload,
+        .resident_keys = request->config.resident_keys,
     };
     if (scan_record_write(stdout, &record) != SCAN_STATUS_OK || fflush(stdout) != 0) {
         scan_cli_diagnose("The record cannot be written\n");
@@ -111,16 +112,18 @@ int main(int argc, char **argv)
         scan_cli_diagnose("Usage: %s <library> <geometry> <seed> "
                           "<clean_cut|torn_program|torn_erase|weak_sector> <cut index> "
                           "<choices, comma-separated, empty for none, or @file holding them> "
-                          "[retry] [preload] [pre-programming-nor]\n",
+                          "[retry] [preload] [pre-programming-nor] [resident-keys]\n",
                           argv[0]);
         return EXIT_FAILURE;
     }
     bool retry = false;
     bool preload = false;
     bool pre_programming = false;
-    if (!scan_cli_parse_campaign_options(7, argc, argv, &retry, &preload, &pre_programming)) {
-        scan_cli_diagnose("Invalid optional word: expected retry, preload or pre-programming-nor, "
-                          "each at most once\n");
+    bool resident = false;
+    if (!scan_cli_parse_resident_campaign_options(7, argc, argv, &retry, &preload, &pre_programming,
+                                                  &resident)) {
+        scan_cli_diagnose("Invalid optional word: expected retry, preload, pre-programming-nor or "
+                          "resident-keys (which needs preload), each at most once\n");
         return EXIT_FAILURE;
     }
     struct scan_cli_replay_request request = {0};
@@ -130,6 +133,7 @@ int main(int argc, char **argv)
     request.config.retry_interrupted_update = retry;
     request.config.preload_before_update = preload;
     request.config.erase_starts_with_pre_program = pre_programming;
+    request.config.resident_keys = resident;
     const bool written = shorten_case(&request, retry, preload);
     free(request.choices);
     return written ? EXIT_SUCCESS : EXIT_FAILURE;
