@@ -242,6 +242,18 @@ static bool flashdb_encode_name(const uint8_t *key, size_t key_length_bytes,
     return true;
 }
 
+/* Reports whether a power cut has interrupted the device and the device has not been reopened
+ * since. A failed query counts as interrupted. */
+static bool flashdb_device_interrupted(const struct flashdb_kv *adapter)
+{
+    bool interrupted = false;
+    return fsim_device_is_interrupted(adapter->device, &interrupted) != FSIM_STATUS_OK ||
+           interrupted;
+}
+
+/* A put that ends while the device is interrupted reports IO_ERROR, whatever the library returned.
+ * The library turns a failed read in its sector scan into a full store, so the interruption would
+ * otherwise appear as NO_SPACE. */
 static enum kv_status flashdb_put(void *context, const uint8_t *key, size_t key_length_bytes,
                                   const uint8_t *value, size_t value_length_bytes)
 {
@@ -254,7 +266,11 @@ static enum kv_status flashdb_put(void *context, const uint8_t *key, size_t key_
     }
     struct fdb_blob blob_storage;
     fdb_blob_t blob = fdb_blob_make(&blob_storage, value, value_length_bytes);
-    switch (fdb_kv_set_blob(&adapter->kvdb, name, blob)) {
+    const fdb_err_t result = fdb_kv_set_blob(&adapter->kvdb, name, blob);
+    if (flashdb_device_interrupted(adapter)) {
+        return KV_STATUS_IO_ERROR;
+    }
+    switch (result) {
     case FDB_NO_ERR:
         return KV_STATUS_OK;
     case FDB_SAVED_FULL:
@@ -268,12 +284,7 @@ static enum kv_status flashdb_put(void *context, const uint8_t *key, size_t key_
  * and for a failed flash read, so the device state tells the two apart. */
 static enum kv_status flashdb_lookup_failure(const struct flashdb_kv *adapter)
 {
-    bool interrupted = false;
-    if (fsim_device_is_interrupted(adapter->device, &interrupted) != FSIM_STATUS_OK ||
-        interrupted) {
-        return KV_STATUS_IO_ERROR;
-    }
-    return KV_STATUS_NOT_FOUND;
+    return flashdb_device_interrupted(adapter) ? KV_STATUS_IO_ERROR : KV_STATUS_NOT_FOUND;
 }
 
 /* Finds the key with one library lookup and copies the value from the address that the lookup

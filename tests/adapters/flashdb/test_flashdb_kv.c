@@ -564,6 +564,47 @@ static void test_get_after_a_power_cut_never_reports_a_stored_key_absent(void)
     TEST_ASSERT_EQUAL_UINT(0U, output_length);
 }
 
+/* Keys of four bytes fill the partition until it refuses one with NO_SPACE. A put that a power cut
+ * interrupts at its first flash operation then reports the interruption as IO_ERROR, the status
+ * that get and remove give for an interrupted lookup. The library's failed read in the sector scan
+ * would otherwise turn the interrupted put into FDB_SAVED_FULL and NO_SPACE. */
+static void test_put_cut_into_a_full_partition_reports_io_error(void)
+{
+    static const uint32_t cut_before_the_operation[] = {0U};
+    uint8_t key[4];
+    uint8_t value[64];
+    struct fsim_stats stats = {0U, 0U};
+    struct choice_driver *choices = NULL;
+    bool refused = false;
+
+    memset(value, 0x6E, sizeof(value));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = flashdb_kv_as_store(test_adapter);
+    for (uint32_t index = 0U; index < 4000U && !refused; ++index) {
+        key[0] = (uint8_t)(index >> 24U);
+        key[1] = (uint8_t)(index >> 16U);
+        key[2] = (uint8_t)(index >> 8U);
+        key[3] = (uint8_t)index;
+        const enum kv_status status =
+            store.put(store.context, key, sizeof(key), value, sizeof(value));
+        refused = status == KV_STATUS_NO_SPACE;
+        if (!refused) {
+            TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, status);
+        }
+    }
+    TEST_ASSERT_TRUE(refused);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_replay(cut_before_the_operation, 1U, &choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_arm_clean_cut(
+                                              test_device, stats.operation_count + 1U, choices));
+    memset(key, 0xFFU, sizeof(key));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    choice_driver_destroy(choices);
+}
+
 /* Keys of four bytes are put with 64-byte values until the partition refuses one with NO_SPACE. The
  * refused key stays absent. */
 static void test_put_into_a_full_partition_reports_no_space(void)
@@ -745,6 +786,7 @@ static const struct test_entry tests[] = {
     TEST_ENTRY(test_format_reports_device_error_when_an_erase_is_cut),
     TEST_ENTRY(test_get_after_a_power_cut_never_reports_a_stored_key_absent),
     TEST_ENTRY(test_put_into_a_full_partition_reports_no_space),
+    TEST_ENTRY(test_put_cut_into_a_full_partition_reports_io_error),
     TEST_ENTRY(test_put_into_a_full_16k_partition_reports_no_space),
     TEST_ENTRY(test_seeded_workloads_match_reference_and_erase_sectors),
 };
