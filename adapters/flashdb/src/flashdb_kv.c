@@ -14,17 +14,19 @@ enum { FLASHDB_KV_NAME_CAPACITY = (2 * FLASHDB_KV_MAX_KEY_BYTES) + 1 };
 
 #define FLASHDB_KV_DATABASE_NAME "flashdb"
 
-/* The layouts of the adapter, each programmed one byte at a time: 16 sectors of 4096 bytes and the
- * 4 sectors of 16,384 bytes of an STM32F407 board, which use the partition of 65,536 bytes, and the
- * 7 sectors of 131,072 bytes of the other STM32F407 board, which use the partition of 917,504
- * bytes. */
+/* The layouts of the adapter, each programmed in units of FLASHDB_KV_PROGRAM_UNIT_BYTES: 16 sectors
+ * of 4096 bytes and the 4 sectors of 16,384 bytes of an STM32F407 board, which use the partition of
+ * 65,536 bytes, and the 7 sectors of 131,072 bytes of the other STM32F407 board, which use the
+ * partition of 917,504 bytes. */
 #define FLASHDB_KV_STANDARD_SECTOR_SIZE_BYTES       4096U
 #define FLASHDB_KV_STANDARD_SECTOR_COUNT            16U
 #define FLASHDB_KV_STM32F407_16K_SECTOR_SIZE_BYTES  16384U
 #define FLASHDB_KV_STM32F407_16K_SECTOR_COUNT       4U
 #define FLASHDB_KV_STM32F407_128K_SECTOR_SIZE_BYTES 131072U
 #define FLASHDB_KV_STM32F407_128K_SECTOR_COUNT      7U
-#define FLASHDB_KV_PROGRAM_UNIT_BYTES               1U
+/* The program unit of the layouts is the write granularity in whole bytes: one byte for one-bit NOR
+ * programs, and four bytes for a 32-bit word. */
+#define FLASHDB_KV_PROGRAM_UNIT_BYTES ((FDB_WRITE_GRAN + 7U) / 8U)
 
 struct flashdb_kv {
     struct fsim_device *device;
@@ -99,7 +101,7 @@ struct fal_flash_dev flashdb_fal_flash_device = {
             .read = flashdb_fal_read,
             .write = flashdb_fal_write,
             .erase = flashdb_fal_erase},
-    .write_gran = 1U,
+    .write_gran = FDB_WRITE_GRAN,
 };
 
 /* Returns true for the layouts of the adapter: one program unit per byte, and 16 sectors of 4096

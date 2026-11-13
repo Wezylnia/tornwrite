@@ -244,6 +244,12 @@ flash_durability_add_test_parts(flashdb.kv PARTS 4
     SOURCE adapters/flashdb/test_flashdb_kv.c
     LIBRARIES flashdb_kv workload refmodel oracle flashsim)
 target_include_directories(test_flashdb_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters)
+# The four-byte program unit build of the adapter: these tests exist only in that build tree.
+if(FLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS EQUAL 32)
+    flash_durability_add_test(flashdb.word_units
+        SOURCE adapters/flashdb/test_flashdb_word_units.c LIBRARIES flashdb_kv workload refmodel oracle flashsim)
+    target_include_directories(test_flashdb_word_units PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters)
+endif()
 flash_durability_add_test(flashdb.scan
     SOURCE adapters/flashdb/test_flashdb_scan.c
     LIBRARIES flashdb_scan_target)

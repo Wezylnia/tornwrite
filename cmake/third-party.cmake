@@ -29,6 +29,18 @@ target_include_directories(flashdb_vendor SYSTEM PUBLIC
 # pinned code, which is not edited, so only that format check is disabled for this target.
 target_compile_options(flashdb_vendor PRIVATE -Wno-format)
 
+# The FlashDB write granularity in bits is fixed at compile time: 1 for NOR flash, programmed one byte
+# at a time (the default), or 32 for a device whose program unit is a four-byte word. A build tree
+# takes one value.
+set(FLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS 1 CACHE STRING
+    "FlashDB write granularity in bits: 1 (one byte programs) or 32 (four-byte program units)")
+if(NOT FLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS MATCHES "^(1|32)$")
+    message(FATAL_ERROR "FLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS must be 1 or 32: "
+                        "${FLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS}")
+endif()
+target_compile_definitions(flashdb_vendor PUBLIC
+    FLASHDB_KV_WRITE_GRAN_BITS=${FLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS})
+
 # SPIFFS file system used as a key-value store. The adapter's configuration header comes from
 # adapters/spiffs/config.
 add_library(spiffs_vendor STATIC
