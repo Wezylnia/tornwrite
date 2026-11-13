@@ -49,6 +49,9 @@ static void scan_watch_operation(void *context, uint64_t operation_index,
 static enum scan_status scan_create_instance(struct scan_case *scan_case)
 {
     ++scan_case->instance_number;
+    if (fsim_device_release_held_reads(scan_case->device) != FSIM_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
     return scan_case->target->create(scan_case->device, &scan_case->adapter);
 }
 
@@ -81,6 +84,10 @@ enum scan_status scan_case_mount_empty(const struct scan_campaign *campaign,
     if (scan_case->resolve_at_first_read &&
         fsim_device_resolve_at_first_read(scan_case->device, scan_case->max_value_changes) !=
             FSIM_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    if (scan_case->hold_reads_until_released &&
+        fsim_device_hold_reads_until_released(scan_case->device) != FSIM_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
     if (fsim_device_set_choice_driver(scan_case->device, choices) != FSIM_STATUS_OK) {

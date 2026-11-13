@@ -148,6 +148,9 @@ target_include_directories(test_scan_cold_restart PRIVATE ${PROJECT_SOURCE_DIR}/
 flash_durability_add_test(scan.arming
     SOURCE harness/scan/test_scan_arming.c LIBRARIES scan littlefs_scan_target)
 target_include_directories(test_scan_arming PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
+flash_durability_add_test(scan.held_reads
+    SOURCE harness/scan/test_scan_held_reads.c LIBRARIES scan littlefs_scan_target)
+target_include_directories(test_scan_held_reads PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
 flash_durability_add_test(scan.replay
     SOURCE harness/scan/test_scan_replay.c LIBRARIES scan littlefs_scan_target)
 flash_durability_add_test(scan.deferred_case

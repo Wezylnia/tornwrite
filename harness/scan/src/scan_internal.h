@@ -103,6 +103,9 @@ struct scan_case {
      * it. */
     bool resolve_at_first_read;
     uint32_t max_value_changes;
+    /* Set with `resolve_at_first_read`: the device holds the values of its reads until a new
+     * library instance binds to it. */
+    bool hold_reads_until_released;
     /* The checkpoint of a deferred run, or NULL. `stopped` is set when the checkpoint ends the
      * run. */
     const struct scan_checkpoint *checkpoint;
