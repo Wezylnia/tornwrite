@@ -68,3 +68,49 @@ target_include_directories(zms_vendor SYSTEM PUBLIC
     ${PROJECT_SOURCE_DIR}/third_party/zephyr/include
 )
 target_link_libraries(zms_vendor PUBLIC zms_flash)
+
+# One store compiled from a zephyr-at-<commit> tree of docs/third-party.md, for the regressions that run
+# on a tree of parent commits. Both options are empty by default, and then nothing is compiled from a
+# tree. The layout of the sources differs between trees, so each tree lists its own CRC8 path.
+set(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE "" CACHE STRING
+    "Folder under third_party/ of the zephyr-at-<commit> tree to compile a store from; empty for none")
+set(FLASH_DURABILITY_ZEPHYR_PREFIX_STORE "" CACHE STRING
+    "Store to compile from that tree: nvs or zms")
+
+if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE)
+    if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE STREQUAL "zephyr-at-f1c83bca")
+        set(prefix_crc8_source lib/crc/crc8_sw.c)
+    elseif(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE STREQUAL "zephyr-at-c200ff1e")
+        set(prefix_crc8_source subsys/crc/crc8_sw.c)
+    elseif(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE MATCHES "^zephyr-at-(50ed105d|c387a0dd)$")
+        set(prefix_crc8_source lib/os/crc8_sw.c)
+    else()
+        message(FATAL_ERROR "FLASH_DURABILITY_ZEPHYR_PREFIX_TREE names no tree of docs/third-party.md: "
+                            "${FLASH_DURABILITY_ZEPHYR_PREFIX_TREE}")
+    endif()
+    if(FLASH_DURABILITY_ZEPHYR_PREFIX_STORE STREQUAL "nvs")
+        set(prefix_compat ${PROJECT_SOURCE_DIR}/adapters/zephyr_nvs/compat)
+    elseif(FLASH_DURABILITY_ZEPHYR_PREFIX_STORE STREQUAL "zms")
+        set(prefix_compat ${PROJECT_SOURCE_DIR}/adapters/zms/compat)
+    else()
+        message(FATAL_ERROR "FLASH_DURABILITY_ZEPHYR_PREFIX_STORE must be nvs or zms: "
+                            "${FLASH_DURABILITY_ZEPHYR_PREFIX_STORE}")
+    endif()
+
+    set(prefix_tree ${PROJECT_SOURCE_DIR}/third_party/${FLASH_DURABILITY_ZEPHYR_PREFIX_TREE})
+    set(prefix_sources
+        ${prefix_tree}/subsys/fs/${FLASH_DURABILITY_ZEPHYR_PREFIX_STORE}/${FLASH_DURABILITY_ZEPHYR_PREFIX_STORE}.c
+        ${prefix_tree}/${prefix_crc8_source})
+    foreach(prefix_source IN LISTS prefix_sources)
+        if(NOT EXISTS ${prefix_source})
+            message(FATAL_ERROR "The tree is not checked out at its commit, or lacks ${prefix_source}. "
+                                "Check the tree out as docs/third-party.md describes.")
+        endif()
+    endforeach()
+
+    add_library(zephyr_prefix_store_vendor STATIC ${prefix_sources})
+    target_include_directories(zephyr_prefix_store_vendor SYSTEM PUBLIC
+        ${prefix_compat}
+        ${prefix_tree}/include
+    )
+endif()
