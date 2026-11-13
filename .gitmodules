@@ -45,3 +45,4 @@
 [submodule "third_party/easyflash"]
 	path = third_party/easyflash
 	url = https://github.com/armink/EasyFlash.git
+	shallow = true

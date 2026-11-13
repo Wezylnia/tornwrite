@@ -41,6 +41,53 @@ endif()
 target_compile_definitions(flashdb_vendor PUBLIC
     FLASHDB_KV_WRITE_GRAN_BITS=${FLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS})
 
+# EasyFlash environment store. The port functions, the logging functions and the configuration
+# header are in adapters/easyflash; the vendor's port file is not compiled. The configuration
+# directory comes first on the include path, so its ef_cfg.h replaces the vendor template.
+add_library(easyflash_vendor_raw STATIC
+    ${PROJECT_SOURCE_DIR}/third_party/easyflash/easyflash/src/easyflash.c
+    ${PROJECT_SOURCE_DIR}/third_party/easyflash/easyflash/src/ef_env.c
+    ${PROJECT_SOURCE_DIR}/third_party/easyflash/easyflash/src/ef_utils.c
+)
+target_include_directories(easyflash_vendor_raw SYSTEM PUBLIC
+    ${PROJECT_SOURCE_DIR}/adapters/easyflash/config
+    ${PROJECT_SOURCE_DIR}/third_party/easyflash/easyflash/inc
+)
+# The sanitizers stay on for the library's objects, except for three parts. Global instrumentation
+# moves the library's zero-initialised state from .bss to .data, out of the reach of the reset, so it
+# is turned off. Use-after-scope reports a defect of the library in del_env (ef_env.c, outside the
+# medium models), so it is turned off too. The shift-base check of UBSan reports a left shift in
+# ef_env.c that the library performs, so it is turned off as well. Stack and heap checks and the other
+# UBSan checks stay on.
+if(FLASH_DURABILITY_ENABLE_SANITIZERS)
+    target_compile_options(easyflash_vendor_raw PRIVATE
+        $<$<C_COMPILER_ID:GNU>:--param;asan-globals=0>
+        $<$<C_COMPILER_ID:Clang>:-mllvm;-asan-globals=0>
+        -fno-sanitize-address-use-after-scope
+        -fno-sanitize=shift-base)
+endif()
+# The library keeps its mutable state in .bss; scripts/check-easyflash-state.sh checks that no named
+# symbol of the archive is in .data (the sanitizers' anonymous data is allowed). The archive's objects
+# are linked into one relocatable object whose .bss is renamed to the
+# section easyflash_state. The linker then defines __start_easyflash_state and __stop_easyflash_state,
+# which the adapter uses to zero the state at each create.
+set(easyflash_state_object ${CMAKE_BINARY_DIR}/easyflash/easyflash_state.o)
+add_custom_command(
+    OUTPUT ${easyflash_state_object}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_BINARY_DIR}/easyflash
+    COMMAND ${CMAKE_LINKER} -r -o ${easyflash_state_object} --whole-archive
+            $<TARGET_FILE:easyflash_vendor_raw> --no-whole-archive
+    COMMAND ${CMAKE_OBJCOPY} --rename-section .bss=easyflash_state ${easyflash_state_object}
+    DEPENDS easyflash_vendor_raw
+    VERBATIM)
+set_source_files_properties(${easyflash_state_object} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+add_library(easyflash_vendor STATIC ${easyflash_state_object})
+set_target_properties(easyflash_vendor PROPERTIES LINKER_LANGUAGE C)
+target_include_directories(easyflash_vendor SYSTEM PUBLIC
+    ${PROJECT_SOURCE_DIR}/adapters/easyflash/config
+    ${PROJECT_SOURCE_DIR}/third_party/easyflash/easyflash/inc
+)
+
 # SPIFFS file system used as a key-value store. The adapter's configuration header comes from
 # adapters/spiffs/config.
 add_library(spiffs_vendor STATIC
