@@ -41,7 +41,11 @@ bytes, because NVS reads byte ranges at any offset.
 
 NVS addresses each entry by a 16-bit id. A key is four bytes, read as a little-endian number; a key
 of another length, the id `0xFFFF` that NVS reserves for its own entries, and larger numbers are
-`INVALID_ARGUMENT`. A value holds 1 to 256 bytes (`ZEPHYR_NVS_KV_MAX_VALUE_BYTES`).
+`INVALID_ARGUMENT`. A value holds 1 to 256 bytes (`ZEPHYR_NVS_KV_MAX_VALUE_BYTES`). NVS takes a
+data write only up to the sector size less four entries, and reads back at most the sector size less
+two entries, where an entry is 8 bytes rounded up to the write block. On the 256-byte sectors of
+`8x256-prog16` that is 192 bytes for a write and 224 bytes for a read; the larger sectors take the
+full 256 bytes.
 
 | Operation | Behaviour |
 |---|---|
@@ -49,7 +53,7 @@ of another length, the id `0xFFFF` that NVS reserves for its own entries, and la
 | `zephyr_nvs_kv_mount` | `nvs_mount` with one NVS sector per flash sector. |
 | `zephyr_nvs_kv_destroy` | Frees the adapter; NVS has nothing to close, so the flash is not touched. |
 | `put` | `nvs_write`. NVS writes nothing when the value is unchanged. A full flash is `NO_SPACE`. |
-| `get` | One `nvs_read` into the adapter's 256-byte buffer, then a copy; a value that does not fit is `BUFFER_TOO_SMALL` and leaves the outputs unchanged. |
+| `get` | One `nvs_read` of at most the read limit of the layout, into the adapter's 256-byte buffer, then a copy; a value that does not fit is `BUFFER_TOO_SMALL` and leaves the outputs unchanged. |
 | `remove` | `nvs_read`, then `nvs_delete`; NVS deletes an absent id without an error, so the read gives `NOT_FOUND`. |
 | `sync` | Returns OK: NVS writes each entry before its call returns. |
 | `reopen` | Clears a power cut on the device and mounts NVS again. |
@@ -67,8 +71,8 @@ operations compared with the reference model after every step.
 ## Scan target
 
 `zephyr_nvs_scan_target` (name `zephyr_nvs`, module in `src/scan_target.c`) runs this adapter for the
-scan campaign on the `16x4096-prog1` layout and on `4x16384-prog1`, the 16,384-byte sectors of the
-STM32F407 board. It does not take `7x131072-prog1`: NVS keeps the offset inside a sector in 16 bits,
+scan campaign on the layouts `16x4096-prog1`, `16x4096-prog4`, `8x256-prog16` and `4x16384-prog1`, the
+16,384-byte sectors of the STM32F407 board. It does not take `7x131072-prog1`: NVS keeps the offset inside a sector in 16 bits,
 and `nvs_mount` refuses a sector above `NVS_MAX_SECTOR_SIZE`, 64 Kbytes (`subsys/kvss/nvs/nvs.c` and
 `nvs_priv.h`). The campaign's keys are four bytes derived from the seed,
 and NVS addresses an entry by a 16-bit id, so the target's store passes NVS a key whose two low bytes
