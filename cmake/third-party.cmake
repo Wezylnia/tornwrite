@@ -98,6 +98,9 @@ if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE)
         set(prefix_crc8_source subsys/crc/crc8_sw.c)
     elseif(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE MATCHES "^zephyr-at-(50ed105d|c387a0dd)$")
         set(prefix_crc8_source lib/os/crc8_sw.c)
+    elseif(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE STREQUAL "zephyr")
+        # The pinned tree itself: the option builds its store, so the regressions run on it as well.
+        set(prefix_crc8_source subsys/crc/crc8_sw.c)
     else()
         message(FATAL_ERROR "FLASH_DURABILITY_ZEPHYR_PREFIX_TREE names no tree of docs/third-party.md: "
                             "${FLASH_DURABILITY_ZEPHYR_PREFIX_TREE}")
@@ -110,6 +113,8 @@ if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE)
                 ${PROJECT_SOURCE_DIR}/adapters/zephyr_nvs/compat)
             set(prefix_attach ${PROJECT_SOURCE_DIR}/adapters/zephyr_nvs/src/prefix_tree_attach.c)
             set(zephyr_nvs_prefix_api_old TRUE)
+        elseif(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE STREQUAL "zephyr")
+            set(prefix_compat ${PROJECT_SOURCE_DIR}/adapters/zephyr_nvs/compat)
         else()
             set(prefix_compat ${PROJECT_SOURCE_DIR}/adapters/zephyr_nvs/compat-fs-api
                 ${PROJECT_SOURCE_DIR}/adapters/zephyr_nvs/compat)
@@ -122,8 +127,13 @@ if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE)
     endif()
 
     set(prefix_tree ${PROJECT_SOURCE_DIR}/third_party/${FLASH_DURABILITY_ZEPHYR_PREFIX_TREE})
+    if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE STREQUAL "zephyr")
+        set(prefix_store_dir kvss)
+    else()
+        set(prefix_store_dir fs)
+    endif()
     set(prefix_sources
-        ${prefix_tree}/subsys/fs/${FLASH_DURABILITY_ZEPHYR_PREFIX_STORE}/${FLASH_DURABILITY_ZEPHYR_PREFIX_STORE}.c
+        ${prefix_tree}/subsys/${prefix_store_dir}/${FLASH_DURABILITY_ZEPHYR_PREFIX_STORE}/${FLASH_DURABILITY_ZEPHYR_PREFIX_STORE}.c
         ${prefix_tree}/${prefix_crc8_source}
         ${prefix_attach})
     foreach(prefix_source IN LISTS prefix_sources)

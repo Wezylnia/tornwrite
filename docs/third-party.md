@@ -95,7 +95,8 @@ its headers without the `zephyr/` prefix and attaches its device by name in `nvs
 from `adapters/zephyr_nvs/compat-unprefixed`, and `adapters/zephyr_nvs/src/prefix_tree_attach.c` answers
 the name lookup. With the NVS option the adapter links the store of the named tree (the target
 `zephyr_nvs_store_vendor`), in place of the pinned one. Neither of the two older trees has a ZMS store,
-and the option refuses that store.
+and the option refuses that store. The value `zephyr` names the pinned tree itself, so that a
+regression built with the option runs on the pinned store as well.
 
 ### zephyr-at-50ed105d
 
