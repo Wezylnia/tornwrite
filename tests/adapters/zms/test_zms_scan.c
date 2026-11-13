@@ -62,6 +62,24 @@ static void test_scan_target_supports_only_the_flash_layout(void)
     TEST_ASSERT_FALSE(target->supports_geometry(&word_read));
 }
 
+/* The target takes the 16 sectors of 4096 bytes with 4-byte program units, and the 8 sectors of 256
+ * bytes with 16-byte program units: ZMS writes in blocks of at most ZMS_BLOCK_SIZE, 32 bytes, and
+ * both program units are within that limit (subsys/kvss/zms/zms.c, zms_mount). */
+static void test_scan_target_supports_the_word_program_and_the_small_sector_geometries(void)
+{
+    const struct scan_target *target = zms_scan_target();
+    const struct fsim_geometry word_program_layout = {.sector_size_bytes = 4096U,
+                                                      .sector_count = 16U,
+                                                      .read_unit_bytes = 1U,
+                                                      .program_unit_bytes = 4U};
+    const struct fsim_geometry small_sector_layout = {.sector_size_bytes = 256U,
+                                                      .sector_count = 8U,
+                                                      .read_unit_bytes = 1U,
+                                                      .program_unit_bytes = 16U};
+    TEST_ASSERT_TRUE(target->supports_geometry(&word_program_layout));
+    TEST_ASSERT_TRUE(target->supports_geometry(&small_sector_layout));
+}
+
 /* The flash driver of the adapter reads single bytes only, so the adapter refuses a device that
  * reads 16 bytes at a time, and the target reports DEVICE_ERROR with its output unchanged. */
 static void test_create_refuses_a_device_that_reads_sixteen_bytes(void)
@@ -970,6 +988,7 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_scan_target_is_named_zms);
     RUN_TEST(test_scan_target_supports_only_the_flash_layout);
+    RUN_TEST(test_scan_target_supports_the_word_program_and_the_small_sector_geometries);
     RUN_TEST(test_create_refuses_a_device_that_reads_sixteen_bytes);
     RUN_TEST(test_format_and_mount_reports_a_device_error_when_its_first_erase_is_cut);
     RUN_TEST(test_mount_reports_a_device_error_when_its_first_read_is_cut);

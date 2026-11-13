@@ -12,6 +12,7 @@
 #include <refmodel/refmodel.h>
 #include <unity.h>
 #include <workload/workload.h>
+#include <zms_kv/flash_device.h>
 #include <zms_kv/zms_kv.h>
 
 #include "adapter_workload.h"
@@ -72,10 +73,19 @@ static void create_formatted_store(void)
     TEST_ASSERT_EQUAL_INT(ZMS_KV_STATUS_OK, zms_kv_format(test_adapter));
 }
 
-static uint64_t total_erase_count(void)
+/* Creates and formats a store on a device of `geometry`. */
+static void create_formatted_store_on(const struct fsim_geometry *geometry)
+{
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(geometry, &fsim_profile_generic_nor, &test_device));
+    TEST_ASSERT_EQUAL_INT(ZMS_KV_STATUS_OK, zms_kv_create(test_device, &test_adapter));
+    TEST_ASSERT_EQUAL_INT(ZMS_KV_STATUS_OK, zms_kv_format(test_adapter));
+}
+
+static uint64_t total_erase_count(size_t sector_count)
 {
     uint64_t total = 0U;
-    TEST_ASSERT_TRUE(adapter_total_erase_count(test_device, SEEDED_SECTOR_COUNT, &total));
+    TEST_ASSERT_TRUE(adapter_total_erase_count(test_device, sector_count, &total));
     return total;
 }
 
@@ -390,14 +400,15 @@ static void test_format_reports_library_error_when_an_erase_is_cut(void)
  * absent counts are those of the generator, which every library shares. The workload checks each
  * result against the reference model, and the first seed must erase a sector: ZMS moves to the next
  * sector when the active one is full, and erases the sector it takes. */
-static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t expected_absent_gets,
-                                size_t expected_absent_deletes, bool must_erase)
+static void run_seeded_workload_on(const struct fsim_geometry *geometry, uint64_t seed,
+                                   size_t operation_total, size_t expected_absent_gets,
+                                   size_t expected_absent_deletes, bool must_erase)
 {
     size_t absent_gets = 0U;
     size_t absent_deletes = 0U;
     uint64_t erases_before = 0U;
 
-    create_formatted_store();
+    create_formatted_store_on(geometry);
     TEST_ASSERT_EQUAL_INT(REF_STATUS_OK, ref_model_create(SEEDED_KEY_COUNT, WL_KEY_BYTES,
                                                           WL_VALUE_BYTES, &test_model));
     test_operations = malloc(operation_total * sizeof(*test_operations));
@@ -412,12 +423,57 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t ex
     struct adapter_workload workload = {.model = test_model};
     const struct kv_store store = zms_kv_as_store(test_adapter);
     workload.store = &store;
-    erases_before = total_erase_count();
+    erases_before = total_erase_count(geometry->sector_count);
     TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_total));
     if (must_erase) {
-        ASSERT_CLASS_REACHED(total_erase_count() - erases_before);
+        ASSERT_CLASS_REACHED(total_erase_count(geometry->sector_count) - erases_before);
     }
     release_store();
+}
+
+/* The comparison geometry: 16 sectors of 4096 bytes, programmed one byte at a time. */
+static const struct fsim_geometry seeded_comparison_geometry = {.sector_size_bytes = 4096U,
+                                                                .sector_count = SEEDED_SECTOR_COUNT,
+                                                                .read_unit_bytes = 1U,
+                                                                .program_unit_bytes = 1U};
+
+/* The two geometries of the scan target besides the comparison geometry: 16 sectors of 4096 bytes
+ * with 4-byte program units, and 8 sectors of 256 bytes with 16-byte program units. */
+static const struct fsim_geometry seeded_word_program_geometry = {.sector_size_bytes = 4096U,
+                                                                  .sector_count = 16U,
+                                                                  .read_unit_bytes = 1U,
+                                                                  .program_unit_bytes = 4U};
+static const struct fsim_geometry seeded_small_sector_geometry = {.sector_size_bytes = 256U,
+                                                                  .sector_count = 8U,
+                                                                  .read_unit_bytes = 1U,
+                                                                  .program_unit_bytes = 16U};
+
+/* Runs the seeded workload of `operation_total` operations on the comparison geometry. */
+static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t expected_absent_gets,
+                                size_t expected_absent_deletes, bool must_erase)
+{
+    run_seeded_workload_on(&seeded_comparison_geometry, seed, operation_total, expected_absent_gets,
+                           expected_absent_deletes, must_erase);
+}
+
+/* The seeded workloads of the comparison seeds, 3,000 operations each, on the two geometries
+ * besides the comparison geometry. The absent counts of the first two seeds are those of the test
+ * above: the generator gives the same operations on every geometry. Each run must erase a sector.
+ */
+static void test_seeded_workloads_on_the_word_program_and_small_sector_geometries(void)
+{
+    run_seeded_workload_on(&seeded_word_program_geometry, UINT64_C(0x20261018), 3000U, 467U, 523U,
+                           true);
+    run_seeded_workload_on(&seeded_word_program_geometry, UINT64_C(0x20261019), 3000U, 481U, 477U,
+                           true);
+    run_seeded_workload_on(&seeded_word_program_geometry, UINT64_C(0x20261020), 3000U, 505U, 524U,
+                           true);
+    run_seeded_workload_on(&seeded_small_sector_geometry, UINT64_C(0x20261018), 3000U, 467U, 523U,
+                           true);
+    run_seeded_workload_on(&seeded_small_sector_geometry, UINT64_C(0x20261019), 3000U, 481U, 477U,
+                           true);
+    run_seeded_workload_on(&seeded_small_sector_geometry, UINT64_C(0x20261020), 3000U, 505U, 524U,
+                           true);
 }
 
 static void test_seeded_workloads_match_the_reference_model(void)
@@ -425,6 +481,25 @@ static void test_seeded_workloads_match_the_reference_model(void)
     run_seeded_workload(UINT64_C(0x7A11CE), 10000U, 1667U, 1673U, true);
     run_seeded_workload(UINT64_C(0x20261018), 3000U, 467U, 523U, false);
     run_seeded_workload(UINT64_C(0x20261019), 3000U, 481U, 477U, false);
+}
+
+/* The flash driver takes the write block of the store from the program unit of the geometry, for
+ * program units of one, four and sixteen bytes. */
+static void test_flash_driver_takes_the_write_block_from_the_program_unit(void)
+{
+    const size_t program_units[] = {1U, 4U, 16U};
+    for (size_t index = 0U; index < sizeof(program_units) / sizeof(program_units[0]); ++index) {
+        const struct fsim_geometry geometry = {.sector_size_bytes = 4096U,
+                                               .sector_count = SEEDED_SECTOR_COUNT,
+                                               .read_unit_bytes = 1U,
+                                               .program_unit_bytes = program_units[index]};
+        struct device driver = {0};
+        TEST_ASSERT_EQUAL_INT(
+            FSIM_STATUS_OK, fsim_device_create(&geometry, &fsim_profile_generic_nor, &test_device));
+        TEST_ASSERT_EQUAL_INT(ZMS_KV_STATUS_OK, zms_flash_device_init(test_device, &driver));
+        TEST_ASSERT_EQUAL_UINT64(program_units[index], driver.parameters.write_block_size);
+        release_store();
+    }
 }
 
 int main(void)
@@ -444,5 +519,7 @@ int main(void)
     RUN_TEST(test_format_reports_library_error_when_an_erase_is_cut);
     RUN_TEST(test_create_refuses_a_device_that_does_not_read_single_bytes);
     RUN_TEST(test_seeded_workloads_match_the_reference_model);
+    RUN_TEST(test_seeded_workloads_on_the_word_program_and_small_sector_geometries);
+    RUN_TEST(test_flash_driver_takes_the_write_block_from_the_program_unit);
     return UNITY_END();
 }
