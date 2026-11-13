@@ -1,10 +1,11 @@
 #!/bin/bash
 # Checks the tree of the next commit on the WSL file system. The tree is the tree of HEAD of the
 # repository, with the listed working-tree files laid over it, and the repository's third-party
-# sources. The full project check runs there, and its log is copied to build/check-<label>.log in the
-# repository. Each label keeps one tree, which is updated in place, so that the build of a later
-# check rebuilds only what changed. Files that the previous check of the label had and the new tree
-# does not are removed.
+# sources, except the trees pinned at earlier commits (third_party/*-at-*), which only the builds
+# that name them use. The full project check runs there, and its log is copied to
+# build/check-<label>.log in the repository. Each label keeps one tree, which is updated in place,
+# so that the build of a later check rebuilds only what changed. Files that the previous check of
+# the label had and the new tree does not are removed.
 #
 # The last line of the log is "BASE=<commit> FILES=<files> SECONDS=<n> CHECK_EXIT=<code>".
 #
@@ -22,7 +23,7 @@ commit=$(git -C "$src" rev-parse --short HEAD)
 # the listed files.
 {
     git -C "$src" ls-tree -r --name-only "$commit"
-    (cd "$src" && find third_party -type f -not -path '*/.git/*')
+    (cd "$src" && find third_party -type f -not -path '*/.git/*' -not -path 'third_party/*-at-*/*')
     for file in "$@"; do
         printf '%s\n' "$file"
     done
@@ -38,7 +39,7 @@ fi
 mv "$dst/.manifest.new" "$manifest"
 
 git -C "$src" archive "$commit" | tar -C "$dst" -xf -
-tar -C "$src" --exclude='*/.git' -cf - third_party | tar -C "$dst" -xf -
+tar -C "$src" --exclude='*/.git' --exclude='third_party/*-at-*' -cf - third_party | tar -C "$dst" -xf -
 # Tracked files that the working tree has deleted are removed too, so the tree is the one the commit makes.
 git -C "$src" ls-files --deleted | while IFS= read -r deleted; do
     rm -f "$dst/$deleted"
