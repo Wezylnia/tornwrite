@@ -202,17 +202,43 @@ The records of a campaign with resident keys have the record types `scan_residen
 `preload` records are unchanged. `replay_scan` takes the word too, and so does `run_scan`; the other tools
 refuse it.
 
-Filler put count of the plan for 16 sectors of 4096 bytes and seed 0x20261018, for each target. Each count is the one that the plan search finds within the bound of 4096 filler puts; every target reaches its plan within the bound, in both modes.
+Filler put count of the erase plan for 16 sectors of 4096 bytes and seed 0x20261018, for each target,
+measured at commit ce44a1a. The erase plan is the one of `scan_plan_preload`: the smallest count within
+the bound of 4096 filler puts whose uninterrupted update erases a sector. Every target reaches its plan
+within the bound, in both modes. The earlier campaigns keep the counts of the commits that they name.
 
 | Target | Plain preload | Resident keys |
 | --- | ---: | ---: |
 | `esp_idf_nvs` | 628 | 613 |
 | `flashdb` | 1244 | 1229 |
-| `flashkv` | 83 | 1152 |
+| `flashkv` | 77 | 1062 |
 | `littlefs` | 26 | 52 |
 | `spiffs` | 89 | 77 |
 | `zephyr_nvs` | 168 | 2519 |
 | `zms` | 125 | 1874 |
+
+The collection plan of `scan_plan_collection` is the smallest count within the same bound whose
+uninterrupted update makes a collection, as defined below. The workload family of the graded matrix uses
+it as its preload. It is measured at commit ce44a1a as well:
+
+| Target | Collection plan, plain | Erase plan, plain |
+| --- | ---: | ---: |
+| `esp_idf_nvs` | 628 | 628 |
+| `flashdb` | 1244 | 1244 |
+| `flashkv` | 1088 | 77 |
+| `littlefs` | 26 | 26 |
+| `spiffs` | 89 | 89 |
+| `zephyr_nvs` | 2534 | 168 |
+| `zms` | 1889 | 125 |
+
+A *collection* is an erase, inside the uncut update, of a sector that held a byte not in the erased
+state before the erase. It counts the reclaiming of written space, whatever the store calls it. The
+flash observer reports each erase after it completes, so the scan keeps a mark per sector across the
+update: the marks at the start come from the device before the update, a program marks each sector
+that it leaves with such a byte, and an erase reads the mark of its sector and then clears it. A
+collection is an erase whose mark is set. The test `scan.programmed_erases` pins the erases of each
+target at its erase plan count, with their operations, sectors and marks; the test `scan.preload` pins
+the collection plans of `flashkv`, `zms` and `zephyr_nvs`, with the count one filler put below each.
 
 ## Pre-programming erase
 
