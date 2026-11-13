@@ -508,7 +508,7 @@ Each work object holds:
 
 Every field is required. The status codes are those of `enum kv_status` and `enum scan_status`.
 
-Version 1 records have no `cut_kind` and no `interrupted_works`. A reader takes their cut as `clean` and treats their interrupted work as not measured per recovery; it does not infer the per-recovery work from `interrupted_work`.
+Version 1 records have no `cut_kind` and no `interrupted_works`. A reader takes their cut as `clean` and treats the work of each interrupted recovery as not measured; it does not infer that work from `interrupted_work`.
 
 ## Comparison progress oracle record
 
