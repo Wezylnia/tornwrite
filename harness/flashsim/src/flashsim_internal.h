@@ -38,6 +38,13 @@ enum fsim_access_mode { FSIM_ACCESS_NORMAL = 0, FSIM_ACCESS_TORN = 1, FSIM_ACCES
 #define FSIM_PROGRAM_BIT_PROGRAMMED  1U
 #define FSIM_PROGRAM_BIT_UNSTABLE    2U
 #define FSIM_PROGRAM_BIT_STATE_COUNT 3U
+/* The state draw of a deferred byte in resolution at first read has a fourth state, mixed, while
+ * the device can still take a mixed byte. A byte needs at least two deferred bits to be mixed, and
+ * a mixed byte draws one of the 2^n - 2 subsets of its n deferred bits: not none, not all. */
+#define FSIM_PROGRAM_BIT_MIXED                  3U
+#define FSIM_PROGRAM_BIT_STATE_COUNT_WITH_MIXED 4U
+#define FSIM_MIXED_MIN_DEFERRED_BITS            2U
+#define FSIM_MIXED_EXCLUDED_SUBSETS             2U
 /* The state that each bit of a torn erase chooses. */
 #define FSIM_ERASE_BIT_ERASED      0U
 #define FSIM_ERASE_BIT_UNCHANGED   1U
@@ -86,6 +93,9 @@ struct fsim_device {
     bool resolve_at_first_read;
     uint32_t max_value_changes;
     uint32_t value_change_count;
+    /* The bound on mixed bytes, and the number of bytes that took a mixed outcome. */
+    uint32_t max_mixed_bytes;
+    uint32_t mixed_byte_count;
     /* Deferred bits of each byte, pending until the byte is first accessed. */
     uint8_t *deferred_masks;
     /* The last value that a read of each byte drew, as an fsim_last_read value; a zeroed array
@@ -115,6 +125,7 @@ struct fsim_program_capture {
     uint64_t *erase_counts;
     struct fsim_stats stats;
     uint32_t value_change_count;
+    uint32_t mixed_byte_count;
     enum fsim_status last_operation_status;
 };
 
@@ -198,6 +209,7 @@ struct fsim_snapshot {
     size_t address_bytes;
     size_t length_bytes;
     uint32_t value_change_count;
+    uint32_t mixed_byte_count;
     uint8_t *stored_bytes;
     uint8_t *unstable_masks;
     uint8_t *deferred_masks;

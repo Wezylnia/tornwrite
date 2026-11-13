@@ -5,10 +5,10 @@
 
 #include "flashsim_internal.h"
 
-#define FSIM_FNV1A_64_OFFSET_BASIS    UINT64_C(0xCBF29CE484222325)
-#define FSIM_FNV1A_64_PRIME           UINT64_C(0x100000001B3)
-#define FSIM_BYTE_MASK                0xFFU
-#define FSIM_VALUE_CHANGE_COUNT_BYTES 4U
+#define FSIM_FNV1A_64_OFFSET_BASIS UINT64_C(0xCBF29CE484222325)
+#define FSIM_FNV1A_64_PRIME        UINT64_C(0x100000001B3)
+#define FSIM_BYTE_MASK             0xFFU
+#define FSIM_COUNT_BYTES           4U
 
 static uint64_t fsim_digest_bytes(uint64_t digest, const uint8_t *bytes, size_t length_bytes)
 {
@@ -17,6 +17,16 @@ static uint64_t fsim_digest_bytes(uint64_t digest, const uint8_t *bytes, size_t 
         digest *= FSIM_FNV1A_64_PRIME;
     }
     return digest;
+}
+
+/* Adds the four bytes of `count`, least significant first. */
+static uint64_t fsim_digest_count(uint64_t digest, uint32_t count)
+{
+    uint8_t count_bytes[FSIM_COUNT_BYTES] = {0U};
+    for (size_t index = 0U; index < FSIM_COUNT_BYTES; ++index) {
+        count_bytes[index] = (uint8_t)((count >> (index * FSIM_BITS_PER_BYTE)) & FSIM_BYTE_MASK);
+    }
+    return fsim_digest_bytes(digest, count_bytes, FSIM_COUNT_BYTES);
 }
 
 enum fsim_status fsim_device_get_state_digest(const struct fsim_device *device,
@@ -33,13 +43,10 @@ enum fsim_status fsim_device_get_state_digest(const struct fsim_device *device,
     digest = fsim_digest_bytes(digest, device->last_read_values, device->size_bytes);
     digest = fsim_digest_bytes(digest, device->weak_sectors, device->geometry.sector_count);
 
-    uint8_t count_bytes[FSIM_VALUE_CHANGE_COUNT_BYTES] = {0U};
-    for (size_t index = 0U; index < FSIM_VALUE_CHANGE_COUNT_BYTES; ++index) {
-        count_bytes[index] =
-            (uint8_t)((device->value_change_count >> (index * FSIM_BITS_PER_BYTE)) &
-                      FSIM_BYTE_MASK);
+    digest = fsim_digest_count(digest, device->value_change_count);
+    if (device->mixed_byte_count != 0U) {
+        digest = fsim_digest_count(digest, device->mixed_byte_count);
     }
-    digest = fsim_digest_bytes(digest, count_bytes, FSIM_VALUE_CHANGE_COUNT_BYTES);
 
     const uint8_t interrupted_byte = device->interrupted ? 1U : 0U;
     digest = fsim_digest_bytes(digest, &interrupted_byte, 1U);

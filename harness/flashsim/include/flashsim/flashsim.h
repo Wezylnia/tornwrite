@@ -255,6 +255,19 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_load_image(const char *path
 FSIM_WARN_UNUSED_RESULT enum fsim_status
 fsim_device_resolve_at_first_read(struct fsim_device *device, uint32_t max_value_changes);
 
+/* Sets how many bytes of interrupted programs may take a mixed outcome in resolution at first read.
+ * While the device has taken fewer mixed bytes than `max_mixed_bytes`, the state draw of a deferred
+ * byte with at least two deferred bits has a fourth outcome, 3, mixed. A mixed byte then draws one
+ * more value: which of its deferred bits are programmed, one of the 2^n - 2 subsets of its n
+ * deferred bits except none and all. The draw v selects the subset numbered v + 1, where bit i of
+ * the number stands for the i-th lowest deferred bit. The programmed bits are cleared, the other
+ * deferred bits keep their value, and no bit of a mixed byte is unstable. A byte with one deferred
+ * bit has no mixed outcome. With the bound 0, which is the default, the draw is the one of
+ * fsim_device_resolve_at_first_read. Returns INVALID_ARGUMENT for a NULL device, for a device that
+ * has run an operation, and for a bound above 0 on a device that does not resolve at first read. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_set_max_mixed_bytes(struct fsim_device *device,
+                                                                         uint32_t max_mixed_bytes);
+
 /* The value that the reads of a byte last drew for its unstable bits in resolution at first read:
  * none since the byte was last erased, all zeros, or all ones. */
 enum fsim_last_read { FSIM_LAST_READ_NONE = 0, FSIM_LAST_READ_ZERO = 1, FSIM_LAST_READ_ONE = 2 };

@@ -111,6 +111,7 @@ enum fsim_status fsim_program_capture_store(struct fsim_device *device, size_t a
            device->geometry.sector_count * sizeof(*capture->erase_counts));
     capture->stats = device->stats;
     capture->value_change_count = device->value_change_count;
+    capture->mixed_byte_count = device->mixed_byte_count;
     capture->last_operation_status = device->last_operation_status;
 
     capture->stored = true;
@@ -134,6 +135,7 @@ enum fsim_status fsim_device_restore_program_capture(struct fsim_device *device)
            device->geometry.sector_count * sizeof(*device->erase_counts));
     device->stats = capture->stats;
     device->value_change_count = capture->value_change_count;
+    device->mixed_byte_count = capture->mixed_byte_count;
     device->last_operation_status = capture->last_operation_status;
 
     device->interrupted = false;
