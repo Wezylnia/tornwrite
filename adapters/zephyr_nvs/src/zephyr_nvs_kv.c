@@ -51,7 +51,14 @@ enum zephyr_nvs_kv_status zephyr_nvs_kv_mount(struct zephyr_nvs_kv *adapter)
     }
     adapter->fs.offset = 0;
     adapter->fs.flash_device = &adapter->flash_device;
+#ifdef ZEPHYR_NVS_SECTOR_FIELDS_16_BIT
+    if (adapter->flash_device.sector_size_bytes > UINT16_MAX) {
+        return ZEPHYR_NVS_KV_STATUS_INVALID_ARGUMENT;
+    }
+    adapter->fs.sector_size = (uint16_t)adapter->flash_device.sector_size_bytes;
+#else
     adapter->fs.sector_size = (uint32_t)adapter->flash_device.sector_size_bytes;
+#endif
     adapter->fs.sector_count = (uint16_t)adapter->flash_device.sector_count;
     return nvs_mount(&adapter->fs) == 0 ? ZEPHYR_NVS_KV_STATUS_OK
                                         : ZEPHYR_NVS_KV_STATUS_LIBRARY_ERROR;

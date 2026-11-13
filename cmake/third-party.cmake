@@ -67,6 +67,8 @@ target_include_directories(zephyr_nvs_vendor SYSTEM PUBLIC
     ${PROJECT_SOURCE_DIR}/third_party/zephyr/include
 )
 target_link_libraries(zephyr_nvs_vendor PUBLIC zephyr_nvs_flash)
+# The NVS store that the adapter links: the pinned one, unless the option below names a pre-fix tree.
+set(zephyr_nvs_store_vendor zephyr_nvs_vendor)
 
 # Zephyr ZMS and the CRC8 routine that its entries use. The Zephyr headers these sources include from
 # outside the checked-out files come from adapters/zms/compat, which is searched before Zephyr's own
@@ -100,8 +102,18 @@ if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE)
         message(FATAL_ERROR "FLASH_DURABILITY_ZEPHYR_PREFIX_TREE names no tree of docs/third-party.md: "
                             "${FLASH_DURABILITY_ZEPHYR_PREFIX_TREE}")
     endif()
+    set(prefix_attach "")
     if(FLASH_DURABILITY_ZEPHYR_PREFIX_STORE STREQUAL "nvs")
-        set(prefix_compat ${PROJECT_SOURCE_DIR}/adapters/zephyr_nvs/compat)
+        if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE MATCHES "^zephyr-at-(50ed105d|c387a0dd)$")
+            # These trees predate nvs_mount: they name the API fs/nvs.h and attach the device by name.
+            set(prefix_compat ${PROJECT_SOURCE_DIR}/adapters/zephyr_nvs/compat-unprefixed
+                ${PROJECT_SOURCE_DIR}/adapters/zephyr_nvs/compat)
+            set(prefix_attach ${PROJECT_SOURCE_DIR}/adapters/zephyr_nvs/src/prefix_tree_attach.c)
+            set(zephyr_nvs_prefix_api_old TRUE)
+        else()
+            set(prefix_compat ${PROJECT_SOURCE_DIR}/adapters/zephyr_nvs/compat-fs-api
+                ${PROJECT_SOURCE_DIR}/adapters/zephyr_nvs/compat)
+        endif()
     elseif(FLASH_DURABILITY_ZEPHYR_PREFIX_STORE STREQUAL "zms")
         set(prefix_compat ${PROJECT_SOURCE_DIR}/adapters/zms/compat)
     else()
@@ -112,7 +124,8 @@ if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE)
     set(prefix_tree ${PROJECT_SOURCE_DIR}/third_party/${FLASH_DURABILITY_ZEPHYR_PREFIX_TREE})
     set(prefix_sources
         ${prefix_tree}/subsys/fs/${FLASH_DURABILITY_ZEPHYR_PREFIX_STORE}/${FLASH_DURABILITY_ZEPHYR_PREFIX_STORE}.c
-        ${prefix_tree}/${prefix_crc8_source})
+        ${prefix_tree}/${prefix_crc8_source}
+        ${prefix_attach})
     foreach(prefix_source IN LISTS prefix_sources)
         if(NOT EXISTS ${prefix_source})
             message(FATAL_ERROR "The tree is not checked out at its commit, or lacks ${prefix_source}. "
@@ -125,4 +138,8 @@ if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE)
         ${prefix_compat}
         ${prefix_tree}/include
     )
+    if(FLASH_DURABILITY_ZEPHYR_PREFIX_STORE STREQUAL "nvs")
+        target_link_libraries(zephyr_prefix_store_vendor PUBLIC zephyr_nvs_flash)
+        set(zephyr_nvs_store_vendor zephyr_prefix_store_vendor)
+    endif()
 endif()

@@ -90,10 +90,12 @@ The option `FLASH_DURABILITY_ZEPHYR_PREFIX_TREE` with `FLASH_DURABILITY_ZEPHYR_P
 (`cmake/third-party.cmake`) compiles one store from one of them into the target
 `zephyr_prefix_store_vendor`; both options are empty by default. The NVS and the ZMS store of
 `zephyr-at-f1c83bca` and the NVS and the ZMS store of `zephyr-at-c200ff1e` compile from their own
-files. For `zephyr-at-50ed105d` and `zephyr-at-c387a0dd` the NVS store configures but does not
-compile: its sources include Zephyr kernel headers that the compatibility headers of
-`adapters/zephyr_nvs/compat` do not replace, and the build stops at `syscall_list.h`. Neither tree has
-a ZMS store, and the option refuses that store.
+files. The NVS store of `zephyr-at-50ed105d` and of `zephyr-at-c387a0dd` predates `nvs_mount`: it names
+its headers without the `zephyr/` prefix and attaches its device by name in `nvs_init`. Its headers come
+from `adapters/zephyr_nvs/compat-unprefixed`, and `adapters/zephyr_nvs/src/prefix_tree_attach.c` answers
+the name lookup. With the NVS option the adapter links the store of the named tree (the target
+`zephyr_nvs_store_vendor`), in place of the pinned one. Neither of the two older trees has a ZMS store,
+and the option refuses that store.
 
 ### zephyr-at-50ed105d
 
