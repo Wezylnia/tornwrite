@@ -57,6 +57,105 @@ static bool scan_first_erase_resident(const struct scan_campaign *campaign,
     return false;
 }
 
+/* Returns true when the byte at `address_bytes` is not in the erased state. A query that the device
+ * refuses sets `observer->failed` and returns false. */
+static bool scan_byte_is_programmed(struct scan_measure_observer *observer, size_t address_bytes)
+{
+    struct fsim_byte_state state = {0};
+    if (fsim_device_get_byte_state(observer->device, address_bytes, &state) != FSIM_STATUS_OK) {
+        observer->failed = true;
+        return false;
+    }
+    return state.stored_value != observer->erased_value;
+}
+
+/* Marks the sector of each byte of the span of a completed program that is not in the erased state.
+ */
+static void scan_mark_programmed_span(struct scan_measure_observer *observer,
+                                      uint64_t address_bytes, uint64_t length_bytes)
+{
+    const size_t sector_size = observer->sector_size_bytes;
+    for (uint64_t offset = 0U; offset < length_bytes && !observer->failed; ++offset) {
+        const size_t address = (size_t)(address_bytes + offset);
+        if (scan_byte_is_programmed(observer, address)) {
+            observer->sector_holds_programmed[address / sector_size] = true;
+        }
+    }
+}
+
+/* Marks `sector` when one of its bytes is not in the erased state. */
+static void scan_mark_sector_if_programmed(struct scan_measure_observer *observer, size_t sector)
+{
+    const size_t sector_size = observer->sector_size_bytes;
+    for (size_t offset = 0U; offset < sector_size && !observer->failed; ++offset) {
+        if (scan_byte_is_programmed(observer, (sector * sector_size) + offset)) {
+            observer->sector_holds_programmed[sector] = true;
+            return;
+        }
+    }
+}
+
+/* Marks the sectors that hold a byte that is not erased when the update begins. */
+enum scan_status scan_mark_preloaded_sectors(struct scan_measure_observer *observer)
+{
+    for (size_t sector = 0U; sector < observer->sector_count && !observer->failed; ++sector) {
+        scan_mark_sector_if_programmed(observer, sector);
+    }
+    return observer->failed ? SCAN_STATUS_DEVICE_ERROR : SCAN_STATUS_OK;
+}
+
+/* The flash observer of scan_measure_update. It records the operation with
+ * scan_record_update_operation and sets its erases_programmed_sector: an erase reports the state
+ * its sector had before the erase, which the programs and erases before it left. */
+void scan_record_measured_operation(void *context, uint64_t operation_index,
+                                    enum fsim_trace_operation operation, uint64_t address_bytes,
+                                    uint64_t length_bytes)
+{
+    struct scan_measure_observer *observer = context;
+    bool erases_programmed_sector = false;
+    if (operation == FSIM_TRACE_OPERATION_PROGRAM) {
+        scan_mark_programmed_span(observer, address_bytes, length_bytes);
+    } else if (operation == FSIM_TRACE_OPERATION_ERASE) {
+        const size_t sector = (size_t)(address_bytes / observer->sector_size_bytes);
+        if (sector >= observer->sector_count) {
+            observer->failed = true;
+            return;
+        }
+        erases_programmed_sector = observer->sector_holds_programmed[sector];
+        observer->sector_holds_programmed[sector] = false;
+    }
+    const size_t operations_before = observer->trace->count;
+    scan_record_update_operation(observer->trace, operation_index, operation, address_bytes,
+                                 length_bytes);
+    if (observer->trace->count > operations_before) {
+        observer->trace->operations[operations_before].erases_programmed_sector =
+            erases_programmed_sector;
+    }
+}
+
+/* Runs the update of `scan_case` with `observer` attached to its device, and returns the status of
+ * the run: a trace of no operation, a failed query or a failed growth of the trace is an error. */
+static enum scan_status scan_run_measured_update(struct scan_case *scan_case,
+                                                 struct scan_measure_observer *observer)
+{
+    enum scan_status status = scan_mark_preloaded_sectors(observer);
+    if (status == SCAN_STATUS_OK &&
+        fsim_device_set_operation_observer(scan_case->device, scan_record_measured_operation,
+                                           observer) != FSIM_STATUS_OK) {
+        status = SCAN_STATUS_DEVICE_ERROR;
+    }
+    if (status == SCAN_STATUS_OK) {
+        status = scan_case_update(scan_case);
+    }
+    if (status == SCAN_STATUS_OK && observer->trace->growth_failed) {
+        status = SCAN_STATUS_NO_MEMORY;
+    }
+    if (status == SCAN_STATUS_OK && (observer->failed || observer->trace->count == 0U)) {
+        status = SCAN_STATUS_DEVICE_ERROR;
+    }
+    return status;
+}
+
 enum scan_status scan_measure_update(const struct scan_campaign *campaign, uint64_t seed,
                                      struct scan_update_trace *trace_out)
 {
@@ -68,18 +167,21 @@ enum scan_status scan_measure_update(const struct scan_campaign *campaign, uint6
     }
     trace_out->base_operation_count = scan_case.base_operation_count;
     trace_out->first_erase_resident = false;
-    if (fsim_device_set_operation_observer(scan_case.device, scan_record_update_operation,
-                                           trace_out) != FSIM_STATUS_OK) {
-        scan_case_destroy(&scan_case);
-        return SCAN_STATUS_DEVICE_ERROR;
-    }
-    status = scan_case_update(&scan_case);
-    if (status == SCAN_STATUS_OK && trace_out->growth_failed) {
+    struct scan_measure_observer observer = {
+        .trace = trace_out,
+        .device = scan_case.device,
+        .erased_value = scan_campaign_profile(campaign)->erased_value,
+        .sector_size_bytes = campaign->geometry.sector_size_bytes,
+        .sector_count = campaign->geometry.sector_count,
+        .sector_holds_programmed = calloc(campaign->geometry.sector_count, sizeof(bool)),
+        .failed = false,
+    };
+    if (observer.sector_holds_programmed == NULL) {
         status = SCAN_STATUS_NO_MEMORY;
+    } else {
+        status = scan_run_measured_update(&scan_case, &observer);
     }
-    if (status == SCAN_STATUS_OK && trace_out->count == 0U) {
-        status = SCAN_STATUS_DEVICE_ERROR;
-    }
+    free(observer.sector_holds_programmed);
     if (status == SCAN_STATUS_OK && campaign->resident_keys) {
         trace_out->first_erase_resident =
             scan_first_erase_resident(campaign, &scan_case, trace_out);

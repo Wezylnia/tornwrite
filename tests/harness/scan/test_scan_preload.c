@@ -2,11 +2,15 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 
+#include <flashkv_kv/scan_target.h>
 #include <littlefs_kv/scan_target.h>
 #include <scan/scan.h>
 #include <scan/target.h>
 #include <unity.h>
+#include <zephyr_nvs_kv/scan_target.h>
+#include <zms_kv/scan_target.h>
 
 #include "scan_internal.h"
 #include "stream_checks.h"
@@ -24,6 +28,18 @@ static const struct scan_config littlefs_config = {
                        .read_unit_bytes = 16U,
                        .program_unit_bytes = 16U},
     .workload_seed = UINT64_C(0x20261018),
+};
+
+/* The geometry 16x4096-prog1 with the plain preload and the seed of the campaigns. For each store
+ * the plan search of scan_plan_preload finds the smallest count of filler puts whose uninterrupted
+ * update erases a sector; these counts are the table of docs/scan-campaign.md. */
+static const struct scan_config preloaded_16x4096_config = {
+    .flash_geometry = {.sector_size_bytes = 4096U,
+                       .sector_count = 16U,
+                       .read_unit_bytes = 1U,
+                       .program_unit_bytes = 1U},
+    .workload_seed = UINT64_C(0x20261018),
+    .preload_before_update = true,
 };
 
 void setUp(void)
@@ -201,9 +217,194 @@ static void test_clean_cut_after_filler_puts_passes_the_mount_comparison(void)
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
+/* The plan of flashkv is reached at 77 filler puts. The first erase of the uninterrupted update
+ * comes at that count and at no smaller one: operation 1 of the update erases sector 1, which the
+ * preload left blank (tests/harness/scan/test_scan_programmed_erases.c, the flashkv test of a blank
+ * sector). */
+static void test_flashkv_preload_plan_is_reached_at_77_filler_puts(void)
+{
+    struct scan_preload_plan plan = {false, 1U};
+
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK, scan_plan_preload(flashkv_scan_target(), &preloaded_16x4096_config, &plan));
+    TEST_ASSERT_TRUE(plan.reached);
+    TEST_ASSERT_EQUAL_UINT32(77U, plan.filler_put_count);
+}
+
+/* The plan of ZMS is reached at 125 filler puts. The first erase of the uninterrupted update comes
+ * at that count and at no smaller one: operation 5 erases sector 1 and operation 141 erases sector
+ * 2, both blank when they are erased (tests/harness/scan/test_scan_programmed_erases.c, the ZMS
+ * test of blank sectors). */
+static void test_zms_preload_plan_is_reached_at_125_filler_puts(void)
+{
+    struct scan_preload_plan plan = {false, 1U};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_plan_preload(zms_scan_target(), &preloaded_16x4096_config, &plan));
+    TEST_ASSERT_TRUE(plan.reached);
+    TEST_ASSERT_EQUAL_UINT32(125U, plan.filler_put_count);
+}
+
+/* Measures the uninterrupted update of `target` after `count` filler puts, with the plain preload
+ * and the workload seed. The caller frees the operations of the returned trace. */
+static struct scan_update_trace measure_update_at(const struct scan_target *target, uint32_t count)
+{
+    const struct scan_campaign campaign = {
+        .target = target,
+        .geometry = preloaded_16x4096_config.flash_geometry,
+        .erase_starts_with_pre_program = false,
+        .retry_interrupted_update = false,
+        .filler_put_count = count,
+        .preload_before_update = true,
+        .resident_keys = false,
+    };
+    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U, false};
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK,
+        scan_measure_update(&campaign, preloaded_16x4096_config.workload_seed, &trace));
+    return trace;
+}
+
+/* Returns the number of erases in `trace`. */
+static size_t count_erases(const struct scan_update_trace *trace)
+{
+    size_t count = 0U;
+    for (size_t index = 0U; index < trace->count; ++index) {
+        if (trace->operations[index].kind == FSIM_TRACE_OPERATION_ERASE) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+/* Returns the number of erases in `trace` that are collections. */
+static size_t count_collections(const struct scan_update_trace *trace)
+{
+    size_t count = 0U;
+    for (size_t index = 0U; index < trace->count; ++index) {
+        if (trace->operations[index].erases_programmed_sector) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+/* Asserts that operation `number` of `trace`, counted from 1, is a collection that erases `sector`.
+ */
+static void expect_collection_erase(const struct scan_update_trace *trace, size_t number,
+                                    size_t sector)
+{
+    if (number > trace->count) {
+        TEST_FAIL_MESSAGE("operation number past the update");
+    }
+    const struct scan_update_operation *operation = &trace->operations[number - 1U];
+    TEST_ASSERT_EQUAL_INT(FSIM_TRACE_OPERATION_ERASE, operation->kind);
+    TEST_ASSERT_EQUAL_UINT64((uint64_t)sector *
+                                 preloaded_16x4096_config.flash_geometry.sector_size_bytes,
+                             operation->address_bytes);
+    TEST_ASSERT_TRUE(operation->erases_programmed_sector);
+}
+
+/* The collection plan of flashkv is reached at 1088 filler puts. With 1087 filler puts the update
+ * makes no erase. With 1088 its update has four operations, and its only erase is operation 1,
+ * which erases sector 0: the preload programmed that sector and no operation of the update does so
+ * before the erase. */
+static void test_flashkv_collection_plan_is_reached_at_1088_filler_puts(void)
+{
+    struct scan_preload_plan plan = {false, 1U};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_plan_collection(flashkv_scan_target(),
+                                                               &preloaded_16x4096_config, &plan));
+    TEST_ASSERT_TRUE(plan.reached);
+    TEST_ASSERT_EQUAL_UINT32(1088U, plan.filler_put_count);
+
+    struct scan_update_trace before = measure_update_at(flashkv_scan_target(), 1087U);
+    TEST_ASSERT_EQUAL_UINT64(0U, count_erases(&before));
+    free(before.operations);
+
+    struct scan_update_trace planned = measure_update_at(flashkv_scan_target(), 1088U);
+    TEST_ASSERT_EQUAL_UINT64(4U, planned.count);
+    TEST_ASSERT_EQUAL_UINT64(1U, count_erases(&planned));
+    TEST_ASSERT_EQUAL_UINT64(1U, count_collections(&planned));
+    expect_collection_erase(&planned, 1U, 0U);
+    free(planned.operations);
+}
+
+/* The collection plan of ZMS is reached at 1889 filler puts. With 1888 filler puts the update makes
+ * no erase. With 1889 its update has 2834 operations, and its only erase is operation 2701, which
+ * erases sector 0: the preload programmed that sector and no operation of the update does so before
+ * the erase. */
+static void test_zms_collection_plan_is_reached_at_1889_filler_puts(void)
+{
+    struct scan_preload_plan plan = {false, 1U};
+
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK, scan_plan_collection(zms_scan_target(), &preloaded_16x4096_config, &plan));
+    TEST_ASSERT_TRUE(plan.reached);
+    TEST_ASSERT_EQUAL_UINT32(1889U, plan.filler_put_count);
+
+    struct scan_update_trace before = measure_update_at(zms_scan_target(), 1888U);
+    TEST_ASSERT_EQUAL_UINT64(0U, count_erases(&before));
+    free(before.operations);
+
+    struct scan_update_trace planned = measure_update_at(zms_scan_target(), 1889U);
+    TEST_ASSERT_EQUAL_UINT64(2834U, planned.count);
+    TEST_ASSERT_EQUAL_UINT64(1U, count_erases(&planned));
+    TEST_ASSERT_EQUAL_UINT64(1U, count_collections(&planned));
+    expect_collection_erase(&planned, 2701U, 0U);
+    free(planned.operations);
+}
+
+/* The collection plan of Zephyr NVS is reached at 2534 filler puts. With 2533 filler puts the
+ * update makes no erase. With 2534 its update has 6112 operations, and its only erase is operation
+ * 5984, which erases sector 0: the preload programmed that sector and no operation of the update
+ * does so before the erase. */
+static void test_zephyr_nvs_collection_plan_is_reached_at_2534_filler_puts(void)
+{
+    struct scan_preload_plan plan = {false, 1U};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_plan_collection(zephyr_nvs_scan_target(),
+                                                               &preloaded_16x4096_config, &plan));
+    TEST_ASSERT_TRUE(plan.reached);
+    TEST_ASSERT_EQUAL_UINT32(2534U, plan.filler_put_count);
+
+    struct scan_update_trace before = measure_update_at(zephyr_nvs_scan_target(), 2533U);
+    TEST_ASSERT_EQUAL_UINT64(0U, count_erases(&before));
+    free(before.operations);
+
+    struct scan_update_trace planned = measure_update_at(zephyr_nvs_scan_target(), 2534U);
+    TEST_ASSERT_EQUAL_UINT64(6112U, planned.count);
+    TEST_ASSERT_EQUAL_UINT64(1U, count_erases(&planned));
+    TEST_ASSERT_EQUAL_UINT64(1U, count_collections(&planned));
+    expect_collection_erase(&planned, 5984U, 0U);
+    free(planned.operations);
+}
+
+/* The collection plan refuses resident keys, which it does not measure, and a configuration without
+ * the preload, which has no update to measure. */
+static void test_collection_plan_refuses_resident_keys_and_no_preload(void)
+{
+    struct scan_config resident = preloaded_16x4096_config;
+    struct scan_config plain = preloaded_16x4096_config;
+    struct scan_preload_plan plan = {false, 0U};
+    resident.resident_keys = true;
+    plain.preload_before_update = false;
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          scan_plan_collection(flashkv_scan_target(), &resident, &plan));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          scan_plan_collection(flashkv_scan_target(), &plain, &plan));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_flashkv_preload_plan_is_reached_at_77_filler_puts);
+    RUN_TEST(test_zms_preload_plan_is_reached_at_125_filler_puts);
+    RUN_TEST(test_flashkv_collection_plan_is_reached_at_1088_filler_puts);
+    RUN_TEST(test_zms_collection_plan_is_reached_at_1889_filler_puts);
+    RUN_TEST(test_zephyr_nvs_collection_plan_is_reached_at_2534_filler_puts);
+    RUN_TEST(test_collection_plan_refuses_resident_keys_and_no_preload);
     RUN_TEST(test_clean_cut_after_filler_puts_passes_the_mount_comparison);
     RUN_TEST(test_plan_without_the_preload_is_reached_with_no_filler_puts);
     RUN_TEST(test_plan_of_littlefs_needs_no_filler_puts_because_its_update_erases);

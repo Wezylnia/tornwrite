@@ -52,6 +52,14 @@ static enum scan_status scan_create_instance(struct scan_case *scan_case)
     return scan_case->target->create(scan_case->device, &scan_case->adapter);
 }
 
+/* Returns the flash profile of the campaign's devices: the pre-program NOR profile when the erase
+ * starts with a pre-program step, and the generic NOR profile otherwise. */
+const struct fsim_profile *scan_campaign_profile(const struct scan_campaign *campaign)
+{
+    return campaign->erase_starts_with_pre_program ? &fsim_profile_pre_programming_nor
+                                                   : &fsim_profile_generic_nor;
+}
+
 enum scan_status scan_case_mount_empty(const struct scan_campaign *campaign,
                                        struct choice_driver *choices, struct scan_case *scan_case)
 {
@@ -64,11 +72,8 @@ enum scan_status scan_case_mount_empty(const struct scan_campaign *campaign,
                                                          &scan_case->residency) != SCAN_STATUS_OK) {
         return SCAN_STATUS_NO_MEMORY;
     }
-    const struct fsim_profile *profile = campaign->erase_starts_with_pre_program
-                                             ? &fsim_profile_pre_programming_nor
-                                             : &fsim_profile_generic_nor;
-    const enum fsim_status fsim_status =
-        fsim_device_create(&campaign->geometry, profile, &scan_case->device);
+    const enum fsim_status fsim_status = fsim_device_create(
+        &campaign->geometry, scan_campaign_profile(campaign), &scan_case->device);
     if (fsim_status != FSIM_STATUS_OK) {
         return fsim_status == FSIM_STATUS_NO_MEMORY ? SCAN_STATUS_NO_MEMORY
                                                     : SCAN_STATUS_DEVICE_ERROR;

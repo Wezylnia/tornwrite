@@ -60,6 +60,9 @@ struct scan_update_operation {
     enum fsim_trace_operation kind;
     uint64_t address_bytes;
     uint64_t length_bytes;
+    /* Set on an erase of a sector that held a byte not in the erased state before the erase: the
+     * reclaiming of written space. Only scan_measure_update sets it. */
+    bool erases_programmed_sector;
 };
 
 /* The operations of the uninterrupted update. The campaign arms torn faults only on operations of
@@ -128,12 +131,12 @@ struct scan_case {
 };
 
 /* scan.c: the measured update. scan_measure_update runs the update once without a fault and
- * records its operations in `trace_out`; the caller frees `trace_out->operations` in every case.
- * scan_operation_sector returns the sector that an erase entry names. scan_record_update_operation
- * is the flash observer that appends each completed operation to the scan_update_trace of its
- * context; operations complete in index order, so the order of observation gives each entry its
- * index, and a list that cannot double without overflowing its allocation size marks the growth
- * as failed. */
+ * records its operations in `trace_out`, with each erase entry's `erases_programmed_sector` set;
+ * the caller frees `trace_out->operations` in every case. scan_operation_sector returns the sector
+ * that an erase entry names. scan_record_update_operation is the flash observer that appends each
+ * completed operation to the scan_update_trace of its context; operations complete in index order,
+ * so the order of observation gives each entry its index, and a list that cannot double without
+ * overflowing its allocation size marks the growth as failed. */
 void scan_record_update_operation(void *context, uint64_t operation_index,
                                   enum fsim_trace_operation operation, uint64_t address_bytes,
                                   uint64_t length_bytes);
@@ -142,6 +145,28 @@ SCAN_WARN_UNUSED_RESULT enum scan_status scan_measure_update(const struct scan_c
                                                              struct scan_update_trace *trace_out);
 size_t scan_operation_sector(const struct scan_campaign *campaign,
                              const struct scan_update_operation *operation);
+/* The state of the flash observer of scan_measure_update: the trace that it fills, the device that
+ * it queries, the erased byte of the device profile, and for each sector whether the sector holds a
+ * byte that is not erased. `failed` is set when the device refuses a query or a sector index. */
+struct scan_measure_observer {
+    struct scan_update_trace *trace;
+    const struct fsim_device *device;
+    uint8_t erased_value;
+    size_t sector_size_bytes;
+    size_t sector_count;
+    bool *sector_holds_programmed;
+    bool failed;
+};
+/* Marks the sectors that hold a byte not in the erased state when the update begins. Returns
+ * DEVICE_ERROR when a state query or a sector index is refused. */
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_mark_preloaded_sectors(struct scan_measure_observer *observer);
+/* The flash observer of scan_measure_update. It records the operation with
+ * scan_record_update_operation and sets its erases_programmed_sector: an erase reports the state
+ * its sector had before the erase. */
+void scan_record_measured_operation(void *context, uint64_t operation_index,
+                                    enum fsim_trace_operation operation, uint64_t address_bytes,
+                                    uint64_t length_bytes);
 
 /* case.c: case lifecycle. scan_case_mount_empty creates the case's device for the campaign's
  * geometry, attaches `choices`, and formats and mounts the library on it. scan_next_operation_index
@@ -149,6 +174,7 @@ size_t scan_operation_sector(const struct scan_campaign *campaign,
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_case_mount_empty(const struct scan_campaign *campaign,
                                                                struct choice_driver *choices,
                                                                struct scan_case *scan_case);
+const struct fsim_profile *scan_campaign_profile(const struct scan_campaign *campaign);
 void scan_destroy_adapter(struct scan_case *scan_case);
 struct kv_store scan_case_store(const struct scan_case *scan_case);
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_case_mount(const struct scan_case *scan_case);

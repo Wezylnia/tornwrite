@@ -89,6 +89,17 @@ SCAN_WARN_UNUSED_RESULT enum scan_status scan_plan_preload(const struct scan_tar
                                                            const struct scan_config *config,
                                                            struct scan_preload_plan *plan_out);
 
+/* Finds the collection plan of a plain preload for `target`: the smallest filler count from 0, up
+ * to SCAN_PRELOAD_MAX_FILLER_PUTS, whose uninterrupted update makes a collection, an erase of a
+ * sector that held a programmed byte before it. The measurement is that of scan_plan_preload. A
+ * count that makes no collection within the bound leaves `plan_out->reached` false. Returns
+ * INVALID_ARGUMENT for null arguments, for a geometry the target does not support, and for a config
+ * without the preload or with resident keys; NO_MEMORY or DEVICE_ERROR when a measurement fails,
+ * and IO_ERROR when the library rejects a filler put or the update. */
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_plan_collection(const struct scan_target *target,
+                                                              const struct scan_config *config,
+                                                              struct scan_preload_plan *plan_out);
+
 /* Runs a deterministic one-key update workload on the storage library described by `target`,
  * on the flash described by `config`, cutting power at every flash operation. Writes replayable
  * JSON Lines v1 records to the caller-owned stream. With the preload on and a plan that is not

@@ -163,8 +163,14 @@ flash_durability_add_test(scan.deferred_case_watch
 flash_durability_add_test(scan.deferred_cut
     SOURCE harness/scan/test_deferred_cut.c LIBRARIES scan littlefs_scan_target)
 flash_durability_add_test(scan.preload
-    SOURCE harness/scan/test_scan_preload.c LIBRARIES scan littlefs_scan_target)
+    SOURCE harness/scan/test_scan_preload.c LIBRARIES scan littlefs_scan_target flashkv_scan_target
+    zms_scan_target zephyr_nvs_scan_target)
 target_include_directories(test_scan_preload PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
+flash_durability_add_test(scan.programmed_erases
+    SOURCE harness/scan/test_scan_programmed_erases.c LIBRARIES scan littlefs_scan_target
+    flashkv_scan_target zms_scan_target esp_idf_nvs_scan_target flashdb_scan_target
+    spiffs_scan_target zephyr_nvs_scan_target)
+target_include_directories(test_scan_programmed_erases PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
 flash_durability_add_test(scan.residency SOURCE harness/scan/test_residency.c LIBRARIES scan)
 target_include_directories(test_residency PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
 flash_durability_add_test(scan.sample
