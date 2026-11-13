@@ -96,3 +96,14 @@ int flash_get_page_info_by_offs(const struct device *dev, off_t offset,
     };
     return 0;
 }
+
+int flash_write_protection_set(const struct device *dev, bool enable)
+{
+    (void)enable;
+    return dev == NULL ? -EINVAL : 0;
+}
+
+int flash_erase(const struct device *dev, off_t offset, size_t size)
+{
+    return flash_flatten(dev, offset, size);
+}

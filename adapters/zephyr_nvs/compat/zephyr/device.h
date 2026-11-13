@@ -6,4 +6,8 @@
 
 struct device;
 
+/* Looks up a device by name. Only the trees before nvs_mount call it, and the adapter answers it
+ * in prefix_tree_attach.c. */
+struct device *device_get_binding(const char *name);
+
 #endif
