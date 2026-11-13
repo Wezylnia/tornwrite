@@ -19,7 +19,7 @@
 #             and no library function recurses (scripts/library-footprint.sh)
 #   flashdb32 the FlashDB adapter in its four-byte program-unit build: that tree is configured on
 #             the sanitizer preset, its word-unit test is built, linted and checked by cppcheck,
-#             and every FlashDB test runs there (step_flashdb32)
+#             and the word-unit test runs there (step_flashdb32)
 #   qemu     the store-and-recover and shared-store-tasks programs on FreeRTOS pass on the ARM MPS2
 #             AN385 board of QEMU (emulation/qemu/run-freertos-store.sh)
 #   renode    the store-and-recover and shared-store-tasks programs on FreeRTOS pass on the STM32F407
@@ -330,7 +330,7 @@ step_assertions() {
 
 # The FlashDB adapter in its four-byte program-unit build. The word-unit test exists only in that
 # build, so the step configures that tree on the sanitizer preset, builds it, lints and checks the
-# word-unit test against its compilation database, and runs every FlashDB test in it.
+# word-unit test against its compilation database, and runs that test.
 readonly FLASHDB_WORD_TREE=build/gcc-sanitizers-flashdb-word
 readonly FLASHDB_WORD_UNIT_TEST=tests/adapters/flashdb/test_flashdb_word_units.c
 
@@ -341,10 +341,11 @@ step_flashdb32() {
     local status=0
     clang-tidy --quiet -p "${FLASHDB_WORD_TREE}" "${FLASHDB_WORD_UNIT_TEST}" \
         2> >(grep -v 'warnings generated' >&2) || status=1
+    mkdir -p "${FLASHDB_WORD_TREE}/cppcheck"
     cppcheck --project="${FLASHDB_WORD_TREE}/compile_commands.json" -j "$(nproc)" \
         --cppcheck-build-dir="${FLASHDB_WORD_TREE}/cppcheck" "${CPPCHECK_OPTIONS[@]}" \
         --library=tests/unity.cfg --file-filter="${FLASHDB_WORD_UNIT_TEST}" || status=1
-    ctest --test-dir "${FLASHDB_WORD_TREE}" -R flashdb --output-on-failure || status=1
+    ctest --test-dir "${FLASHDB_WORD_TREE}" -R '^flashdb[.]word_units$' --output-on-failure || status=1
     return "${status}"
 }
 

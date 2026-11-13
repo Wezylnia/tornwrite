@@ -115,9 +115,10 @@ class RunDegradationTest(unittest.TestCase):
                                      "[retry] [preload]\n")
 
     def test_a_geometry_that_the_library_does_not_support_writes_a_diagnostic_and_fails(self):
-        # Zephyr NVS runs only on 16 sectors of 4096 bytes, so the campaign refuses the flash with
-        # its invalid-argument status (-1), and the output file holds no record.
-        run = subprocess.run([TOOL, "zephyr_nvs", "8x256-prog16", str(self.output), "0x20261018"],
+        # Zephyr NVS runs on four flash layouts, none of which has 7 sectors of 131072 bytes, so the
+        # campaign refuses the flash with its invalid-argument status (-1), and the output file holds
+        # no record.
+        run = subprocess.run([TOOL, "zephyr_nvs", "7x131072-prog1", str(self.output), "0x20261018"],
                              capture_output=True, text=True, check=False)
         self.assertEqual(run.returncode, 1)
         self.assertEqual(run.stdout, "")
