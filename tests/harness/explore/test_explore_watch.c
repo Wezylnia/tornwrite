@@ -625,9 +625,12 @@ static const struct scan_config littlefs_units_config = {
     .choose_completed_units = true,
 };
 
-/* The LittleFS case of cut 33 with completed units and no value change has 155 runs, 40 of them
- * pruned, and no violation. Each run is reported once, in order, with no rule, and the pruned calls
- * are the 40 pruned runs, so a watch that dropped them would fail the count. */
+/* The LittleFS case of cut 33 with completed units and no value change has no violation. Its
+ * exploration record holds 155 runs, 40 of them pruned, and 115 checkpoint states (state_count),
+ * with 155 = 115 + 40. A run that reaches a checkpoint state no earlier run reached is kept; a run
+ * that reaches a state an earlier run reached is pruned unless it continues that run's choices.
+ * Each run is reported once, in order, with no rule, and the pruned calls are the 40 pruned runs,
+ * so a watch that dropped them would fail the count. */
 static void test_run_outcome_reports_every_littlefs_run_in_order_with_no_rule(void)
 {
     struct watch_recorder recorder;
