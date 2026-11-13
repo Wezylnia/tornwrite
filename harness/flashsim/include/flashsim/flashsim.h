@@ -53,6 +53,13 @@ struct fsim_profile {
     /* True when an erase starts with a pre-program step that sets every bit of the sector to 0. A
      * torn erase of such a profile draws a phase first, as fsim_device_arm_torn_erase describes. */
     bool erase_starts_with_pre_program;
+    /* True when a completed program settles the unstable bits it reaches. A program that requests 0
+     * for an unstable bit stores 0 and removes the bit's unstable mark, a bit for which it requests
+     * 1 stays unstable, and a program into a weak sector is a normal program that draws nothing.
+     * The completed units of an interrupted program follow the same rule; its interrupted unit does
+     * not. False keeps the rules of the program that does not settle (docs/fault-model.md). A saved
+     * image does not hold the flag, so fsim_device_save_image refuses a profile that sets it. */
+    bool program_settles_unstable_bits;
 };
 
 struct fsim_timing {
@@ -123,7 +130,9 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_read(struct fsim_device *device, s
 
 /* Programs an aligned in-range byte span using the device profile. A zero-length request is a
  * no-op. Each eligible transition in a weak sector takes its outcome from the attached driver;
- * without a driver that case returns CHOICE_ERROR. A profile with a program page refuses a span
+ * without a driver that case returns CHOICE_ERROR. A profile that settles unstable bits draws
+ * nothing for a weak sector, and the program removes the unstable marks of the bits it requests to
+ * clear. A profile with a program page refuses a span
  * that crosses a page boundary with INVALID_ARGUMENT. A span that touches a sector whose erase
  * count has reached the endurance of the profile first draws one end-of-life outcome from the
  * attached driver, with CHOICE_ERROR and no change when the draw fails: 0 completes the program,
@@ -227,7 +236,8 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_reopen(struct fsim_device *
 /* Saves a versioned image for the generic NOR profile. The caller owns `path`. Returns
  * INVALID_ARGUMENT, UNSUPPORTED_PROFILE, INVALID_GEOMETRY, COUNTER_OVERFLOW, NO_MEMORY, or IO_ERROR
  * when saving fails. UNSUPPORTED_PROFILE also refuses a profile with a program page, an endurance,
- * or a pre-program erase, which the image does not hold. A device in resolution at first read is
+ * a pre-program erase, or a program that settles unstable bits, which the image does not hold. A
+ * device in resolution at first read is
  * refused with INVALID_ARGUMENT, because the image does not hold its deferred state. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_save_image(const struct fsim_device *device,
                                                                 const char *path);

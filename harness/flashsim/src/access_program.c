@@ -54,6 +54,21 @@ static bool fsim_range_touches_weak_sector(const struct fsim_device *device, siz
     return false;
 }
 
+/* Settles the unstable bits that a completed program requests to clear. The program has stored 0
+ * in them, so only their marks go: the unstable mask keeps the bits whose request is 1. A byte left
+ * with no unstable bit loses its last read value. */
+static void fsim_settle_programmed_range(struct fsim_device *device, size_t address_bytes,
+                                         const uint8_t *requested_bytes, size_t length_bytes)
+{
+    for (size_t index = 0U; index < length_bytes; ++index) {
+        const size_t byte_index = address_bytes + index;
+        device->unstable_masks[byte_index] &= requested_bytes[index];
+        if (device->unstable_masks[byte_index] == 0U) {
+            device->last_read_values[byte_index] = (uint8_t)FSIM_LAST_READ_NONE;
+        }
+    }
+}
+
 static enum fsim_status fsim_select_weak_program_bit(uint8_t old_byte, uint8_t desired_byte,
                                                      uint8_t bit_mask, uint8_t *unstable_mask,
                                                      struct choice_driver *choices,
@@ -152,7 +167,7 @@ static enum fsim_status fsim_stage_torn_prefix(struct fsim_device *device, size_
 {
     for (size_t index = 0U; index < prefix_bytes; ++index) {
         const size_t sector = (address_bytes + index) / device->geometry.sector_size_bytes;
-        if (device->weak_sectors[sector] == 0U) {
+        if (device->weak_sectors[sector] == 0U || device->profile.program_settles_unstable_bits) {
             planned_bytes[index] = desired_bytes[index];
             continue;
         }
@@ -261,6 +276,9 @@ static enum fsim_status fsim_apply_torn_program(struct fsim_device *device, size
 
     memcpy(&device->storage[address_bytes], planned_bytes, length_bytes);
     memcpy(&device->unstable_masks[address_bytes], planned_masks, length_bytes);
+    if (device->profile.program_settles_unstable_bits) {
+        fsim_settle_programmed_range(device, address_bytes, buffer, interrupted_offset_bytes);
+    }
     free(planned_masks);
     free(desired_bytes);
     free(planned_bytes);
@@ -282,11 +300,15 @@ static enum fsim_status fsim_apply_program_request(struct fsim_device *device, s
     if (mode == FSIM_ACCESS_FAILED) {
         return fsim_apply_torn_program(device, address_bytes, buffer, length_bytes, choices);
     }
-    if (fsim_range_touches_weak_sector(device, address_bytes, length_bytes)) {
+    const bool settles = device->profile.program_settles_unstable_bits;
+    if (!settles && fsim_range_touches_weak_sector(device, address_bytes, length_bytes)) {
         return fsim_apply_weak_program(device, address_bytes, buffer, length_bytes, choices);
     }
     device->profile.program_bytes(&device->storage[address_bytes], buffer, length_bytes,
                                   device->profile.context);
+    if (settles) {
+        fsim_settle_programmed_range(device, address_bytes, buffer, length_bytes);
+    }
     return FSIM_STATUS_OK;
 }
 

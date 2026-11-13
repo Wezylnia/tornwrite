@@ -200,6 +200,37 @@ static void test_custom_profile_cannot_be_saved_as_generic_image(void)
     TEST_ASSERT_TRUE(image_was_not_created);
 }
 
+/* The image does not hold the switch of a program that settles unstable bits, so a loaded device
+ * would not settle. The save refuses the profile and writes no file. */
+static void test_profile_that_settles_unstable_bits_cannot_be_saved_as_generic_image(void)
+{
+    const struct fsim_geometry geometry = {
+        .sector_size_bytes = 4U,
+        .sector_count = 1U,
+        .read_unit_bytes = 1U,
+        .program_unit_bytes = 1U,
+    };
+    struct fsim_profile settling_profile = fsim_profile_generic_nor;
+    struct fsim_device *device = NULL;
+
+    remove_image_file();
+    settling_profile.program_settles_unstable_bits = true;
+    const enum fsim_status create_status =
+        fsim_device_create(&geometry, &settling_profile, &device);
+    const enum fsim_status save_status = fsim_device_save_image(device, image_path);
+    FILE *file = fopen(image_path, "rb");
+    const int image_was_not_created = file == NULL;
+    if (file != NULL) {
+        TEST_ASSERT_EQUAL_INT(0, fclose(file));
+    }
+    fsim_device_destroy(device);
+    remove_image_file();
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_status);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_UNSUPPORTED_PROFILE, save_status);
+    TEST_ASSERT_TRUE(image_was_not_created);
+}
+
 static void test_unknown_profile_id_is_reported_as_unsupported(void)
 {
     struct fsim_device *loaded_device = NULL;
@@ -444,6 +475,7 @@ int main(void)
     RUN_TEST(test_truncated_image_is_rejected);
     RUN_TEST(test_extended_image_is_rejected);
     RUN_TEST(test_custom_profile_cannot_be_saved_as_generic_image);
+    RUN_TEST(test_profile_that_settles_unstable_bits_cannot_be_saved_as_generic_image);
     RUN_TEST(test_unknown_profile_id_is_reported_as_unsupported);
     return UNITY_END();
 }

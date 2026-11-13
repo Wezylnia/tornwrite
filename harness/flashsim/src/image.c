@@ -151,11 +151,13 @@ static void fsim_write_image_body(uint8_t *image, const struct fsim_device *devi
 }
 
 /* Returns true when an image can hold the profile: the generic NOR bit rules, with no program page,
- * no endurance and no pre-program erase, which the image does not store. */
+ * no endurance, no pre-program erase and no program that settles unstable bits, which the image
+ * does not store. */
 static bool fsim_profile_is_storable(const struct fsim_profile *profile)
 {
     return fsim_profile_is_generic_nor(profile) && profile->program_page_bytes == 0U &&
-           profile->endurance_erases == 0U && !profile->erase_starts_with_pre_program;
+           profile->endurance_erases == 0U && !profile->erase_starts_with_pre_program &&
+           !profile->program_settles_unstable_bits;
 }
 
 static FSIM_WARN_UNUSED_RESULT enum fsim_status
