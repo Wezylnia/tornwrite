@@ -1,0 +1,138 @@
+# EasyFlash adapter
+
+The EasyFlash adapter runs the EasyFlash environment store on flashsim and exposes it through the
+`kvapi` contract. The library is the submodule `third_party/easyflash` at commit `45d22e2` (MIT
+licence, see [third-party.md](third-party.md)). The adapter's sources are in `adapters/easyflash/`.
+The library's sources are compiled by the `easyflash_vendor` target in `cmake/third-party.cmake`.
+
+## Build and configuration
+
+- The vendor's sources compiled are `easyflash/src/easyflash.c`, `easyflash/src/ef_env.c` and
+  `easyflash/src/ef_utils.c`. The vendor's port file `easyflash/port/ef_port.c` is not compiled:
+  the adapter provides the port functions in `src/easyflash_kv.c`.
+- `adapters/easyflash/config/ef_cfg.h` replaces the vendor's template `ef_cfg.h`. The vendor
+  includes `<ef_cfg.h>` with angle brackets, and the configuration directory comes first on its
+  include path.
+- The geometry is fixed by the configuration: 16 erase sectors of 4096 bytes. The environment spans
+  the whole device from address 0. The library erases one sector at a time (`EF_ERASE_MIN_SIZE`)
+  and programs one byte at a time (`EF_WRITE_GRAN` is 8 bits).
+- The adapter takes a device of exactly that geometry, with a read unit and a program unit of one
+  byte. Any other geometry is refused with `INVALID_ARGUMENT`.
+- The library writes its headers as host-order words, so the build refuses a big-endian host.
+
+## Library state and boots
+
+The library keeps all its mutable state in `.bss`: the environment and sector caches, the
+initialisation flags, and the garbage-collection, recovery and complete-delete flags.
+
+- The build links the library's objects into one relocatable object, `easyflash_state.o`, and renames
+  its `.bss` section to `easyflash_state`. The linker then defines the section's bounds
+  `__start_easyflash_state` and `__stop_easyflash_state`, which the adapter declares with a
+  `NOLINTNEXTLINE` for the reserved-identifier checks.
+- Every start zeroes that section with a volatile byte loop, then starts the library on the bound
+  device. A start is a boot: the library's RAM is back at its load state, and a blank device is
+  formatted. `easyflash_kv_create` and `reopen` are both starts.
+- `scripts/check-easyflash-state.sh` checks that no named symbol of the library archive is in
+  `.data`. The test `easyflash.state_sections` runs it, so a mutable variable that the library adds
+  with an initial value fails the build instead of escaping the reset. The sanitizers' anonymous
+  labels (names starting with a dot) and the coverage counters (names starting with `__gcov`) are
+  instrumentation, not library state, and are allowed in `.data`.
+
+## One live adapter
+
+The library's port callbacks take no context pointer, so they reach the flash through one static
+binding to the live adapter (`easyflash_bound_adapter`). The rules that follow from it:
+
+- `easyflash_kv_create` returns `BUSY` while another adapter is alive.
+- After `easyflash_kv_destroy`, a new create starts fresh on any device of the geometry.
+- `reopen` accepts only the bound adapter's context; any other context is refused with
+  `INVALID_ARGUMENT`.
+
+## Keys and values
+
+- A key is one to 16 bytes. The adapter stores it as a hexadecimal environment name of two digits
+  per byte, so a name has at most 32 characters, and `EF_ENV_NAME_MAX` is 33 with the terminator.
+- A value is at least one byte. A zero-length value is refused with `INVALID_ARGUMENT`.
+- Each put replaces the value of its key. A remove deletes the key.
+- Blank flash is formatted by the start of the library. The library then writes one default
+  variable, named `ef-default`, with the value `0`. Its name has a hyphen, which no hexadecimal
+  name has, so no key of the adapter names it.
+
+## Operations
+
+| Callback | Library call | Behaviour |
+|---|---|---|
+| `put` | `ef_set_env_blob` | Writes the value; `NO_SPACE` when the library reports a full environment |
+| `get` | `ef_get_env_blob` | Reads the length first. A value that does not fit returns `BUFFER_TOO_SMALL` and leaves the caller's buffer and length unchanged |
+| `remove` | `ef_del_env` | Deletes the key; `NOT_FOUND` when the key is absent |
+| `sync` | `ef_save_env` | Performs no flash operation: the library writes each change when the change is made, and its save call does nothing in this mode |
+| `reopen` | `easyflash_init` after the reset | Starts the library again on the same device, as a reboot does; the stored values stay |
+
+The port functions map the library's flash calls to flashsim: `ef_port_read` to `fsim_read`,
+`ef_port_write` to `fsim_program` and `ef_port_erase` to `fsim_erase_sector`. Each checks the
+address range, and an erase checks that its start and size are whole sectors. The port's lock and
+log functions do nothing.
+
+## Sanitizers
+
+The library's objects are built with the sanitizers of the build, except for three parts, which are
+turned off for the `easyflash_vendor_raw` target in `cmake/third-party.cmake` when the sanitizers are
+on. Two are parts of AddressSanitizer and one is a part of UndefinedBehaviorSanitizer:
+
+- Global instrumentation (`--param asan-globals=0` for GCC, `-mllvm -asan-globals=0` for Clang). It
+  moves the library's zero-initialised state from `.bss` to `.data`, out of the reach of the reset.
+- Use-after-scope checking (`-fno-sanitize-address-use-after-scope`). The library reads a
+  block-scoped object after its lifetime, described below; the first delete by key would be reported
+  and the run would stop there.
+
+- Shift-base checking of UndefinedBehaviorSanitizer (`-fno-sanitize=shift-base`). The library
+  shifts a byte value by 24 places into a result that cannot be represented in `int`, described below.
+
+Stack and heap checks of AddressSanitizer, and every other check of UndefinedBehaviorSanitizer, stay
+on for the library. The three exceptions are for the library's objects only; the adapter's own
+objects and the tests keep every check.
+
+## Upstream defects
+
+These are defects of the library as pinned at `45d22e2`. The submodule is not modified; the
+defects are recorded here, outside the medium models, as memory-safety and undefined-behaviour
+findings of the library.
+
+- Use after the lifetime of a block-scoped object, in `del_env` (`ef_env.c`). The function declares
+  `struct env_node_obj env;` at line 1082, inside `if (!old_env) {` (line 1081), and takes its address
+  at line 1085 (`old_env = &env;`). The block ends at line 1090, and line 1096 reads
+  `old_env->addr.start` after it. The path is taken by every delete by key, that is by every
+  `ef_del_env` call, which the adapter's `remove` makes.
+- Left shift whose result cannot be represented in `int`, at `ef_env.c:473`, column 83
+  (`(buf[i + 3] << 24)`). UndefinedBehaviorSanitizer reports 255 shifted by 24 places. Its
+  shift-base check is off for the library's objects, so the runs do not print the report.
+
+## Tests
+
+`tests/adapters/easyflash/test_easyflash_kv.c` has 17 tests. They run in one process as one ordinary
+CTest entry, `easyflash.kv`, and the state check is the separate entry `easyflash.state_sections`.
+They cover:
+
+- the binding: a second create returns `BUSY` while the first adapter is alive, and a create after
+  destroy starts fresh;
+- the geometry refusal: an 8-sector device is refused with `INVALID_ARGUMENT`;
+- formatting of a blank device: an absent key reads as `NOT_FOUND`;
+- the round trip of literal bytes, and the replacement of a value;
+- the refusal of an empty value, and the 16-byte and 17-byte key boundary;
+- the buffer-too-small status and the unchanged output;
+- the removal of an absent and of a present key;
+- the sync that keeps every key, and the refusal of a NULL context;
+- keys that differ only in the high nibble of one byte, which the encoding must keep apart;
+- three seeded workloads (seeds `0x1001`, `0x2002` and `0x3003`) of 4000 operations on 24 keys. Each
+  matches the reference model after every operation, and each reaches a get and a delete of an
+  absent key and at least one sector erase;
+- the reopen: the stored value reads back after a reopen;
+- the cut: an overwrite is cut before its last program, the DELETED status of the old record. The
+  overwrite's programs are at device operations 204 and 206 to 212, where the operation index counts
+  every read, program and erase; the cut before operation 212 performs seven of the eight programs.
+  The old record is left in PRE_DELETE with a valid CRC. The start after the remount recovers it with
+  one program, the DELETED status of the old record at address 62, and the test asserts that count and
+  address. Without the reset the start does not recover, and the test fails at that count.
+
+The tests check exact literal values, and the seeded runs check the classes they reach. Not yet
+covered: the `NO_SPACE` status, and the scan target.

@@ -35,6 +35,7 @@
 | `littlefs_in_place_scan_target` | `adapters/littlefs` (`src/scan_target.c`) | Scan target that runs LittleFS with in-place puts for `scan` | `littlefs_kv`, `scan` |
 | `flashdb_kv` | `adapters/flashdb` | FlashDB key-value database in FAL mode on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, `flashdb_vendor` |
 | `flashdb_scan_target` | `adapters/flashdb` (`src/scan_target.c`) | Scan target that runs FlashDB for `scan` | `flashdb_kv`, `scan` |
+| `easyflash_kv` | `adapters/easyflash` | EasyFlash environment store on flashsim, exposed through `kvapi`; one live store per process, and a start zeroes the library's state | `flashsim`, `kvapi`, `easyflash_vendor` |
 | `spiffs_kv` | `adapters/spiffs` | SPIFFS file system used as a key-value store on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, `spiffs_vendor` |
 | `flashkv_kv` | `adapters/flashkv` | Binds a flashsim device that reads single bytes to the engine's flash port (`flashkv_port_from_device`) and exposes the engine through `kvapi` | `flashsim`, `kvapi`, `flashkv` |
 | `flashkv_scan_target` | `adapters/flashkv` (`src/scan_target.c`) | Scan target that runs the flashkv engine for `scan` | `flashkv_kv`, `scan` |
@@ -149,7 +150,7 @@ A module directory has the same shape everywhere:
 
 Module prefixes: `jsonl_`, `choice_`, `fsim_`, `kv_`, `ref_`, `wl_`, `oracle_`, `scan_`, `explore_`,
 `shrink_`, `lfs_kv_`,
-`flashdb_kv_`, `spiffs_kv_`, `flashkv_` (the engine's adapter), `zephyr_nvs_`, `zms_`,
+`flashdb_kv_`, `easyflash_kv_`, `spiffs_kv_`, `flashkv_` (the engine's adapter), `zephyr_nvs_`, `zms_`,
 `esp_idf_nvs_partition_`, `esp_idf_nvs_kv_` and `fkv_` (the engine). The scan targets are `littlefs_scan_target`, `littlefs_in_place_scan_target`, `flashdb_scan_target`, `spiffs_scan_target`,
 `flashkv_scan_target`, `zephyr_nvs_scan_target`, `zms_scan_target` and `esp_idf_nvs_scan_target`, and the shared argument helpers of the scan tools use `scan_cli_`. The
 compatibility headers in `adapters/zephyr_nvs/compat` and `adapters/zms/compat` keep the names of the Zephyr headers and

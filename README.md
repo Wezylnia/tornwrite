@@ -21,6 +21,7 @@ harness/            simulator and checking infrastructure, one module per direct
   explore/          lazy discovery driver: depth-first exploration of deferred cases and their explore_result records
   shrink/           shortening of a violating choice sequence by zeroing its draws
 adapters/           one directory per storage library, binding it to flashsim and kvapi
+  easyflash/
   esp_idf_nvs/
   flashdb/
   flashkv/
@@ -139,6 +140,7 @@ summary line. Its exit code is TLC's: 0 when every invariant holds, 12 when one 
 | [oracle-rules.md](docs/oracle-rules.md) | Durability rules |
 | [littlefs-adapter.md](docs/littlefs-adapter.md) | LittleFS adapter |
 | [flashdb-adapter.md](docs/flashdb-adapter.md) | FlashDB adapter |
+| [easyflash-adapter.md](docs/easyflash-adapter.md) | EasyFlash adapter |
 | [spiffs-adapter.md](docs/spiffs-adapter.md) | SPIFFS adapter |
 | [flashkv-adapter.md](docs/flashkv-adapter.md) | flashkv engine adapter and scan target |
 | [zephyr-nvs-adapter.md](docs/zephyr-nvs-adapter.md) | Zephyr NVS adapter, its flash driver and compatibility headers |
