@@ -265,6 +265,16 @@ target_include_directories(test_flashdb_scan PRIVATE ${PROJECT_SOURCE_DIR}/harne
 flash_durability_add_test_parts(flashdb.exploration PARTS 2
     SOURCE adapters/flashdb/test_flashdb_exploration.c
     LIBRARIES explore choice flashdb_scan_target)
+flash_durability_add_test(easyflash.kv
+    SOURCE adapters/easyflash/test_easyflash_kv.c
+    LIBRARIES easyflash_kv workload refmodel oracle flashsim choice kvapi)
+target_include_directories(test_easyflash_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters
+    ${PROJECT_SOURCE_DIR}/tests)
+# The library's state is zeroed at each create, so every variable of the library must be in the zeroed
+# section, and no named symbol of the library may be in .data.
+add_test(NAME easyflash.state_sections
+    COMMAND bash ${PROJECT_SOURCE_DIR}/scripts/check-easyflash-state.sh $<TARGET_FILE:easyflash_vendor>)
+flash_durability_set_test_directory(easyflash.state_sections)
 flash_durability_add_test(regressions.flashdb.recorded_cuts
     SOURCE regressions/flashdb/test_flashdb_recorded_cuts.c
     LIBRARIES scan flashdb_scan_target)
