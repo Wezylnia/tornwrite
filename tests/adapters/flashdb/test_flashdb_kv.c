@@ -564,6 +564,49 @@ static void test_get_after_a_power_cut_never_reports_a_stored_key_absent(void)
     TEST_ASSERT_EQUAL_UINT(0U, output_length);
 }
 
+/* A store with room. Operation 1 of an uncut put of a key on a formatted store is the read of
+ * sector 8's header in the library's sector scan; the scan then reads sectors 8 to 15, sector 0 and
+ * sectors 8 to 15 again, and programs the record from operation 18 on. A power cut before operation
+ * 1 makes the first read fail, and the library reports the sector scan as full, so the put would
+ * return NO_SPACE. The put reports IO_ERROR instead. The same put on a fresh store without a cut is
+ * stored and reports OK. */
+static void test_put_cut_before_its_first_read_reports_io_error_on_a_store_with_room(void)
+{
+    static const uint32_t cut_before_the_operation[] = {0U};
+    static const uint8_t key[] = {0x00U, 0x00U, 0x00U, 0x01U};
+    uint8_t value[64];
+    uint8_t output[64];
+    size_t output_length = 0U;
+    struct fsim_stats stats = {0U, 0U};
+    struct choice_driver *choices = NULL;
+
+    memset(value, 0x6E, sizeof(value));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_format_test_store());
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_replay(cut_before_the_operation, 1U, &choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_arm_clean_cut(
+                                              test_device, stats.operation_count + 1U, choices));
+    const struct kv_store cut_store = flashdb_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR,
+                          cut_store.put(cut_store.context, key, sizeof(key), value, sizeof(value)));
+    choice_driver_destroy(choices);
+    flashdb_kv_destroy(test_adapter);
+    test_adapter = NULL;
+    fsim_device_destroy(test_device);
+    test_device = NULL;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store plain_store = flashdb_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_OK, plain_store.put(plain_store.context, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, plain_store.get(plain_store.context, key, sizeof(key),
+                                                        output, sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT(64U, output_length);
+}
+
 /* Keys of four bytes fill the partition until it refuses one with NO_SPACE. A put that a power cut
  * interrupts at its first flash operation then reports the interruption as IO_ERROR, the status
  * that get and remove give for an interrupted lookup. The library's failed read in the sector scan
@@ -611,38 +654,31 @@ static void test_put_into_a_full_partition_reports_no_space(void)
 {
     uint8_t key[4];
     uint8_t value[64];
-    uint32_t stored = 0U;
-    bool refused = false;
 
     memset(value, 0x6E, sizeof(value));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
     TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_format_test_store());
     const struct kv_store store = flashdb_kv_as_store(test_adapter);
-    for (uint32_t index = 0U; index < 4000U && !refused; ++index) {
+    /* Each record is a 24-byte header (struct kv_hdr_data with FDB_WRITE_GRAN 1), the name of 8
+     * hexadecimal digits and the 64-byte value: 96 bytes. A sector has 4,080 bytes after its
+     * 16-byte header, and it takes another record only while more than 96 + 88 bytes remain (in
+     * alloc_kv_cb, where 88 is FDB_SEC_REMAIN_THRESHOLD), so it holds 41 records. FlashDB takes a
+     * new empty sector only while more than one is left (in alloc_kv), so 15 of the 16 sectors
+     * fill: 15 * 41 = 615 keys are accepted, each with OK, and the 616th put reports NO_SPACE. */
+    for (uint32_t index = 0U; index < 615U; ++index) {
         key[0] = (uint8_t)(index >> 24U);
         key[1] = (uint8_t)(index >> 16U);
         key[2] = (uint8_t)(index >> 8U);
         key[3] = (uint8_t)index;
-        const enum kv_status status =
-            store.put(store.context, key, sizeof(key), value, sizeof(value));
-        refused = status == KV_STATUS_NO_SPACE;
-        if (!refused) {
-            TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, status);
-            stored = index + 1U;
-        }
+        TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                              store.put(store.context, key, sizeof(key), value, sizeof(value)));
     }
-    TEST_ASSERT_TRUE(refused);
-    /* Each record is a 24-byte header (struct kv_hdr_data with FDB_WRITE_GRAN 1), the name of 8
-     * hexadecimal digits and the 64-byte value: 96 bytes. A sector has 4,080 bytes after its
-     * 16-byte header, and it takes another record only while more than 96 + 88 bytes remain
-     * (fdb_kvdb.c line 905, where 88 is FDB_SEC_REMAIN_THRESHOLD), so it holds 41 records. FlashDB
-     * takes a new empty sector only while more than one is left (line 928), so 15 of the 16 sectors
-     * fill: 15 * 41 = 615 keys before the first NO_SPACE. */
-    TEST_ASSERT_EQUAL_UINT32(615U, stored);
-    key[0] = (uint8_t)(stored >> 24U);
-    key[1] = (uint8_t)(stored >> 16U);
-    key[2] = (uint8_t)(stored >> 8U);
-    key[3] = (uint8_t)stored;
+    key[0] = (uint8_t)(615U >> 24U);
+    key[1] = (uint8_t)(615U >> 16U);
+    key[2] = (uint8_t)(615U >> 8U);
+    key[3] = (uint8_t)615U;
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NO_SPACE,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
     size_t output_length = 0U;
     uint8_t output[64];
     TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, key, sizeof(key), output,
@@ -659,39 +695,32 @@ static void test_put_into_a_full_16k_partition_reports_no_space(void)
                                              .program_unit_bytes = 1U};
     uint8_t key[4];
     uint8_t value[64];
-    uint32_t stored = 0U;
-    bool refused = false;
 
     memset(value, 0x6E, sizeof(value));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_device_create(&layout_16k, &fsim_profile_generic_nor, &test_device));
     TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_format_test_store());
     const struct kv_store store = flashdb_kv_as_store(test_adapter);
-    for (uint32_t index = 0U; index < 4000U && !refused; ++index) {
+    /* Each record is 96 bytes, as on the 4,096-byte layout. A 16,384-byte sector has 16,368 bytes
+     * after its 16-byte header, and it takes another record only while more than 96 + 88 bytes
+     * remain (in alloc_kv_cb, where 88 is FDB_SEC_REMAIN_THRESHOLD), so it holds 169 records.
+     * FlashDB takes an empty sector only while more than one is left (in alloc_kv, where one is
+     * FDB_GC_EMPTY_SEC_THRESHOLD), so 3 of the 4 sectors fill: 3 * 169 = 507 keys are accepted,
+     * each with OK, and the 508th put reports NO_SPACE. */
+    for (uint32_t index = 0U; index < 507U; ++index) {
         key[0] = (uint8_t)(index >> 24U);
         key[1] = (uint8_t)(index >> 16U);
         key[2] = (uint8_t)(index >> 8U);
         key[3] = (uint8_t)index;
-        const enum kv_status status =
-            store.put(store.context, key, sizeof(key), value, sizeof(value));
-        refused = status == KV_STATUS_NO_SPACE;
-        if (!refused) {
-            TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, status);
-            stored = index + 1U;
-        }
+        TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                              store.put(store.context, key, sizeof(key), value, sizeof(value)));
     }
-    TEST_ASSERT_TRUE(refused);
-    /* Each record is 96 bytes, as on the 4,096-byte layout. A 16,384-byte sector has 16,368 bytes
-     * after its 16-byte header, and it takes another record only while more than 96 + 88 bytes
-     * remain (fdb_kvdb.c alloc_kv_cb, where 88 is FDB_SEC_REMAIN_THRESHOLD), so it holds 169
-     * records. FlashDB takes an empty sector only while more than one is left (fdb_kvdb.c alloc_kv,
-     * where one is FDB_GC_EMPTY_SEC_THRESHOLD), so 3 of the 4 sectors fill: 3 * 169 = 507 keys
-     * before the first NO_SPACE. */
-    TEST_ASSERT_EQUAL_UINT32(507U, stored);
-    key[0] = (uint8_t)(stored >> 24U);
-    key[1] = (uint8_t)(stored >> 16U);
-    key[2] = (uint8_t)(stored >> 8U);
-    key[3] = (uint8_t)stored;
+    key[0] = (uint8_t)(507U >> 24U);
+    key[1] = (uint8_t)(507U >> 16U);
+    key[2] = (uint8_t)(507U >> 8U);
+    key[3] = (uint8_t)507U;
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NO_SPACE,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
     size_t output_length = 0U;
     uint8_t output[64];
     TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, key, sizeof(key), output,
@@ -1084,6 +1113,7 @@ static const struct test_entry tests[] = {
     TEST_ENTRY(test_create_with_defaults_refuses_a_repeated_key),
     TEST_ENTRY(test_mount_with_defaults_keeps_a_stored_value),
     TEST_ENTRY(test_clean_cut_in_first_format_can_leave_a_default_unwritten),
+    TEST_ENTRY(test_put_cut_before_its_first_read_reports_io_error_on_a_store_with_room),
     TEST_ENTRY(test_seeded_workloads_match_reference_and_erase_sectors),
 };
 
