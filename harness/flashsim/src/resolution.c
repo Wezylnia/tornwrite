@@ -33,6 +33,21 @@ enum fsim_status fsim_device_set_max_mixed_bytes(struct fsim_device *device,
     return FSIM_STATUS_OK;
 }
 
+enum fsim_status fsim_device_resolve_erases_at_first_access(struct fsim_device *device,
+                                                            uint32_t max_erase_deviations)
+{
+    if (device == NULL || device->stats.operation_count != 0U || !device->resolve_at_first_read) {
+        return FSIM_STATUS_INVALID_ARGUMENT;
+    }
+    if (device->profile.erase_starts_with_pre_program) {
+        return FSIM_STATUS_UNSUPPORTED_PROFILE;
+    }
+
+    device->resolve_erases_at_first_access = true;
+    device->max_erase_deviations = max_erase_deviations;
+    return FSIM_STATUS_OK;
+}
+
 /* Stores the unstable bits of a byte at the value opposite to the one that its last read drew,
  * then clears its unstable mask and its last read value. */
 static void fsim_settle_byte(struct fsim_device *device, size_t byte_index)
@@ -86,10 +101,12 @@ void fsim_snapshot_free(struct fsim_snapshot *snapshot)
     free(snapshot->unstable_masks);
     free(snapshot->deferred_masks);
     free(snapshot->last_read_values);
+    free(snapshot->erase_bases);
     snapshot->stored_bytes = NULL;
     snapshot->unstable_masks = NULL;
     snapshot->deferred_masks = NULL;
     snapshot->last_read_values = NULL;
+    snapshot->erase_bases = NULL;
 }
 
 enum fsim_status fsim_snapshot_take(const struct fsim_device *device, size_t address_bytes,
@@ -99,6 +116,7 @@ enum fsim_status fsim_snapshot_take(const struct fsim_device *device, size_t add
     snapshot_out->length_bytes = length_bytes;
     snapshot_out->value_change_count = device->value_change_count;
     snapshot_out->mixed_byte_count = device->mixed_byte_count;
+    snapshot_out->erase_deviation_count = device->erase_deviation_count;
     snapshot_out->stored_bytes =
         fsim_duplicate_range(&device->storage[address_bytes], length_bytes);
     snapshot_out->unstable_masks =
@@ -107,8 +125,11 @@ enum fsim_status fsim_snapshot_take(const struct fsim_device *device, size_t add
         fsim_duplicate_range(&device->deferred_masks[address_bytes], length_bytes);
     snapshot_out->last_read_values =
         fsim_duplicate_range(&device->last_read_values[address_bytes], length_bytes);
+    snapshot_out->erase_bases =
+        fsim_duplicate_range(&device->erase_bases[address_bytes], length_bytes);
     if (snapshot_out->stored_bytes == NULL || snapshot_out->unstable_masks == NULL ||
-        snapshot_out->deferred_masks == NULL || snapshot_out->last_read_values == NULL) {
+        snapshot_out->deferred_masks == NULL || snapshot_out->last_read_values == NULL ||
+        snapshot_out->erase_bases == NULL) {
         fsim_snapshot_free(snapshot_out);
         return FSIM_STATUS_NO_MEMORY;
     }
@@ -123,8 +144,10 @@ void fsim_snapshot_restore(struct fsim_device *device, const struct fsim_snapsho
     memcpy(&device->unstable_masks[address_bytes], snapshot->unstable_masks, length_bytes);
     memcpy(&device->deferred_masks[address_bytes], snapshot->deferred_masks, length_bytes);
     memcpy(&device->last_read_values[address_bytes], snapshot->last_read_values, length_bytes);
+    memcpy(&device->erase_bases[address_bytes], snapshot->erase_bases, length_bytes);
     device->value_change_count = snapshot->value_change_count;
     device->mixed_byte_count = snapshot->mixed_byte_count;
+    device->erase_deviation_count = snapshot->erase_deviation_count;
 }
 
 void fsim_clear_resolution_range(struct fsim_device *device, size_t address_bytes,
@@ -132,6 +155,7 @@ void fsim_clear_resolution_range(struct fsim_device *device, size_t address_byte
 {
     memset(&device->deferred_masks[address_bytes], 0, length_bytes);
     memset(&device->last_read_values[address_bytes], 0, length_bytes);
+    memset(&device->erase_bases[address_bytes], 0, length_bytes);
 }
 
 /* Returns the number of set bits of `mask`. */
@@ -193,11 +217,12 @@ static enum fsim_status fsim_resolve_mixed_byte(struct fsim_device *device, size
     return FSIM_STATUS_OK;
 }
 
-/* Resolves the deferred bits of one byte with one state draw: unchanged keeps them at one,
- * programmed clears them to zero, unstable marks them for the reads of the byte, and mixed, when it
- * is possible, programs a subset of them. */
-static enum fsim_status fsim_resolve_deferred_byte(struct fsim_device *device, size_t byte_index,
-                                                   struct choice_driver *choices)
+/* Resolves the deferred bits of one byte of an interrupted program with one state draw: unchanged
+ * keeps them at one, programmed clears them to zero, unstable marks them for the reads of the byte,
+ * and mixed, when it is possible, programs a subset of them. */
+static enum fsim_status fsim_resolve_program_deferred_byte(struct fsim_device *device,
+                                                           size_t byte_index,
+                                                           struct choice_driver *choices)
 {
     const uint8_t deferred_mask = device->deferred_masks[byte_index];
     uint32_t selected_state = 0U;
@@ -217,6 +242,61 @@ static enum fsim_status fsim_resolve_deferred_byte(struct fsim_device *device, s
         device->unstable_masks[byte_index] |= deferred_mask;
     }
     return FSIM_STATUS_OK;
+}
+
+/* Draws the outcome of a deferred byte of an interrupted erase: the base with no draw once the
+ * device has taken its deviations, and otherwise the base, the other result or unstable. Returns
+ * the draw's status; `outcome_out` is set only on success. */
+static enum fsim_status fsim_draw_erase_outcome(const struct fsim_device *device,
+                                                struct choice_driver *choices,
+                                                uint32_t *outcome_out)
+{
+    if (device->erase_deviation_count >= device->max_erase_deviations) {
+        *outcome_out = FSIM_ERASE_OUTCOME_BASE;
+        return FSIM_STATUS_OK;
+    }
+    return fsim_pick_value(choices, FSIM_ERASE_OUTCOME_COUNT, outcome_out);
+}
+
+/* Resolves one deferred byte of an interrupted erase. The erased result sets the deferred bits and
+ * clears the unstable marks, the unchanged result keeps the byte, and the unstable outcome marks
+ * the deferred bits. Each outcome other than the base counts as a deviation once the draw succeeds.
+ */
+static enum fsim_status fsim_resolve_erase_deferred_byte(struct fsim_device *device,
+                                                         size_t byte_index,
+                                                         struct choice_driver *choices)
+{
+    uint32_t outcome = FSIM_ERASE_OUTCOME_BASE;
+    const enum fsim_status status = fsim_draw_erase_outcome(device, choices, &outcome);
+    if (status != FSIM_STATUS_OK) {
+        return status;
+    }
+
+    const bool base_is_erased = device->erase_bases[byte_index] == FSIM_ERASE_BASE_ERASED;
+    const bool result_is_erased = base_is_erased == (outcome == FSIM_ERASE_OUTCOME_BASE);
+    if (outcome == FSIM_ERASE_OUTCOME_UNSTABLE) {
+        device->unstable_masks[byte_index] |= device->deferred_masks[byte_index];
+    } else if (result_is_erased) {
+        device->storage[byte_index] |= device->deferred_masks[byte_index];
+        device->unstable_masks[byte_index] = 0U;
+    }
+    if (outcome != FSIM_ERASE_OUTCOME_BASE) {
+        ++device->erase_deviation_count;
+    }
+    device->deferred_masks[byte_index] = 0U;
+    device->erase_bases[byte_index] = (uint8_t)FSIM_ERASE_BASE_NONE;
+    return FSIM_STATUS_OK;
+}
+
+/* Resolves the deferred bits of one byte: the outcome draw of an interrupted erase, or the state
+ * draw of an interrupted program. */
+static enum fsim_status fsim_resolve_deferred_byte(struct fsim_device *device, size_t byte_index,
+                                                   struct choice_driver *choices)
+{
+    if (device->erase_bases[byte_index] != FSIM_ERASE_BASE_NONE) {
+        return fsim_resolve_erase_deferred_byte(device, byte_index, choices);
+    }
+    return fsim_resolve_program_deferred_byte(device, byte_index, choices);
 }
 
 enum fsim_status fsim_resolve_deferred_range(struct fsim_device *device, size_t address_bytes,
@@ -251,6 +331,35 @@ void fsim_defer_interrupted_unit(struct fsim_device *device, size_t address_byte
                                                 (uint8_t)~desired_bytes[unit_offset_bytes + index]);
         device->deferred_masks[byte_index] |= eligible_bits;
     }
+}
+
+enum fsim_status fsim_defer_interrupted_erase(struct fsim_device *device, size_t sector_index,
+                                              struct choice_driver *choices)
+{
+    uint32_t base_draw = 0U;
+    const enum fsim_status status =
+        fsim_pick_value(choices, FSIM_ERASE_BASE_STATE_COUNT, &base_draw);
+    if (status != FSIM_STATUS_OK) {
+        return status;
+    }
+
+    const enum fsim_erase_base base = base_draw == FSIM_ERASE_BASE_DRAW_ERASED
+                                          ? FSIM_ERASE_BASE_ERASED
+                                          : FSIM_ERASE_BASE_UNCHANGED;
+    const size_t sector_offset = sector_index * device->geometry.sector_size_bytes;
+    for (size_t index = 0U; index < device->geometry.sector_size_bytes; ++index) {
+        const size_t byte_index = sector_offset + index;
+        const uint8_t differing_bits =
+            (uint8_t)(device->storage[byte_index] ^ FSIM_GENERIC_NOR_ERASED_VALUE);
+        if (differing_bits != 0U) {
+            device->deferred_masks[byte_index] = differing_bits;
+            device->erase_bases[byte_index] = (uint8_t)base;
+        } else if (base == FSIM_ERASE_BASE_ERASED) {
+            device->unstable_masks[byte_index] = 0U;
+        }
+    }
+    device->weak_sectors[sector_index] = FSIM_WEAK_SECTOR_FLAG;
+    return FSIM_STATUS_OK;
 }
 
 /* Draws the value that a read of an unstable byte observes. Once the change count reaches its

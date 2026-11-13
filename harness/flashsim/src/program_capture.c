@@ -15,11 +15,13 @@ static enum fsim_status fsim_program_capture_allocate(const struct fsim_device *
     capture->unstable_masks = malloc(device->size_bytes);
     capture->deferred_masks = malloc(device->size_bytes);
     capture->last_read_values = malloc(device->size_bytes);
+    capture->erase_bases = malloc(device->size_bytes);
     capture->weak_sectors = malloc(device->geometry.sector_count);
     capture->erase_counts = malloc(device->geometry.sector_count * sizeof(*capture->erase_counts));
     if (capture->storage == NULL || capture->unstable_masks == NULL ||
         capture->deferred_masks == NULL || capture->last_read_values == NULL ||
-        capture->weak_sectors == NULL || capture->erase_counts == NULL) {
+        capture->erase_bases == NULL || capture->weak_sectors == NULL ||
+        capture->erase_counts == NULL) {
         return FSIM_STATUS_NO_MEMORY;
     }
     return FSIM_STATUS_OK;
@@ -33,6 +35,7 @@ void fsim_program_capture_free(struct fsim_program_capture *capture)
     free(capture->erase_counts);
     free(capture->weak_sectors);
     free(capture->last_read_values);
+    free(capture->erase_bases);
     free(capture->deferred_masks);
     free(capture->unstable_masks);
     free(capture->storage);
@@ -106,12 +109,14 @@ enum fsim_status fsim_program_capture_store(struct fsim_device *device, size_t a
     memcpy(capture->unstable_masks, device->unstable_masks, device->size_bytes);
     memcpy(capture->deferred_masks, device->deferred_masks, device->size_bytes);
     memcpy(capture->last_read_values, device->last_read_values, device->size_bytes);
+    memcpy(capture->erase_bases, device->erase_bases, device->size_bytes);
     memcpy(capture->weak_sectors, device->weak_sectors, device->geometry.sector_count);
     memcpy(capture->erase_counts, device->erase_counts,
            device->geometry.sector_count * sizeof(*capture->erase_counts));
     capture->stats = device->stats;
     capture->value_change_count = device->value_change_count;
     capture->mixed_byte_count = device->mixed_byte_count;
+    capture->erase_deviation_count = device->erase_deviation_count;
     capture->last_operation_status = device->last_operation_status;
 
     capture->stored = true;
@@ -130,12 +135,14 @@ enum fsim_status fsim_device_restore_program_capture(struct fsim_device *device)
     memcpy(device->unstable_masks, capture->unstable_masks, device->size_bytes);
     memcpy(device->deferred_masks, capture->deferred_masks, device->size_bytes);
     memcpy(device->last_read_values, capture->last_read_values, device->size_bytes);
+    memcpy(device->erase_bases, capture->erase_bases, device->size_bytes);
     memcpy(device->weak_sectors, capture->weak_sectors, device->geometry.sector_count);
     memcpy(device->erase_counts, capture->erase_counts,
            device->geometry.sector_count * sizeof(*device->erase_counts));
     device->stats = capture->stats;
     device->value_change_count = capture->value_change_count;
     device->mixed_byte_count = capture->mixed_byte_count;
+    device->erase_deviation_count = capture->erase_deviation_count;
     device->last_operation_status = capture->last_operation_status;
 
     device->interrupted = false;

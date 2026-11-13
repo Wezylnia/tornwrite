@@ -268,6 +268,41 @@ fsim_device_resolve_at_first_read(struct fsim_device *device, uint32_t max_value
 FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_set_max_mixed_bytes(struct fsim_device *device,
                                                                          uint32_t max_mixed_bytes);
 
+/* The base that an interrupted erase draws for the bytes of its sector, in resolution of erases at
+ * first access: none for a byte that no interrupted erase defers, erased, or unchanged. */
+enum fsim_erase_base {
+    FSIM_ERASE_BASE_NONE = 0,
+    FSIM_ERASE_BASE_ERASED = 1,
+    FSIM_ERASE_BASE_UNCHANGED = 2
+};
+
+/* Makes a torn erase resolve at first access, in resolution at first read. The torn erase draws its
+ * base from its own driver with the bound 2: 0 erased, 1 unchanged. Each byte of the sector whose
+ * stored value is not the erased value keeps that value, becomes deferred in the bits that differ
+ * from the erased value, and keeps the base; every other byte takes the base at once, so the erased
+ * base clears its unstable marks. The sector is weak until a complete erase. The first access of a
+ * deferred byte (a read, a program, or an erase of its sector) draws one outcome from the attached
+ * driver with the bound 3 while the device has taken fewer than `max_erase_deviations` deviations:
+ * 0 the base, 1 the other result, 2 unstable. The erased result sets the deferred bits and clears
+ * the unstable marks of the byte, the unchanged result keeps the byte, and the unstable outcome
+ * marks the deferred bits unstable, so that each read draws one value for them. Each outcome other
+ * than 0 is one deviation. At the bound the byte takes the base with no draw. A failed erase keeps
+ * the per-bit states of its row. Returns INVALID_ARGUMENT for a NULL device, for a device that has
+ * run an operation and for a device that does not resolve at first read, and UNSUPPORTED_PROFILE
+ * for a profile whose erase starts with a pre-program step. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_device_resolve_erases_at_first_access(struct fsim_device *device,
+                                           uint32_t max_erase_deviations);
+
+/* Stores the base that an interrupted erase drew for the byte at `address_bytes` in `base_out`:
+ * none once the byte's first access or a complete erase has cleared it. The query is not an
+ * operation: it changes nothing and draws no choice. Returns INVALID_ARGUMENT for NULL inputs and
+ * OUT_OF_RANGE for an address at or past the end of the device; `base_out` is unchanged on
+ * failure. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_device_get_erase_base(const struct fsim_device *device, size_t address_bytes,
+                           enum fsim_erase_base *base_out);
+
 /* The value that the reads of a byte last drew for its unstable bits in resolution at first read:
  * none since the byte was last erased, all zeros, or all ones. */
 enum fsim_last_read { FSIM_LAST_READ_NONE = 0, FSIM_LAST_READ_ZERO = 1, FSIM_LAST_READ_ONE = 2 };

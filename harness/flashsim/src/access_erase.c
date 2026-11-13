@@ -201,8 +201,31 @@ static enum fsim_status fsim_apply_torn_erase(struct fsim_device *device, size_t
     return status;
 }
 
+/* Applies the erase of one sector in resolution mode, after its deferred bytes have resolved. An
+ * interrupted erase of a device that resolves erases defers the bytes of the sector; any other
+ * erase applies its per-bit states, as fsim_apply_torn_erase describes for `failed`. Either way the
+ * deferred bits and the last read values of the sector are replaced. */
+static enum fsim_status fsim_apply_resolving_erase(struct fsim_device *device, size_t sector_index,
+                                                   struct choice_driver *partial_choices,
+                                                   bool failed)
+{
+    const size_t sector_size = device->geometry.sector_size_bytes;
+    const size_t sector_offset = sector_index * sector_size;
+    if (device->resolve_erases_at_first_access && !failed) {
+        fsim_clear_resolution_range(device, sector_offset, sector_size);
+        return fsim_defer_interrupted_erase(device, sector_index, partial_choices);
+    }
+
+    const enum fsim_status status =
+        fsim_apply_torn_erase(device, sector_index, partial_choices, failed);
+    if (status == FSIM_STATUS_OK) {
+        fsim_clear_resolution_range(device, sector_offset, sector_size);
+    }
+    return status;
+}
+
 /* Applies a torn erase of one sector, as fsim_apply_torn_erase describes for `failed`. In
- * resolution mode, the deferred bytes of the sector resolve first. A failed erase restores them,
+ * resolution mode, the deferred bytes of the sector resolve first. A failed request restores them,
  * and a completed erase forgets the last read values. */
 static enum fsim_status fsim_apply_torn_erase_resolving(struct fsim_device *device,
                                                         size_t sector_index,
@@ -222,11 +245,9 @@ static enum fsim_status fsim_apply_torn_erase_resolving(struct fsim_device *devi
     }
     status = fsim_resolve_deferred_range(device, sector_offset, sector_size, device->choices);
     if (status == FSIM_STATUS_OK) {
-        status = fsim_apply_torn_erase(device, sector_index, partial_choices, failed);
+        status = fsim_apply_resolving_erase(device, sector_index, partial_choices, failed);
     }
-    if (status == FSIM_STATUS_OK) {
-        fsim_clear_resolution_range(device, sector_offset, sector_size);
-    } else {
+    if (status != FSIM_STATUS_OK) {
         fsim_snapshot_restore(device, &snapshot);
     }
     fsim_snapshot_free(&snapshot);

@@ -47,6 +47,10 @@ enum fsim_status fsim_device_get_state_digest(const struct fsim_device *device,
     if (device->mixed_byte_count != 0U) {
         digest = fsim_digest_count(digest, device->mixed_byte_count);
     }
+    if (device->resolve_erases_at_first_access) {
+        digest = fsim_digest_bytes(digest, device->erase_bases, device->size_bytes);
+        digest = fsim_digest_count(digest, device->erase_deviation_count);
+    }
 
     const uint8_t interrupted_byte = device->interrupted ? 1U : 0U;
     digest = fsim_digest_bytes(digest, &interrupted_byte, 1U);

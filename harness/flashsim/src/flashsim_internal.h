@@ -50,6 +50,15 @@ enum fsim_access_mode { FSIM_ACCESS_NORMAL = 0, FSIM_ACCESS_TORN = 1, FSIM_ACCES
 #define FSIM_ERASE_BIT_UNCHANGED   1U
 #define FSIM_ERASE_BIT_UNSTABLE    2U
 #define FSIM_ERASE_BIT_STATE_COUNT 3U
+/* The base that an interrupted erase draws in resolution of erases: 0 erased, 1 unchanged. */
+#define FSIM_ERASE_BASE_STATE_COUNT 2U
+#define FSIM_ERASE_BASE_DRAW_ERASED 0U
+/* The outcome that the first access of a deferred byte of an interrupted erase draws: 0 the base, 1
+ * the other result, 2 unstable. */
+#define FSIM_ERASE_OUTCOME_BASE     0U
+#define FSIM_ERASE_OUTCOME_OTHER    1U
+#define FSIM_ERASE_OUTCOME_UNSTABLE 2U
+#define FSIM_ERASE_OUTCOME_COUNT    3U
 /* The phase that a torn erase of a profile with a pre-program erase chooses: 0 pre-program, 1
  * erase, or 2 recovery. */
 #define FSIM_ERASE_PHASE_COUNT       3U
@@ -98,6 +107,14 @@ struct fsim_device {
     uint32_t mixed_byte_count;
     /* Deferred bits of each byte, pending until the byte is first accessed. */
     uint8_t *deferred_masks;
+    /* Resolution of interrupted erases at first access; see
+     * fsim_device_resolve_erases_at_first_access. The base of a byte whose deferred bits come from
+     * an interrupted erase is an fsim_erase_base value; a zeroed array holds FSIM_ERASE_BASE_NONE.
+     */
+    bool resolve_erases_at_first_access;
+    uint32_t max_erase_deviations;
+    uint32_t erase_deviation_count;
+    uint8_t *erase_bases;
     /* The last value that a read of each byte drew, as an fsim_last_read value; a zeroed array
      * holds FSIM_LAST_READ_NONE. */
     uint8_t *last_read_values;
@@ -121,11 +138,13 @@ struct fsim_program_capture {
     uint8_t *unstable_masks;
     uint8_t *deferred_masks;
     uint8_t *last_read_values;
+    uint8_t *erase_bases;
     uint8_t *weak_sectors;
     uint64_t *erase_counts;
     struct fsim_stats stats;
     uint32_t value_change_count;
     uint32_t mixed_byte_count;
+    uint32_t erase_deviation_count;
     enum fsim_status last_operation_status;
 };
 
@@ -203,17 +222,19 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_finish_access(struct fsim_device *
 /* Forgets an armed torn fault and its choice driver. */
 void fsim_clear_torn_fault(struct fsim_device *device);
 
-/* Copy of the stored, unstable, deferred and last-read state of a byte range, kept while a
- * request may still fail. */
+/* Copy of the stored, unstable, deferred, last-read and erase-base state of a byte range, kept
+ * while a request may still fail. */
 struct fsim_snapshot {
     size_t address_bytes;
     size_t length_bytes;
     uint32_t value_change_count;
     uint32_t mixed_byte_count;
+    uint32_t erase_deviation_count;
     uint8_t *stored_bytes;
     uint8_t *unstable_masks;
     uint8_t *deferred_masks;
     uint8_t *last_read_values;
+    uint8_t *erase_bases;
 };
 
 /* Returns true when the sector that holds `address_bytes` is weak. */
@@ -262,12 +283,19 @@ void fsim_defer_interrupted_unit(struct fsim_device *device, size_t address_byte
                                  size_t unit_offset_bytes, size_t unit_size_bytes,
                                  const uint8_t *desired_bytes);
 
+/* Draws the base of an interrupted erase of a sector from `choices` and defers the bytes of the
+ * sector as fsim_device_resolve_erases_at_first_access describes. The device changes only when the
+ * draw succeeds. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_defer_interrupted_erase(struct fsim_device *device, size_t sector_index,
+                             struct choice_driver *choices);
+
 /* Reads a byte range in resolution mode. The buffer changes only when every draw succeeds. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status
 fsim_materialize_resolving_read(struct fsim_device *device, size_t address_bytes, uint8_t *buffer,
                                 size_t length_bytes, struct choice_driver *choices);
 
-/* Clears the deferred bits and the last read values of a byte range. */
+/* Clears the deferred bits, the erase bases and the last read values of a byte range. */
 void fsim_clear_resolution_range(struct fsim_device *device, size_t address_bytes,
                                  size_t length_bytes);
 
