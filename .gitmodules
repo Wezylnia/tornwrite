@@ -22,3 +22,23 @@
 	url = https://github.com/espressif/esp-idf
 	shallow = true
 	update = none
+[submodule "third_party/zephyr-at-50ed105d"]
+	path = third_party/zephyr-at-50ed105d
+	url = https://github.com/zephyrproject-rtos/zephyr
+	shallow = true
+	update = none
+[submodule "third_party/zephyr-at-c387a0dd"]
+	path = third_party/zephyr-at-c387a0dd
+	url = https://github.com/zephyrproject-rtos/zephyr
+	shallow = true
+	update = none
+[submodule "third_party/zephyr-at-c200ff1e"]
+	path = third_party/zephyr-at-c200ff1e
+	url = https://github.com/zephyrproject-rtos/zephyr
+	shallow = true
+	update = none
+[submodule "third_party/zephyr-at-f1c83bca"]
+	path = third_party/zephyr-at-f1c83bca
+	url = https://github.com/zephyrproject-rtos/zephyr
+	shallow = true
+	update = none
