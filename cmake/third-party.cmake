@@ -53,6 +53,10 @@ target_include_directories(easyflash_vendor_raw SYSTEM PUBLIC
     ${PROJECT_SOURCE_DIR}/adapters/easyflash/config
     ${PROJECT_SOURCE_DIR}/third_party/easyflash/easyflash/inc
 )
+# ef_env.c:534 compares an unsigned 32-bit length with ~0UL. Clang reports that comparison as always
+# false; the library's code is not edited, so only that clang check is disabled for this target.
+target_compile_options(easyflash_vendor_raw PRIVATE
+    $<$<C_COMPILER_ID:Clang>:-Wno-tautological-constant-out-of-range-compare>)
 # The sanitizers stay on for the library's objects, except for three parts. Global instrumentation
 # moves the library's zero-initialised state from .bss to .data, out of the reach of the reset, so it
 # is turned off. Use-after-scope reports a defect of the library in del_env (ef_env.c, outside the
