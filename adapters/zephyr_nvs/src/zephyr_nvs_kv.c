@@ -10,6 +10,9 @@
 /* NVS reserves this id for its sector-close and garbage-collection entries. */
 #define ZEPHYR_NVS_KV_RESERVED_ID   0xFFFFU
 #define ZEPHYR_NVS_KV_BITS_PER_BYTE 8U
+/* An entry of NVS is 8 bytes, rounded up to the write block when that block is larger than 8 bytes
+ * (subsys/kvss/nvs/nvs.c, nvs_al_size). */
+#define ZEPHYR_NVS_KV_ATE_BYTES 8U
 
 struct zephyr_nvs_kv {
     struct device flash_device;
@@ -107,11 +110,23 @@ static enum kv_status zephyr_nvs_kv_put(void *context, const uint8_t *key, size_
     return written == -ENOSPC ? KV_STATUS_NO_SPACE : KV_STATUS_IO_ERROR;
 }
 
+/* Returns the longest read that NVS accepts on this layout: the sector size less the two entries
+ * that nvs_read_hist keeps free, or the value buffer when that is shorter. */
+static size_t zephyr_nvs_kv_read_limit_bytes(const struct zephyr_nvs_kv *adapter)
+{
+    const size_t write_block_bytes = flash_get_write_block_size(&adapter->flash_device);
+    const size_t ate_bytes =
+        write_block_bytes > ZEPHYR_NVS_KV_ATE_BYTES ? write_block_bytes : ZEPHYR_NVS_KV_ATE_BYTES;
+    const size_t layout_bytes = adapter->fs.sector_size - (2U * ate_bytes);
+    return layout_bytes < sizeof(adapter->value) ? layout_bytes : sizeof(adapter->value);
+}
+
 /* Reads the value of `id` into the adapter's buffer and sets `length_out` to its length. */
 static enum kv_status zephyr_nvs_kv_read(struct zephyr_nvs_kv *adapter, uint16_t id,
                                          size_t *length_out)
 {
-    const ssize_t length = nvs_read(&adapter->fs, id, adapter->value, sizeof(adapter->value));
+    const ssize_t length =
+        nvs_read(&adapter->fs, id, adapter->value, zephyr_nvs_kv_read_limit_bytes(adapter));
     if (length == -ENOENT) {
         return KV_STATUS_NOT_FOUND;
     }

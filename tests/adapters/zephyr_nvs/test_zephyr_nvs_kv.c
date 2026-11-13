@@ -1,7 +1,12 @@
 /* Statuses that no test returns: NO_MEMORY, from the host allocation of the adapter in
  * zephyr_nvs_kv_create. LIBRARY_ERROR from zephyr_nvs_kv_mount: no test makes the library's mount
  * fail. INVALID_ARGUMENT from zephyr_nvs_kv_create for a device of more than 65,535 sectors, which
- * the tests do not build. */
+ * the tests do not build.
+ *
+ * The read limit of the 8 sectors of 256 bytes is pinned from below by the 160-byte and 192-byte
+ * values. Read limits from 193 to 224 bytes give the same results through the store: NVS refuses a
+ * data write above 192 bytes on that layout, so every stored value is at most 192 bytes, and a read
+ * of up to 224 bytes returns each stored value in full. */
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -13,9 +18,11 @@
 #include <refmodel/refmodel.h>
 #include <unity.h>
 #include <workload/workload.h>
+#include <zephyr_nvs_kv/flash_device.h>
 #include <zephyr_nvs_kv/zephyr_nvs_kv.h>
 
 #include "adapter_workload.h"
+#include "inexact_assertions.h"
 
 static struct fsim_device *test_device;
 static struct zephyr_nvs_kv *test_adapter;
@@ -44,6 +51,16 @@ void tearDown(void)
     test_choices = NULL;
 }
 
+/* Creates and formats a store on a device of `geometry`. */
+static void create_formatted_store_on(const struct fsim_geometry *geometry)
+{
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(geometry, &fsim_profile_generic_nor, &test_device));
+    TEST_ASSERT_EQUAL_INT(ZEPHYR_NVS_KV_STATUS_OK,
+                          zephyr_nvs_kv_create(test_device, &test_adapter));
+    TEST_ASSERT_EQUAL_INT(ZEPHYR_NVS_KV_STATUS_OK, zephyr_nvs_kv_format(test_adapter));
+}
+
 /* The common comparison geometry: 16 sectors of 4096 bytes, programmed one byte at a time. */
 static void create_formatted_store(void)
 {
@@ -51,11 +68,7 @@ static void create_formatted_store(void)
                                            .sector_count = 16U,
                                            .read_unit_bytes = 1U,
                                            .program_unit_bytes = 1U};
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                          fsim_device_create(&geometry, &fsim_profile_generic_nor, &test_device));
-    TEST_ASSERT_EQUAL_INT(ZEPHYR_NVS_KV_STATUS_OK,
-                          zephyr_nvs_kv_create(test_device, &test_adapter));
-    TEST_ASSERT_EQUAL_INT(ZEPHYR_NVS_KV_STATUS_OK, zephyr_nvs_kv_format(test_adapter));
+    create_formatted_store_on(&geometry);
 }
 
 static uint64_t operation_count(void)
@@ -420,11 +433,11 @@ static void test_format_reports_library_error_when_an_erase_is_cut(void)
 #define SEEDED_KEY_COUNT    24U
 #define SEEDED_SECTOR_COUNT 16U
 
-/* The sum of the erase counts of every sector. */
-static uint64_t total_erase_count(void)
+/* The sum of the erase counts of the first `sector_count` sectors of the device. */
+static uint64_t total_erase_count(size_t sector_count)
 {
     uint64_t total = 0U;
-    TEST_ASSERT_TRUE(adapter_total_erase_count(test_device, SEEDED_SECTOR_COUNT, &total));
+    TEST_ASSERT_TRUE(adapter_total_erase_count(test_device, sector_count, &total));
     return total;
 }
 
@@ -460,9 +473,10 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t ex
     struct adapter_workload workload = {.model = test_model};
     const struct kv_store store = zephyr_nvs_kv_as_store(test_adapter);
     workload.store = &store;
-    const uint64_t erases_before = total_erase_count();
+    const uint64_t erases_before = total_erase_count(SEEDED_SECTOR_COUNT);
     TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_total));
-    TEST_ASSERT_EQUAL_UINT64(expected_erases, total_erase_count() - erases_before);
+    TEST_ASSERT_EQUAL_UINT64(expected_erases,
+                             total_erase_count(SEEDED_SECTOR_COUNT) - erases_before);
 
     ref_model_destroy(test_model);
     test_model = NULL;
@@ -488,6 +502,62 @@ static void test_seeded_workloads_match_reference_and_erase_sectors(void)
     run_seeded_workload(UINT64_C(0x20261019), 3000U, 481U, 477U, 7U);
 }
 
+/* The geometry of the seeded workloads besides the comparison geometry: 16 sectors of 4096 bytes
+ * with 4-byte program units. */
+static const struct fsim_geometry seeded_word_program_geometry = {.sector_size_bytes = 4096U,
+                                                                  .sector_count = 16U,
+                                                                  .read_unit_bytes = 1U,
+                                                                  .program_unit_bytes = 4U};
+
+/* Runs one seeded workload of `operation_total` operations on a fresh store of `geometry`, checked
+ * against the reference model after every step. The workload must meet a get and a delete of an
+ * absent key, and it must erase a sector. Releases everything it created. */
+static void run_seeded_workload_on_geometry(const struct fsim_geometry *geometry, uint64_t seed,
+                                            size_t operation_total, size_t expected_absent_gets,
+                                            size_t expected_absent_deletes)
+{
+    size_t absent_gets = 0U;
+    size_t absent_deletes = 0U;
+
+    create_formatted_store_on(geometry);
+    TEST_ASSERT_EQUAL_INT(REF_STATUS_OK, ref_model_create(SEEDED_KEY_COUNT, WL_KEY_BYTES,
+                                                          WL_VALUE_BYTES, &test_model));
+    test_operations = malloc(operation_total * sizeof(*test_operations));
+    TEST_ASSERT_NOT_NULL(test_operations);
+    generate_seeded_operations(seed, operation_total, &absent_gets, &absent_deletes);
+    TEST_ASSERT_EQUAL_UINT64(expected_absent_gets, absent_gets);
+    TEST_ASSERT_EQUAL_UINT64(expected_absent_deletes, absent_deletes);
+
+    struct adapter_workload workload = {.model = test_model};
+    const struct kv_store store = zephyr_nvs_kv_as_store(test_adapter);
+    workload.store = &store;
+    const uint64_t erases_before = total_erase_count(geometry->sector_count);
+    TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_total));
+    ASSERT_CLASS_REACHED(total_erase_count(geometry->sector_count) - erases_before);
+
+    ref_model_destroy(test_model);
+    test_model = NULL;
+    free(test_operations);
+    test_operations = NULL;
+    zephyr_nvs_kv_destroy(test_adapter);
+    test_adapter = NULL;
+    fsim_device_destroy(test_device);
+    test_device = NULL;
+}
+
+/* The seeded workloads of the comparison seeds, 3,000 operations each, on the word-program
+ * geometry. The absent counts of the first two seeds are those of the test above: the generator
+ * gives the same operations on every geometry. */
+static void test_seeded_workloads_on_the_word_program_geometry(void)
+{
+    run_seeded_workload_on_geometry(&seeded_word_program_geometry, UINT64_C(0x20261018), 3000U,
+                                    467U, 523U);
+    run_seeded_workload_on_geometry(&seeded_word_program_geometry, UINT64_C(0x20261019), 3000U,
+                                    481U, 477U);
+    run_seeded_workload_on_geometry(&seeded_word_program_geometry, UINT64_C(0x20261020), 3000U,
+                                    505U, 524U);
+}
+
 /* A NULL value buffer is valid only with a zero capacity. With a nonzero capacity the call is
  * refused before the library reads anything; with a zero capacity it reports that the value does
  * not fit. Neither call changes the length output. */
@@ -510,6 +580,131 @@ static void test_get_accepts_a_null_buffer_only_with_a_zero_capacity(void)
     TEST_ASSERT_EQUAL_UINT(7U, output_length);
 }
 
+/* The flash driver takes the write block of the store from the program unit of the geometry, for
+ * program units of one, four and sixteen bytes. */
+static void test_flash_driver_takes_the_write_block_from_the_program_unit(void)
+{
+    const size_t program_units[] = {1U, 4U, 16U};
+    for (size_t index = 0U; index < sizeof(program_units) / sizeof(program_units[0]); ++index) {
+        const struct fsim_geometry geometry = {.sector_size_bytes = 4096U,
+                                               .sector_count = 16U,
+                                               .read_unit_bytes = 1U,
+                                               .program_unit_bytes = program_units[index]};
+        struct device driver = {0};
+        TEST_ASSERT_EQUAL_INT(
+            FSIM_STATUS_OK, fsim_device_create(&geometry, &fsim_profile_generic_nor, &test_device));
+        TEST_ASSERT_EQUAL_INT(ZEPHYR_NVS_KV_STATUS_OK,
+                              zephyr_nvs_flash_device_init(test_device, &driver));
+        TEST_ASSERT_EQUAL_UINT64(program_units[index], driver.parameters.write_block_size);
+        fsim_device_destroy(test_device);
+        test_device = NULL;
+    }
+}
+
+/* A value of this length is stored and read back in full on every layout of the tests, including
+ * the 8 sectors of 256 bytes, where NVS refuses a read longer than 224 bytes
+ * (subsys/kvss/nvs/nvs.c). */
+#define READ_PIN_VALUE_BYTES 160U
+
+/* The largest value that the 8 sectors of 256 bytes take: a data write above 192 bytes is refused,
+ * which is the sector size less four entries of 16 bytes. */
+#define READ_PIN_LARGEST_VALUE_BYTES 192U
+
+static const struct fsim_geometry small_sector_geometry = {.sector_size_bytes = 256U,
+                                                           .sector_count = 8U,
+                                                           .read_unit_bytes = 1U,
+                                                           .program_unit_bytes = 16U};
+
+static void test_small_sector_store_reads_back_a_160_byte_value_in_full(void)
+{
+    uint8_t value[READ_PIN_VALUE_BYTES];
+    uint8_t read_back[READ_PIN_VALUE_BYTES];
+    size_t length = 0U;
+
+    memset(value, 0x5A, sizeof(value));
+    create_formatted_store_on(&small_sector_geometry);
+    const struct kv_store store = zephyr_nvs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_OK, store.put(store.context, test_key, sizeof(test_key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, test_key, sizeof(test_key),
+                                                  read_back, sizeof(read_back), &length));
+    TEST_ASSERT_EQUAL_UINT64(sizeof(value), length);
+    TEST_ASSERT_EQUAL_MEMORY(value, read_back, sizeof(value));
+}
+
+static void test_small_sector_store_reads_back_a_192_byte_value_in_full(void)
+{
+    uint8_t value[READ_PIN_LARGEST_VALUE_BYTES];
+    uint8_t read_back[READ_PIN_LARGEST_VALUE_BYTES];
+    size_t length = 0U;
+
+    memset(value, 0xA5, sizeof(value));
+    create_formatted_store_on(&small_sector_geometry);
+    const struct kv_store store = zephyr_nvs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_OK, store.put(store.context, test_key, sizeof(test_key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, test_key, sizeof(test_key),
+                                                  read_back, sizeof(read_back), &length));
+    TEST_ASSERT_EQUAL_UINT64(sizeof(value), length);
+    TEST_ASSERT_EQUAL_MEMORY(value, read_back, sizeof(value));
+}
+
+static void test_small_sector_store_reports_an_absent_key_as_not_found(void)
+{
+    static const uint8_t absent_key[] = {0x6CU, 0x00U, 0x00U, 0x00U};
+    uint8_t read_back[READ_PIN_VALUE_BYTES];
+    size_t length = 0U;
+
+    create_formatted_store_on(&small_sector_geometry);
+    const struct kv_store store = zephyr_nvs_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND,
+                          store.get(store.context, absent_key, sizeof(absent_key), read_back,
+                                    sizeof(read_back), &length));
+}
+
+static void test_word_and_byte_program_layouts_keep_reads_of_a_160_byte_value(void)
+{
+    static const struct fsim_geometry byte_program_geometry = {.sector_size_bytes = 4096U,
+                                                               .sector_count = 16U,
+                                                               .read_unit_bytes = 1U,
+                                                               .program_unit_bytes = 1U};
+    const struct fsim_geometry *geometries[] = {&byte_program_geometry,
+                                                &seeded_word_program_geometry};
+    uint8_t value[READ_PIN_VALUE_BYTES];
+    uint8_t read_back[READ_PIN_VALUE_BYTES];
+
+    memset(value, 0x5A, sizeof(value));
+    for (size_t index = 0U; index < sizeof(geometries) / sizeof(geometries[0]); ++index) {
+        size_t length = 0U;
+        create_formatted_store_on(geometries[index]);
+        const struct kv_store store = zephyr_nvs_kv_as_store(test_adapter);
+        TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, test_key, sizeof(test_key),
+                                                      value, sizeof(value)));
+        TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, test_key, sizeof(test_key),
+                                                      read_back, sizeof(read_back), &length));
+        TEST_ASSERT_EQUAL_UINT64(sizeof(value), length);
+        TEST_ASSERT_EQUAL_MEMORY(value, read_back, sizeof(value));
+        zephyr_nvs_kv_destroy(test_adapter);
+        test_adapter = NULL;
+        fsim_device_destroy(test_device);
+        test_device = NULL;
+    }
+}
+
+/* The seeded workloads of the comparison seeds on the 8 sectors of 256 bytes with 16-byte program
+ * units. The absent counts are those of the generator, the same on every geometry. Each value of
+ * the workload is 16 bytes, below the 224-byte read limit of this layout, so each read returns the
+ * value in full. */
+static void test_seeded_workloads_on_the_small_sector_geometry(void)
+{
+    run_seeded_workload_on_geometry(&small_sector_geometry, UINT64_C(0x20261018), 3000U, 467U,
+                                    523U);
+    run_seeded_workload_on_geometry(&small_sector_geometry, UINT64_C(0x20261019), 3000U, 481U,
+                                    477U);
+    run_seeded_workload_on_geometry(&small_sector_geometry, UINT64_C(0x20261020), 3000U, 505U,
+                                    524U);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -529,5 +724,12 @@ int main(void)
     RUN_TEST(test_put_into_a_full_store_reports_no_space);
     RUN_TEST(test_format_reports_library_error_when_an_erase_is_cut);
     RUN_TEST(test_seeded_workloads_match_reference_and_erase_sectors);
+    RUN_TEST(test_seeded_workloads_on_the_word_program_geometry);
+    RUN_TEST(test_flash_driver_takes_the_write_block_from_the_program_unit);
+    RUN_TEST(test_small_sector_store_reads_back_a_160_byte_value_in_full);
+    RUN_TEST(test_small_sector_store_reads_back_a_192_byte_value_in_full);
+    RUN_TEST(test_small_sector_store_reports_an_absent_key_as_not_found);
+    RUN_TEST(test_word_and_byte_program_layouts_keep_reads_of_a_160_byte_value);
+    RUN_TEST(test_seeded_workloads_on_the_small_sector_geometry);
     return UNITY_END();
 }

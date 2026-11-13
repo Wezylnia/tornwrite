@@ -52,6 +52,24 @@ static void test_scan_target_supports_only_the_flash_layout(void)
     TEST_ASSERT_FALSE(target->supports_geometry(&word_program));
 }
 
+/* The target takes the 16 sectors of 4096 bytes with 4-byte program units, and the 8 sectors of 256
+ * bytes with 16-byte program units: NVS writes in blocks of at most NVS_BLOCK_SIZE, 32 bytes, and
+ * both program units are within that limit (subsys/kvss/nvs/nvs.c, nvs_mount). */
+static void test_scan_target_supports_the_word_program_and_the_small_sector_geometries(void)
+{
+    const struct scan_target *target = zephyr_nvs_scan_target();
+    const struct fsim_geometry word_program_layout = {.sector_size_bytes = 4096U,
+                                                      .sector_count = 16U,
+                                                      .read_unit_bytes = 1U,
+                                                      .program_unit_bytes = 4U};
+    const struct fsim_geometry small_sector_layout = {.sector_size_bytes = 256U,
+                                                      .sector_count = 8U,
+                                                      .read_unit_bytes = 1U,
+                                                      .program_unit_bytes = 16U};
+    TEST_ASSERT_TRUE(target->supports_geometry(&word_program_layout));
+    TEST_ASSERT_TRUE(target->supports_geometry(&small_sector_layout));
+}
+
 /* The target takes the 4 sectors of 16,384 bytes of the STM32F407 board, and not the 7 sectors of
  * 131,072 bytes of the other board: NVS refuses a sector above 64 Kbytes, since it keeps the offset
  * inside a sector in 16 bits. A word program unit and another sector count on 16,384-byte sectors
@@ -428,6 +446,7 @@ int main(void)
     RUN_TEST(test_preloaded_campaign_finds_only_the_weak_sector_stress_case);
     RUN_TEST(test_scan_target_is_named_zephyr_nvs);
     RUN_TEST(test_scan_target_supports_only_the_flash_layout);
+    RUN_TEST(test_scan_target_supports_the_word_program_and_the_small_sector_geometries);
     RUN_TEST(test_scan_target_supports_the_16k_stm32f407_layout_and_not_the_128k_one);
     RUN_TEST(test_store_addresses_an_entry_by_the_low_sixteen_bits_of_its_key);
     RUN_TEST(test_store_refuses_a_key_whose_low_sixteen_bits_are_the_reserved_id);
