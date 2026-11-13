@@ -292,6 +292,9 @@ flash_durability_add_test(regressions.flashdb.recovery_status_reads
 flash_durability_add_test(regressions.flashdb.failed_move_chunk_loses_record
     SOURCE regressions/flashdb/test_flashdb_failed_move_chunk_loses_record.c
     LIBRARIES flashdb_kv choice flashsim)
+flash_durability_add_test(regressions.flashdb.preloaded_probe_unwritable
+    SOURCE regressions/flashdb/test_flashdb_preloaded_probe_unwritable.c
+    LIBRARIES scan flashdb_scan_target choice)
 flash_durability_add_test(regressions.flashkv.recorded_cuts
     SOURCE regressions/flashkv/test_flashkv_recorded_cuts.c
     LIBRARIES scan flashkv_scan_target choice)
