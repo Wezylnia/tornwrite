@@ -72,6 +72,7 @@ static void test_find_target_returns_each_scan_target_by_its_name(void)
     for (size_t index = 0U; index < sizeof(names) / sizeof(names[0]); ++index) {
         const struct scan_target *target = scan_cli_find_target(names[index]);
         TEST_ASSERT_NOT_NULL_MESSAGE(target, names[index]);
+        // cppcheck-suppress nullPointerRedundantCheck
         TEST_ASSERT_EQUAL_STRING(names[index], target->name);
     }
     TEST_ASSERT_NULL(scan_cli_find_target("LittleFS"));
@@ -89,9 +90,13 @@ static void test_find_geometry_returns_each_named_geometry(void)
     TEST_ASSERT_EQUAL_UINT(8U, small->sector_count);
     TEST_ASSERT_EQUAL_UINT(16U, small->read_unit_bytes);
     TEST_ASSERT_EQUAL_UINT(16U, small->program_unit_bytes);
+    // cppcheck-suppress nullPointerRedundantCheck
     TEST_ASSERT_EQUAL_UINT(4096U, large->sector_size_bytes);
+    // cppcheck-suppress nullPointerRedundantCheck
     TEST_ASSERT_EQUAL_UINT(16U, large->sector_count);
+    // cppcheck-suppress nullPointerRedundantCheck
     TEST_ASSERT_EQUAL_UINT(1U, large->read_unit_bytes);
+    // cppcheck-suppress nullPointerRedundantCheck
     TEST_ASSERT_EQUAL_UINT(1U, large->program_unit_bytes);
     TEST_ASSERT_NULL(scan_cli_find_geometry("8x256"));
 }
@@ -112,10 +117,36 @@ static void test_find_geometry_returns_the_stm32f407_board_geometries(void)
     TEST_ASSERT_EQUAL_UINT(4U, small->sector_count);
     TEST_ASSERT_EQUAL_UINT(1U, small->read_unit_bytes);
     TEST_ASSERT_EQUAL_UINT(1U, small->program_unit_bytes);
+    // cppcheck-suppress nullPointerRedundantCheck
     TEST_ASSERT_EQUAL_UINT(131072U, large->sector_size_bytes);
+    // cppcheck-suppress nullPointerRedundantCheck
     TEST_ASSERT_EQUAL_UINT(7U, large->sector_count);
+    // cppcheck-suppress nullPointerRedundantCheck
     TEST_ASSERT_EQUAL_UINT(1U, large->read_unit_bytes);
+    // cppcheck-suppress nullPointerRedundantCheck
     TEST_ASSERT_EQUAL_UINT(1U, large->program_unit_bytes);
+    for (size_t index = 0U; index < sizeof(other_names) / sizeof(other_names[0]); ++index) {
+        TEST_ASSERT_NULL_MESSAGE(scan_cli_find_geometry(other_names[index]), other_names[index]);
+    }
+}
+
+/* The geometry of the nRF52840 flash in the fault model: 16 sectors of 4096 bytes, read one byte at
+ * a time and programmed one 4-byte word at a time. A name with another program unit, without its
+ * unit, or with a trailing space is unknown. */
+static void test_find_geometry_returns_the_nrf52840_word_geometry(void)
+{
+    static const char *const other_names[] = {"16x4096", "16x4096-prog8", "16x4096-prog4 "};
+    const struct fsim_geometry *word = scan_cli_find_geometry("16x4096-prog4");
+
+    TEST_ASSERT_NOT_NULL(word);
+    // cppcheck-suppress nullPointerRedundantCheck
+    TEST_ASSERT_EQUAL_UINT(4096U, word->sector_size_bytes);
+    // cppcheck-suppress nullPointerRedundantCheck
+    TEST_ASSERT_EQUAL_UINT(16U, word->sector_count);
+    // cppcheck-suppress nullPointerRedundantCheck
+    TEST_ASSERT_EQUAL_UINT(1U, word->read_unit_bytes);
+    // cppcheck-suppress nullPointerRedundantCheck
+    TEST_ASSERT_EQUAL_UINT(4U, word->program_unit_bytes);
     for (size_t index = 0U; index < sizeof(other_names) / sizeof(other_names[0]); ++index) {
         TEST_ASSERT_NULL_MESSAGE(scan_cli_find_geometry(other_names[index]), other_names[index]);
     }
@@ -1081,6 +1112,7 @@ static void run_device_name_tests(void)
 {
     RUN_TEST(test_find_geometry_returns_each_named_geometry);
     RUN_TEST(test_find_geometry_returns_the_stm32f407_board_geometries);
+    RUN_TEST(test_find_geometry_returns_the_nrf52840_word_geometry);
     RUN_TEST(test_device_spec_of_a_geometry_name_has_the_generic_profile);
     RUN_TEST(test_device_spec_of_a_board_name_has_the_board_geometry_and_profile);
     RUN_TEST(test_device_spec_of_an_stm32f407_board_name_has_the_board_geometry_and_profile);

@@ -45,6 +45,12 @@ static const struct scan_cli_geometry_choice geometry_choices[] = {
                   .sector_count = 7U,
                   .read_unit_bytes = 1U,
                   .program_unit_bytes = 1U}},
+    /* The nRF52840 flash of the fault model: one-byte reads and 4-byte program words. */
+    {.name = "16x4096-prog4",
+     .geometry = {.sector_size_bytes = 4096U,
+                  .sector_count = 16U,
+                  .read_unit_bytes = 1U,
+                  .program_unit_bytes = 4U}},
 };
 
 const struct scan_target *scan_cli_find_target(const char *library_name)
