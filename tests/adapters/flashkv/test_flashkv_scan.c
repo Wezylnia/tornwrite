@@ -51,6 +51,23 @@ static void test_scan_target_supports_the_comparison_and_the_128k_layouts(void)
     TEST_ASSERT_FALSE(target->supports_geometry(&wide_units));
 }
 
+/* The comparison layout also takes 4-byte program units, the word of the nRF52840 flash. The
+ * 128-Kbyte layout takes one byte only. */
+static void test_scan_target_takes_the_four_byte_unit_only_on_the_comparison_layout(void)
+{
+    const struct scan_target *target = flashkv_scan_target();
+    const struct fsim_geometry word_program = {.sector_size_bytes = 4096U,
+                                               .sector_count = 16U,
+                                               .read_unit_bytes = 1U,
+                                               .program_unit_bytes = 4U};
+    const struct fsim_geometry large_word_program = {.sector_size_bytes = 131072U,
+                                                     .sector_count = 7U,
+                                                     .read_unit_bytes = 1U,
+                                                     .program_unit_bytes = 4U};
+    TEST_ASSERT_TRUE(target->supports_geometry(&word_program));
+    TEST_ASSERT_FALSE(target->supports_geometry(&large_word_program));
+}
+
 /* The campaign for seed 0x20261018 writes these 8 records, in order.
  *
  * The case's store is formatted in 32 operations: the 14 data sector headers are read, the 16
@@ -248,6 +265,7 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_scan_target_is_named_flashkv);
     RUN_TEST(test_scan_target_supports_the_comparison_and_the_128k_layouts);
+    RUN_TEST(test_scan_target_takes_the_four_byte_unit_only_on_the_comparison_layout);
     RUN_TEST(test_campaign_reports_no_violation);
     RUN_TEST(test_campaign_on_the_128k_stm32f407_layout_has_exact_counts);
     return UNITY_END();

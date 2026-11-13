@@ -19,14 +19,14 @@ each sector far fewer times than the endurance. Unknown names exit with an error
 is opened.
 
 `16x4096-prog4` is 16 sectors of 4096 bytes with one-byte reads and 4-byte program units, the word of the
-nRF52840 flash in the [fault model](fault-model.md). Only `littlefs` and `littlefs_in_place` accept it.
-The other targets program one byte at a time, and each refuses the geometry in its scan target:
-`flashdb_kv_supports_geometry` in `adapters/flashdb/src/flashdb_kv.c`, `spiffs_kv_supports_geometry` in
-`adapters/spiffs/src/spiffs_kv.c`, `zms_scan_supports_geometry` in `adapters/zms/src/scan_target.c`,
-`zephyr_nvs_scan_supports_geometry` in `adapters/zephyr_nvs/src/scan_target.c`,
-`flashkv_scan_supports_geometry` in `adapters/flashkv/src/scan_target.c` and
-`esp_idf_nvs_scan_supports_geometry` in `adapters/esp_idf_nvs/src/scan_target.c`. `run_scan` refuses the
-campaign with `SCAN_STATUS_INVALID_ARGUMENT` (status -1) and exits with code 1.
+nRF52840 flash in the [fault model](fault-model.md). `littlefs`, `littlefs_in_place` and `flashkv` accept
+it. The default `flashdb` build programs one byte at a time, so `flashdb_kv_supports_geometry` in
+`adapters/flashdb/src/flashdb_kv.c` refuses it. The other targets refuse it through the program unit that
+their adapters fix: `spiffs_kv_supports_geometry` in `adapters/spiffs/src/spiffs_kv.c`,
+`zms_scan_supports_geometry` in `adapters/zms/src/scan_target.c`, `zephyr_nvs_scan_supports_geometry` in
+`adapters/zephyr_nvs/src/scan_target.c` and `esp_idf_nvs_scan_supports_geometry` in
+`adapters/esp_idf_nvs/src/scan_target.c`. `run_scan` refuses the campaign with `SCAN_STATUS_INVALID_ARGUMENT`
+(status -1) and exits with code 1.
 
 The output path is opened in binary write mode and is replaced if it already exists. The seed accepts
 C integer syntax, including decimal and `0x` hexadecimal. The process exits successfully only when

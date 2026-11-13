@@ -9,6 +9,7 @@
 #include <choice/choice.h>
 #include <flashkv_kv/flashkv_kv.h>
 #include <flashsim/flashsim.h>
+#include <flashsim/trace.h>
 #include <refmodel/refmodel.h>
 #include <unity.h>
 #include <workload/workload.h>
@@ -25,6 +26,26 @@ static struct flashkv_kv *test_adapter;
 static struct ref_model *test_model;
 static struct wl_operation *test_operations;
 static struct choice_driver *test_choices;
+static uint32_t test_program_unit_bytes = 1U;
+static uint64_t test_program_count = 0U;
+static uint64_t test_misaligned_program_count = 0U;
+
+/* Counts the programs of the device and those that do not start and end on a multiple of the
+ * program unit of the test. */
+static void count_program_alignment(void *context, uint64_t operation_index,
+                                    enum fsim_trace_operation operation, uint64_t address_bytes,
+                                    uint64_t length_bytes)
+{
+    (void)context;
+    (void)operation_index;
+    if (operation == FSIM_TRACE_OPERATION_PROGRAM) {
+        ++test_program_count;
+        if (address_bytes % test_program_unit_bytes != 0U ||
+            length_bytes % test_program_unit_bytes != 0U) {
+            ++test_misaligned_program_count;
+        }
+    }
+}
 
 void setUp(void)
 {
@@ -42,17 +63,23 @@ void tearDown(void)
     test_device = NULL;
     choice_driver_destroy(test_choices);
     test_choices = NULL;
+    test_program_unit_bytes = 1U;
+    test_program_count = 0U;
+    test_misaligned_program_count = 0U;
 }
 
-/* The common comparison geometry: 16 sectors of 4096 bytes, programmed one byte at a time. */
+/* The common comparison geometry: 16 sectors of 4096 bytes, read one byte at a time and programmed
+ * in units of test_program_unit_bytes, which is one byte unless a test sets it. */
 static void create_unformatted_store(void)
 {
     const struct fsim_geometry geometry = {.sector_size_bytes = 4096U,
                                            .sector_count = 16U,
                                            .read_unit_bytes = 1U,
-                                           .program_unit_bytes = 1U};
+                                           .program_unit_bytes = test_program_unit_bytes};
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_device_create(&geometry, &fsim_profile_generic_nor, &test_device));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_operation_observer(
+                                              test_device, count_program_alignment, NULL));
     TEST_ASSERT_EQUAL_INT(FLASHKV_KV_STATUS_OK, flashkv_kv_create(test_device, &test_adapter));
 }
 
@@ -491,6 +518,8 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t ex
     TEST_ASSERT_EQUAL_UINT64(expected_absent_gets, absent_gets);
     TEST_ASSERT_EQUAL_UINT64(expected_absent_deletes, absent_deletes);
     run_sessions(operation_total, expected_sector_erases);
+    TEST_ASSERT_TRUE(test_program_count > 0U);
+    TEST_ASSERT_EQUAL_UINT64(0U, test_misaligned_program_count);
     ref_model_destroy(test_model);
     test_model = NULL;
     free(test_operations);
@@ -517,6 +546,59 @@ static void test_seeded_workloads_with_reopens_match_reference_and_erase_sectors
     static const uint64_t erases_of_21[FIXTURE_SECTOR_COUNT] = {2U, 2U, 2U, 2U, 2U, 2U, 2U, 1U,
                                                                 1U, 1U, 1U, 1U, 1U, 1U, 0U, 0U};
 
+    run_seeded_workload(UINT64_C(0x7A11CE), 10000U, 1667U, 1673U, erases_of_64);
+    run_seeded_workload(UINT64_C(0x20261018), 3000U, 467U, 523U, erases_of_20);
+    run_seeded_workload(UINT64_C(0x20261019), 3000U, 481U, 477U, erases_of_21);
+}
+
+/* Keys and values whose sizes are not multiples of four are stored on the 4-byte program unit: a
+ * 3-byte key with a 5-byte value, and a 1-byte key with a 13-byte value. The records must round to
+ * the unit, so every program starts and ends on a multiple of four, and both values read back after
+ * a reopen. */
+static void test_programs_on_the_four_byte_unit_are_aligned_for_odd_key_and_value_sizes(void)
+{
+    static const uint8_t key_three[] = {0x61U, 0x62U, 0x63U};
+    static const uint8_t value_five[] = {0x01U, 0x02U, 0x03U, 0x04U, 0x05U};
+    static const uint8_t key_one[] = {0x64U};
+    uint8_t value_thirteen[13];
+    uint8_t output[16] = {0U};
+    size_t output_length = 0U;
+
+    memset(value_thirteen, 0x5AU, sizeof(value_thirteen));
+    test_program_unit_bytes = 4U;
+    create_formatted_store();
+    const struct kv_store store = flashkv_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, key_three, sizeof(key_three),
+                                                  value_five, sizeof(value_five)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, key_one, sizeof(key_one),
+                                                  value_thirteen, sizeof(value_thirteen)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.reopen(store.context));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key_three, sizeof(key_three),
+                                                  output, sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT(sizeof(value_five), output_length);
+    TEST_ASSERT_EQUAL_MEMORY(value_five, output, sizeof(value_five));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key_one, sizeof(key_one), output,
+                                                  sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT(sizeof(value_thirteen), output_length);
+    TEST_ASSERT_EQUAL_MEMORY(value_thirteen, output, sizeof(value_thirteen));
+    TEST_ASSERT_TRUE(test_program_count > 0U);
+    TEST_ASSERT_EQUAL_UINT64(0U, test_misaligned_program_count);
+}
+
+/* The seeded workloads of the first test, on the comparison geometry with 4-byte program units. The
+ * generator is the same, so the absent gets and deletes are the same counts; the erases are pinned
+ * for this unit. */
+static void
+test_seeded_workloads_on_the_four_byte_program_unit_match_reference_and_erase_sectors(void)
+{
+    static const uint64_t erases_of_64[FIXTURE_SECTOR_COUNT] = {5U, 5U, 5U, 5U, 5U, 5U, 5U, 5U,
+                                                                4U, 4U, 4U, 4U, 4U, 4U, 0U, 0U};
+    static const uint64_t erases_of_20[FIXTURE_SECTOR_COUNT] = {2U, 2U, 2U, 2U, 2U, 2U, 1U, 1U,
+                                                                1U, 1U, 1U, 1U, 1U, 1U, 0U, 0U};
+    static const uint64_t erases_of_21[FIXTURE_SECTOR_COUNT] = {2U, 2U, 2U, 2U, 2U, 2U, 2U, 1U,
+                                                                1U, 1U, 1U, 1U, 1U, 1U, 0U, 0U};
+
+    test_program_unit_bytes = 4U;
     run_seeded_workload(UINT64_C(0x7A11CE), 10000U, 1667U, 1673U, erases_of_64);
     run_seeded_workload(UINT64_C(0x20261018), 3000U, 467U, 523U, erases_of_20);
     run_seeded_workload(UINT64_C(0x20261019), 3000U, 481U, 477U, erases_of_21);
@@ -619,6 +701,8 @@ int main(void)
     RUN_TEST(test_mount_opens_the_image_of_an_earlier_adapter);
     RUN_TEST(test_create_refuses_a_device_that_does_not_read_single_bytes);
     RUN_TEST(test_seeded_workloads_with_reopens_match_reference_and_erase_sectors);
+    RUN_TEST(test_seeded_workloads_on_the_four_byte_program_unit_match_reference_and_erase_sectors);
+    RUN_TEST(test_programs_on_the_four_byte_unit_are_aligned_for_odd_key_and_value_sizes);
     RUN_TEST(test_one_long_session_compacts_and_matches_the_reference);
     RUN_TEST(test_reopen_and_mount_of_a_chain_over_every_sector_report_no_space_and_engine_error);
     return UNITY_END();
