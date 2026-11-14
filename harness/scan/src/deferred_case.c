@@ -29,9 +29,10 @@ static enum scan_status scan_deferred_campaign(const struct scan_target *target,
     return SCAN_STATUS_OK;
 }
 
-/* Returns the offset of `operation_index` in the update when it is a program operation, and 0
+/* Returns the offset of `operation_index` in the update when it is an operation of `kind`, and 0
  * otherwise. The first operation of the update has offset 1. */
-static uint64_t scan_program_offset(const struct scan_update_trace *trace, uint64_t operation_index)
+static uint64_t scan_operation_offset(const struct scan_update_trace *trace,
+                                      uint64_t operation_index, enum fsim_trace_operation kind)
 {
     if (operation_index <= trace->base_operation_count) {
         return 0U;
@@ -40,54 +41,43 @@ static uint64_t scan_program_offset(const struct scan_update_trace *trace, uint6
     if (offset > trace->count) {
         return 0U;
     }
-    return trace->operations[offset - 1U].kind == FSIM_TRACE_OPERATION_PROGRAM ? offset : 0U;
+    return trace->operations[offset - 1U].kind == kind ? offset : 0U;
 }
 
-/* Returns the number of program operations in `trace`. */
-static size_t scan_count_programs(const struct scan_update_trace *trace)
+/* Returns the number of operations of `kind` in `trace`. */
+static size_t scan_count_operations_of_kind(const struct scan_update_trace *trace,
+                                            enum fsim_trace_operation kind)
 {
-    size_t program_count = 0U;
+    size_t operation_count = 0U;
     for (size_t index = 0U; index < trace->count; ++index) {
-        if (trace->operations[index].kind == FSIM_TRACE_OPERATION_PROGRAM) {
-            ++program_count;
+        if (trace->operations[index].kind == kind) {
+            ++operation_count;
         }
     }
-    return program_count;
+    return operation_count;
 }
 
-/* Writes the one-based index of each program operation of `trace` into `indices`, in order. */
-static void scan_fill_program_targets(const struct scan_update_trace *trace, uint64_t *indices)
+/* Writes the one-based index of each operation of `kind` in `trace` into `indices`, in order. */
+static void scan_fill_operations_of_kind(const struct scan_update_trace *trace,
+                                         enum fsim_trace_operation kind, uint64_t *indices)
 {
     size_t next = 0U;
     for (size_t index = 0U; index < trace->count; ++index) {
-        if (trace->operations[index].kind == FSIM_TRACE_OPERATION_PROGRAM) {
+        if (trace->operations[index].kind == kind) {
             indices[next] = trace->base_operation_count + index + 1U;
             ++next;
         }
     }
 }
 
-enum scan_status scan_list_program_targets(const struct scan_target *target,
-                                           const struct scan_config *config, uint64_t **indices_out,
-                                           size_t *count_out)
-{
-    if (indices_out == NULL || count_out == NULL) {
-        return SCAN_STATUS_INVALID_ARGUMENT;
-    }
-    *indices_out = NULL;
-    *count_out = 0U;
-    struct scan_preload_plan plan = {false, 0U};
-    const enum scan_status plan_status = scan_plan_preload(target, config, &plan);
-    if (plan_status != SCAN_STATUS_OK) {
-        return plan_status;
-    }
-    return scan_list_program_targets_planned(target, config, &plan, indices_out, count_out);
-}
-
-enum scan_status scan_list_program_targets_planned(const struct scan_target *target,
-                                                   const struct scan_config *config,
-                                                   const struct scan_preload_plan *plan,
-                                                   uint64_t **indices_out, size_t *count_out)
+/* Lists the one-based indices of the operations of `kind` in the uninterrupted update, under the
+ * preload plan `plan`, in order. The caller frees the array with free; no operation of the kind
+ * stores NULL. */
+static enum scan_status scan_list_operations_planned(const struct scan_target *target,
+                                                     const struct scan_config *config,
+                                                     const struct scan_preload_plan *plan,
+                                                     enum fsim_trace_operation kind,
+                                                     uint64_t **indices_out, size_t *count_out)
 {
     if (indices_out == NULL || count_out == NULL) {
         return SCAN_STATUS_INVALID_ARGUMENT;
@@ -101,21 +91,65 @@ enum scan_status scan_list_program_targets_planned(const struct scan_target *tar
     }
     struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U, false};
     status = scan_measure_update(&campaign, config->workload_seed, &trace);
-    const size_t program_count = status == SCAN_STATUS_OK ? scan_count_programs(&trace) : 0U;
-    if (status == SCAN_STATUS_OK && program_count > 0U) {
-        uint64_t *indices = malloc(program_count * sizeof(*indices));
+    const size_t operation_count =
+        status == SCAN_STATUS_OK ? scan_count_operations_of_kind(&trace, kind) : 0U;
+    if (status == SCAN_STATUS_OK && operation_count > 0U) {
+        uint64_t *indices = malloc(operation_count * sizeof(*indices));
         if (indices == NULL) {
             status = SCAN_STATUS_NO_MEMORY;
         } else {
-            scan_fill_program_targets(&trace, indices);
+            scan_fill_operations_of_kind(&trace, kind, indices);
             *indices_out = indices;
         }
     }
     if (status == SCAN_STATUS_OK) {
-        *count_out = program_count;
+        *count_out = operation_count;
     }
     free(trace.operations);
     return status;
+}
+
+/* Lists the operations of `kind` under the preload plan of `config`, which is found first. */
+static enum scan_status scan_list_operations(const struct scan_target *target,
+                                             const struct scan_config *config,
+                                             enum fsim_trace_operation kind, uint64_t **indices_out,
+                                             size_t *count_out)
+{
+    if (indices_out == NULL || count_out == NULL) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    *indices_out = NULL;
+    *count_out = 0U;
+    struct scan_preload_plan plan = {false, 0U};
+    const enum scan_status plan_status = scan_plan_preload(target, config, &plan);
+    if (plan_status != SCAN_STATUS_OK) {
+        return plan_status;
+    }
+    return scan_list_operations_planned(target, config, &plan, kind, indices_out, count_out);
+}
+
+enum scan_status scan_list_program_targets(const struct scan_target *target,
+                                           const struct scan_config *config, uint64_t **indices_out,
+                                           size_t *count_out)
+{
+    return scan_list_operations(target, config, FSIM_TRACE_OPERATION_PROGRAM, indices_out,
+                                count_out);
+}
+
+enum scan_status scan_list_erase_targets(const struct scan_target *target,
+                                         const struct scan_config *config, uint64_t **indices_out,
+                                         size_t *count_out)
+{
+    return scan_list_operations(target, config, FSIM_TRACE_OPERATION_ERASE, indices_out, count_out);
+}
+
+enum scan_status scan_list_program_targets_planned(const struct scan_target *target,
+                                                   const struct scan_config *config,
+                                                   const struct scan_preload_plan *plan,
+                                                   uint64_t **indices_out, size_t *count_out)
+{
+    return scan_list_operations_planned(target, config, plan, FSIM_TRACE_OPERATION_PROGRAM,
+                                        indices_out, count_out);
 }
 
 /* Returns the first choice that the torn driver recorded: the number of units that the interrupted
@@ -251,11 +285,29 @@ scan_run_deferred_case_planned(const struct scan_target *target, const struct sc
                                           max_value_changes, choices, checkpoint, NULL, result_out);
 }
 
-enum scan_status scan_run_deferred_case_watched(
+/* Arms the torn operation of `kind` at `cut_operation_index` on the device of `scan_case`: a torn
+ * program, or a torn erase of `sector`. The torn operation draws from `choices`. */
+static enum scan_status scan_arm_torn_cut(const struct scan_case *scan_case,
+                                          enum fsim_trace_operation kind,
+                                          uint64_t cut_operation_index, size_t sector,
+                                          struct choice_driver *choices)
+{
+    const enum fsim_status status =
+        kind == FSIM_TRACE_OPERATION_ERASE
+            ? fsim_device_arm_torn_erase(scan_case->device, cut_operation_index, sector, choices)
+            : fsim_device_arm_torn_program(scan_case->device, cut_operation_index, choices);
+    return status == FSIM_STATUS_OK ? SCAN_STATUS_OK : SCAN_STATUS_DEVICE_ERROR;
+}
+
+/* Runs the torn case of `kind` at `cut_operation_index`, as scan_run_deferred_case_watched
+ * describes for programs. An erase case resolves interrupted erases at first access, its torn erase
+ * draws from `choices` as the walk does, and it records no completed units. */
+static enum scan_status scan_run_deferred_cut_watched(
     const struct scan_target *target, const struct scan_config *config,
     const struct scan_preload_plan *plan, uint64_t cut_operation_index, uint32_t max_value_changes,
-    struct choice_driver *choices, const struct scan_checkpoint *checkpoint,
-    const struct scan_operation_watch *watch, struct scan_deferred_result *result_out)
+    enum fsim_trace_operation kind, struct choice_driver *choices,
+    const struct scan_checkpoint *checkpoint, const struct scan_operation_watch *watch,
+    struct scan_deferred_result *result_out)
 {
     if (result_out == NULL || choices == NULL) {
         return SCAN_STATUS_INVALID_ARGUMENT;
@@ -264,6 +316,7 @@ enum scan_status scan_run_deferred_case_watched(
     if (watch != NULL && watch->operation == NULL) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
+    const bool erase = kind == FSIM_TRACE_OPERATION_ERASE;
     struct scan_campaign campaign = {0};
     enum scan_status status = scan_deferred_campaign(target, config, plan, &campaign);
     if (status != SCAN_STATUS_OK) {
@@ -271,8 +324,14 @@ enum scan_status scan_run_deferred_case_watched(
     }
     struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U, false};
     status = scan_measure_update(&campaign, config->workload_seed, &trace);
-    const uint64_t offset =
-        status == SCAN_STATUS_OK ? scan_program_offset(&trace, cut_operation_index) : 0U;
+    uint64_t offset = 0U;
+    size_t sector = 0U;
+    if (status == SCAN_STATUS_OK) {
+        offset = scan_operation_offset(&trace, cut_operation_index, kind);
+        if (offset != 0U && erase) {
+            sector = scan_operation_sector(&campaign, &trace.operations[offset - 1U]);
+        }
+    }
     free(trace.operations);
     if (status != SCAN_STATUS_OK) {
         return status;
@@ -282,30 +341,55 @@ enum scan_status scan_run_deferred_case_watched(
     }
 
     struct choice_driver *seeded_choices = NULL;
-    if (!config->choose_completed_units &&
+    if (!erase && !config->choose_completed_units &&
         choice_create_random(config->workload_seed + offset, &seeded_choices) != CHOICE_STATUS_OK) {
         return SCAN_STATUS_NO_MEMORY;
     }
-    struct choice_driver *torn_choices = config->choose_completed_units ? choices : seeded_choices;
+    struct choice_driver *torn_choices =
+        erase || config->choose_completed_units ? choices : seeded_choices;
     struct scan_case scan_case = {0};
     scan_case.resolve_at_first_read = true;
+    scan_case.resolve_erases_at_first_access = erase;
     scan_case.max_value_changes = max_value_changes;
     scan_set_deferred_switches(config, &scan_case);
     scan_case.checkpoint = checkpoint;
     scan_case.watch = watch;
     status = scan_case_create(&campaign, config->workload_seed, choices, &scan_case);
-    if (status == SCAN_STATUS_OK &&
-        fsim_device_arm_torn_program(scan_case.device, cut_operation_index, torn_choices) !=
-            FSIM_STATUS_OK) {
-        status = SCAN_STATUS_DEVICE_ERROR;
+    if (status == SCAN_STATUS_OK) {
+        status = scan_arm_torn_cut(&scan_case, kind, cut_operation_index, sector, torn_choices);
     }
     if (status == SCAN_STATUS_OK) {
         status = scan_evaluate_deferred_case(&scan_case, choices, torn_choices, cut_operation_index,
                                              result_out);
     }
+    if (status == SCAN_STATUS_OK && erase) {
+        result_out->completed_unit_count = 0U;
+    }
     scan_case_destroy(&scan_case);
     choice_driver_destroy(seeded_choices);
     return status;
+}
+
+enum scan_status scan_run_deferred_case_watched(
+    const struct scan_target *target, const struct scan_config *config,
+    const struct scan_preload_plan *plan, uint64_t cut_operation_index, uint32_t max_value_changes,
+    struct choice_driver *choices, const struct scan_checkpoint *checkpoint,
+    const struct scan_operation_watch *watch, struct scan_deferred_result *result_out)
+{
+    return scan_run_deferred_cut_watched(target, config, plan, cut_operation_index,
+                                         max_value_changes, FSIM_TRACE_OPERATION_PROGRAM, choices,
+                                         checkpoint, watch, result_out);
+}
+
+enum scan_status scan_run_deferred_erase_case_watched(
+    const struct scan_target *target, const struct scan_config *config,
+    const struct scan_preload_plan *plan, uint64_t cut_operation_index, uint32_t max_value_changes,
+    struct choice_driver *choices, const struct scan_checkpoint *checkpoint,
+    const struct scan_operation_watch *watch, struct scan_deferred_result *result_out)
+{
+    return scan_run_deferred_cut_watched(target, config, plan, cut_operation_index,
+                                         max_value_changes, FSIM_TRACE_OPERATION_ERASE, choices,
+                                         checkpoint, watch, result_out);
 }
 
 /* The state of a deferred cut: the case of the cut's campaign, held at the flash state before the

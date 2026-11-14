@@ -108,11 +108,13 @@ struct scan_case {
     bool hold_reads_until_released;
     /* Inputs of scan_case_create with `resolve_at_first_read`: the device settles the unstable bits
      * of a completed program, takes up to `max_mixed_bytes` mixed bytes, and resolves interrupted
-     * erases at first access with `max_erase_deviations` deviations, when that bound is not zero.
+     * erases at first access with `max_erase_deviations` deviations, when that bound is not zero or
+     * when `resolve_erases_at_first_access` is set, as an erase case sets it.
      */
     bool program_settles_unstable_bits;
     uint32_t max_mixed_bytes;
     uint32_t max_erase_deviations;
+    bool resolve_erases_at_first_access;
     /* The checkpoint of a deferred run, or NULL. `stopped` is set when the checkpoint ends the
      * run. */
     const struct scan_checkpoint *checkpoint;

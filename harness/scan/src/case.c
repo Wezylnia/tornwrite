@@ -78,7 +78,7 @@ static enum scan_status scan_apply_resolution(struct scan_case *scan_case)
             FSIM_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
-    if (scan_case->max_erase_deviations != 0U &&
+    if ((scan_case->max_erase_deviations != 0U || scan_case->resolve_erases_at_first_access) &&
         fsim_device_resolve_erases_at_first_access(
             scan_case->device, scan_case->max_erase_deviations) != FSIM_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
