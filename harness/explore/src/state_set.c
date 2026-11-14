@@ -39,12 +39,13 @@ static uint64_t explore_hash_word(uint64_t hash, uint64_t word)
     return explore_hash_bytes(hash, bytes, EXPLORE_WORD_BYTES);
 }
 
-uint64_t explore_state_key(uint64_t flash_digest, bool present, const uint8_t *value,
-                           size_t value_length)
+uint64_t explore_state_key(uint64_t flash_digest, uint64_t first_values_digest, bool present,
+                           const uint8_t *value, size_t value_length)
 {
     const size_t hashed_length = present ? value_length : 0U;
     const uint8_t presence_byte = present ? 1U : 0U;
     uint64_t hash = explore_hash_word(EXPLORE_FNV1A_64_OFFSET_BASIS, flash_digest);
+    hash = explore_hash_word(hash, first_values_digest);
     hash = explore_hash_bytes(hash, &presence_byte, 1U);
     hash = explore_hash_word(hash, (uint64_t)hashed_length);
     return explore_hash_bytes(hash, value, hashed_length);

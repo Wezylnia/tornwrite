@@ -163,6 +163,10 @@ replay or a sample is made with the same switches as the exploration it reads.
 - The state digest covers the flash state, the deferred and unstable markers, the last read values
   and the value-change count. It does not cover the library's own memory, which is rebuilt by each
   mount.
+- Pruning compares states by a key of the state digest, the digest of the values that the first
+  instance returned for every key of the case (the workload key and, after a preload, the filler
+  key), and the workload key's value. The second cold mount is compared with all of those values,
+  so two states that differ in one of them are different states.
 
 ## Sampling the cuts of an exploration
 

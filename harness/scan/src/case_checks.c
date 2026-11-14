@@ -3,6 +3,12 @@
 
 #include "scan_internal.h"
 
+#define SCAN_FNV1A_64_OFFSET_BASIS UINT64_C(0xCBF29CE484222325)
+#define SCAN_FNV1A_64_PRIME        UINT64_C(0x100000001B3)
+#define SCAN_HASH_WORD_BYTES       8U
+#define SCAN_BITS_PER_BYTE         8U
+#define SCAN_BYTE_MASK             0xFFU
+
 static enum oracle_status scan_apply_state_rule(const struct scan_case *scan_case,
                                                 enum scan_state_rule state_rule,
                                                 struct oracle_result *result_out)
@@ -91,14 +97,75 @@ static enum scan_status scan_compare_second_mount(struct scan_case *scan_case,
     return SCAN_STATUS_OK;
 }
 
-/* Calls the checkpoint of a deferred run with the flash digest and with the value that the first
- * instance returned, which `copy` holds. `*continue_out` takes the checkpoint's answer. */
+/* Adds `length_bytes` bytes to a FNV-1a 64 hash. */
+static uint64_t scan_hash_bytes(uint64_t hash, const uint8_t *bytes, size_t length_bytes)
+{
+    for (size_t index = 0U; index < length_bytes; ++index) {
+        hash ^= (uint64_t)bytes[index];
+        hash *= SCAN_FNV1A_64_PRIME;
+    }
+    return hash;
+}
+
+/* Adds the eight bytes of `word`, least significant first. */
+static uint64_t scan_hash_word(uint64_t hash, uint64_t word)
+{
+    uint8_t bytes[SCAN_HASH_WORD_BYTES] = {0U};
+    for (size_t index = 0U; index < SCAN_HASH_WORD_BYTES; ++index) {
+        bytes[index] = (uint8_t)((word >> (index * SCAN_BITS_PER_BYTE)) & SCAN_BYTE_MASK);
+    }
+    return scan_hash_bytes(hash, bytes, SCAN_HASH_WORD_BYTES);
+}
+
+/* Stores in `digest_out` the FNV-1a 64 digest of the values that `copy` holds for the keys of the
+ * case's models, in the order of the models' keys. Each key adds a presence byte, and a present
+ * value adds its length as eight bytes and its bytes. */
+static enum scan_status scan_first_values_digest(const struct scan_case *scan_case,
+                                                 struct ref_model *copy, uint64_t *digest_out)
+{
+    const struct kv_store copied = ref_model_as_store(copy);
+    const size_t key_count = ref_model_known_key_count(scan_case->before);
+    uint64_t digest = SCAN_FNV1A_64_OFFSET_BASIS;
+    for (size_t index = 0U; index < key_count; ++index) {
+        uint8_t key[WL_KEY_BYTES];
+        size_t key_length = 0U;
+        uint8_t value[WL_VALUE_BYTES];
+        size_t value_length = 0U;
+        if (ref_model_key_at(scan_case->before, index, key, sizeof(key), &key_length, NULL) !=
+            REF_STATUS_OK) {
+            return SCAN_STATUS_DEVICE_ERROR;
+        }
+        const enum kv_status get_status =
+            copied.get(copied.context, key, key_length, value, sizeof(value), &value_length);
+        if (get_status != KV_STATUS_OK && get_status != KV_STATUS_NOT_FOUND) {
+            return SCAN_STATUS_DEVICE_ERROR;
+        }
+        const uint8_t presence = get_status == KV_STATUS_OK ? 1U : 0U;
+        digest = scan_hash_bytes(digest, &presence, 1U);
+        if (presence != 0U) {
+            digest = scan_hash_word(digest, (uint64_t)value_length);
+            digest = scan_hash_bytes(digest, value, value_length);
+        }
+    }
+    *digest_out = digest;
+    return SCAN_STATUS_OK;
+}
+
+/* Calls the checkpoint of a deferred run with the flash digest, the digest of the values that the
+ * first instance returned, and the value that it returned for the workload key; `copy` holds them.
+ * `*continue_out` takes the checkpoint's answer. */
 static enum scan_status scan_call_checkpoint(const struct scan_case *scan_case,
                                              struct ref_model *copy, bool *continue_out)
 {
     uint64_t flash_digest = 0U;
+    uint64_t first_values_digest = 0U;
     if (fsim_device_get_state_digest(scan_case->device, &flash_digest) != FSIM_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
+    }
+    const enum scan_status digest_status =
+        scan_first_values_digest(scan_case, copy, &first_values_digest);
+    if (digest_status != SCAN_STATUS_OK) {
+        return digest_status;
     }
     const struct kv_store copied = ref_model_as_store(copy);
     uint8_t value[WL_VALUE_BYTES] = {0U};
@@ -109,9 +176,9 @@ static enum scan_status scan_call_checkpoint(const struct scan_case *scan_case,
     if (get_status != KV_STATUS_OK && get_status != KV_STATUS_NOT_FOUND) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
-    *continue_out =
-        scan_case->checkpoint->continue_case(scan_case->checkpoint->context, flash_digest, value,
-                                             value_length, get_status == KV_STATUS_OK);
+    *continue_out = scan_case->checkpoint->continue_case(scan_case->checkpoint->context,
+                                                         flash_digest, first_values_digest, value,
+                                                         value_length, get_status == KV_STATUS_OK);
     return SCAN_STATUS_OK;
 }
 

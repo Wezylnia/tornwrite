@@ -27,9 +27,10 @@ explore_state_set_insert(struct explore_state_set *set, uint64_t key, bool *inse
 /* Returns the number of keys in the set. */
 size_t explore_state_set_count(const struct explore_state_set *set);
 
-/* Returns the 64-bit FNV-1a key of a checkpoint state: the flash digest, the presence flag, the
- * value length, and the value bytes. An absent value contributes no value bytes. */
-uint64_t explore_state_key(uint64_t flash_digest, bool present, const uint8_t *value,
-                           size_t value_length);
+/* Returns the 64-bit FNV-1a key of a checkpoint state: the flash digest, the digest of the values
+ * that the first instance returned for every key of the case, the presence flag of the workload
+ * key's value, its length, and its bytes. An absent value contributes no value bytes. */
+uint64_t explore_state_key(uint64_t flash_digest, uint64_t first_values_digest, bool present,
+                           const uint8_t *value, size_t value_length);
 
 #endif

@@ -48,10 +48,11 @@ enum state_class {
     STATE_CLASS_COUNT,
 };
 
-/* A generated checkpoint state: a flash digest, a presence flag and a value of up to eight bytes.
- */
+/* A generated checkpoint state: a flash digest, the digest of the first instance's values, a
+ * presence flag and a value of up to eight bytes. */
 struct generated_state {
     uint64_t digest;
+    uint64_t values_digest;
     bool present;
     size_t value_length;
     uint8_t value[GENERATED_MAX_VALUE_LENGTH];
@@ -208,27 +209,39 @@ static void test_destroy_accepts_null(void)
 }
 
 /* The literal keys of the tests below are the FNV-1a 64 of a state's bytes: the eight bytes of the
- * flash digest, least significant first, the presence byte, the eight bytes of the hashed value
- * length (0 for an absent value), and the value bytes. They were computed from that byte layout
- * outside the code under test. */
+ * flash digest, least significant first, the eight bytes of the digest of the first instance's
+ * values, the presence byte, the eight bytes of the hashed value length (0 for an absent value),
+ * and the value bytes. They were computed from that byte layout outside the code under test. */
 
 /* Each key differs from the key of the first state in one part of the state: the flash digest, a
- * value byte, the value length, or the presence. */
+ * value byte, the value length, or the presence. The digest of the first instance's values is 0 in
+ * these states. */
 static void test_state_key_depends_on_each_part_of_the_state(void)
 {
     const uint8_t first_value[2] = {0x01U, 0x02U};
     const uint8_t second_value[2] = {0x01U, 0x03U};
 
-    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x6072E11CC7B2D144),
-                            explore_state_key(7U, true, first_value, 2U));
-    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x0D0E2A11DF45B9E5),
-                            explore_state_key(8U, true, first_value, 2U));
-    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x6072E21CC7B2D2F7),
-                            explore_state_key(7U, true, second_value, 2U));
-    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x8D266BF4DC3E40DB),
-                            explore_state_key(7U, true, first_value, 1U));
-    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x617481168B6EF446),
-                            explore_state_key(7U, false, first_value, 2U));
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x76AB466FCEBC9404),
+                            explore_state_key(7U, 0U, true, first_value, 2U));
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x20D2BD4C547CA9C5),
+                            explore_state_key(8U, 0U, true, first_value, 2U));
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x76AB476FCEBC95B7),
+                            explore_state_key(7U, 0U, true, second_value, 2U));
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x3A7E0CB450C8931B),
+                            explore_state_key(7U, 0U, true, first_value, 1U));
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x89F8AACCD543B906),
+                            explore_state_key(7U, 0U, false, first_value, 2U));
+}
+
+/* Two states that differ only in the digest of the first instance's values have different keys. */
+static void test_state_key_depends_on_the_digest_of_the_first_instance_values(void)
+{
+    const uint8_t value[2] = {0x01U, 0x02U};
+
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x8565A16F12FBFE87),
+                            explore_state_key(7U, 1U, true, value, 2U));
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x6EA1186699DEAED6),
+                            explore_state_key(7U, 2U, true, value, 2U));
 }
 
 /* An absent value hashes no value bytes and a length of 0, so two absent values with different
@@ -238,10 +251,10 @@ static void test_absent_value_contributes_no_value_bytes(void)
     const uint8_t first_value[2] = {0x01U, 0x02U};
     const uint8_t second_value[2] = {0x09U, 0x0AU};
 
-    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x9CD190F83ECFCE12),
-                            explore_state_key(3U, false, first_value, 0U));
-    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x9CD190F83ECFCE12),
-                            explore_state_key(3U, false, second_value, 0U));
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0xED3470D84128C452),
+                            explore_state_key(3U, 0U, false, first_value, 0U));
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0xED3470D84128C452),
+                            explore_state_key(3U, 0U, false, second_value, 0U));
 }
 
 /* A present value of no bytes has a presence flag that an absent value lacks. */
@@ -249,8 +262,10 @@ static void test_present_empty_value_differs_from_absent_value(void)
 {
     const uint8_t value[1] = {0x01U};
 
-    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x303BE655D36AC425), explore_state_key(3U, true, value, 0U));
-    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x9CD190F83ECFCE12), explore_state_key(3U, false, value, 0U));
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0x809EC635D5C3BA65),
+                            explore_state_key(3U, 0U, true, value, 0U));
+    TEST_ASSERT_EQUAL_HEX64(UINT64_C(0xED3470D84128C452),
+                            explore_state_key(3U, 0U, false, value, 0U));
 }
 
 /* Returns whether `key` is among the keys of `model`, by a linear search. */
@@ -324,13 +339,14 @@ static uint64_t model_hash_word(uint64_t hash, uint64_t word)
     return hash;
 }
 
-/* The key of a checkpoint state: the digest, the presence flag, the value length and the value
- * bytes. An absent value has no value bytes. */
-static uint64_t model_state_key(uint64_t digest, bool present, const uint8_t *value,
-                                size_t value_length)
+/* The key of a checkpoint state: the digest, the digest of the first instance's values, the
+ * presence flag, the value length and the value bytes. An absent value has no value bytes. */
+static uint64_t model_state_key(uint64_t digest, uint64_t values_digest, bool present,
+                                const uint8_t *value, size_t value_length)
 {
     const size_t hashed_length = present ? value_length : 0U;
     uint64_t hash = model_hash_word(MODEL_FNV_OFFSET_BASIS, digest);
+    hash = model_hash_word(hash, values_digest);
     hash = model_hash_byte(hash, (uint8_t)(present ? 1U : 0U));
     hash = model_hash_word(hash, (uint64_t)hashed_length);
     for (size_t index = 0U; index < hashed_length; ++index) {
@@ -339,10 +355,12 @@ static uint64_t model_state_key(uint64_t digest, bool present, const uint8_t *va
     return hash;
 }
 
-/* Draws the digest, the presence flag, the value length and the value bytes of one state. */
+/* Draws the digest, the digest of the first instance's values, the presence flag, the value length
+ * and the value bytes of one state. */
 static void draw_state(struct input_generator *generator, struct generated_state *state)
 {
     state->digest = input_generator_next(generator);
+    state->values_digest = input_generator_next(generator);
     state->present = input_generator_below(generator, 2U) == 1U;
     state->value_length = (size_t)input_generator_below(generator, GENERATED_MAX_VALUE_LENGTH + 1U);
     for (size_t index = 0U; index < GENERATED_MAX_VALUE_LENGTH; ++index) {
@@ -362,10 +380,10 @@ static enum state_class classify_state(const struct generated_state *state)
 static void check_generated_state_key(const struct generated_state *state, uint64_t seed,
                                       size_t case_index)
 {
-    const uint64_t expected =
-        model_state_key(state->digest, state->present, state->value, state->value_length);
-    if (explore_state_key(state->digest, state->present, state->value, state->value_length) !=
-        expected) {
+    const uint64_t expected = model_state_key(state->digest, state->values_digest, state->present,
+                                              state->value, state->value_length);
+    if (explore_state_key(state->digest, state->values_digest, state->present, state->value,
+                          state->value_length) != expected) {
         fail_generated_case(seed, case_index);
     }
 }
@@ -405,6 +423,7 @@ int main(void)
     RUN_TEST(test_keys_inserted_in_descending_order_are_all_found);
     RUN_TEST(test_destroy_accepts_null);
     RUN_TEST(test_state_key_depends_on_each_part_of_the_state);
+    RUN_TEST(test_state_key_depends_on_the_digest_of_the_first_instance_values);
     RUN_TEST(test_absent_value_contributes_no_value_bytes);
     RUN_TEST(test_present_empty_value_differs_from_absent_value);
     RUN_TEST(test_insert_matches_a_linear_model_for_generated_keys);

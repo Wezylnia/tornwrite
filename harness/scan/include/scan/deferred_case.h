@@ -13,15 +13,18 @@
 
 /* Observes a deferred run at its state checkpoint, after the first instance has been destroyed and
  * before the second cold mount, and only when the first state check passes. `continue_case`
- * receives the flash digest and the value that the first instance returned for the workload key;
- * `value` holds `value_length` bytes when `present` is true. Returning false stops the run. When
+ * receives the flash digest, the digest of the values that the first instance returned for every
+ * key of the case's models (`first_values_digest`: the workload key and, after a preload, the
+ * filler key), and the value that it returned for the workload key; `value` holds `value_length`
+ * bytes when `present` is true. The second cold mount is compared with all of those values, so a
+ * state that differs in one of them differs in the digest. Returning false stops the run. When
  * `settle_read_unstable_bytes` is true, the run first settles the read unstable bytes of its
  * device, as fsim_device_settle_read_unstable_bytes does, so that the digest that `continue_case`
  * receives is the digest of the settled flash and the second cold mount reads the settled bytes.
  * The settling does not wait for the answer of `continue_case`: a run that it stops has settled. */
 struct scan_checkpoint {
-    bool (*continue_case)(void *context, uint64_t flash_digest, const uint8_t *value,
-                          size_t value_length, bool present);
+    bool (*continue_case)(void *context, uint64_t flash_digest, uint64_t first_values_digest,
+                          const uint8_t *value, size_t value_length, bool present);
     void *context;
     bool settle_read_unstable_bytes;
 };

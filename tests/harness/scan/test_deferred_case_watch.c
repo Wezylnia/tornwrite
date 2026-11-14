@@ -105,12 +105,13 @@ static void record_operation(void *context, const struct fsim_device *device,
     }
 }
 
-static bool record_checkpoint(void *context, uint64_t flash_digest, const uint8_t *value,
-                              size_t value_length, bool present)
+static bool record_checkpoint(void *context, uint64_t flash_digest, uint64_t first_values_digest,
+                              const uint8_t *value, size_t value_length, bool present)
 {
     struct watch_record *record = context;
 
     (void)flash_digest;
+    (void)first_values_digest;
     (void)value;
     (void)value_length;
     (void)present;

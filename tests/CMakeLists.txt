@@ -215,6 +215,10 @@ flash_durability_add_test(explore.state_set
     SOURCE harness/explore/test_explore_state_set.c LIBRARIES explore)
 target_include_directories(test_explore_state_set PRIVATE ${PROJECT_SOURCE_DIR}/harness/explore/src)
 target_include_directories(test_explore_state_set PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+flash_durability_add_test(explore.first_values_in_state_key
+    SOURCE harness/explore/test_first_values_in_state_key.c
+    LIBRARIES explore littlefs_scan_target scan choice workload kvapi)
+target_include_directories(test_first_values_in_state_key PRIVATE ${PROJECT_SOURCE_DIR}/harness/explore/src)
 flash_durability_add_test(explore.case
     SOURCE harness/explore/test_explore_case.c LIBRARIES explore flashdb_scan_target littlefs_scan_target zephyr_nvs_scan_target)
 flash_durability_add_test(explore.watch

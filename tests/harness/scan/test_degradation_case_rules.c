@@ -63,11 +63,13 @@ static void expect_result(const struct scan_deferred_result *result, const char 
     TEST_ASSERT_EQUAL_UINT64(settled_byte_count, result->settled_byte_count);
 }
 
-static bool continue_after_checkpoint(void *context, uint64_t flash_digest, const uint8_t *value,
+static bool continue_after_checkpoint(void *context, uint64_t flash_digest,
+                                      uint64_t first_values_digest, const uint8_t *value,
                                       size_t value_length, bool present)
 {
     (void)context;
     (void)flash_digest;
+    (void)first_values_digest;
     (void)value;
     (void)value_length;
     (void)present;

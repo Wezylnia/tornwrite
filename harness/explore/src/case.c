@@ -87,11 +87,12 @@ static enum scan_status explore_revisit_state(struct explore_walk *walk)
 /* Adds the checkpoint state to the set. A new state keeps the run's choices as the reference for
  * its continuations. A state that an earlier run reached continues only when the run is a
  * continuation of it, or stops the run when pruning is on. */
-static bool explore_checkpoint(void *context, uint64_t flash_digest, const uint8_t *value,
-                               size_t value_length, bool present)
+static bool explore_checkpoint(void *context, uint64_t flash_digest, uint64_t first_values_digest,
+                               const uint8_t *value, size_t value_length, bool present)
 {
     struct explore_walk *walk = context;
-    const uint64_t key = explore_state_key(flash_digest, present, value, value_length);
+    const uint64_t key =
+        explore_state_key(flash_digest, first_values_digest, present, value, value_length);
     bool inserted = false;
     walk->status = explore_state_set_insert(walk->states, key, &inserted);
     if (walk->status == SCAN_STATUS_OK) {

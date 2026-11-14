@@ -16,11 +16,13 @@ enum {
 #define SCAN_DEGRADATION_UNSTABLE_STATE 2U
 
 /* The checkpoint of a degradation run only asks the run to settle, and lets it go on. */
-static bool scan_degradation_continue(void *context, uint64_t flash_digest, const uint8_t *value,
+static bool scan_degradation_continue(void *context, uint64_t flash_digest,
+                                      uint64_t first_values_digest, const uint8_t *value,
                                       size_t value_length, bool present)
 {
     (void)context;
     (void)flash_digest;
+    (void)first_values_digest;
     (void)value;
     (void)value_length;
     (void)present;
