@@ -29,12 +29,20 @@ static struct choice_driver *test_write_choices;
 static uint32_t *test_erase_values;
 static uint32_t *test_write_values;
 
+/* The read and program units of the test device and of the store on it: 16 bytes unless a test
+ * sets them. */
+#define DEFAULT_UNIT_BYTES 16U
+static uint32_t test_read_unit_bytes = DEFAULT_UNIT_BYTES;
+static uint32_t test_program_unit_bytes = DEFAULT_UNIT_BYTES;
+
 void setUp(void)
 {
 }
 
 void tearDown(void)
 {
+    test_read_unit_bytes = DEFAULT_UNIT_BYTES;
+    test_program_unit_bytes = DEFAULT_UNIT_BYTES;
     choice_driver_destroy(test_write_choices);
     test_write_choices = NULL;
     choice_driver_destroy(test_erase_choices);
@@ -57,8 +65,8 @@ static enum fsim_status create_test_device(void)
 {
     const struct fsim_geometry geometry = {.sector_size_bytes = 4096U,
                                            .sector_count = 32U,
-                                           .read_unit_bytes = 16U,
-                                           .program_unit_bytes = 16U};
+                                           .read_unit_bytes = test_read_unit_bytes,
+                                           .program_unit_bytes = test_program_unit_bytes};
     return fsim_device_create(&geometry, &fsim_profile_generic_nor, &test_device);
 }
 
@@ -66,8 +74,8 @@ static enum lfs_kv_status create_format_test_store(void)
 {
     const struct lfs_kv_geometry geometry = {.block_size_bytes = 4096U,
                                              .block_count = 32U,
-                                             .read_size_bytes = 16U,
-                                             .program_size_bytes = 16U};
+                                             .read_size_bytes = test_read_unit_bytes,
+                                             .program_size_bytes = test_program_unit_bytes};
     enum lfs_kv_status status = lfs_kv_create(test_device, &geometry, &test_adapter);
     if (status == LFS_KV_STATUS_OK) {
         status = lfs_kv_format_and_mount(test_adapter);
@@ -277,6 +285,14 @@ static uint64_t total_erase_count(void)
     return total;
 }
 
+/* The erase count of one block. */
+static uint64_t block_erase_count(size_t block)
+{
+    uint64_t count = 0U;
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_get_erase_count(test_device, block, &count));
+    return count;
+}
+
 /* The number of bits that are 1 in `before` and 0 in `after`. */
 static uint64_t count_cleared_bits(const uint8_t *before, const uint8_t *after, size_t length_bytes)
 {
@@ -355,7 +371,8 @@ static void generate_seeded_operations(uint64_t seed, size_t operation_total,
  * the simulator's erase counts. The library writes each put into a new file, so the sectors are
  * reused. Releases everything it created. */
 static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t expected_absent_gets,
-                                size_t expected_absent_deletes, uint64_t expected_erases)
+                                size_t expected_absent_deletes, uint64_t expected_erases_block_0,
+                                uint64_t expected_erases_block_1)
 {
     size_t absent_gets = 0U;
     size_t absent_deletes = 0U;
@@ -374,8 +391,15 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t ex
     const struct kv_store store = lfs_kv_as_store(test_adapter);
     workload.store = &store;
     const uint64_t erases_before = total_erase_count();
+    const uint64_t erases_before_block_0 = block_erase_count(0U);
+    const uint64_t erases_before_block_1 = block_erase_count(1U);
     TEST_ASSERT_TRUE(adapter_workload_run(&workload, test_operations, operation_total));
-    TEST_ASSERT_EQUAL_UINT64(expected_erases, total_erase_count() - erases_before);
+    TEST_ASSERT_EQUAL_UINT64(expected_erases_block_0,
+                             block_erase_count(0U) - erases_before_block_0);
+    TEST_ASSERT_EQUAL_UINT64(expected_erases_block_1,
+                             block_erase_count(1U) - erases_before_block_1);
+    TEST_ASSERT_EQUAL_UINT64(expected_erases_block_0 + expected_erases_block_1,
+                             total_erase_count() - erases_before);
 
     ref_model_destroy(test_model);
     test_model = NULL;
@@ -395,9 +419,24 @@ static void run_seeded_workload(uint64_t seed, size_t operation_total, size_t ex
  * delete absent, computed outside the code under test. */
 static void test_seeded_workloads_match_reference_and_erase_sectors(void)
 {
-    run_seeded_workload(UINT64_C(0x7A11CE), 1000U, 188U, 191U, 17U);
-    run_seeded_workload(UINT64_C(0x20261018), 1000U, 154U, 166U, 22U);
-    run_seeded_workload(UINT64_C(0x20261019), 1000U, 143U, 151U, 22U);
+    run_seeded_workload(UINT64_C(0x7A11CE), 1000U, 188U, 191U, 9U, 8U);
+    run_seeded_workload(UINT64_C(0x20261018), 1000U, 154U, 166U, 11U, 11U);
+    run_seeded_workload(UINT64_C(0x20261019), 1000U, 143U, 151U, 11U, 11U);
+}
+
+/* The same three seeds on the geometry `16x4096-prog4` of the scan tools: one-byte reads and the
+ * 4-byte program unit of the nRF52840 flash. Every erase still falls on the root pair, blocks 0
+ * and 1, because the total of the two blocks equals the total of the device. Each commit is padded
+ * to the program unit, 4 bytes here and 16 above, so the pair fills more slowly and is compacted
+ * less often: 8 erases of block 0 and 7 of block 1 for the first seed (15), 8 and 8 for the
+ * second (16), 9 and 8 for the third (17). The absent counts do not depend on the geometry. */
+static void test_seeded_workloads_match_reference_on_the_four_byte_program_unit(void)
+{
+    test_read_unit_bytes = 1U;
+    test_program_unit_bytes = 4U;
+    run_seeded_workload(UINT64_C(0x7A11CE), 1000U, 188U, 191U, 8U, 7U);
+    run_seeded_workload(UINT64_C(0x20261018), 1000U, 154U, 166U, 8U, 8U);
+    run_seeded_workload(UINT64_C(0x20261019), 1000U, 143U, 151U, 9U, 8U);
 }
 
 /* Keys of 1 to LFS_KV_MAX_KEY_LENGTH_BYTES bytes are accepted, and the key of zero bytes is
@@ -769,5 +808,6 @@ int main(void)
     RUN_TEST(test_put_into_a_full_filesystem_reports_no_space);
     RUN_TEST(test_put_cut_by_a_power_cut_reports_io_error);
     RUN_TEST(test_seeded_workloads_match_reference_and_erase_sectors);
+    RUN_TEST(test_seeded_workloads_match_reference_on_the_four_byte_program_unit);
     return UNITY_END();
 }

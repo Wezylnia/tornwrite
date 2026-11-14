@@ -101,7 +101,8 @@ failed program of the block of a value move the value to the next block, and a f
 root pair leaves `NO_SPACE` with the first value readable.
 `tests/adapters/littlefs/test_littlefs_kv.c` checks format and mount, CRUD across remount, buffer
 preservation on errors, key-length limits, geometry mismatch, weak-sector choices, 10,000 seeded
-operations against the reference model, both put modes (the in-place put writes the key's file with
+operations against the reference model with 16-byte units, and again with one-byte reads and 4-byte
+program units (the geometry `16x4096-prog4` of the scan tools), both put modes (the in-place put writes the key's file with
 no staging file, the staged put leaves its staging name in flash, and a put mode outside the
 enumeration is refused), and the put of the in-place scan target.
 `tests/adapters/littlefs/test_littlefs_cross_pair.c` checks the cross-pair put mode: the format

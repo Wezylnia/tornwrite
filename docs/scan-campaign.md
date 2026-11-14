@@ -19,8 +19,8 @@ each sector far fewer times than the endurance. Unknown names exit with an error
 is opened.
 
 `16x4096-prog4` is 16 sectors of 4096 bytes with one-byte reads and 4-byte program units, the word of the
-nRF52840 flash in the [fault model](fault-model.md). `littlefs`, `littlefs_in_place`, `flashkv`, `zms` and
-`zephyr_nvs` accept it. The default `flashdb` build programs one byte at a time, so `flashdb_kv_supports_geometry` in
+nRF52840 flash in the [fault model](fault-model.md). `littlefs`, `littlefs_in_place`, `littlefs_cross_pair`,
+`flashkv`, `zms` and `zephyr_nvs` accept it. The default `flashdb` build programs one byte at a time, so `flashdb_kv_supports_geometry` in
 `adapters/flashdb/src/flashdb_kv.c` refuses it. The build with `FLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS=32`
 takes it ([the FlashDB adapter](flashdb-adapter.md)). The other targets refuse it through the program unit that
 their adapters fix: `spiffs_kv_supports_geometry` in `adapters/spiffs/src/spiffs_kv.c` and
@@ -28,9 +28,13 @@ their adapters fix: `spiffs_kv_supports_geometry` in `adapters/spiffs/src/spiffs
 (status -1) and exits with code 1.
 
 `8x256-prog16` (sectors of 256 bytes, with 16-byte program units) is taken by `littlefs`,
-`littlefs_in_place`, `zms` and `zephyr_nvs`. The other targets refuse it through their program units, which
+`littlefs_in_place`, `littlefs_cross_pair`, `zms` and `zephyr_nvs`. The other targets refuse it through their program units, which
 are one byte or four bytes (`flashkv`) or, for FlashDB, the unit of its build, and FlashDB also refuses the
 256-byte sectors.
+
+`littlefs_cross_pair` accepts the geometries of `littlefs` that have at least four sectors, and refuses
+the other volumes through `supports_geometry`. The three LittleFS targets complete their campaigns on
+`16x4096-prog1`, `16x4096-prog4`, `8x256-prog16`, `4x16384-prog1` and `7x131072-prog1`.
 
 The table gives what `zephyr_nvs_scan_supports_geometry` and `zms_scan_supports_geometry` accept:
 
