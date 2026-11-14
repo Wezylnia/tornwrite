@@ -11,11 +11,11 @@ no-violation verdict only when its bounds reach the study's: a mixed-byte bound 
 deviation bound of at least 1 for an erase case, and, for the two unstable models, value-change bounds 1
 and 2 both present. Records below the bounds are counted apart and reported as outside them.
 
-The fault-free verdict comes from the uncut run records, and the clean-cut verdict from the case records of a
-clean cut. Each is keyed by the family its record names: an uncut record names all five flags, while a case
-record names only the retry, the preload and the resident keys through its record type, so a case record
-never reaches a family with units or collection. Neither model has value-change or mixed-byte bounds: a group
-violates when a record names a rule, and otherwise has no_violation.
+The fault-free verdict comes from the uncut run records. The clean-cut verdict comes from the case records of
+a clean cut, read from a campaign file: the file's uncut record names the workload family of every case record
+in it, and the file's closing record, which the tool writes last, gives the counts that its case records must
+match before a clean-cut no-violation verdict is accepted. Neither model has value-change or mixed-byte bounds:
+a group violates when a record names a rule, and otherwise has no_violation.
 
 Run as a script, the module reads the records of the given files or directories and prints the verdict
 matrix. It exits with status 1, and lists the cells, when a violation under a less hostile model meets a
@@ -27,7 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from records import read_records  # noqa: E402
+from records import expand_paths, read_records  # noqa: E402
 
 LADDER = ("fault-free", "clean-cut", "torn-stable", "unstable-read", "unsettled-program")
 EXPLORE_MODELS = ("torn-stable", "unstable-read", "unsettled-program")
@@ -56,6 +56,7 @@ CASE_RECORD_TYPES = (
 FAULT_FREE_MODEL = "fault-free"
 CLEAN_CUT_MODEL = "clean-cut"
 UNBOUNDED_MODELS = (FAULT_FREE_MODEL, CLEAN_CUT_MODEL)
+CAMPAIGN_END_RECORD_TYPE = "scan_campaign_end"
 
 
 def is_explore_record(record):
@@ -110,6 +111,36 @@ def is_clean_cut_record(record):
     return record.get("record_type") in CASE_RECORD_TYPES and record.get("fault_model") == "clean_cut"
 
 
+def is_case_record(record):
+    """Returns true when the record is a case record of a campaign, whatever its fault model."""
+    return record.get("record_type") in CASE_RECORD_TYPES
+
+
+def is_campaign_end_record(record):
+    """Returns true when the record is the closing record of a campaign."""
+    return record.get("record_type") == CAMPAIGN_END_RECORD_TYPE
+
+
+def campaign_family(campaign):
+    """Returns the workload family of the campaign's uncut record, which names the family of every case record
+    in its file. Returns None when the file holds no uncut record, or more than one."""
+    uncuts = [record for record in campaign if is_uncut_record(record)]
+    if len(uncuts) != 1:
+        return None
+    return workload_family(uncuts[0])
+
+
+def campaign_is_closed(campaign):
+    """Returns true when the campaign ends with one closing record whose counts match its case records: the
+    number of case records, and the number of them that name a rule."""
+    ends = [record for record in campaign if is_campaign_end_record(record)]
+    if len(ends) != 1:
+        return False
+    cases = [record for record in campaign if is_case_record(record)]
+    violations = sum(1 for record in cases if record.get("violation_rule") is not None)
+    return ends[0].get("record_count") == len(cases) and ends[0].get("violation_count") == violations
+
+
 def case_record_family(record):
     """Returns the workload family that the record type of a case record names, in the order of
     FAMILY_FIELDS. The type names the retry, the preload and the resident keys; a case record names
@@ -118,19 +149,22 @@ def case_record_family(record):
     return ("retry" in record_type, "preload" in record_type, False, "resident" in record_type, False)
 
 
-def unbounded_verdict(records):
-    """Returns the verdict of a group of records of a model without study bounds: violation when a record
-    of the group names a rule, and no_violation otherwise."""
+def unbounded_verdict(records, closed=True):
+    """Returns the verdict of a group of records of a model without study bounds: violation when a record of
+    the group names a rule. Otherwise no_violation when the group is closed, and incomplete when one of its
+    files has no closing record that matches its counts."""
     if any(violates(record) for record in records):
         return VERDICT_VIOLATION
+    if not closed:
+        return VERDICT_INCOMPLETE
     return VERDICT_NO_VIOLATION
 
 
-def group_verdict(records, model):
+def group_verdict(records, model, closed=True):
     """Returns the verdict of a group of records of one model: unbounded_verdict for the fault-free and
     clean-cut models, and case_verdict for the explore models."""
     if model in UNBOUNDED_MODELS:
-        return unbounded_verdict(records)
+        return unbounded_verdict(records, closed)
     return case_verdict(records, model)
 
 
@@ -151,30 +185,41 @@ def case_verdict(records, model):
     return VERDICT_NO_VIOLATION
 
 
-def verdict_matrix(records):
-    """Returns the verdicts of the records, the count per cell of explore records below the study's bounds,
-    and the count of explore records that belong to no model.
+def verdict_matrix(campaigns):
+    """Returns the verdicts of the campaigns, the count per cell of explore records below the study's bounds,
+    and the count of records that belong to no model.
 
-    The matrix maps (store, workload family, model) to a verdict. A record's store is its library. An uncut
-    record gives the fault-free model, and a clean-cut case record gives the clean-cut model; each takes its
-    family from the record itself."""
+    A campaign is the list of records of one file. The matrix maps (store, workload family, model) to a verdict,
+    and a record's store is its library. An uncut record gives the fault-free model. A clean-cut case record gives
+    the clean-cut model with the family of its campaign's uncut record; a clean-cut case record of a campaign
+    without exactly one uncut record belongs to no model. A clean-cut group has no no-violation verdict while one
+    of its campaigns has no closing record that matches its counts."""
     groups = {}
+    open_keys = set()
     unclassified = 0
-    for record in records:
-        if is_uncut_record(record):
-            key = (record["library"], workload_family(record), FAULT_FREE_MODEL)
-        elif is_clean_cut_record(record):
-            key = (record["library"], case_record_family(record), CLEAN_CUT_MODEL)
-        elif is_explore_record(record):
-            model = explore_model(record)
-            if model is None:
-                unclassified += 1
+    for campaign in campaigns:
+        family = campaign_family(campaign)
+        closed = campaign_is_closed(campaign)
+        for record in campaign:
+            if is_uncut_record(record):
+                key = (record["library"], workload_family(record), FAULT_FREE_MODEL)
+            elif is_clean_cut_record(record):
+                if family is None:
+                    unclassified += 1
+                    continue
+                key = (record["library"], family, CLEAN_CUT_MODEL)
+                if not closed:
+                    open_keys.add(key)
+            elif is_explore_record(record):
+                model = explore_model(record)
+                if model is None:
+                    unclassified += 1
+                    continue
+                key = (record["library"], workload_family(record), model)
+            else:
                 continue
-            key = (record["library"], workload_family(record), model)
-        else:
-            continue
-        groups.setdefault(key, []).append(record)
-    matrix = {key: group_verdict(group, key[2]) for key, group in groups.items()}
+            groups.setdefault(key, []).append(record)
+    matrix = {key: group_verdict(group, key[2], key not in open_keys) for key, group in groups.items()}
     outside = {
         key: sum(1 for record in group if is_explore_record(record) and not reaches_study_bounds(record))
         for key, group in groups.items()
@@ -224,7 +269,8 @@ def main(argv):
     if len(argv) < 2:
         print("Usage: verdicts.py <records.jsonl or directory>...", file=sys.stderr)
         return 2
-    matrix, outside, unclassified = verdict_matrix(read_records(argv[1:]))
+    campaigns = [read_records([str(path)]) for path in expand_paths(argv[1:])]
+    matrix, outside, unclassified = verdict_matrix(campaigns)
     for (store, family, model), verdict in sorted(matrix.items()):
         print(
             f"{store}\t{format_family(family)}\t{model}\t{verdict}\toutside_bounds={outside[(store, family, model)]}"
