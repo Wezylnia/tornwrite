@@ -79,4 +79,21 @@ struct scan_uncut_record {
 SCAN_WARN_UNUSED_RESULT enum scan_status
 scan_uncut_record_write(FILE *stream, const struct scan_uncut_record *record);
 
+/* The closing record of a campaign: the case records that the campaign wrote and the number of them
+ * that name a violated rule. The tool writes it last in the campaign's output file. */
+struct scan_campaign_end_record {
+    /* Adapter identifier, such as "littlefs". NUL-terminated UTF-8. */
+    const char *library;
+    uint64_t workload_seed;
+    uint64_t record_count;
+    uint64_t violation_count;
+};
+
+/* Writes one scan_campaign_end record, as a JSON Lines line followed by LF, to `stream`. The record
+ * has schema version 2. The caller owns and flushes the stream. Invalid records write no bytes.
+ * Returns INVALID_ARGUMENT for a NULL input, a missing library, or invalid UTF-8; NO_MEMORY,
+ * COUNTER_OVERFLOW, or IO_ERROR otherwise. */
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_campaign_end_write(FILE *stream, const struct scan_campaign_end_record *record);
+
 #endif

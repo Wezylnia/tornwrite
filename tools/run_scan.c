@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include <scan/record.h>
 #include <scan/scan.h>
 #include <scan/target.h>
 
@@ -38,6 +39,21 @@ static bool read_campaign_words(int argc, char **argv, bool *retry_out, bool *pr
     return true;
 }
 
+/* Writes the closing record of the campaign, with the record and violation counts of its summary.
+ */
+static enum scan_status write_campaign_end(const struct scan_target *target,
+                                           const struct scan_config *config,
+                                           const struct scan_summary *summary, FILE *output)
+{
+    const struct scan_campaign_end_record end = {
+        .library = target->name,
+        .workload_seed = config->workload_seed,
+        .record_count = summary->record_count,
+        .violation_count = summary->violation_count,
+    };
+    return scan_campaign_end_write(output, &end);
+}
+
 /* Runs the campaign of `config` against `target`, writes its records to `output_path` and prints
  * its summary. Returns the exit status of the tool: success only when the campaign completes
  * without a violation and the output closes cleanly. */
@@ -54,6 +70,9 @@ static int run_and_report(const struct scan_target *target, const struct scan_co
     struct scan_summary summary = {0};
     if (status == SCAN_STATUS_OK) {
         status = scan_run_campaign(target, config, output, &summary);
+    }
+    if (status == SCAN_STATUS_OK) {
+        status = write_campaign_end(target, config, &summary, output);
     }
     const int flush_status = fflush(output);
     const int close_status = fclose(output);

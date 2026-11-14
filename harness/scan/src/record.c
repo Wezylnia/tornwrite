@@ -204,6 +204,56 @@ enum scan_status scan_uncut_record_write(FILE *stream, const struct scan_uncut_r
     return scan_status_from_jsonl(status);
 }
 
+/* The schema version of the closing record of a campaign. */
+#define SCAN_CAMPAIGN_END_SCHEMA_VERSION 2U
+
+static enum jsonl_status
+scan_build_campaign_end_record(struct jsonl_record *json,
+                               const struct scan_campaign_end_record *record)
+{
+    enum jsonl_status status = jsonl_begin_object(json);
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "schema_version", SCAN_CAMPAIGN_END_SCHEMA_VERSION);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_string(json, "record_type", "scan_campaign_end");
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_string(json, "library", record->library);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "workload_seed", record->workload_seed);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "record_count", record->record_count);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "violation_count", record->violation_count);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_end_object(json);
+    }
+    return status;
+}
+
+enum scan_status scan_campaign_end_write(FILE *stream,
+                                         const struct scan_campaign_end_record *record)
+{
+    if (stream == NULL || record == NULL || record->library == NULL) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    struct jsonl_record *json = NULL;
+    enum jsonl_status status = jsonl_record_create(&json);
+    if (status == JSONL_STATUS_OK) {
+        status = scan_build_campaign_end_record(json, record);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_write_line(json, stream);
+    }
+    jsonl_record_destroy(json);
+    return scan_status_from_jsonl(status);
+}
+
 enum scan_status scan_record_write(FILE *stream, const struct scan_record *record)
 {
     if (stream == NULL || !scan_record_is_valid(record)) {

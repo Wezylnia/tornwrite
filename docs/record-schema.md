@@ -103,6 +103,25 @@ unchanged.
 Every field is required. The record is written only when the campaign's update runs; a campaign whose preload is
 not reached writes no uncut record, because it writes no case records either.
 
+The analysis takes the family of every case record of a campaign file from this record, which is the first line of
+the file. A campaign file holds one uncut record, so its flags cover every case record in it.
+
+## Campaign end record
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `2` | Record schema version. |
+| `record_type` | string, `scan_campaign_end` | Record discriminator. |
+| `library` | string | Adapter identifier, such as `littlefs`. |
+| `workload_seed` | unsigned 64-bit integer | Seed used to generate the workload. |
+| `record_count` | unsigned 64-bit integer | Case records that the campaign wrote, as its summary counts them. |
+| `violation_count` | unsigned 64-bit integer | Case records of the campaign that name a violated rule. |
+
+The tool writes this record last in the campaign's output file, after the case records, and only when the campaign
+completes without an error. The analysis accepts a clean-cut no-violation verdict only from a file whose closing record
+is present and whose case records match its two counts. A file without the record, or with counts that differ, does
+not establish that its campaign has no violation.
+
 ## Explore result record
 
 | Field | Type | Meaning |
