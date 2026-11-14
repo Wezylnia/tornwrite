@@ -12,7 +12,7 @@ static const struct scan_check_details scan_interrupted_details = {
     .pass = "recovered state matches a complete update state",
 };
 
-static const struct scan_check_details scan_nested_details = {
+const struct scan_check_details scan_nested_details = {
     .violation = "recovered state after a nested cut is neither complete update state",
     .oracle_failure = "oracle could not compare state after a nested cut",
     .pass = "nested recovery cut interrupted first mount; retry restored atomic state",
@@ -316,16 +316,16 @@ static enum scan_status scan_prepare_nested_case(const struct scan_campaign *cam
                                                                    : SCAN_STATUS_DEVICE_ERROR;
 }
 
-static enum scan_status scan_check_nested_mount(struct scan_case *scan_case,
-                                                struct choice_driver *choices, uint64_t *target_out,
-                                                const char **rule_out, const char **details_out)
+enum scan_status scan_check_nested_mount(struct scan_case *scan_case, struct choice_driver *choices,
+                                         uint64_t offset, uint64_t *target_out,
+                                         const char **rule_out, const char **details_out)
 {
     struct fsim_stats stats = {0U, 0U};
     if (scan_create_adapter(scan_case, choices) != SCAN_STATUS_OK ||
         fsim_device_get_stats(scan_case->device, &stats) != FSIM_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
-    *target_out = stats.operation_count + 1U;
+    *target_out = stats.operation_count + offset;
     if (fsim_device_arm_clean_cut(scan_case->device, *target_out, choices) != FSIM_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
@@ -369,7 +369,7 @@ enum scan_status scan_nested_recovery_case(const struct scan_campaign *campaign,
     const char *rule = NULL;
     const char *details = NULL;
     if (status == SCAN_STATUS_OK) {
-        status = scan_check_nested_mount(&scan_case, choices, &cut_index, &rule, &details);
+        status = scan_check_nested_mount(&scan_case, choices, 1U, &cut_index, &rule, &details);
     }
     if (status == SCAN_STATUS_OK) {
         status = scan_write_record(campaign, stream, seed, cut_index, SCAN_FAULT_CLEAN_CUT, choices,

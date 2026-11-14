@@ -274,6 +274,16 @@ SCAN_WARN_UNUSED_RESULT enum scan_status
 scan_nested_recovery_case(const struct scan_campaign *campaign, FILE *stream, uint64_t seed,
                           struct scan_summary *summary);
 
+/* fault_cases.c: cuts the first mount of a nested recovery at the operation `offset` after the
+ * operations of the adapter that the mount creates, and checks the state that follows. Writes
+ * the operation index of the cut to `target_out`, and the rule and details of its outcome. */
+enum scan_status scan_check_nested_mount(struct scan_case *scan_case, struct choice_driver *choices,
+                                         uint64_t offset, uint64_t *target_out,
+                                         const char **rule_out, const char **details_out);
+
+/* The details that a nested recovery violation carries, as fault_cases.c defines them. */
+extern const struct scan_check_details scan_nested_details;
+
 /* weak_sector.c: the weak-sector case. scan_sector_bit_count returns the number of bits in one
  * sector, the choices of its marking erase; it returns INVALID_ARGUMENT when that count, or its
  * allocation size, does not fit in size_t. */
