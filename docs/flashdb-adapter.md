@@ -51,6 +51,12 @@ The Flash Abstraction Layer calls its device operations without a context pointe
 the single live adapter to these operations, so only one adapter may exist at a time. A second
 `flashdb_kv_create` while one is alive returns `FLASHDB_KV_STATUS_BUSY`.
 
+`flashdb_kv_suspend` releases the binding and keeps the suspended adapter whole: its library state,
+its database and its device stay as they are, so the warm instance is kept while the binding serves
+another adapter, such as the cold device of a nested sweep. `flashdb_kv_resume` binds it again, and
+returns `BUSY` while another adapter holds the binding. The store of a suspended adapter fails its
+calls, because the library's flash operations find no bound device.
+
 ## Operations
 
 | Operation | Behaviour |

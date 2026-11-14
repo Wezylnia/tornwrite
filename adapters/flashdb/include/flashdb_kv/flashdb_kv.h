@@ -81,6 +81,19 @@ FLASHDB_KV_WARN_UNUSED_RESULT enum flashdb_kv_status flashdb_kv_mount(struct fla
 /* Closes the database and releases the adapter. Accepts NULL. Never owns the device. */
 void flashdb_kv_destroy(struct flashdb_kv *adapter);
 
+/* Releases the binding of `adapter` to the flash operations of the library and keeps the adapter
+ * whole: its library state, its database and its device stay as they are. While it is suspended,
+ * the library's flash calls fail, so the store of `adapter` must not be used. Another adapter may
+ * be created meanwhile. Returns INVALID_ARGUMENT for a NULL adapter and for an adapter that does
+ * not hold the binding. The caller passes a live adapter. */
+FLASHDB_KV_WARN_UNUSED_RESULT enum flashdb_kv_status
+flashdb_kv_suspend(const struct flashdb_kv *adapter);
+
+/* Binds `adapter` to the flash operations again. Returns INVALID_ARGUMENT for a NULL adapter, BUSY
+ * while another adapter holds the binding, and OK when `adapter` holds it afterwards, whether it
+ * was suspended or already bound. The caller passes a live adapter. */
+FLASHDB_KV_WARN_UNUSED_RESULT enum flashdb_kv_status flashdb_kv_resume(struct flashdb_kv *adapter);
+
 /* Returns the key-value callbacks backed by this adapter. The returned store does not own the
  * adapter. Over a NULL adapter every callback returns INVALID_ARGUMENT. */
 struct kv_store flashdb_kv_as_store(struct flashdb_kv *adapter);

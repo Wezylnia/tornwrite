@@ -248,6 +248,27 @@ void flashdb_kv_destroy(struct flashdb_kv *adapter)
     free(adapter);
 }
 
+enum flashdb_kv_status flashdb_kv_suspend(const struct flashdb_kv *adapter)
+{
+    if (adapter == NULL || flashdb_bound_adapter != adapter) {
+        return FLASHDB_KV_STATUS_INVALID_ARGUMENT;
+    }
+    flashdb_bound_adapter = NULL;
+    return FLASHDB_KV_STATUS_OK;
+}
+
+enum flashdb_kv_status flashdb_kv_resume(struct flashdb_kv *adapter)
+{
+    if (adapter == NULL) {
+        return FLASHDB_KV_STATUS_INVALID_ARGUMENT;
+    }
+    if (flashdb_bound_adapter != NULL && flashdb_bound_adapter != adapter) {
+        return FLASHDB_KV_STATUS_BUSY;
+    }
+    flashdb_bound_adapter = adapter;
+    return FLASHDB_KV_STATUS_OK;
+}
+
 /* Writes the key bytes as lowercase hexadecimal. Returns false for empty or oversized keys. */
 static bool flashdb_encode_name(const uint8_t *key, size_t key_length_bytes,
                                 char name[FLASHDB_KV_NAME_CAPACITY])

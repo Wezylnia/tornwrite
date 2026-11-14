@@ -286,6 +286,88 @@ static void test_only_one_adapter_may_drive_the_flash_at_a_time(void)
     TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_create(test_device, &test_adapter));
 }
 
+/* The geometry of the second device that the suspension tests create next to the test device. */
+static enum fsim_status create_second_device(struct fsim_device **device_out)
+{
+    const struct fsim_geometry geometry = {.sector_size_bytes = 4096U,
+                                           .sector_count = 16U,
+                                           .read_unit_bytes = 1U,
+                                           .program_unit_bytes = 1U};
+    return fsim_device_create(&geometry, &fsim_profile_generic_nor, device_out);
+}
+
+static void test_suspend_releases_the_binding_for_a_second_adapter(void)
+{
+    struct fsim_device *second_device = NULL;
+    struct flashdb_kv *second_adapter = NULL;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_test_adapter());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_suspend(test_adapter));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_second_device(&second_device));
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_create(second_device, &second_adapter));
+    flashdb_kv_destroy(second_adapter);
+    fsim_device_destroy(second_device);
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_resume(test_adapter));
+}
+
+static void test_suspend_and_resume_refuse_a_null_or_an_unbound_adapter(void)
+{
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_INVALID_ARGUMENT, flashdb_kv_suspend(NULL));
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_INVALID_ARGUMENT, flashdb_kv_resume(NULL));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_test_adapter());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_suspend(test_adapter));
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_INVALID_ARGUMENT, flashdb_kv_suspend(test_adapter));
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_resume(test_adapter));
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_resume(test_adapter));
+}
+
+static void test_resume_reports_busy_while_another_adapter_holds_the_binding(void)
+{
+    struct fsim_device *second_device = NULL;
+    struct flashdb_kv *second_adapter = NULL;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_test_adapter());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_suspend(test_adapter));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_second_device(&second_device));
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_create(second_device, &second_adapter));
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_BUSY, flashdb_kv_resume(test_adapter));
+    flashdb_kv_destroy(second_adapter);
+    fsim_device_destroy(second_device);
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_resume(test_adapter));
+}
+
+/* While a second adapter uses the binding, the suspended adapter keeps its database, so its store
+ * reads the values it wrote before the suspension once it is resumed. */
+static void test_suspended_adapter_keeps_its_values_for_its_resume(void)
+{
+    static const uint8_t key[] = {0x12U, 0x34U};
+    static const uint8_t value[] = {0x56U, 0x78U};
+    uint8_t output[sizeof(value)] = {0U};
+    size_t output_length = 0U;
+    struct fsim_device *second_device = NULL;
+    struct flashdb_kv *second_adapter = NULL;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = flashdb_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_suspend(test_adapter));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_second_device(&second_device));
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_create(second_device, &second_adapter));
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_format(second_adapter));
+    flashdb_kv_destroy(second_adapter);
+    fsim_device_destroy(second_device);
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, flashdb_kv_resume(test_adapter));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, sizeof(key), output,
+                                                  sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT(sizeof(value), output_length);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(value, output, sizeof(value));
+}
+
 static void test_geometry_must_match_the_flash_layout(void)
 {
     struct fsim_device *device = NULL;
@@ -1104,6 +1186,10 @@ static const struct test_entry tests[] = {
     TEST_ENTRY(test_values_survive_reopen_and_deleted_keys_stay_absent),
     TEST_ENTRY(test_mount_without_format_reads_the_formatted_image),
     TEST_ENTRY(test_only_one_adapter_may_drive_the_flash_at_a_time),
+    TEST_ENTRY(test_suspend_releases_the_binding_for_a_second_adapter),
+    TEST_ENTRY(test_suspend_and_resume_refuse_a_null_or_an_unbound_adapter),
+    TEST_ENTRY(test_resume_reports_busy_while_another_adapter_holds_the_binding),
+    TEST_ENTRY(test_suspended_adapter_keeps_its_values_for_its_resume),
     TEST_ENTRY(test_geometry_must_match_the_flash_layout),
     TEST_ENTRY(test_stm32f407_16k_layout_has_16k_sectors_and_keeps_a_value_across_a_reopen),
     TEST_ENTRY(test_stm32f407_128k_layout_has_128k_sectors_and_keeps_a_value_across_a_reopen),
