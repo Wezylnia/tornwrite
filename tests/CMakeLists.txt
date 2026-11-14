@@ -27,6 +27,8 @@ flash_durability_add_test(flashsim.torn_ops
     SOURCE harness/flashsim/test_torn_ops.c LIBRARIES flashsim)
 flash_durability_add_test(flashsim.program_capture
     SOURCE harness/flashsim/test_program_capture.c LIBRARIES flashsim choice)
+flash_durability_add_test(flashsim.device_state
+    SOURCE harness/flashsim/test_device_state.c LIBRARIES flashsim)
 flash_durability_add_test(flashsim.pre_program_erase
     SOURCE harness/flashsim/test_pre_program_erase.c LIBRARIES flashsim)
 flash_durability_add_test(flashsim.image

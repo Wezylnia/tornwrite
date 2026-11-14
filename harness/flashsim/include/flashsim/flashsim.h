@@ -363,4 +363,23 @@ fsim_device_settle_read_unstable_bytes(struct fsim_device *device, size_t *settl
 FSIM_WARN_UNUSED_RESULT enum fsim_status
 fsim_device_get_state_digest(const struct fsim_device *device, uint64_t *digest_out);
 
+/* A copy of a device's flash, its per-byte and per-sector state and its counters, taken by
+ * fsim_device_state_take and written back by fsim_device_state_restore. It holds neither the armed
+ * faults, nor the attached choice driver or observer, nor the interrupted flag. */
+struct fsim_device_state;
+
+/* Copies the state of `device` into a new copy at `state_out`. Returns INVALID_ARGUMENT for NULL
+ * arguments, and NO_MEMORY when an allocation fails, with no copy kept. Release the copy with
+ * fsim_device_state_free. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_device_state_take(const struct fsim_device *device, struct fsim_device_state **state_out);
+
+/* Writes a copy back to `device`. Returns INVALID_ARGUMENT for NULL arguments and for a copy taken
+ * from a device of another geometry; the device is then unchanged. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_device_state_restore(struct fsim_device *device, const struct fsim_device_state *state);
+
+/* Releases a copy. Accepts NULL. */
+void fsim_device_state_free(struct fsim_device_state *state);
+
 #endif
