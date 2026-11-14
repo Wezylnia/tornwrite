@@ -25,6 +25,7 @@ adapters/           one directory per storage library, binding it to flashsim an
   esp_idf_nvs/
   flashdb/
   flashkv/
+  levelx/
   littlefs/
   spiffs/
   zephyr_nvs/
@@ -143,6 +144,7 @@ summary line. Its exit code is TLC's: 0 when every invariant holds, 12 when one 
 | [easyflash-adapter.md](docs/easyflash-adapter.md) | EasyFlash adapter |
 | [spiffs-adapter.md](docs/spiffs-adapter.md) | SPIFFS adapter |
 | [flashkv-adapter.md](docs/flashkv-adapter.md) | flashkv engine adapter and scan target |
+| [levelx-adapter.md](docs/levelx-adapter.md) | LevelX NOR adapter, its flash driver, type header and scan target |
 | [zephyr-nvs-adapter.md](docs/zephyr-nvs-adapter.md) | Zephyr NVS adapter, its flash driver and compatibility headers |
 | [zms-adapter.md](docs/zms-adapter.md) | Zephyr ZMS adapter, its flash driver, compatibility headers and scan target |
 | [scan-campaign.md](docs/scan-campaign.md) | Running a scan campaign for a target, replaying and tracing one case, replaying a trace, shortening a choice sequence, and sampling cuts on a multi-key workload |

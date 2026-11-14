@@ -39,9 +39,13 @@
 ## LevelX
 
 - Repository: [eclipse-threadx/levelx](https://github.com/eclipse-threadx/levelx)
-- Checked commit: `d00483d4d457550704fe136595ea133715c93f9f` (default branch, 2026-11-13); not yet vendored
+- Release: `v6.5.2.202603_rel`
+- Pinned commit: `d00483d4d457550704fe136595ea133715c93f9f` (tag `v6.5.2.202603_rel`)
 - License: MIT License, Copyright (c) 2024 - present Microsoft Corporation, in `LICENSE.txt` at that commit; the README names this file as the licence
-- Status: licence checked; the library is not in the repository yet
+- Location: `third_party/levelx` Git submodule
+- Local modifications: none
+- Use: the NOR flash manager (`common/src/lx_nor_flash_*.c`, without `lx_nor_flash_simulator.c`) in its standalone mode, compiled by the `levelx_vendor` target with `LX_STANDALONE_ENABLE`, `LX_NOR_ENABLE_CONTROL_BLOCK_FOR_DRIVER_INTERFACE` and `LX_NOR_DISABLE_EXTENDED_CACHE`. The ThreadX type names come from `adapters/levelx/config/levelx_types.h`, included before every file, with a 32-bit `ULONG`; the flash driver is `adapters/levelx/src/flash_driver.c`.
+- Compile flag: `-fno-sanitize=shift-base` on the objects of `levelx_vendor` in the sanitizer builds; `lx_nor_flash_open_extended.c` shifts 1 left by 31 places for a block of 31 physical sectors.
 
 ## SPIFFS
 

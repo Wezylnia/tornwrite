@@ -20,7 +20,7 @@ is opened.
 
 `16x4096-prog4` is 16 sectors of 4096 bytes with one-byte reads and 4-byte program units, the word of the
 nRF52840 flash in the [fault model](fault-model.md). `littlefs`, `littlefs_in_place`, `littlefs_cross_pair`,
-`flashkv`, `zms` and `zephyr_nvs` accept it. The default `flashdb` build programs one byte at a time, so `flashdb_kv_supports_geometry` in
+`flashkv`, `zms`, `zephyr_nvs` and `levelx` accept it. The default `flashdb` build programs one byte at a time, so `flashdb_kv_supports_geometry` in
 `adapters/flashdb/src/flashdb_kv.c` refuses it. The build with `FLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS=32`
 takes it ([the FlashDB adapter](flashdb-adapter.md)). The other targets refuse it through the program unit that
 their adapters fix: `spiffs_kv_supports_geometry` in `adapters/spiffs/src/spiffs_kv.c` and
@@ -30,7 +30,9 @@ their adapters fix: `spiffs_kv_supports_geometry` in `adapters/spiffs/src/spiffs
 `8x256-prog16` (sectors of 256 bytes, with 16-byte program units) is taken by `littlefs`,
 `littlefs_in_place`, `littlefs_cross_pair`, `zms` and `zephyr_nvs`. The other targets refuse it through their program units, which
 are one byte or four bytes (`flashkv`) or, for FlashDB, the unit of its build, and FlashDB also refuses the
-256-byte sectors.
+256-byte sectors. `levelx` refuses it through its sector size: a LevelX block needs three logical sectors of
+512 bytes, and `levelx_scan_supports_geometry` accepts only `16x4096-prog1`, `16x4096-prog4`,
+`4x16384-prog1` and `7x131072-prog1` ([the LevelX adapter](levelx-adapter.md#scan-target)).
 
 `littlefs_cross_pair` accepts the geometries of `littlefs` that have at least four sectors, and refuses
 the other volumes through `supports_geometry`. The three LittleFS targets complete their campaigns on
@@ -234,6 +236,13 @@ it as its preload. It is measured at commit ce44a1a as well:
 | `spiffs` | 89 | 89 |
 | `zephyr_nvs` | 2534 | 168 |
 | `zms` | 1889 | 125 |
+
+`levelx` is not in these tables. On 16 sectors of 4096 bytes its erase plan and its collection plan are
+both 104 filler puts, on `4x16384-prog1` both are 92, and on `7x131072-prog1` both are 1517; the
+resident-keys count is not measured. After 103 filler puts the uncut update has 18 operations and no
+erase, and after 104 it has 34 operations and one erase, the collection of a block that held only
+obsolete sectors (`tests/adapters/levelx/test_levelx_scan.c`, [the LevelX
+adapter](levelx-adapter.md#preload)).
 
 A *collection* is an erase, inside the uncut update, of a sector that held a byte not in the erased
 state before the erase. It counts the reclaiming of written space, whatever the store calls it. The
