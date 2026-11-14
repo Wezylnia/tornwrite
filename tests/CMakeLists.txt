@@ -222,6 +222,11 @@ flash_durability_add_test(explore.campaign
 target_include_directories(test_explore_campaign PRIVATE ${PROJECT_SOURCE_DIR}/tests/harness/scan)
 flash_durability_add_test(explore.model_boundaries
     SOURCE harness/explore/test_explore_model_boundaries.c LIBRARIES explore)
+flash_durability_add_test(explore.boundary_store_records
+    SOURCE harness/explore/test_boundary_store_records.c LIBRARIES explore scan)
+target_compile_definitions(test_boundary_store_records PRIVATE
+    BOUNDARY_FIXTURE_DIRECTORY="${PROJECT_SOURCE_DIR}/tests/scripts/analysis/fixtures/boundary-stores"
+    BOUNDARY_ACTUAL_DIRECTORY="${CMAKE_CURRENT_BINARY_DIR}")
 
 flash_durability_add_test(scan_cli.arguments
     SOURCE tools/scan_cli/test_arguments.c LIBRARIES scan_cli)
@@ -650,6 +655,8 @@ add_test(NAME footprint.record
 # pgfplots charts.
 add_test(NAME analysis.records
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_records.py)
+add_test(NAME analysis.boundary_store_grades
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_boundary_store_grades.py)
 add_test(NAME analysis.summary
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_summary.py)
 add_test(NAME analysis.markdown
