@@ -1,25 +1,33 @@
-"""Derives the explore model of each explore record and the verdict of each store, workload family and
-model, and checks that the verdicts are monotone in the model.
+"""Derives the explore model of each explore record, the verdict of each store, workload family and model,
+the monotonicity of the verdicts and the grade of each store.
 
 The explore models are the graded models, from the most benign to the most hostile:
-torn-stable, unstable-read and unsettled-program. A record is classified by its value-change bound and
-its settling switch. A record that states a mixed-byte bound or an erase-deviation bound above zero
-belongs to none of them, and it is counted apart.
+torn-stable, unstable-read and unsettled-program. The model of a record comes from its value-change
+bound and its settling switch only. The mixed-byte and erase-deviation bounds are bounds of the walk, not
+models.
+
+A violation counts under its model whatever the bounds of its record. A record counts toward a
+no-violation verdict only when its bounds reach the study's: a mixed-byte bound of at least 1, an erase
+deviation bound of at least 1 for an erase case, and, for the two unstable models, value-change bounds 1
+and 2 both present. Records below the bounds are counted apart and reported as outside them.
 
 Run as a script, the module reads the records of the given files or directories and prints the verdict
-matrix. It exits with status 1, and lists the cells, when a violation under a less hostile model meets
-a no-violation verdict under a more hostile one.
+matrix. It exits with status 1, and lists the cells, when a violation under a less hostile model meets a
+no-violation verdict under a more hostile one.
 """
 
 import sys
-from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from records import read_records  # noqa: E402
 
+LADDER = ("fault-free", "clean-cut", "torn-stable", "unstable-read", "unsettled-program")
 EXPLORE_MODELS = ("torn-stable", "unstable-read", "unsettled-program")
+UNSTABLE_MODELS = ("unstable-read", "unsettled-program")
+STUDY_MIXED_BYTES = 1
+STUDY_ERASE_DEVIATIONS = 1
 FAMILY_FIELDS = (
     "retry_interrupted_update",
     "preload_before_update",
@@ -38,12 +46,11 @@ def is_explore_record(record):
 
 
 def explore_model(record):
-    """Returns the explore model of the record, or None when the record belongs to none of them.
+    """Returns the explore model of the record from its value-change bound and its settling switch, or
+    None when the two do not place it in one of the models.
 
     The value-change bound is 0 for torn-stable, and 1 or 2 for the two others; the settling switch
     tells unstable-read from unsettled-program."""
-    if record.get("max_mixed_bytes", 0) != 0 or record.get("max_erase_deviations", 0) != 0:
-        return None
     changes = record.get("max_value_changes")
     settles = record.get("program_settles_unstable_bits", False)
     if changes == 0 and settles:
@@ -60,18 +67,41 @@ def workload_family(record):
     return tuple(bool(record.get(field, False)) for field in FAMILY_FIELDS)
 
 
-def case_verdict(records):
-    """Returns the verdict of a group of records of one model: violation when a record names a rule,
-    no_violation when every record is complete, and incomplete otherwise."""
-    if any(record.get("violation_rule") is not None for record in records):
+def violates(record):
+    """Returns true when the record names an oracle rule or counts a violating run."""
+    return record.get("violation_rule") is not None or record.get("violating_run_count", 0) > 0
+
+
+def reaches_study_bounds(record):
+    """Returns true when the record's bounds reach the study's: the mixed-byte bound, and the erase
+    deviation bound for an erase case."""
+    if record.get("max_mixed_bytes", 0) < STUDY_MIXED_BYTES:
+        return False
+    if record.get("cut_kind") == "erase" and record.get("max_erase_deviations", 0) < STUDY_ERASE_DEVIATIONS:
+        return False
+    return True
+
+
+def case_verdict(records, model):
+    """Returns the verdict of a group of records of one model.
+
+    violation when a record of the group violates a rule, whatever its bounds. Otherwise the records that
+    reach the study's bounds decide: no_violation when they exist, all are complete, and, for an unstable
+    model, they include the value-change bounds 1 and 2. incomplete in every other case."""
+    if any(violates(record) for record in records):
         return VERDICT_VIOLATION
-    if all(record.get("complete") is True for record in records):
-        return VERDICT_NO_VIOLATION
-    return VERDICT_INCOMPLETE
+    counted = [record for record in records if reaches_study_bounds(record)]
+    if not counted or any(record.get("complete") is not True for record in counted):
+        return VERDICT_INCOMPLETE
+    if model in UNSTABLE_MODELS:
+        if {record.get("max_value_changes") for record in counted} < {1, 2}:
+            return VERDICT_INCOMPLETE
+    return VERDICT_NO_VIOLATION
 
 
 def verdict_matrix(records):
-    """Returns the verdicts of the explore records, and the count of those that belong to no model.
+    """Returns the verdicts of the explore records, the count of records below the study's bounds per
+    cell, and the count of records that belong to no model.
 
     The matrix maps (store, workload family, model) to a verdict. A record's store is its library."""
     groups = {}
@@ -85,13 +115,17 @@ def verdict_matrix(records):
             continue
         key = (record["library"], workload_family(record), model)
         groups.setdefault(key, []).append(record)
-    matrix = {key: case_verdict(group) for key, group in groups.items()}
-    return matrix, unclassified
+    matrix = {key: case_verdict(group, key[2]) for key, group in groups.items()}
+    outside = {
+        key: sum(1 for record in group if not reaches_study_bounds(record))
+        for key, group in groups.items()
+    }
+    return matrix, outside, unclassified
 
 
 def monotonicity_errors(matrix):
-    """Returns the cells where a violation under a less hostile model meets no_violation under a more
-    hostile one. Each cell is (store, workload family, less hostile model, more hostile model)."""
+    """Returns the cells where a violation under a less hostile explore model meets no-violation under a
+    more hostile one. Each cell is (store, workload family, less hostile model, more hostile model)."""
     errors = []
     cells = sorted({(store, family) for store, family, _ in matrix})
     for store, family in cells:
@@ -105,6 +139,21 @@ def monotonicity_errors(matrix):
     return errors
 
 
+def grade_of_store(matrix, store):
+    """Returns the grade of the store: the most hostile model of the ladder for which every workload
+    family has no_violation, and every model below it has no_violation too. A missing verdict or a
+    violation stops the ladder, so a violation in an uncut run leaves no grade."""
+    families = {family for name, family, _ in matrix if name == store}
+    grade = None
+    for model in LADDER:
+        if not families or not all(
+            matrix.get((store, family, model)) == VERDICT_NO_VIOLATION for family in families
+        ):
+            break
+        grade = model
+    return grade
+
+
 def format_family(family):
     """Returns the workload family as the names of its set fields, or plain for none."""
     names = [field for field, flag in zip(FAMILY_FIELDS, family) if flag]
@@ -116,12 +165,12 @@ def main(argv):
     if len(argv) < 2:
         print("Usage: verdicts.py <records.jsonl or directory>...", file=sys.stderr)
         return 2
-    matrix, unclassified = verdict_matrix(read_records(argv[1:]))
+    matrix, outside, unclassified = verdict_matrix(read_records(argv[1:]))
     for (store, family, model), verdict in sorted(matrix.items()):
-        print(f"{store}\t{format_family(family)}\t{model}\t{verdict}")
+        print(
+            f"{store}\t{format_family(family)}\t{model}\t{verdict}\toutside_bounds={outside[(store, family, model)]}"
+        )
     print(f"unclassified_records={unclassified}")
-    counts = Counter(matrix.values())
-    print("verdicts=" + ",".join(f"{name}:{counts[name]}" for name in sorted(counts)))
     errors = monotonicity_errors(matrix)
     for store, family, lower, upper in errors:
         print(

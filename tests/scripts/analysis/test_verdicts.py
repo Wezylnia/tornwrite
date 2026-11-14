@@ -1,5 +1,6 @@
 """Tests of analysis/verdicts.py on small literal records: the model of each record, the verdict of each
-group, the workload family that keeps groups apart, and the monotonicity check."""
+group under the study's bounds, the workload family that keeps groups apart, the monotonicity check and
+the grade of a store."""
 
 import sys
 import unittest
@@ -17,19 +18,23 @@ def explore_record(
     library="zephyr_nvs",
     violation_rule=None,
     complete=True,
-    mixed_bytes=0,
+    mixed_bytes=1,
     erase_deviations=0,
+    cut_kind="program",
     preload=False,
 ):
-    """Returns an explore record of the given switches, bounds and outcome."""
+    """Returns an explore record of the given switches, bounds and outcome. The study's mixed-byte bound
+    is the default."""
     return {
         "record_type": "explore_preload_result" if preload else "explore_result",
         "library": library,
+        "cut_kind": cut_kind,
         "max_value_changes": changes,
         "program_settles_unstable_bits": settles,
         "max_mixed_bytes": mixed_bytes,
         "max_erase_deviations": erase_deviations,
         "violation_rule": violation_rule,
+        "violating_run_count": 0 if violation_rule is None else 1,
         "complete": complete,
         "preload_before_update": preload,
     }
@@ -51,25 +56,55 @@ class ExploreModelTest(unittest.TestCase):
     def test_explore_model_is_none_for_no_value_change_without_settling(self):
         self.assertIsNone(verdicts.explore_model(explore_record(0, False)))
 
-    def test_explore_model_is_none_for_a_mixed_byte_bound_above_zero(self):
-        self.assertIsNone(verdicts.explore_model(explore_record(1, True, mixed_bytes=1)))
+    def test_explore_model_ignores_a_mixed_byte_bound(self):
+        self.assertEqual(
+            "unstable-read", verdicts.explore_model(explore_record(1, True, mixed_bytes=0))
+        )
 
-    def test_explore_model_is_none_for_an_erase_deviation_bound_above_zero(self):
-        self.assertIsNone(verdicts.explore_model(explore_record(1, False, erase_deviations=2)))
+    def test_explore_model_ignores_an_erase_deviation_bound(self):
+        self.assertEqual(
+            "unsettled-program",
+            verdicts.explore_model(explore_record(1, False, erase_deviations=2)),
+        )
 
 
 class CaseVerdictTest(unittest.TestCase):
-    def test_case_verdict_is_violation_when_a_record_names_a_rule(self):
-        group = [explore_record(0, True), explore_record(0, True, violation_rule="cut_partial_value")]
-        self.assertEqual("violation", verdicts.case_verdict(group))
+    def test_case_verdict_is_violation_when_a_record_names_a_rule_under_any_bounds(self):
+        group = [explore_record(0, True, violation_rule="cut_partial_value", mixed_bytes=0)]
+        self.assertEqual("violation", verdicts.case_verdict(group, "torn-stable"))
 
-    def test_case_verdict_is_no_violation_when_every_record_is_complete(self):
-        group = [explore_record(0, True), explore_record(0, True)]
-        self.assertEqual("no_violation", verdicts.case_verdict(group))
+    def test_case_verdict_is_violation_when_one_record_of_a_mixed_group_violates(self):
+        group = [
+            explore_record(0, True),
+            explore_record(0, True, violation_rule="cut_partial_value"),
+        ]
+        self.assertEqual("violation", verdicts.case_verdict(group, "torn-stable"))
+
+    def test_case_verdict_is_no_violation_when_the_records_reach_the_study_bounds(self):
+        group = [explore_record(0, True)]
+        self.assertEqual("no_violation", verdicts.case_verdict(group, "torn-stable"))
+
+    def test_case_verdict_is_incomplete_when_no_record_reaches_the_study_bounds(self):
+        group = [explore_record(0, True, mixed_bytes=0)]
+        self.assertEqual("incomplete", verdicts.case_verdict(group, "torn-stable"))
 
     def test_case_verdict_is_incomplete_when_a_record_reached_its_run_limit(self):
-        group = [explore_record(0, True), explore_record(0, True, complete=False)]
-        self.assertEqual("incomplete", verdicts.case_verdict(group))
+        group = [explore_record(0, True, complete=False)]
+        self.assertEqual("incomplete", verdicts.case_verdict(group, "torn-stable"))
+
+    def test_case_verdict_needs_an_erase_deviation_bound_for_an_erase_case(self):
+        group = [explore_record(0, True, cut_kind="erase", erase_deviations=0)]
+        self.assertEqual("incomplete", verdicts.case_verdict(group, "torn-stable"))
+
+    def test_case_verdict_accepts_an_erase_case_with_an_erase_deviation_bound(self):
+        group = [explore_record(0, True, cut_kind="erase", erase_deviations=1)]
+        self.assertEqual("no_violation", verdicts.case_verdict(group, "torn-stable"))
+
+    def test_case_verdict_of_an_unstable_model_needs_one_and_two_value_changes(self):
+        only_one = [explore_record(1, True)]
+        self.assertEqual("incomplete", verdicts.case_verdict(only_one, "unstable-read"))
+        both = [explore_record(1, True), explore_record(2, True)]
+        self.assertEqual("no_violation", verdicts.case_verdict(both, "unstable-read"))
 
 
 class VerdictMatrixTest(unittest.TestCase):
@@ -78,7 +113,7 @@ class VerdictMatrixTest(unittest.TestCase):
             explore_record(0, True, library="zephyr_nvs"),
             explore_record(0, True, library="flashkv"),
         ]
-        matrix, unclassified = verdicts.verdict_matrix(records)
+        matrix, _, unclassified = verdicts.verdict_matrix(records)
         family = verdicts.workload_family(records[0])
         self.assertEqual("no_violation", matrix[("zephyr_nvs", family, "torn-stable")])
         self.assertEqual("no_violation", matrix[("flashkv", family, "torn-stable")])
@@ -89,21 +124,28 @@ class VerdictMatrixTest(unittest.TestCase):
             explore_record(0, True, violation_rule="cut_partial_value"),
             explore_record(0, True, preload=True),
         ]
-        matrix, _ = verdicts.verdict_matrix(records)
+        matrix, _, _ = verdicts.verdict_matrix(records)
         plain = verdicts.workload_family(explore_record(0, True))
         preloaded = verdicts.workload_family(explore_record(0, True, preload=True))
         self.assertEqual("violation", matrix[("zephyr_nvs", plain, "torn-stable")])
         self.assertEqual("no_violation", matrix[("zephyr_nvs", preloaded, "torn-stable")])
 
+    def test_verdict_matrix_counts_records_below_the_study_bounds_outside_them(self):
+        records = [explore_record(0, True), explore_record(0, True, mixed_bytes=0)]
+        matrix, outside, _ = verdicts.verdict_matrix(records)
+        family = verdicts.workload_family(records[0])
+        self.assertEqual("no_violation", matrix[("zephyr_nvs", family, "torn-stable")])
+        self.assertEqual(1, outside[("zephyr_nvs", family, "torn-stable")])
+
     def test_verdict_matrix_counts_records_that_belong_to_no_model(self):
-        records = [explore_record(0, False), explore_record(1, True, mixed_bytes=1)]
-        matrix, unclassified = verdicts.verdict_matrix(records)
-        self.assertEqual({}, matrix)
-        self.assertEqual(2, unclassified)
+        records = [explore_record(0, False), explore_record(1, True)]
+        matrix, _, unclassified = verdicts.verdict_matrix(records)
+        self.assertEqual(1, unclassified)
+        self.assertEqual(1, len(matrix))
 
     def test_verdict_matrix_skips_records_that_are_not_explorations(self):
         records = [{"record_type": "scan_result", "library": "zephyr_nvs"}]
-        matrix, unclassified = verdicts.verdict_matrix(records)
+        matrix, _, unclassified = verdicts.verdict_matrix(records)
         self.assertEqual({}, matrix)
         self.assertEqual(0, unclassified)
 
@@ -136,6 +178,52 @@ class MonotonicityTest(unittest.TestCase):
             ("flashkv", family, "unstable-read"): "no_violation",
         }
         self.assertEqual([], verdicts.monotonicity_errors(matrix))
+
+
+class GradeTest(unittest.TestCase):
+    FAMILY_A = (False, False, False, False, False)
+    FAMILY_B = (False, True, False, False, False)
+
+    def matrix(self, verdicts_by_model, families=(FAMILY_A, FAMILY_B), store="zephyr_nvs"):
+        """Returns a matrix in which every family has the given verdict for each listed model."""
+        result = {}
+        for family in families:
+            for model, verdict in verdicts_by_model.items():
+                result[(store, family, model)] = verdict
+        return result
+
+    def test_grade_is_the_most_hostile_model_with_no_violation_up_to_it(self):
+        matrix = self.matrix(
+            {
+                "fault-free": "no_violation",
+                "clean-cut": "no_violation",
+                "torn-stable": "no_violation",
+                "unstable-read": "violation",
+            }
+        )
+        self.assertEqual("torn-stable", verdicts.grade_of_store(matrix, "zephyr_nvs"))
+
+    def test_grade_is_none_for_a_violation_in_an_uncut_run(self):
+        matrix = self.matrix({"fault-free": "violation", "clean-cut": "no_violation"})
+        self.assertIsNone(verdicts.grade_of_store(matrix, "zephyr_nvs"))
+
+    def test_grade_stops_at_a_family_that_has_a_violation(self):
+        matrix = self.matrix({"fault-free": "no_violation", "clean-cut": "no_violation"})
+        matrix[("zephyr_nvs", self.FAMILY_B, "clean-cut")] = "violation"
+        self.assertEqual("fault-free", verdicts.grade_of_store(matrix, "zephyr_nvs"))
+
+    def test_grade_stops_at_a_missing_verdict(self):
+        matrix = self.matrix({"fault-free": "no_violation"})
+        self.assertEqual("fault-free", verdicts.grade_of_store(matrix, "zephyr_nvs"))
+
+    def test_grade_is_none_for_a_store_without_verdicts(self):
+        self.assertIsNone(verdicts.grade_of_store({}, "zephyr_nvs"))
+
+    def test_grade_is_taken_per_store(self):
+        matrix = self.matrix({"fault-free": "no_violation"}, store="zephyr_nvs")
+        matrix.update(self.matrix({"fault-free": "violation"}, store="flashkv"))
+        self.assertEqual("fault-free", verdicts.grade_of_store(matrix, "zephyr_nvs"))
+        self.assertIsNone(verdicts.grade_of_store(matrix, "flashkv"))
 
 
 if __name__ == "__main__":
