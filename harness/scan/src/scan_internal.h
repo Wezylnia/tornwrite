@@ -256,6 +256,12 @@ scan_evaluate_fault(struct scan_case *scan_case, struct choice_driver *choices,
 /* Applies the update to a case whose flash may be cut: a rejected update is an error unless a power
  * cut interrupted it. */
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_apply_update(struct scan_case *scan_case);
+/* Checks an update that ran to its end with no cut: the store must hold the state of the complete
+ * update, and `operation_count` is the number of flash operations the device has run. Sets
+ * `rule_out` and `details_out` as the uninterrupted check does. */
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_check_uncut(struct scan_case *scan_case, struct choice_driver *choices,
+                 uint64_t operation_count, const char **rule_out, const char **details_out);
 /* Checks the state that recovery finds after an update that was applied, as scan_evaluate_fault
  * does after its update. */
 SCAN_WARN_UNUSED_RESULT enum scan_status

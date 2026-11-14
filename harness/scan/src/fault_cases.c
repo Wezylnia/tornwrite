@@ -84,6 +84,13 @@ static enum scan_status scan_check_uninterrupted(struct scan_case *scan_case,
                                  rule_out, details_out);
 }
 
+enum scan_status scan_check_uncut(struct scan_case *scan_case, struct choice_driver *choices,
+                                  uint64_t operation_count, const char **rule_out,
+                                  const char **details_out)
+{
+    return scan_check_uninterrupted(scan_case, choices, operation_count, rule_out, details_out);
+}
+
 static const struct scan_check_details scan_retry_details = {
     .violation = "retried update does not hold the new value",
     .oracle_failure = "oracle could not compare the state after the retried update",

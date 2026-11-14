@@ -131,4 +131,14 @@ SCAN_WARN_UNUSED_RESULT enum scan_status scan_run_campaign(const struct scan_tar
                                                            FILE *results_stream,
                                                            struct scan_summary *summary_out);
 
+/* Runs the uncut run of the campaign of `config` on `target`, checks it with the uninterrupted
+ * check, and writes one scan_uncut_result record to `results_stream`. The record carries the family
+ * flags of `config`. A campaign whose preload is not reached writes nothing. Counts the record in
+ * `summary_out`. Returns INVALID_ARGUMENT for null arguments, NO_MEMORY or DEVICE_ERROR when the
+ * run or its check fails, and IO_ERROR when the record cannot be written. */
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_uncut_target(const struct scan_target *target,
+                                                           const struct scan_config *config,
+                                                           FILE *results_stream,
+                                                           struct scan_summary *summary_out);
+
 #endif

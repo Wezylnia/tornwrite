@@ -49,4 +49,34 @@ struct scan_record {
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_record_write(FILE *stream,
                                                            const struct scan_record *record);
 
+/* The uncut run of a campaign: no cut and no fault, with the family flags of the campaign. */
+struct scan_uncut_record {
+    /* Adapter identifier, such as "littlefs". NUL-terminated UTF-8. */
+    const char *library;
+    uint64_t workload_seed;
+    /* Choices of the uninterrupted check in call order. NULL is valid only when `choice_count` is
+     * zero. */
+    const uint32_t *choice_sequence;
+    size_t choice_count;
+    /* Violated oracle rule, or NULL when the check passed. */
+    const char *violation_rule;
+    /* Short explanation of the observed outcome. NUL-terminated UTF-8. */
+    const char *details;
+    /* The family flags of the campaign, named as the uncut record of the record schema names them.
+     */
+    bool retry;
+    bool preload;
+    bool units;
+    bool resident_keys;
+    bool collection;
+};
+
+/* Writes one scan_uncut_result record, as a JSON Lines line followed by LF, to `stream`. The record
+ * has schema version 2, no cut and the fault model `none`. The caller owns and flushes the stream.
+ * Invalid records write no bytes. Returns INVALID_ARGUMENT for a NULL input, a missing required
+ * string, invalid UTF-8, or a choice count without a sequence; NO_MEMORY, COUNTER_OVERFLOW, or
+ * IO_ERROR otherwise. */
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_uncut_record_write(FILE *stream, const struct scan_uncut_record *record);
+
 #endif

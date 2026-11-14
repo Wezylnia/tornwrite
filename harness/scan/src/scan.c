@@ -250,6 +250,98 @@ static enum scan_status scan_run_operation_cases(const struct scan_campaign *cam
     return status;
 }
 
+/* Runs the update of the uncut run on the case of `campaign` seeded with `seed`, and checks the
+ * result with the uninterrupted check. Sets `rule_out` and `details_out` as that check does. The
+ * caller destroys `scan_case`. Returns the status of the run or of its check. */
+static enum scan_status scan_run_uncut_case(const struct scan_campaign *campaign, uint64_t seed,
+                                            struct choice_driver *choices,
+                                            struct scan_case *scan_case, const char **rule_out,
+                                            const char **details_out)
+{
+    enum scan_status status = scan_case_create(campaign, seed, choices, scan_case);
+    if (status == SCAN_STATUS_OK) {
+        status = scan_apply_update(scan_case);
+    }
+    struct fsim_stats stats = {0U, 0U};
+    if (status == SCAN_STATUS_OK &&
+        fsim_device_get_stats(scan_case->device, &stats) != FSIM_STATUS_OK) {
+        status = SCAN_STATUS_DEVICE_ERROR;
+    }
+    if (status == SCAN_STATUS_OK) {
+        status = scan_check_uncut(scan_case, choices, stats.operation_count, rule_out, details_out);
+    }
+    return status;
+}
+
+/* Writes the uncut record of the run that `choices` drove, with the family flags of `config` and
+ * the rule and details of its check, and counts the record in `summary_out`. Returns DEVICE_ERROR
+ * when the choices cannot be read back. */
+static enum scan_status
+scan_write_uncut_record(const struct scan_target *target, const struct scan_config *config,
+                        const struct choice_driver *choices, const char *rule, const char *details,
+                        FILE *results_stream, struct scan_summary *summary_out)
+{
+    const uint32_t *choice_values = NULL;
+    size_t choice_count = 0U;
+    if (choice_get_recorded(choices, &choice_values, &choice_count) != CHOICE_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    const struct scan_uncut_record record = {
+        .library = target->name,
+        .workload_seed = config->workload_seed,
+        .choice_sequence = choice_values,
+        .choice_count = choice_count,
+        .violation_rule = rule,
+        .details = details,
+        .retry = config->retry_interrupted_update,
+        .preload = config->preload_before_update,
+        .units = config->choose_completed_units,
+        .resident_keys = config->resident_keys,
+        .collection = config->preload_collection,
+    };
+    enum scan_status status = scan_uncut_record_write(results_stream, &record);
+    if (status == SCAN_STATUS_OK) {
+        ++summary_out->record_count;
+        if (rule != NULL) {
+            ++summary_out->violation_count;
+        }
+    }
+    return status;
+}
+
+SCAN_WARN_UNUSED_RESULT enum scan_status scan_uncut_target(const struct scan_target *target,
+                                                           const struct scan_config *config,
+                                                           FILE *results_stream,
+                                                           struct scan_summary *summary_out)
+{
+    if (target == NULL || config == NULL || results_stream == NULL || summary_out == NULL) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    struct scan_campaign campaign = {0};
+    bool runnable = false;
+    enum scan_status status =
+        scan_prepare_campaign(target, config, summary_out, &campaign, &runnable);
+    if (status != SCAN_STATUS_OK || !runnable) {
+        return status;
+    }
+    struct choice_driver *choices = NULL;
+    if (choice_create_random(config->workload_seed, &choices) != CHOICE_STATUS_OK) {
+        return SCAN_STATUS_NO_MEMORY;
+    }
+    struct scan_case scan_case = {0};
+    const char *rule = NULL;
+    const char *details = NULL;
+    status =
+        scan_run_uncut_case(&campaign, config->workload_seed, choices, &scan_case, &rule, &details);
+    if (status == SCAN_STATUS_OK) {
+        status = scan_write_uncut_record(target, config, choices, rule, details, results_stream,
+                                         summary_out);
+    }
+    scan_case_destroy(&scan_case);
+    choice_driver_destroy(choices);
+    return status;
+}
+
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_run_campaign(const struct scan_target *target,
                                                            const struct scan_config *config,
                                                            FILE *results_stream,

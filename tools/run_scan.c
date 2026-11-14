@@ -49,8 +49,12 @@ static int run_and_report(const struct scan_target *target, const struct scan_co
         perror("Could not open scan output");
         return EXIT_FAILURE;
     }
+    struct scan_summary uncut_summary = {0};
+    enum scan_status status = scan_uncut_target(target, config, output, &uncut_summary);
     struct scan_summary summary = {0};
-    const enum scan_status status = scan_run_campaign(target, config, output, &summary);
+    if (status == SCAN_STATUS_OK) {
+        status = scan_run_campaign(target, config, output, &summary);
+    }
     const int flush_status = fflush(output);
     const int close_status = fclose(output);
     if (status != SCAN_STATUS_OK || flush_status != 0 || close_status != 0) {
@@ -61,7 +65,8 @@ static int run_and_report(const struct scan_target *target, const struct scan_co
     if (!print_summary(&summary)) {
         return EXIT_FAILURE;
     }
-    return summary.violation_count == 0U ? EXIT_SUCCESS : EXIT_FAILURE;
+    return summary.violation_count == 0U && uncut_summary.violation_count == 0U ? EXIT_SUCCESS
+                                                                                : EXIT_FAILURE;
 }
 
 int main(int argc, char **argv)

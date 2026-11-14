@@ -75,6 +75,34 @@ fields with `record_type` `scan_resident_preload_result`, and with the retry
 
 A campaign writes its records in this order: the clean-cut, torn-program and torn-erase cases of each operation of the update, then the weak-sector case, then the nested recovery case. In schema v1 the nested recovery record has `fault_model` `clean_cut`; its `cut_operation_index` is the first flash operation of the recovery mount, where the second cut is armed, and its `choice_sequence` holds the phase of the update's cut and the phase of the recovery cut. It is recognised by its place, the last record of a campaign. `replay_scan` given its fields runs a plain clean cut, which is a different case.
 
+## Uncut run record
+
+One record that the tool of a campaign writes first in the campaign's output file, before the records of its
+cases. It is the uncut run of the workload: the update runs to its end with no cut, and the uninterrupted check
+of the scan campaign compares the store with the state of a complete update. The record carries the family of
+the campaign as fields, so it can be grouped with the records of that family; the campaign's own records are
+unchanged.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `2` | Record schema version. |
+| `record_type` | string, `scan_uncut_result` | Record discriminator. |
+| `library` | string | Adapter identifier, such as `littlefs`. |
+| `workload_seed` | unsigned 64-bit integer | Seed used to generate the workload. |
+| `cut_operation_index` | `null` | No cut is made. |
+| `fault_model` | string, `none` | No fault is injected. |
+| `choice_sequence` | array of unsigned 32-bit integers | Recorded values returned by the choice driver of the check, in call order; empty when the check draws none. |
+| `violation_rule` | string or `null` | Violated oracle rule, or `null` when no violation occurs. |
+| `details` | string | Short explanation of the observed outcome, from the uninterrupted check. |
+| `retry_interrupted_update` | boolean | Whether the campaign puts an interrupted update again after recovery. |
+| `preload_before_update` | boolean | Whether filler puts precede the update. |
+| `choose_completed_units` | boolean | Whether the campaign's cases choose the completed units of an interrupted program. |
+| `resident_keys` | boolean | Whether the preloaded campaign puts resident keys. |
+| `preload_collection` | boolean | Whether the filler puts follow the collection plan. |
+
+Every field is required. The record is written only when the campaign's update runs; a campaign whose preload is
+not reached writes no uncut record, because it writes no case records either.
+
 ## Explore result record
 
 | Field | Type | Meaning |

@@ -181,6 +181,9 @@ flash_durability_add_test(scan.preload
     SOURCE harness/scan/test_scan_preload.c LIBRARIES scan littlefs_scan_target flashkv_scan_target
     zms_scan_target zephyr_nvs_scan_target)
 target_include_directories(test_scan_preload PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
+flash_durability_add_test(scan.uncut
+    SOURCE harness/scan/test_scan_uncut.c LIBRARIES scan littlefs_scan_target zephyr_nvs_scan_target)
+target_include_directories(test_scan_uncut PRIVATE ${PROJECT_SOURCE_DIR}/tests/harness/scan)
 flash_durability_add_test(scan.programmed_erases
     SOURCE harness/scan/test_scan_programmed_erases.c LIBRARIES scan littlefs_scan_target
     flashkv_scan_target zms_scan_target esp_idf_nvs_scan_target flashdb_scan_target
