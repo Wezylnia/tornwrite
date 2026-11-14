@@ -321,6 +321,13 @@ flash_durability_add_test(regressions.zephyr_nvs.recorded_cuts
 flash_durability_add_test(regressions.zephyr_nvs.partly_programmed_entry
     SOURCE regressions/zephyr_nvs/test_zephyr_nvs_partly_programmed_entry.c
     LIBRARIES scan zephyr_nvs_scan_target choice)
+flash_durability_add_test(regressions.zephyr_nvs.preloaded_torn_erase
+    SOURCE regressions/zephyr_nvs/test_zephyr_nvs_preloaded_torn_erase.c
+    LIBRARIES scan zephyr_nvs_scan_target choice)
+target_include_directories(test_zephyr_nvs_preloaded_torn_erase PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
+if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE STREQUAL "zephyr-at-50ed105d")
+    target_compile_definitions(test_zephyr_nvs_preloaded_torn_erase PRIVATE ZEPHYR_NVS_PRE_FIX_TREE)
+endif()
 flash_durability_add_test(regressions.zms.recovery_state
     SOURCE regressions/zms/test_zms_recovery_state.c
     LIBRARIES zms_kv workload choice flashsim)
