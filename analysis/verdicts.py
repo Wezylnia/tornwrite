@@ -17,9 +17,9 @@ in it, and the file's closing record, which the tool writes last, gives the coun
 match before a clean-cut no-violation verdict is accepted. Neither model has value-change or mixed-byte bounds:
 a group violates when a record names a rule, and otherwise has no_violation.
 
-Run as a script, the module reads the records of the given files or directories and prints the verdict
-matrix. It exits with status 1, and lists the cells, when a violation under a less hostile model meets a
-no-violation verdict under a more hostile one.
+Run as a script, the module reads the records of the given files or directories, prints the verdict
+matrix and the grade of each store. It exits with status 1, and lists the cells, when a violation under a
+less hostile model meets a no-violation verdict under a more hostile one.
 """
 
 import sys
@@ -258,6 +258,14 @@ def grade_of_store(matrix, store):
     return grade
 
 
+def grade_lines(matrix):
+    """Returns one line per store of the matrix, in name order, with the grade of the store or none."""
+    return [
+        f"grade\t{store}\t{grade_of_store(matrix, store) or 'none'}"
+        for store in sorted({store for store, _, _ in matrix})
+    ]
+
+
 def format_family(family):
     """Returns the workload family as the names of its set fields, or plain for none."""
     names = [field for field, flag in zip(FAMILY_FIELDS, family) if flag]
@@ -275,6 +283,8 @@ def main(argv):
         print(
             f"{store}\t{format_family(family)}\t{model}\t{verdict}\toutside_bounds={outside[(store, family, model)]}"
         )
+    for line in grade_lines(matrix):
+        print(line)
     print(f"unclassified_records={unclassified}")
     errors = monotonicity_errors(matrix)
     for store, family, lower, upper in errors:

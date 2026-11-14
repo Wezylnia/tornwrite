@@ -225,6 +225,14 @@ class GradeTest(unittest.TestCase):
         self.assertEqual("fault-free", verdicts.grade_of_store(matrix, "zephyr_nvs"))
         self.assertIsNone(verdicts.grade_of_store(matrix, "flashkv"))
 
+    def test_grade_lines_give_the_grade_of_each_store_in_name_order_or_none(self):
+        matrix = self.matrix({"fault-free": "no_violation"}, store="zephyr_nvs")
+        matrix.update(self.matrix({"fault-free": "violation"}, store="flashkv"))
+        self.assertEqual(
+            ["grade\tflashkv\tnone", "grade\tzephyr_nvs\tfault-free"],
+            verdicts.grade_lines(matrix),
+        )
+
 
 def uncut_record(library="zephyr_nvs", violation_rule=None, preload=False, resident_keys=False):
     """Returns an uncut run record of the given family flags and outcome."""
