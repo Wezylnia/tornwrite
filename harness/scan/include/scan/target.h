@@ -43,9 +43,9 @@ struct scan_target {
      * meanwhile. Returns INVALID_ARGUMENT for an instance that does not hold the binding. NULL when
      * the library does not release its binding. */
     enum scan_status (*suspend)(void *adapter);
-    /* Binds an instance that `suspend` released, so that it is the one that holds the binding again.
-     * Returns DEVICE_ERROR while another instance holds the binding. NULL when the library does not
-     * release its binding. */
+    /* Binds an instance that `suspend` released, so that it is the one that holds the binding
+     * again. Returns DEVICE_ERROR while another instance holds the binding. NULL when the library
+     * does not release its binding. */
     enum scan_status (*resume)(void *adapter);
 };
 

@@ -299,6 +299,43 @@ static enum scan_status scan_arm_torn_cut(const struct scan_case *scan_case,
     return status == FSIM_STATUS_OK ? SCAN_STATUS_OK : SCAN_STATUS_DEVICE_ERROR;
 }
 
+/* Locates the operation that a cut of `kind` at `cut_operation_index` names in the update of
+ * `plan`. It builds the campaign into `campaign_out`, stores the operation's position in the
+ * update, counted from one, in `offset_out`, and for an erase stores the sector that the erase
+ * covers in `sector_out`. Returns INVALID_ARGUMENT when the update has no operation of that kind at
+ * that index. */
+static enum scan_status
+scan_deferred_cut_site(const struct scan_target *target, const struct scan_config *config,
+                       const struct scan_preload_plan *plan, uint64_t cut_operation_index,
+                       enum fsim_trace_operation kind, struct scan_campaign *campaign_out,
+                       uint64_t *offset_out, size_t *sector_out)
+{
+    enum scan_status status = scan_deferred_campaign(target, config, plan, campaign_out);
+    if (status != SCAN_STATUS_OK) {
+        return status;
+    }
+    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U, false};
+    status = scan_measure_update(campaign_out, config->workload_seed, &trace);
+    uint64_t offset = 0U;
+    size_t sector = 0U;
+    if (status == SCAN_STATUS_OK) {
+        offset = scan_operation_offset(&trace, cut_operation_index, kind);
+        if (offset != 0U && kind == FSIM_TRACE_OPERATION_ERASE) {
+            sector = scan_operation_sector(campaign_out, &trace.operations[offset - 1U]);
+        }
+    }
+    free(trace.operations);
+    if (status != SCAN_STATUS_OK) {
+        return status;
+    }
+    if (offset == 0U) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    *offset_out = offset;
+    *sector_out = sector;
+    return SCAN_STATUS_OK;
+}
+
 /* Runs the torn case of `kind` at `cut_operation_index`, as scan_run_deferred_case_watched
  * describes for programs. An erase case resolves interrupted erases at first access, its torn erase
  * draws from `choices` as the walk does, and it records no completed units. */
@@ -318,26 +355,12 @@ static enum scan_status scan_run_deferred_cut_watched(
     }
     const bool erase = kind == FSIM_TRACE_OPERATION_ERASE;
     struct scan_campaign campaign = {0};
-    enum scan_status status = scan_deferred_campaign(target, config, plan, &campaign);
-    if (status != SCAN_STATUS_OK) {
-        return status;
-    }
-    struct scan_update_trace trace = {NULL, 0U, 0U, false, 0U, false};
-    status = scan_measure_update(&campaign, config->workload_seed, &trace);
     uint64_t offset = 0U;
     size_t sector = 0U;
-    if (status == SCAN_STATUS_OK) {
-        offset = scan_operation_offset(&trace, cut_operation_index, kind);
-        if (offset != 0U && erase) {
-            sector = scan_operation_sector(&campaign, &trace.operations[offset - 1U]);
-        }
-    }
-    free(trace.operations);
+    enum scan_status status = scan_deferred_cut_site(target, config, plan, cut_operation_index,
+                                                     kind, &campaign, &offset, &sector);
     if (status != SCAN_STATUS_OK) {
         return status;
-    }
-    if (offset == 0U) {
-        return SCAN_STATUS_INVALID_ARGUMENT;
     }
 
     struct choice_driver *seeded_choices = NULL;

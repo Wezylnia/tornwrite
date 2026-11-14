@@ -174,7 +174,8 @@ static const struct fsim_geometry flashdb_stm32_128k_layout = {.sector_size_byte
 
 /* The FlashDB target binds one live instance, and suspends and resumes that binding. A second
  * instance on another device is created while the first is suspended; the first resumes after it
- * is destroyed, and its resume reports BUSY, as DEVICE_ERROR, while the second holds the binding. */
+ * is destroyed, and its resume reports BUSY, as DEVICE_ERROR, while the second holds the binding.
+ */
 static void test_scan_target_suspends_and_resumes_its_binding(void)
 {
     const struct fsim_geometry geometry = {.sector_size_bytes = 4096U,
