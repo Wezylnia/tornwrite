@@ -106,6 +106,50 @@ target_include_directories(spiffs_vendor SYSTEM PUBLIC
     ${PROJECT_SOURCE_DIR}/adapters/spiffs/config
 )
 
+# LevelX NOR flash manager in its standalone mode, without the extended cache. The driver calls take
+# the control block, so the flash driver of the adapter reaches its state through the driver
+# information pointer. LevelX names ULONG `unsigned long`, 64 bits on a 64-bit host, and stores
+# flash words of ULONG; adapters/levelx/config/levelx_types.h, included before every file, makes it
+# 32 bits. The library's simulator driver is not compiled. The shift-base check of UBSan reports a
+# left shift of 1 by 31 places in lx_nor_flash_open_extended.c for a block of 31 sectors, so it is
+# turned off for the library's objects; the other checks stay on.
+set(levelx_source_dir ${PROJECT_SOURCE_DIR}/third_party/levelx/common/src)
+add_library(levelx_vendor STATIC
+    ${levelx_source_dir}/lx_nor_flash_block_reclaim.c
+    ${levelx_source_dir}/lx_nor_flash_close.c
+    ${levelx_source_dir}/lx_nor_flash_defragment.c
+    ${levelx_source_dir}/lx_nor_flash_driver_block_erase.c
+    ${levelx_source_dir}/lx_nor_flash_driver_read.c
+    ${levelx_source_dir}/lx_nor_flash_driver_write.c
+    ${levelx_source_dir}/lx_nor_flash_extended_cache_enable.c
+    ${levelx_source_dir}/lx_nor_flash_format.c
+    ${levelx_source_dir}/lx_nor_flash_initialize.c
+    ${levelx_source_dir}/lx_nor_flash_logical_sector_find.c
+    ${levelx_source_dir}/lx_nor_flash_next_block_to_erase_find.c
+    ${levelx_source_dir}/lx_nor_flash_open.c
+    ${levelx_source_dir}/lx_nor_flash_open_extended.c
+    ${levelx_source_dir}/lx_nor_flash_partial_defragment.c
+    ${levelx_source_dir}/lx_nor_flash_physical_sector_allocate.c
+    ${levelx_source_dir}/lx_nor_flash_sector_mapping_cache_invalidate.c
+    ${levelx_source_dir}/lx_nor_flash_sector_read.c
+    ${levelx_source_dir}/lx_nor_flash_sector_release.c
+    ${levelx_source_dir}/lx_nor_flash_sector_write.c
+    ${levelx_source_dir}/lx_nor_flash_system_error.c
+)
+target_include_directories(levelx_vendor SYSTEM PUBLIC
+    ${PROJECT_SOURCE_DIR}/third_party/levelx/common/inc
+)
+target_compile_definitions(levelx_vendor PUBLIC
+    LX_STANDALONE_ENABLE
+    LX_NOR_ENABLE_CONTROL_BLOCK_FOR_DRIVER_INTERFACE
+    LX_NOR_DISABLE_EXTENDED_CACHE
+)
+target_compile_options(levelx_vendor PUBLIC
+    "SHELL:-include ${PROJECT_SOURCE_DIR}/adapters/levelx/config/levelx_types.h")
+if(FLASH_DURABILITY_ENABLE_SANITIZERS)
+    target_compile_options(levelx_vendor PRIVATE -fno-sanitize=shift-base)
+endif()
+
 # Zephyr NVS and the CRC8 routine that checks its entries. The Zephyr headers these sources include
 # from outside the checked-out files come from adapters/zephyr_nvs/compat, which is searched before
 # Zephyr's own include directory; the flash driver they call is the zephyr_nvs_flash target.
