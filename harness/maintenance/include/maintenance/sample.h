@@ -16,7 +16,8 @@
 struct maintenance_sample_outcome {
     uint64_t cut_operation_index;
     enum maintenance_fault_model fault_model;
-    /* One-based number of the workload operation that the cut interrupts. */
+    /* One-based index of the interrupted operation in the run's operation list, which holds the
+     * preloaded puts first and then the workload operations. */
     uint64_t interrupted_operation;
     /* The kind of that operation. */
     enum wl_operation_kind interrupted_kind;
