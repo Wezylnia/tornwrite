@@ -127,6 +127,19 @@ explore_case_watched(const struct scan_target *target, const struct scan_config 
                      const struct explore_limits *limits, const struct explore_run_watch *watch,
                      struct explore_case_result *result_out);
 
+/* Explores like explore_case_watched, for the interrupted erase at the one-based operation
+ * `cut_operation_index`, which must be an erase operation of the update. Each run is
+ * scan_run_deferred_erase_case_watched, so the walk covers the base and the outcome draws of the
+ * torn erase and the deferred bytes of its sector. An erase is not captured, so the runs of a case
+ * without a watch share no cut state. An index that is not an erase operation is refused in the
+ * first run, with the status of that run. Returns the statuses of explore_case_watched. */
+EXPLORE_WARN_UNUSED_RESULT enum scan_status
+explore_erase_case_watched(const struct scan_target *target, const struct scan_config *config,
+                           const struct scan_preload_plan *plan, uint64_t cut_operation_index,
+                           const struct explore_limits *limits,
+                           const struct explore_run_watch *watch,
+                           struct explore_case_result *result_out);
+
 /* Releases the choices of a case result. Accepts a result whose choices are NULL. */
 void explore_case_result_destroy(struct explore_case_result *result);
 
@@ -138,5 +151,13 @@ EXPLORE_WARN_UNUSED_RESULT enum scan_status
 explore_run_campaign(const struct scan_target *target, const struct scan_config *config,
                      const struct explore_limits *limits, FILE *stream,
                      struct explore_summary *summary_out);
+
+/* Explores every erase operation of the update in order, as explore_run_campaign explores the
+ * program operations, and writes one explore_result record per case with the cut kind `erase`.
+ * Returns the statuses of explore_run_campaign. */
+EXPLORE_WARN_UNUSED_RESULT enum scan_status
+explore_run_erase_campaign(const struct scan_target *target, const struct scan_config *config,
+                           const struct explore_limits *limits, FILE *stream,
+                           struct explore_summary *summary_out);
 
 #endif

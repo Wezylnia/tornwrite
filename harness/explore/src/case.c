@@ -21,6 +21,8 @@ struct explore_walk {
     struct scan_deferred_cut *cut;
     bool prune_states;
     bool pruned;
+    /* True when the cut is an interrupted erase, whose runs share no cut state. */
+    bool erase_cut;
     const struct scan_preload_plan *plan;
     const struct explore_run_watch *watch;
     uint32_t *passed_choices;
@@ -252,6 +254,10 @@ explore_run_sequence(const struct scan_target *target, const struct scan_config 
     enum scan_status status = explore_begin_run(walk, result->run_count + 1U);
     if (status == SCAN_STATUS_OK && walk->cut != NULL) {
         status = scan_deferred_cut_run(walk->cut, driver, &checkpoint, &run);
+    } else if (status == SCAN_STATUS_OK && walk->erase_cut) {
+        status = scan_run_deferred_erase_case_watched(
+            target, config, walk->plan, cut_operation_index, limits->max_value_changes, driver,
+            &checkpoint, explore_operation_watch(walk, &operation_watch), &run);
     } else if (status == SCAN_STATUS_OK) {
         status = scan_run_deferred_case_watched(
             target, config, walk->plan, cut_operation_index, limits->max_value_changes, driver,
@@ -349,11 +355,13 @@ enum scan_status explore_case(const struct scan_target *target, const struct sca
                                 result_out);
 }
 
-enum scan_status
-explore_case_watched(const struct scan_target *target, const struct scan_config *config,
-                     const struct scan_preload_plan *plan, uint64_t cut_operation_index,
-                     const struct explore_limits *limits, const struct explore_run_watch *watch,
-                     struct explore_case_result *result_out)
+/* Explores the case of the cut at `cut_operation_index`, which is an interrupted erase when
+ * `erase_cut` is set, as explore_case_watched and explore_erase_case_watched describe. */
+static enum scan_status
+explore_case_of_cut(const struct scan_target *target, const struct scan_config *config,
+                    const struct scan_preload_plan *plan, uint64_t cut_operation_index,
+                    const struct explore_limits *limits, const struct explore_run_watch *watch,
+                    bool erase_cut, struct explore_case_result *result_out)
 {
     if (result_out == NULL) {
         return SCAN_STATUS_INVALID_ARGUMENT;
@@ -368,9 +376,10 @@ explore_case_watched(const struct scan_target *target, const struct scan_config 
     struct explore_walk walk = {.prune_states = limits->prune_states,
                                 .plan = plan,
                                 .watch = watch,
+                                .erase_cut = erase_cut,
                                 .status = SCAN_STATUS_OK};
     enum scan_status status = explore_state_set_create(&walk.states);
-    if (status == SCAN_STATUS_OK && watch == NULL) {
+    if (status == SCAN_STATUS_OK && watch == NULL && !erase_cut) {
         status = scan_deferred_cut_create(target, &deferred_config, plan, cut_operation_index,
                                           limits->max_value_changes, &walk.cut);
     }
@@ -389,4 +398,26 @@ explore_case_watched(const struct scan_target *target, const struct scan_config 
         *result_out = (struct explore_case_result){0};
     }
     return status;
+}
+
+enum scan_status
+explore_case_watched(const struct scan_target *target, const struct scan_config *config,
+                     const struct scan_preload_plan *plan, uint64_t cut_operation_index,
+                     const struct explore_limits *limits, const struct explore_run_watch *watch,
+                     struct explore_case_result *result_out)
+{
+    return explore_case_of_cut(target, config, plan, cut_operation_index, limits, watch, false,
+                               result_out);
+}
+
+enum scan_status explore_erase_case_watched(const struct scan_target *target,
+                                            const struct scan_config *config,
+                                            const struct scan_preload_plan *plan,
+                                            uint64_t cut_operation_index,
+                                            const struct explore_limits *limits,
+                                            const struct explore_run_watch *watch,
+                                            struct explore_case_result *result_out)
+{
+    return explore_case_of_cut(target, config, plan, cut_operation_index, limits, watch, true,
+                               result_out);
 }

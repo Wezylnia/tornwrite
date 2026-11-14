@@ -1,3 +1,4 @@
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,22 +19,27 @@ static void explore_add_case(struct explore_summary *summary,
     summary->violating_run_count += result->violating_run_count;
 }
 
-/* Explores one program operation under the preload plan `plan` and writes its record. */
+/* Explores one cut under the preload plan `plan` and writes its record. The cut is an erase when
+ * `erase_cut` is set, and a torn program otherwise. */
 static enum scan_status explore_write_case(const struct scan_target *target,
                                            const struct scan_config *config,
                                            const struct scan_preload_plan *plan,
-                                           uint64_t cut_operation_index,
+                                           uint64_t cut_operation_index, bool erase_cut,
                                            const struct explore_limits *limits, FILE *stream,
                                            struct explore_summary *summary)
 {
     struct explore_case_result result = {0};
     enum scan_status status =
-        explore_case_watched(target, config, plan, cut_operation_index, limits, NULL, &result);
+        erase_cut ? explore_erase_case_watched(target, config, plan, cut_operation_index, limits,
+                                               NULL, &result)
+                  : explore_case_watched(target, config, plan, cut_operation_index, limits, NULL,
+                                         &result);
     if (status == SCAN_STATUS_OK) {
         const struct explore_record record = {
             .library = target->name,
             .workload_seed = config->workload_seed,
             .cut_operation_index = cut_operation_index,
+            .cut_kind = erase_cut ? EXPLORE_CUT_ERASE : EXPLORE_CUT_PROGRAM,
             .limits = *limits,
             .retry_interrupted_update = config->retry_interrupted_update,
             .preload_before_update = config->preload_before_update,
@@ -51,10 +57,12 @@ static enum scan_status explore_write_case(const struct scan_target *target,
     return status;
 }
 
-enum scan_status explore_run_campaign(const struct scan_target *target,
-                                      const struct scan_config *config,
-                                      const struct explore_limits *limits, FILE *stream,
-                                      struct explore_summary *summary_out)
+/* Explores every program operation, or every erase operation when `erase_cut` is set, in order, and
+ * writes one record per case. The statuses and the summary are those of explore_run_campaign. */
+static enum scan_status explore_run_cuts(const struct scan_target *target,
+                                         const struct scan_config *config,
+                                         const struct explore_limits *limits, bool erase_cut,
+                                         FILE *stream, struct explore_summary *summary_out)
 {
     if (target == NULL || config == NULL || limits == NULL || stream == NULL ||
         summary_out == NULL) {
@@ -72,11 +80,28 @@ enum scan_status explore_run_campaign(const struct scan_target *target,
     }
     uint64_t *indices = NULL;
     size_t count = 0U;
-    status = scan_list_program_targets_planned(target, config, &plan, &indices, &count);
+    status = erase_cut ? scan_list_erase_targets(target, config, &indices, &count)
+                       : scan_list_program_targets_planned(target, config, &plan, &indices, &count);
     for (size_t index = 0U; status == SCAN_STATUS_OK && index < count; ++index) {
-        status =
-            explore_write_case(target, config, &plan, indices[index], limits, stream, summary_out);
+        status = explore_write_case(target, config, &plan, indices[index], erase_cut, limits,
+                                    stream, summary_out);
     }
     free(indices);
     return status;
+}
+
+enum scan_status explore_run_campaign(const struct scan_target *target,
+                                      const struct scan_config *config,
+                                      const struct explore_limits *limits, FILE *stream,
+                                      struct explore_summary *summary_out)
+{
+    return explore_run_cuts(target, config, limits, false, stream, summary_out);
+}
+
+enum scan_status explore_run_erase_campaign(const struct scan_target *target,
+                                            const struct scan_config *config,
+                                            const struct explore_limits *limits, FILE *stream,
+                                            struct explore_summary *summary_out)
+{
+    return explore_run_cuts(target, config, limits, true, stream, summary_out);
 }

@@ -220,6 +220,8 @@ flash_durability_add_test(explore.result_line
 flash_durability_add_test(explore.campaign
     SOURCE harness/explore/test_explore_campaign.c LIBRARIES explore littlefs_scan_target)
 target_include_directories(test_explore_campaign PRIVATE ${PROJECT_SOURCE_DIR}/tests/harness/scan)
+flash_durability_add_test(explore.erase_case
+    SOURCE harness/explore/test_explore_erase_case.c LIBRARIES explore littlefs_scan_target)
 flash_durability_add_test(explore.model_boundaries
     SOURCE harness/explore/test_explore_model_boundaries.c LIBRARIES explore)
 flash_durability_add_test(explore.boundary_store_records

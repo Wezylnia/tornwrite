@@ -19,6 +19,7 @@ struct replay_request {
     const struct scan_target *target;
     struct scan_config config;
     uint64_t cut_index;
+    bool erase_cut;
     uint32_t max_value_changes;
     uint32_t *values;
     size_t value_count;
@@ -87,6 +88,7 @@ static bool parse_request(char **arguments, char *line, struct replay_request *r
     }
     scan_cli_config_from_result_line(geometry, &fields, &request_out->config);
     request_out->cut_index = fields.cut_operation_index;
+    request_out->erase_cut = fields.cut_kind == EXPLORE_CUT_ERASE;
     request_out->max_value_changes = fields.limits.max_value_changes;
     request_out->values = fields.choices;
     request_out->value_count = fields.choice_count;
@@ -106,9 +108,17 @@ static bool run_replay(const struct replay_request *request,
         scan_cli_diagnose("Could not create the replay driver (status=%d)\n", choice_status);
         return false;
     }
-    const enum scan_status status =
-        scan_run_deferred_case(request->target, &request->config, request->cut_index,
-                               request->max_value_changes, choices, NULL, result_out);
+    struct scan_preload_plan plan = {false, 0U};
+    enum scan_status status = scan_plan_preload(request->target, &request->config, &plan);
+    if (status == SCAN_STATUS_OK && request->erase_cut) {
+        status = scan_run_deferred_erase_case_watched(
+            request->target, &request->config, &plan, request->cut_index,
+            request->max_value_changes, choices, NULL, NULL, result_out);
+    } else if (status == SCAN_STATUS_OK) {
+        status = scan_run_deferred_case_watched(request->target, &request->config, &plan,
+                                                request->cut_index, request->max_value_changes,
+                                                choices, NULL, NULL, result_out);
+    }
     choice_driver_destroy(choices);
     if (status != SCAN_STATUS_OK) {
         scan_cli_diagnose("Replay failed (status=%d)\n", status);
