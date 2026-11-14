@@ -61,6 +61,9 @@ const struct scan_target *scan_cli_find_target(const char *library_name)
     if (strcmp(library_name, "littlefs_in_place") == 0) {
         return littlefs_in_place_scan_target();
     }
+    if (strcmp(library_name, "littlefs_cross_pair") == 0) {
+        return littlefs_cross_pair_scan_target();
+    }
     if (strcmp(library_name, "flashdb") == 0) {
         return flashdb_scan_target();
     }
