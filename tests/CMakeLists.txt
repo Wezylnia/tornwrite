@@ -675,6 +675,9 @@ add_test(NAME tools.explore_double_reads
 add_test(NAME tools.run_degradation
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_run_degradation.py
             $<TARGET_FILE:run_degradation>)
+add_test(NAME tools.run_nested_sweep
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_run_nested_sweep.py
+            $<TARGET_FILE:run_nested_sweep>)
 add_test(NAME tools.run_scan_pre_programming
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_run_scan_pre_programming.py
             $<TARGET_FILE:run_scan>)

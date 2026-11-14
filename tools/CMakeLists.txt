@@ -9,6 +9,10 @@ add_executable(run_scan run_scan.c)
 target_link_libraries(run_scan PRIVATE scan_cli)
 flash_durability_enable_warnings(run_scan)
 
+add_executable(run_nested_sweep run_nested_sweep.c)
+target_link_libraries(run_nested_sweep PRIVATE scan_cli)
+flash_durability_enable_warnings(run_nested_sweep)
+
 add_executable(replay_scan replay_scan.c)
 target_link_libraries(replay_scan PRIVATE scan_cli)
 flash_durability_enable_warnings(replay_scan)
