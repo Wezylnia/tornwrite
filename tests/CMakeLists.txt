@@ -334,6 +334,9 @@ flash_durability_add_test(regressions.zms.write_after_torn_data_write
 flash_durability_add_test(regressions.littlefs.rename_across_pairs_cut
     SOURCE regressions/littlefs/test_littlefs_rename_across_pairs_cut.c
     LIBRARIES littlefs_vendor flashsim choice)
+flash_durability_add_test(regressions.littlefs.program_cache_after_refused_rename
+    SOURCE regressions/littlefs/test_littlefs_program_cache_after_refused_rename.c
+    LIBRARIES littlefs_vendor flashsim choice)
 flash_durability_add_test(regressions.esp_idf_nvs.recorded_cuts
     SOURCE regressions/esp_idf_nvs/test_esp_idf_nvs_recorded_cuts.c
     LIBRARIES scan esp_idf_nvs_scan_target esp_idf_nvs_kv workload choice flashsim)
