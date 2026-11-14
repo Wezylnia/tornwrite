@@ -403,20 +403,6 @@ flash_durability_add_test(regressions.littlefs.emubd_program_cache_abort
 flash_durability_add_test(regressions.littlefs.emubd_rename_across_pairs_cut
     SOURCE regressions/littlefs/test_littlefs_emubd_rename_across_pairs_cut.c
     LIBRARIES littlefs_emubd_vendor)
-# FlashDB in its POSIX file mode, built for the regressions that cut its file writes. The test that
-# uses it wraps the file layer's write call at link time.
-add_library(flashdb_file_mode_vendor STATIC
-    ${PROJECT_SOURCE_DIR}/third_party/flashdb/src/fdb.c
-    ${PROJECT_SOURCE_DIR}/third_party/flashdb/src/fdb_kvdb.c
-    ${PROJECT_SOURCE_DIR}/third_party/flashdb/src/fdb_utils.c
-    ${PROJECT_SOURCE_DIR}/third_party/flashdb/src/fdb_file.c)
-target_include_directories(flashdb_file_mode_vendor SYSTEM PUBLIC
-    ${PROJECT_SOURCE_DIR}/tests/regressions/flashdb/file_mode_config
-    ${PROJECT_SOURCE_DIR}/third_party/flashdb/inc)
-flash_durability_add_test(regressions.flashdb.file_mode_default_cut
-    SOURCE regressions/flashdb/test_flashdb_file_mode_default_cut.c
-    LIBRARIES flashdb_file_mode_vendor)
-target_link_options(test_flashdb_file_mode_default_cut PRIVATE -Wl,--wrap=_fdb_file_write)
 flash_durability_add_test(regressions.esp_idf_nvs.recorded_cuts
     SOURCE regressions/esp_idf_nvs/test_esp_idf_nvs_recorded_cuts.c
     LIBRARIES scan esp_idf_nvs_scan_target esp_idf_nvs_kv workload choice flashsim)

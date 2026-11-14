@@ -1082,9 +1082,116 @@ static void test_take_preload_refuses_a_key_count_that_is_not_a_32_bit_number(vo
     assert_preload_refused("preload=4294967296");
 }
 
-/* Runs the tests of the preload word. */
+/* A tool whose arguments have no cut-range word reads every argument as a positional word, and both
+ * bounds are 0. */
+static void test_take_cut_range_without_the_word_keeps_every_argument(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "e"};
+    int positional = -1;
+    uint64_t first = 9U;
+    uint64_t last = 9U;
+
+    TEST_ASSERT_TRUE(scan_cli_take_cut_range(6, words, 5, &positional, &first, &last));
+    TEST_ASSERT_EQUAL_INT(6, positional);
+    TEST_ASSERT_EQUAL_UINT64(0U, first);
+    TEST_ASSERT_EQUAL_UINT64(0U, last);
+}
+
+/* A cut-range word at the end is removed from the positional count, and its bounds are read. */
+static void test_take_cut_range_reads_the_last_word_and_removes_it(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "cuts=2-9"};
+    int positional = -1;
+    uint64_t first = 0U;
+    uint64_t last = 0U;
+
+    TEST_ASSERT_TRUE(scan_cli_take_cut_range(6, words, 5, &positional, &first, &last));
+    TEST_ASSERT_EQUAL_INT(5, positional);
+    TEST_ASSERT_EQUAL_UINT64(2U, first);
+    TEST_ASSERT_EQUAL_UINT64(9U, last);
+}
+
+/* The smallest range is one operation, and the largest 64-bit operation index is accepted. */
+static void test_take_cut_range_accepts_one_operation_and_the_largest_index(void)
+{
+    char *single[] = {"tool", "a", "b", "c", "d", "cuts=1-1"};
+    char *largest[] = {"tool", "a", "b", "c", "d", "cuts=1-18446744073709551615"};
+    int positional = -1;
+    uint64_t first = 0U;
+    uint64_t last = 0U;
+
+    TEST_ASSERT_TRUE(scan_cli_take_cut_range(6, single, 5, &positional, &first, &last));
+    TEST_ASSERT_EQUAL_INT(5, positional);
+    TEST_ASSERT_EQUAL_UINT64(1U, first);
+    TEST_ASSERT_EQUAL_UINT64(1U, last);
+    TEST_ASSERT_TRUE(scan_cli_take_cut_range(6, largest, 5, &positional, &first, &last));
+    TEST_ASSERT_EQUAL_UINT64(1U, first);
+    TEST_ASSERT_EQUAL_UINT64(UINT64_MAX, last);
+}
+
+/* A word before the first optional position is never read, and neither is the word at the index
+ * just before that position, so the positional arguments of a tool are not taken for the range. */
+static void test_take_cut_range_never_reads_a_word_before_the_first_optional_position(void)
+{
+    char *words[] = {"tool", "a", "b", "cuts=2-9"};
+    char *just_before[] = {"tool", "a", "b", "c", "cuts=2-9"};
+    int positional = -1;
+    uint64_t first = 7U;
+    uint64_t last = 7U;
+
+    TEST_ASSERT_TRUE(scan_cli_take_cut_range(4, words, 5, &positional, &first, &last));
+    TEST_ASSERT_EQUAL_INT(4, positional);
+    TEST_ASSERT_EQUAL_UINT64(0U, first);
+    TEST_ASSERT_EQUAL_UINT64(0U, last);
+
+    positional = -1;
+    first = 7U;
+    last = 7U;
+    TEST_ASSERT_TRUE(scan_cli_take_cut_range(5, just_before, 5, &positional, &first, &last));
+    TEST_ASSERT_EQUAL_INT(5, positional);
+    TEST_ASSERT_EQUAL_UINT64(0U, first);
+    TEST_ASSERT_EQUAL_UINT64(0U, last);
+}
+
+/* Refuses one word and leaves the outputs of the call unchanged. */
+static void assert_cut_range_refused(const char *word)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", (char *)word};
+    int positional = 77;
+    uint64_t first = 5U;
+    uint64_t last = 6U;
+
+    TEST_ASSERT_FALSE_MESSAGE(scan_cli_take_cut_range(6, words, 5, &positional, &first, &last),
+                              word);
+    TEST_ASSERT_EQUAL_INT(77, positional);
+    TEST_ASSERT_EQUAL_UINT64(5U, first);
+    TEST_ASSERT_EQUAL_UINT64(6U, last);
+}
+
+/* A cut-range word with an empty, zero, reversed, signed, malformed, missing or overflowing bound
+ * is refused, as are a first bound of zero and a last bound below the first. */
+static void test_take_cut_range_refuses_a_bound_that_is_not_a_range(void)
+{
+    assert_cut_range_refused("cuts=");
+    assert_cut_range_refused("cuts=2");
+    assert_cut_range_refused("cuts=-9");
+    assert_cut_range_refused("cuts=2-");
+    assert_cut_range_refused("cuts=0-9");
+    assert_cut_range_refused("cuts=9-2");
+    assert_cut_range_refused("cuts=a-9");
+    assert_cut_range_refused("cuts=2-9x");
+    assert_cut_range_refused("cuts=2-+9");
+    assert_cut_range_refused("cuts=18446744073709551616-18446744073709551616");
+}
+
+/* Runs the tests of the preload word and of the cut-range word. */
 static void run_preload_token_tests(void)
 {
+    RUN_TEST(test_take_cut_range_without_the_word_keeps_every_argument);
+    RUN_TEST(test_take_cut_range_reads_the_last_word_and_removes_it);
+    RUN_TEST(test_take_cut_range_accepts_one_operation_and_the_largest_index);
+    RUN_TEST(test_take_cut_range_never_reads_a_word_before_the_first_optional_position);
+    RUN_TEST(test_take_cut_range_refuses_a_bound_that_is_not_a_range);
     RUN_TEST(test_take_preload_without_the_word_keeps_every_argument);
     RUN_TEST(test_take_preload_reads_the_last_word_and_removes_it);
     RUN_TEST(test_take_preload_ignores_a_preload_word_before_the_last_word);

@@ -72,6 +72,13 @@ struct scan_config {
     /* When true, the reads of a deferred case hold their values until a library instance mounts.
      * Only the deferred case reads this switch. */
     bool hold_reads_until_released;
+    /* The first and the last one-based operation of the update that the campaign cuts, both
+     * inclusive. Both zero cuts every operation, and the campaign then also runs the weak-sector
+     * and the nested recovery cases. Otherwise the range must satisfy 1 <= first <= last <= the
+     * update's operation count, and the campaign cuts only its operations and runs neither of those
+     * cases, which are not cut points. */
+    uint64_t first_cut_operation;
+    uint64_t last_cut_operation;
 };
 
 /* The filler puts that precede the update of a configuration. `reached` is false when no count up
@@ -120,12 +127,13 @@ SCAN_WARN_UNUSED_RESULT enum scan_status scan_plan_collection(const struct scan_
                                                               struct scan_preload_plan *plan_out);
 
 /* Runs a deterministic one-key update workload on the storage library described by `target`,
- * on the flash described by `config`, cutting power at every flash operation. Writes replayable
- * JSON Lines v1 records to the caller-owned stream. With the preload on and a plan that is not
- * reached, writes no records and sets `preload_not_reached`. Returns INVALID_ARGUMENT for null
- * arguments, for a geometry the target does not support, or for a geometry whose choice count
- * overflows; NO_MEMORY, DEVICE_ERROR, IO_ERROR when the library rejects an update that no power cut
- * interrupted, or COUNTER_OVERFLOW. */
+ * on the flash described by `config`, cutting power at every flash operation, or only at the
+ * operations of the cut range of `config`. Writes replayable JSON Lines v1 records to the
+ * caller-owned stream. With the preload on and a plan that is not reached, writes no records and
+ * sets `preload_not_reached`. Returns INVALID_ARGUMENT for null arguments, for a geometry the
+ * target does not support, for a geometry whose choice count overflows, or for a cut range that the
+ * update does not hold; NO_MEMORY, DEVICE_ERROR, IO_ERROR when the library rejects an update that
+ * no power cut interrupted, or COUNTER_OVERFLOW. */
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_run_campaign(const struct scan_target *target,
                                                            const struct scan_config *config,
                                                            FILE *results_stream,

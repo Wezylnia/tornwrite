@@ -178,6 +178,42 @@ bool scan_cli_take_preload(int argc, char **argv, int *positional_out, uint32_t 
     return true;
 }
 
+/* The prefix of the optional last argument of a tool that gives the range of cut operations. */
+#define SCAN_CLI_CUTS_PREFIX "cuts="
+
+/* The longest text that holds the first number of a cut range. */
+#define SCAN_CLI_CUT_NUMBER_CAPACITY 32U
+
+bool scan_cli_take_cut_range(int argc, char **argv, int first_optional, int *positional_out,
+                             uint64_t *first_out, uint64_t *last_out)
+{
+    const size_t prefix_length = strlen(SCAN_CLI_CUTS_PREFIX);
+    if (argc - 1 >= first_optional &&
+        strncmp(argv[argc - 1], SCAN_CLI_CUTS_PREFIX, prefix_length) == 0) {
+        const char *range = argv[argc - 1] + prefix_length;
+        const char *dash = strchr(range, '-');
+        if (dash == NULL || (size_t)(dash - range) >= SCAN_CLI_CUT_NUMBER_CAPACITY) {
+            return false;
+        }
+        char first_text[SCAN_CLI_CUT_NUMBER_CAPACITY] = {0};
+        memcpy(first_text, range, (size_t)(dash - range));
+        uint64_t first = 0U;
+        uint64_t last = 0U;
+        if (!scan_cli_parse_uint64(first_text, &first) || !scan_cli_parse_uint64(dash + 1, &last) ||
+            first == 0U || first > last) {
+            return false;
+        }
+        *positional_out = argc - 1;
+        *first_out = first;
+        *last_out = last;
+        return true;
+    }
+    *positional_out = argc;
+    *first_out = 0U;
+    *last_out = 0U;
+    return true;
+}
+
 /* Parses comma-separated decimal choice values. The empty string is the empty sequence. On success,
  * `values_out` is NULL when the sequence is empty and otherwise owned by the caller. */
 static bool scan_cli_parse_choice_list(const char *text, uint32_t **values_out, size_t *count_out)

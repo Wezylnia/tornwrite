@@ -137,6 +137,20 @@ seeded sequence; they do not enumerate every possible partial bit result. Each r
 sequence is the replay input for that particular case, and it includes the draws of the second mount
 and the write probe. The format is documented in [`record-schema.md`](record-schema.md).
 
+## Cutting a range of operations
+
+The optional last argument `cuts=<first>-<last>` runs the campaign only at the operations `first` to
+`last` of the update, both inclusive, counted from 1 as the cut index is. The tool reads it only as the
+last argument, after the other optional words, and refuses any other text, and any range that does not
+satisfy `1 <= first <= last <=` the update's operation count, with `INVALID_ARGUMENT`. Each operation of
+the range gets the cases of a campaign. The weak-sector and nested recovery cases do not run, since they
+are not cut points, so their counts in the summary are zero. `operations_per_update` in the summary is
+the count of the whole update.
+
+```sh
+build/gcc/tools/run_scan zephyr_nvs 16x4096-prog1 results.jsonl 0x20261018 cuts=1-200
+```
+
 ## Retrying the interrupted update
 
 The optional last argument `retry` runs a campaign in which an interrupted update is put again after

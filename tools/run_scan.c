@@ -92,15 +92,25 @@ int main(int argc, char **argv)
 {
     if (argc < 5) {
         scan_cli_diagnose("Usage: %s <library> <geometry> <output.jsonl> <seed> "
-                          "[retry] [preload] [pre-programming-nor] [resident-keys]\n",
+                          "[retry] [preload] [pre-programming-nor] [resident-keys] "
+                          "[cuts=<first>-<last>]\n",
                           argv[0]);
+        return EXIT_FAILURE;
+    }
+    int positional = argc;
+    uint64_t first_cut = 0U;
+    uint64_t last_cut = 0U;
+    if (!scan_cli_take_cut_range(argc, argv, 5, &positional, &first_cut, &last_cut)) {
+        scan_cli_diagnose("Invalid cut range: %s, expected cuts=<first>-<last> with "
+                          "1 <= first <= last\n",
+                          argv[argc - 1]);
         return EXIT_FAILURE;
     }
     bool retry = false;
     bool preload = false;
     bool pre_programming = false;
     bool resident = false;
-    if (!read_campaign_words(argc, argv, &retry, &preload, &pre_programming, &resident)) {
+    if (!read_campaign_words(positional, argv, &retry, &preload, &pre_programming, &resident)) {
         return EXIT_FAILURE;
     }
 
@@ -122,6 +132,8 @@ int main(int argc, char **argv)
                                        .workload_seed = seed,
                                        .retry_interrupted_update = retry,
                                        .preload_before_update = preload,
-                                       .resident_keys = resident};
+                                       .resident_keys = resident,
+                                       .first_cut_operation = first_cut,
+                                       .last_cut_operation = last_cut};
     return run_and_report(target, &config, argv[3]);
 }

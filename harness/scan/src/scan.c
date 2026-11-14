@@ -342,6 +342,22 @@ SCAN_WARN_UNUSED_RESULT enum scan_status scan_uncut_target(const struct scan_tar
     return status;
 }
 
+/* Returns true when `config` sets a cut range: either bound is not zero. */
+static bool scan_cut_range_is_set(const struct scan_config *config)
+{
+    return config->first_cut_operation != 0U || config->last_cut_operation != 0U;
+}
+
+/* Returns true when the cut range of `config` is valid for an update of `operation_count`
+ * operations: either no range is set, or 1 <= first <= last <= operation_count. */
+static bool scan_cut_range_is_valid(const struct scan_config *config, uint64_t operation_count)
+{
+    return !scan_cut_range_is_set(config) ||
+           (config->first_cut_operation >= 1U &&
+            config->first_cut_operation <= config->last_cut_operation &&
+            config->last_cut_operation <= operation_count);
+}
+
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_run_campaign(const struct scan_target *target,
                                                            const struct scan_config *config,
                                                            FILE *results_stream,
@@ -364,15 +380,23 @@ SCAN_WARN_UNUSED_RESULT enum scan_status scan_run_campaign(const struct scan_tar
     if (status == SCAN_STATUS_OK) {
         summary_out->flash_operations_per_update = trace.count;
     }
+    if (status == SCAN_STATUS_OK && !scan_cut_range_is_valid(config, trace.count)) {
+        status = SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    const bool ranged = scan_cut_range_is_set(config);
     for (uint64_t offset = 1U; offset <= trace.count && status == SCAN_STATUS_OK; ++offset) {
+        if (ranged &&
+            (offset < config->first_cut_operation || offset > config->last_cut_operation)) {
+            continue;
+        }
         status = scan_run_operation_cases(&campaign, results_stream, workload_seed, offset,
                                           &trace.operations[offset - 1U], summary_out);
     }
     free(trace.operations);
-    if (status == SCAN_STATUS_OK && !config->retry_interrupted_update) {
+    if (status == SCAN_STATUS_OK && !ranged && !config->retry_interrupted_update) {
         status = scan_weak_sector_case(&campaign, results_stream, workload_seed, summary_out);
     }
-    if (status == SCAN_STATUS_OK && !config->retry_interrupted_update) {
+    if (status == SCAN_STATUS_OK && !ranged && !config->retry_interrupted_update) {
         status = scan_nested_recovery_case(&campaign, results_stream, workload_seed, summary_out);
     }
     return status;

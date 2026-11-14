@@ -258,6 +258,84 @@ static void test_campaign_writes_deterministic_jsonl(void)
     TEST_ASSERT_EQUAL_INT(0, first_close_status);
 }
 
+/* Runs the campaign of `config` on the littlefs target, discards its records and returns its
+ * status. */
+static enum scan_status run_littlefs_campaign_discarded(const struct scan_config *config,
+                                                        struct scan_summary *summary_out)
+{
+    FILE *output = tmpfile();
+    TEST_ASSERT_NOT_NULL_MESSAGE(output, "tmpfile failed");
+    const enum scan_status status =
+        scan_run_campaign(littlefs_scan_target(), config, output, summary_out);
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(output));
+    return status;
+}
+
+/* A cut range of operations 3 to 5 cuts those three operations only. Each cut point runs in both
+ * clean-cut phases, before the operation and after it, so the range has six clean-cut cases. The
+ * update keeps its operation count, and the range runs neither the weak-sector nor the
+ * nested-recovery case, which are not cut points. */
+static void test_campaign_cut_range_cuts_only_its_operations(void)
+{
+    struct scan_summary full_summary = {0};
+    struct scan_summary summary = {0};
+    const struct scan_config full_config = littlefs_config();
+    struct scan_config config = littlefs_config();
+    config.first_cut_operation = 3U;
+    config.last_cut_operation = 5U;
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          run_littlefs_campaign_discarded(&full_config, &full_summary));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, run_littlefs_campaign_discarded(&config, &summary));
+    TEST_ASSERT_EQUAL_UINT64(full_summary.flash_operations_per_update,
+                             summary.flash_operations_per_update);
+    TEST_ASSERT_EQUAL_UINT64(6U, summary.clean_cut_cases);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.weak_sector_cases);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.nested_recovery_cases);
+}
+
+/* The range ends at the update's last operation and is refused one operation past it. The last
+ * operation alone is a range of two clean-cut cases, one per clean-cut phase. */
+static void test_campaign_cut_range_is_refused_one_operation_past_the_update(void)
+{
+    struct scan_summary full_summary = {0};
+    struct scan_summary last_only_summary = {0};
+    struct scan_config config = littlefs_config();
+    const struct scan_config full_config = littlefs_config();
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          run_littlefs_campaign_discarded(&full_config, &full_summary));
+    const uint64_t operation_count = full_summary.flash_operations_per_update;
+
+    config.first_cut_operation = operation_count;
+    config.last_cut_operation = operation_count + 1U;
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          run_littlefs_campaign_discarded(&config, &last_only_summary));
+
+    struct scan_summary accepted_summary = {0};
+    config.last_cut_operation = operation_count;
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          run_littlefs_campaign_discarded(&config, &accepted_summary));
+    TEST_ASSERT_EQUAL_UINT64(2U, accepted_summary.clean_cut_cases);
+    TEST_ASSERT_EQUAL_UINT64(operation_count, accepted_summary.flash_operations_per_update);
+}
+
+/* A range whose first bound is zero, or whose last bound is below its first, is refused. */
+static void test_campaign_cut_range_refuses_a_zero_first_bound_and_a_reversed_range(void)
+{
+    struct scan_summary summary = {0};
+    struct scan_config config = littlefs_config();
+
+    config.first_cut_operation = 0U;
+    config.last_cut_operation = 5U;
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          run_littlefs_campaign_discarded(&config, &summary));
+    config.first_cut_operation = 5U;
+    config.last_cut_operation = 4U;
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          run_littlefs_campaign_discarded(&config, &summary));
+}
+
 static void test_campaign_rejects_missing_arguments(void)
 {
     struct scan_summary summary = {0};
@@ -589,6 +667,9 @@ int main(void)
     RUN_TEST(test_retry_reports_a_committed_state_without_the_new_value);
     RUN_TEST(test_retry_campaign_writes_retry_records_and_no_stress_cases);
     RUN_TEST(test_campaign_writes_deterministic_jsonl);
+    RUN_TEST(test_campaign_cut_range_cuts_only_its_operations);
+    RUN_TEST(test_campaign_cut_range_is_refused_one_operation_past_the_update);
+    RUN_TEST(test_campaign_cut_range_refuses_a_zero_first_bound_and_a_reversed_range);
     RUN_TEST(test_campaign_rejects_missing_arguments);
     RUN_TEST(test_campaign_rejects_geometry_the_library_cannot_use);
     RUN_TEST(test_littlefs_campaign_on_the_16k_stm32f407_layout_finds_no_violation);

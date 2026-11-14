@@ -52,6 +52,16 @@ bool scan_cli_parse_switch(const char *text, bool *value_out);
  * unchanged, when the key count is not a number that fits in 32 bits. */
 bool scan_cli_take_preload(int argc, char **argv, int *positional_out, uint32_t *preload_out);
 
+/* Reads the optional last argument of a tool that gives the range of cut operations, written
+ * `cuts=<first>-<last>`. The word is read only when it is at index `first_optional` or later, so
+ * that a tool's positional arguments are never taken for it. `*positional_out` gets the count of
+ * arguments without that word, which is `argc` when the word is absent, and `*first_out` and
+ * `*last_out` get its bounds, both 0 when the word is absent. The bounds are decimal numbers that
+ * fit in 64 bits, and 1 <= first <= last. Returns false, leaving the outputs unchanged, for any
+ * other text. */
+bool scan_cli_take_cut_range(int argc, char **argv, int first_optional, int *positional_out,
+                             uint64_t *first_out, uint64_t *last_out);
+
 /* Parses a choice argument: comma-separated decimal values that each fit in 32 bits, the empty
  * string for the empty sequence, or `@` followed by the path of a file that holds such a sequence.
  * On success, `*values_out` is NULL for the empty sequence and otherwise owned by the caller, who
