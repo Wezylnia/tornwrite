@@ -34,6 +34,19 @@ struct scan_target {
      * of this limit and the fewest live keys at which the run's uncut workload refused a put of a
      * new key or a delete, with at least one key live, and it is 0 when neither is known. */
     uint32_t key_limit;
+    /* True when the library reaches its flash through a binding that one live instance holds, so a
+     * second instance cannot be created while the first is alive. A target with a static binding
+     * sets `suspend` and `resume` as well, when its library allows the binding to be released. */
+    bool static_binding;
+    /* Releases the binding of an instance that holds it, and keeps the instance whole: its library
+     * state, its database and its device stay as they are, so another instance may use the binding
+     * meanwhile. Returns INVALID_ARGUMENT for an instance that does not hold the binding. NULL when
+     * the library does not release its binding. */
+    enum scan_status (*suspend)(void *adapter);
+    /* Binds an instance that `suspend` released, so that it is the one that holds the binding again.
+     * Returns DEVICE_ERROR while another instance holds the binding. NULL when the library does not
+     * release its binding. */
+    enum scan_status (*resume)(void *adapter);
 };
 
 #endif

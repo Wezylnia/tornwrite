@@ -58,6 +58,7 @@ static const struct scan_target esp_idf_nvs_scan_target_value = {
     .format_and_mount = esp_idf_nvs_scan_format_and_mount,
     .mount = esp_idf_nvs_scan_mount,
     .as_store = esp_idf_nvs_scan_as_store,
+    .static_binding = true,
 };
 
 const struct scan_target *esp_idf_nvs_scan_target(void)

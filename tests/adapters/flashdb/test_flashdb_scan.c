@@ -172,6 +172,40 @@ static const struct fsim_geometry flashdb_stm32_128k_layout = {.sector_size_byte
                                                                .read_unit_bytes = 1U,
                                                                .program_unit_bytes = 1U};
 
+/* The FlashDB target binds one live instance, and suspends and resumes that binding. A second
+ * instance on another device is created while the first is suspended; the first resumes after it
+ * is destroyed, and its resume reports BUSY, as DEVICE_ERROR, while the second holds the binding. */
+static void test_scan_target_suspends_and_resumes_its_binding(void)
+{
+    const struct fsim_geometry geometry = {.sector_size_bytes = 4096U,
+                                           .sector_count = 16U,
+                                           .read_unit_bytes = 1U,
+                                           .program_unit_bytes = 1U};
+    const struct scan_target *target = flashdb_scan_target();
+    struct fsim_device *first_device = NULL;
+    struct fsim_device *second_device = NULL;
+    void *first = NULL;
+    void *second = NULL;
+
+    TEST_ASSERT_TRUE(target->static_binding);
+    TEST_ASSERT_NOT_NULL(target->suspend);
+    TEST_ASSERT_NOT_NULL(target->resume);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(&geometry, &fsim_profile_generic_nor, &first_device));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(&geometry, &fsim_profile_generic_nor, &second_device));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, target->create(first_device, &first));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, target->suspend(first));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT, target->suspend(first));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, target->create(second_device, &second));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_DEVICE_ERROR, target->resume(first));
+    target->destroy(second);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, target->resume(first));
+    target->destroy(first);
+    fsim_device_destroy(second_device);
+    fsim_device_destroy(first_device);
+}
+
 static void test_scan_target_supports_only_the_flash_layout(void)
 {
     const struct scan_target *target = flashdb_scan_target();
@@ -454,6 +488,7 @@ int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_scan_target_is_named_flashdb);
+    RUN_TEST(test_scan_target_suspends_and_resumes_its_binding);
     RUN_TEST(test_scan_target_supports_only_the_flash_layout);
     RUN_TEST(test_scan_target_takes_the_stm32f407_layouts);
     RUN_TEST(test_scan_target_refuses_layouts_next_to_the_stm32f407_layouts);

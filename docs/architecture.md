@@ -87,6 +87,11 @@ has no cycles.
   The fifth is host-only too: `tools/measure_heap.c` keeps the target and the store of the library under
   measurement in one static binding, because the functions of `struct scan_target` take no context pointer. The
   program measures one library per process.
+- A scan target with a static binding sets `static_binding` in `struct scan_target`. Such a target may
+  also release its binding with `suspend`, and bind a released instance again with `resume`. A suspended
+  instance keeps its library state, so the nested sweep (`scan_run_nested_sweep`) runs a second instance
+  while the warm one is suspended. The FlashDB target does this, and the sweep refuses a target that has a
+  static binding and no `suspend`.
 - Each CRC32C has one owner and one purpose: the engine's (`engine/src/crc32c.c`) checks its sector
   headers and records, the SPIFFS adapter's (`adapters/spiffs/src/crc32c.c`) checks its slot
   records, and `flashsim`'s checks its saved images. None of them is shared, so the engine depends
