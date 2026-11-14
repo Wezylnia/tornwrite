@@ -282,6 +282,40 @@ the read value 0 before the read value 1.
 
 Every field is required. The record holds no times.
 
+## Nested sweep summary record
+
+`scan_run_nested_sweep` writes one `scan_nested_sweep_summary` record per first-level clean cut of the update, after the nested cases of that cut. The nested cases of a cut cut its recovery mount at each of its operations, in order.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `scan_nested_sweep_summary` | Record discriminator. |
+| `library` | string | Adapter identifier, such as `flashdb`. |
+| `workload_seed` | unsigned 64-bit integer | Seed used to generate the workload. |
+| `cut_operation_index` | unsigned 64-bit integer | One-based flash operation where the first-level clean cut is made. |
+| `recovery_operation_count` | unsigned 64-bit integer | Operations of the recovery mount that the cut follows, each of which is a nested cut. |
+| `nested_case_count` | unsigned 64-bit integer | Nested cases run for the cut; equal to `recovery_operation_count`. |
+| `violation_count` | unsigned 64-bit integer | Nested cases of the cut that violated an oracle rule. |
+
+Every field is required. The record holds no times.
+
+## Nested sweep violation record
+
+`scan_run_nested_sweep` writes one `scan_nested_violation` record per nested case that violated an oracle rule, before the summary record of its first-level cut. The nested cases draw the choice sequence `0,0`, which the record does not hold.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, `1` | Record schema version. |
+| `record_type` | string, `scan_nested_violation` | Record discriminator. |
+| `library` | string | Adapter identifier, such as `flashdb`. |
+| `workload_seed` | unsigned 64-bit integer | Seed used to generate the workload. |
+| `cut_operation_index` | unsigned 64-bit integer | One-based flash operation where the first-level clean cut is made. |
+| `nested_cut_operation_index` | unsigned 64-bit integer | One-based flash operation of the recovery mount that the nested cut interrupts. |
+| `violation_rule` | string | Oracle rule that the nested case violated. |
+| `details` | string | Explanation of the violated rule. |
+
+Every field is required. The record holds no times.
+
 ## Workload sample result record
 
 `sample_workload_cuts` writes one `workload_sample_result` record per sample of a multi-key workload,

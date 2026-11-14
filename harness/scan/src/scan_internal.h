@@ -282,6 +282,14 @@ SCAN_WARN_UNUSED_RESULT enum scan_status
 scan_nested_recovery_case(const struct scan_campaign *campaign, FILE *stream, uint64_t seed,
                           struct scan_summary *summary);
 
+/* fault_cases.c: creates a case, arms a clean cut at the operation `cut_offset` after the
+ * operations of its preload, applies the update, and destroys the library instance. The device
+ * is left reopened, with the flash of the cut, and the case's device, models and residency are
+ * owned by the caller. Returns DEVICE_ERROR when the cut does not interrupt the update. */
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_prepare_nested_case(const struct scan_campaign *campaign, uint64_t seed, uint64_t cut_offset,
+                         struct choice_driver *choices, struct scan_case *scan_case);
+
 /* fault_cases.c: cuts the first mount of a nested recovery at the operation `offset` after the
  * operations of the adapter that the mount creates, and checks the state that follows. Writes
  * the operation index of the cut to `target_out`, and the rule and details of its outcome. */

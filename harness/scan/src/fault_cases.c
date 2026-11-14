@@ -297,15 +297,15 @@ enum scan_status scan_torn_erase_target(const struct scan_campaign *campaign, FI
     return status;
 }
 
-static enum scan_status scan_prepare_nested_case(const struct scan_campaign *campaign,
-                                                 uint64_t seed, struct choice_driver *choices,
-                                                 struct scan_case *scan_case)
+enum scan_status scan_prepare_nested_case(const struct scan_campaign *campaign, uint64_t seed,
+                                          uint64_t cut_offset, struct choice_driver *choices,
+                                          struct scan_case *scan_case)
 {
     enum scan_status status = scan_case_create(campaign, seed, NULL, scan_case);
     if (status != SCAN_STATUS_OK) {
         return status;
     }
-    const uint64_t cut_index = scan_case->base_operation_count + 1U;
+    const uint64_t cut_index = scan_case->base_operation_count + cut_offset;
     if (fsim_device_arm_clean_cut(scan_case->device, cut_index, choices) != FSIM_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
@@ -371,7 +371,7 @@ enum scan_status scan_nested_recovery_case(const struct scan_campaign *campaign,
     if (choice_create_replay(choices_sequence, 2U, &choices) != CHOICE_STATUS_OK) {
         return SCAN_STATUS_NO_MEMORY;
     }
-    enum scan_status status = scan_prepare_nested_case(campaign, seed, choices, &scan_case);
+    enum scan_status status = scan_prepare_nested_case(campaign, seed, 1U, choices, &scan_case);
     uint64_t cut_index = 0U;
     const char *rule = NULL;
     const char *details = NULL;
