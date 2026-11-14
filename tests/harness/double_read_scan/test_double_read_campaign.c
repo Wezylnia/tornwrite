@@ -54,7 +54,8 @@ static const struct scan_config littlefs_config = {
     EXPLORE_LINE_UNITS("false", type, cut, runs, states, complete)
 #define EXPLORE_LINE_UNITS(units, type, cut, runs, states, complete)                               \
     "{\"schema_version\":2,\"record_type\":\"" type "\",\"library\":\"littlefs\","                 \
-    "\"workload_seed\":539365400,\"cut_operation_index\":" cut ",\"max_value_changes\":0,"         \
+    "\"workload_seed\":539365400,\"cut_operation_index\":" cut ",\"cut_kind\":\"program\","        \
+    "\"max_value_changes\":0,"                                                                     \
     "\"max_runs_per_case\":" runs                                                                  \
     ",\"state_pruning\":true,\"retry_interrupted_update\":false,\"preload_before_update\":false,"  \
     "\"choose_completed_units\":" units ",\"resident_keys\":false,\"preload_collection\":false,"   \

@@ -58,7 +58,8 @@ static void test_case_without_violation_is_written_as_one_line_in_field_order(vo
     expect_stream_text(
         stream,
         "{\"schema_version\":2,\"record_type\":\"explore_result\",\"library\":\"littlefs\","
-        "\"workload_seed\":7,\"cut_operation_index\":5,\"max_value_changes\":0,"
+        "\"workload_seed\":7,\"cut_operation_index\":5,\"cut_kind\":\"program\",\"max_value_"
+        "changes\":0,"
         "\"max_runs_per_case\":8,\"state_pruning\":true,\"retry_interrupted_update\":false,"
         "\"preload_before_update\":false,\"choose_completed_units\":false,\"resident_keys\":false,"
         "\"preload_collection\":false,\"program_settles_unstable_bits\":false,\"max_mixed_bytes\":"
@@ -100,7 +101,8 @@ static void test_violating_case_carries_its_rule_details_and_choices(void)
     expect_stream_text(
         stream,
         "{\"schema_version\":2,\"record_type\":\"explore_result\",\"library\":\"flashdb\","
-        "\"workload_seed\":9,\"cut_operation_index\":156,\"max_value_changes\":2,"
+        "\"workload_seed\":9,\"cut_operation_index\":156,\"cut_kind\":\"program\",\"max_value_"
+        "changes\":2,"
         "\"max_runs_per_case\":16,\"state_pruning\":false,\"retry_interrupted_update\":false,"
         "\"preload_before_update\":false,\"choose_completed_units\":false,\"resident_keys\":false,"
         "\"preload_collection\":false,\"program_settles_unstable_bits\":false,\"max_mixed_bytes\":"
@@ -173,7 +175,8 @@ static void test_retry_case_is_written_under_its_own_record_type(void)
     expect_stream_text(
         stream,
         "{\"schema_version\":2,\"record_type\":\"explore_retry_result\",\"library\":\"littlefs\","
-        "\"workload_seed\":1,\"cut_operation_index\":1,\"max_value_changes\":0,"
+        "\"workload_seed\":1,\"cut_operation_index\":1,\"cut_kind\":\"program\",\"max_value_"
+        "changes\":0,"
         "\"max_runs_per_case\":1,\"state_pruning\":true,\"retry_interrupted_update\":true,"
         "\"preload_before_update\":false,\"choose_completed_units\":false,\"resident_keys\":false,"
         "\"preload_collection\":false,\"program_settles_unstable_bits\":false,\"max_mixed_bytes\":"
@@ -205,7 +208,8 @@ static void test_preload_case_is_written_under_its_own_record_type(void)
     expect_stream_text(
         stream,
         "{\"schema_version\":2,\"record_type\":\"explore_preload_result\",\"library\":\"littlefs\","
-        "\"workload_seed\":1,\"cut_operation_index\":1,\"max_value_changes\":0,"
+        "\"workload_seed\":1,\"cut_operation_index\":1,\"cut_kind\":\"program\",\"max_value_"
+        "changes\":0,"
         "\"max_runs_per_case\":1,\"state_pruning\":true,\"retry_interrupted_update\":false,"
         "\"preload_before_update\":true,\"choose_completed_units\":false,\"resident_keys\":false,"
         "\"preload_collection\":false,\"program_settles_unstable_bits\":false,\"max_mixed_bytes\":"
@@ -237,7 +241,8 @@ static void expect_record_type(bool retry, bool preload, bool units, const char 
     (void)snprintf(
         expected, sizeof(expected),
         "{\"schema_version\":2,\"record_type\":\"%s\",\"library\":\"littlefs\","
-        "\"workload_seed\":1,\"cut_operation_index\":1,\"max_value_changes\":0,"
+        "\"workload_seed\":1,\"cut_operation_index\":1,\"cut_kind\":\"program\",\"max_value_"
+        "changes\":0,"
         "\"max_runs_per_case\":1,\"state_pruning\":true,\"retry_interrupted_update\":%s,\"preload_"
         "before_update\":%s,\"choose_completed_units\":%s,\"resident_keys\":false,\"preload_"
         "collection\":false,\"program_settles_unstable_bits\":false,\"max_mixed_bytes\":0,\"max_"
@@ -340,7 +345,8 @@ static void test_cut_index_one_is_written(void)
      */
     static const char expected[] =
         "{\"schema_version\":2,\"record_type\":\"explore_result\",\"library\":\"littlefs\","
-        "\"workload_seed\":1,\"cut_operation_index\":1,\"max_value_changes\":0,"
+        "\"workload_seed\":1,\"cut_operation_index\":1,\"cut_kind\":\"program\",\"max_value_"
+        "changes\":0,"
         "\"max_runs_per_case\":1,\"state_pruning\":true,\"retry_interrupted_update\":false,"
         "\"preload_before_update\":false,\"choose_completed_units\":false,\"resident_keys\":false,"
         "\"preload_collection\":false,\"program_settles_unstable_bits\":false,\"max_mixed_bytes\":"
@@ -377,7 +383,8 @@ static void test_largest_seed_and_limits_are_written_in_full(void)
     expect_stream_text(
         stream, "{\"schema_version\":2,\"record_type\":\"explore_result\",\"library\":\"littlefs\","
                 "\"workload_seed\":18446744073709551615,\"cut_operation_index\":1,"
-                "\"max_value_changes\":4294967295,\"max_runs_per_case\":18446744073709551615,"
+                "\"cut_kind\":\"program\",\"max_value_changes\":4294967295,\"max_runs_per_case\":"
+                "18446744073709551615,"
                 "\"state_pruning\":false,\"retry_interrupted_update\":false,\"preload_before_"
                 "update\":false,\"choose_completed_units\":false,\"resident_keys\":false,\"preload_"
                 "collection\":false,\"program_settles_unstable_bits\":false,\"max_mixed_bytes\":0,"
@@ -443,7 +450,8 @@ static void test_record_with_each_new_switch_writes_its_value_in_version_two(voi
     expect_stream_text(
         stream,
         "{\"schema_version\":2,\"record_type\":\"explore_result\",\"library\":\"flashdb\","
-        "\"workload_seed\":3,\"cut_operation_index\":9,\"max_value_changes\":1,"
+        "\"workload_seed\":3,\"cut_operation_index\":9,\"cut_kind\":\"program\",\"max_value_"
+        "changes\":1,"
         "\"max_runs_per_case\":4,\"state_pruning\":false,\"retry_interrupted_update\":false,"
         "\"preload_before_update\":false,\"choose_completed_units\":false,\"resident_keys\":false,"
         "\"preload_collection\":false,\"program_settles_unstable_bits\":true,"
@@ -476,7 +484,8 @@ static void test_collection_case_states_the_collection_switch_in_its_record(void
     expect_stream_text(
         stream,
         "{\"schema_version\":2,\"record_type\":\"explore_preload_result\",\"library\":\"littlefs\","
-        "\"workload_seed\":1,\"cut_operation_index\":1,\"max_value_changes\":0,"
+        "\"workload_seed\":1,\"cut_operation_index\":1,\"cut_kind\":\"program\",\"max_value_"
+        "changes\":0,"
         "\"max_runs_per_case\":1,\"state_pruning\":true,\"retry_interrupted_update\":false,"
         "\"preload_before_update\":true,\"choose_completed_units\":false,\"resident_keys\":false,"
         "\"preload_collection\":true,\"program_settles_unstable_bits\":false,\"max_mixed_bytes\":0,"
@@ -509,7 +518,8 @@ static void test_resident_case_states_the_resident_switch_in_its_record(void)
     expect_stream_text(
         stream,
         "{\"schema_version\":2,\"record_type\":\"explore_preload_result\",\"library\":\"littlefs\","
-        "\"workload_seed\":1,\"cut_operation_index\":1,\"max_value_changes\":0,"
+        "\"workload_seed\":1,\"cut_operation_index\":1,\"cut_kind\":\"program\",\"max_value_"
+        "changes\":0,"
         "\"max_runs_per_case\":1,\"state_pruning\":true,\"retry_interrupted_update\":false,"
         "\"preload_before_update\":true,\"choose_completed_units\":false,\"resident_keys\":true,"
         "\"preload_collection\":false,\"program_settles_unstable_bits\":false,\"max_mixed_bytes\":"
@@ -522,9 +532,78 @@ static void test_resident_case_states_the_resident_switch_in_its_record(void)
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
+/* The interrupted erase writes the cut kind `erase` after the cut index, as one line. */
+static void test_erase_cut_case_writes_the_cut_kind_erase_after_the_cut_index(void)
+{
+    const struct explore_case_result result = {
+        .run_count = 2U,
+        .pruned_run_count = 0U,
+        .state_count = 2U,
+        .violating_run_count = 0U,
+        .first_violation_run = 0U,
+        .complete = true,
+        .violation_rule = NULL,
+        .details = NULL,
+        .violation_choices = NULL,
+        .violation_choice_count = 0U,
+    };
+    const struct explore_record record = {
+        .library = "littlefs",
+        .workload_seed = 7U,
+        .cut_operation_index = 105U,
+        .cut_kind = EXPLORE_CUT_ERASE,
+        .limits = {.max_value_changes = 2U, .max_runs_per_case = 4096U, .prune_states = false},
+        .result = &result,
+    };
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, explore_record_write(stream, &record));
+    expect_stream_text(
+        stream,
+        "{\"schema_version\":2,\"record_type\":\"explore_result\",\"library\":\"littlefs\","
+        "\"workload_seed\":7,\"cut_operation_index\":105,\"cut_kind\":\"erase\","
+        "\"max_value_changes\":2,\"max_runs_per_case\":4096,\"state_pruning\":false,"
+        "\"retry_interrupted_update\":false,\"preload_before_update\":false,"
+        "\"choose_completed_units\":false,\"resident_keys\":false,\"preload_collection\":false,"
+        "\"program_settles_unstable_bits\":false,\"max_mixed_bytes\":0,\"max_erase_deviations\":0,"
+        "\"hold_reads_until_released\":false,\"run_count\":2,\"pruned_run_count\":0,"
+        "\"state_count\":2,\"violating_run_count\":0,\"first_violation_run\":0,\"complete\":true,"
+        "\"violation_rule\":null,\"details\":\"no explored run violated an oracle rule\","
+        "\"choice_sequence\":[]}\n");
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* A cut kind that names neither a torn program nor an erase is refused, and writes no bytes. */
+static void test_unknown_cut_kind_writes_no_bytes(void)
+{
+    const struct explore_case_result result = {.complete = true};
+    const struct explore_record record = {
+        .library = "littlefs",
+        .workload_seed = 7U,
+        .cut_operation_index = 5U,
+        /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) */
+        .cut_kind = (enum explore_cut_kind)7,
+        .limits = {.max_runs_per_case = 8U},
+        .result = &result,
+    };
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT, explore_record_write(stream, &record));
+    TEST_ASSERT_EQUAL_INT(0, fflush(stream));
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_END));
+    TEST_ASSERT_EQUAL_INT64(0, (int64_t)ftell(stream));
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_erase_cut_case_writes_the_cut_kind_erase_after_the_cut_index);
+    RUN_TEST(test_unknown_cut_kind_writes_no_bytes);
     RUN_TEST(test_collection_case_states_the_collection_switch_in_its_record);
     RUN_TEST(test_resident_case_states_the_resident_switch_in_its_record);
     RUN_TEST(test_case_without_violation_is_written_as_one_line_in_field_order);

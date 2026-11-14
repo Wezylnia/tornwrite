@@ -18,6 +18,7 @@ static bool explore_record_is_valid(const struct explore_record *record)
 {
     const struct explore_case_result *result = record == NULL ? NULL : record->result;
     return record != NULL && record->library != NULL && record->cut_operation_index > 0U &&
+           (record->cut_kind == EXPLORE_CUT_PROGRAM || record->cut_kind == EXPLORE_CUT_ERASE) &&
            result != NULL && (result->violation_rule == NULL || result->details != NULL) &&
            (result->violation_choice_count == 0U || result->violation_choices != NULL);
 }
@@ -118,6 +119,10 @@ static enum jsonl_status explore_put_identity(struct jsonl_record *json,
     }
     if (status == JSONL_STATUS_OK) {
         status = jsonl_put_uint(json, "cut_operation_index", record->cut_operation_index);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_string(json, "cut_kind",
+                                  record->cut_kind == EXPLORE_CUT_ERASE ? "erase" : "program");
     }
     if (status == JSONL_STATUS_OK) {
         status = jsonl_put_uint(json, "max_value_changes", record->limits.max_value_changes);

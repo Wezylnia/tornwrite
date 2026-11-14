@@ -101,6 +101,21 @@ static bool has_string_field(const char *line, const char *key, const char *expe
     return strncmp(value, expected, length) == 0 && value[length] == '"';
 }
 
+/* Stores in `*kind_out` the cut kind that the field `cut_kind` of `line` names, `program` or
+ * `erase`. Returns false when the field names neither. */
+static bool read_cut_kind_field(const char *line, enum explore_cut_kind *kind_out)
+{
+    if (has_string_field(line, "\"cut_kind\":\"", "program")) {
+        *kind_out = EXPLORE_CUT_PROGRAM;
+        return true;
+    }
+    if (has_string_field(line, "\"cut_kind\":\"", "erase")) {
+        *kind_out = EXPLORE_CUT_ERASE;
+        return true;
+    }
+    return false;
+}
+
 /* Stores in `*choices_out` and `*count_out` the values of the choice sequence of `line`, which
  * ends the line. Each value fits 32 bits, and the values are separated by single commas. An empty
  * sequence stores NULL and zero. Returns INVALID_ARGUMENT for a missing or unterminated sequence,
@@ -167,6 +182,7 @@ enum scan_status explore_read_result_line(const char *line, const char *library,
         has_string_field(line, "\"library\":\"", library) &&
         read_uint64_field(line, "\"workload_seed\":", &fields.workload_seed) &&
         read_uint64_field(line, "\"cut_operation_index\":", &fields.cut_operation_index) &&
+        read_cut_kind_field(line, &fields.cut_kind) &&
         read_uint64_field(line, "\"run_count\":", &fields.run_count) &&
         read_uint32_field(line, "\"max_value_changes\":", &fields.limits.max_value_changes) &&
         read_uint64_field(line, "\"max_runs_per_case\":", &fields.limits.max_runs_per_case) &&

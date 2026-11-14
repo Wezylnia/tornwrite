@@ -39,6 +39,12 @@ static enum scan_status sample_line(const struct scan_target *target,
     if (explore_read_result_line(line, target->name, &fields) != SCAN_STATUS_OK) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
+    if (fields.cut_kind == EXPLORE_CUT_ERASE) {
+        scan_cli_diagnose("sample_cuts samples torn programs only; cut %llu is an erase\n",
+                          (unsigned long long)fields.cut_operation_index);
+        explore_result_line_destroy(&fields);
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
     struct scan_config config = {0};
     scan_cli_config_from_result_line(geometry, &fields, &config);
     struct scan_sample_result result = {0};

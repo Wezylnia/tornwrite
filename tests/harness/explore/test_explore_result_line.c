@@ -16,7 +16,8 @@
  * none violating, and the choice sequence 2, 0. Each test changes one part of it. */
 static const char base_line[] =
     "{\"schema_version\":2,\"record_type\":\"explore_result\",\"library\":\"littlefs\","
-    "\"workload_seed\":1,\"cut_operation_index\":33,\"max_value_changes\":2,"
+    "\"workload_seed\":1,\"cut_operation_index\":33,\"cut_kind\":\"program\",\"max_value_changes\":"
+    "2,"
     "\"max_runs_per_case\":4096,\"state_pruning\":true,\"retry_interrupted_update\":false,"
     "\"preload_before_update\":false,\"choose_completed_units\":false,\"resident_keys\":false,"
     "\"preload_collection\":false,\"program_settles_unstable_bits\":false,\"max_mixed_bytes\":0,"
@@ -29,7 +30,8 @@ static const char base_line[] =
  * bounds and the held reads on, pruning off, and an empty choice sequence. */
 static const char collection_line[] =
     "{\"schema_version\":2,\"record_type\":\"explore_preload_result\",\"library\":\"littlefs\","
-    "\"workload_seed\":7,\"cut_operation_index\":33,\"max_value_changes\":7,"
+    "\"workload_seed\":7,\"cut_operation_index\":33,\"cut_kind\":\"program\",\"max_value_changes\":"
+    "7,"
     "\"max_runs_per_case\":8,\"state_pruning\":false,\"retry_interrupted_update\":false,"
     "\"preload_before_update\":true,\"choose_completed_units\":false,\"resident_keys\":false,"
     "\"preload_collection\":true,\"program_settles_unstable_bits\":true,\"max_mixed_bytes\":3,"
@@ -281,11 +283,38 @@ static void test_result_line_refuses_a_null_argument(void)
                           explore_read_result_line(base_line, "littlefs", NULL));
 }
 
+static void test_result_line_reads_the_cut_kind_as_program(void)
+{
+    struct explore_result_line fields = {0};
+    read_base_line(&fields);
+    TEST_ASSERT_EQUAL_INT(EXPLORE_CUT_PROGRAM, fields.cut_kind);
+    explore_result_line_destroy(&fields);
+}
+
+static void test_result_line_reads_the_cut_kind_as_erase(void)
+{
+    char line[LINE_BYTES];
+    replace_text(base_line, "\"cut_kind\":\"program\"", "\"cut_kind\":\"erase\"", line,
+                 sizeof(line));
+    struct explore_result_line fields = {0};
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, explore_read_result_line(line, "littlefs", &fields));
+    TEST_ASSERT_EQUAL_INT(EXPLORE_CUT_ERASE, fields.cut_kind);
+    explore_result_line_destroy(&fields);
+}
+
+static void test_result_line_refuses_an_unknown_cut_kind(void)
+{
+    expect_refused_replacement("\"cut_kind\":\"program\"", "\"cut_kind\":\"other\"");
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_result_line_reads_the_workload_and_cut);
     RUN_TEST(test_result_line_reads_the_bounds_and_pruning);
+    RUN_TEST(test_result_line_reads_the_cut_kind_as_program);
+    RUN_TEST(test_result_line_reads_the_cut_kind_as_erase);
+    RUN_TEST(test_result_line_refuses_an_unknown_cut_kind);
     RUN_TEST(test_result_line_reads_the_workload_flags_as_off);
     RUN_TEST(test_result_line_reads_the_resident_and_collection_flags_as_off);
     RUN_TEST(test_result_line_reads_the_switches_as_off);

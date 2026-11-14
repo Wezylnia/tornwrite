@@ -8,12 +8,18 @@
 #include <explore/explore.h>
 #include <scan/scan.h>
 
+/* The kind of the cut of an explored case: a torn program, or an interrupted erase. The record
+ * names it as `program` or `erase`. */
+enum explore_cut_kind { EXPLORE_CUT_PROGRAM = 0, EXPLORE_CUT_ERASE = 1 };
+
 /* One explored case, with the identity of its campaign. */
 struct explore_record {
     /* Adapter identifier, such as "littlefs". NUL-terminated UTF-8. */
     const char *library;
     uint64_t workload_seed;
     uint64_t cut_operation_index;
+    /* The kind of the cut, which the record writes as the string `program` or `erase`. */
+    enum explore_cut_kind cut_kind;
     struct explore_limits limits;
     /* True for an exploration with the retry, which writes the record type explore_retry_result. */
     bool retry_interrupted_update;
@@ -52,6 +58,7 @@ const char *explore_record_type_name(bool retry, bool preload, bool units);
 struct explore_result_line {
     uint64_t workload_seed;
     uint64_t cut_operation_index;
+    enum explore_cut_kind cut_kind;
     uint64_t run_count;
     struct explore_limits limits;
     bool retry_interrupted_update;

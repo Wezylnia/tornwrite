@@ -130,7 +130,8 @@ not establish that its campaign has no violation.
 | `record_type` | string, `explore_result` | Record discriminator. |
 | `library` | string | Adapter identifier, such as `littlefs`. |
 | `workload_seed` | unsigned 64-bit integer | Seed used to generate the workload. |
-| `cut_operation_index` | unsigned 64-bit integer | One-based flash operation where the torn program is cut. |
+| `cut_operation_index` | unsigned 64-bit integer | One-based flash operation where the cut occurs. |
+| `cut_kind` | string, `program` or `erase` | Kind of the cut: a torn program, or an interrupted erase. |
 | `max_value_changes` | unsigned 32-bit integer | Value changes that the device may make over a run, counted over all its unstable bytes together. |
 | `max_runs_per_case` | unsigned 64-bit integer | Runs that the case may make before it stops. |
 | `state_pruning` | boolean | Whether a run that reaches a checkpoint state an earlier run reached, with other choices before the checkpoint, stops there. |
