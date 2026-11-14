@@ -1,0 +1,6 @@
+{
+  "two_program_store": "fault-free",
+  "marker_first_store": "clean-cut",
+  "double_read_store": "torn-stable",
+  "repairing_store": "unstable-read"
+}
