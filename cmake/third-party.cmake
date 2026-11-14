@@ -10,6 +10,11 @@ add_library(littlefs_vendor STATIC
 )
 target_include_directories(littlefs_vendor SYSTEM PUBLIC ${PROJECT_SOURCE_DIR}/third_party/littlefs)
 
+# The block-device emulator of the library's test runner: erase values, power-loss hook and bad
+# blocks. Its one source file is compiled from the pinned tree without the project warning set.
+add_library(littlefs_emubd_vendor STATIC ${PROJECT_SOURCE_DIR}/third_party/littlefs/bd/lfs_emubd.c)
+target_link_libraries(littlefs_emubd_vendor PUBLIC littlefs_vendor)
+
 # FlashDB key-value database and the Flash Abstraction Layer it reads through. The adapter's
 # configuration headers come from adapters/flashdb/config.
 add_library(flashdb_vendor STATIC
