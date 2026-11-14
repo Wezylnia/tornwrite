@@ -63,6 +63,33 @@ const struct fsim_profile *scan_campaign_profile(const struct scan_campaign *cam
                                                    : &fsim_profile_generic_nor;
 }
 
+/* Sets the resolution of the device of `scan_case`: resolution at first read with its bound, then
+ * the mixed bytes, the erase deviations and the held reads, each only when its bound or switch is
+ * set. */
+static enum scan_status scan_apply_resolution(struct scan_case *scan_case)
+{
+    if (scan_case->resolve_at_first_read &&
+        fsim_device_resolve_at_first_read(scan_case->device, scan_case->max_value_changes) !=
+            FSIM_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    if (scan_case->max_mixed_bytes != 0U &&
+        fsim_device_set_max_mixed_bytes(scan_case->device, scan_case->max_mixed_bytes) !=
+            FSIM_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    if (scan_case->max_erase_deviations != 0U &&
+        fsim_device_resolve_erases_at_first_access(
+            scan_case->device, scan_case->max_erase_deviations) != FSIM_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    if (scan_case->hold_reads_until_released &&
+        fsim_device_hold_reads_until_released(scan_case->device) != FSIM_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    return SCAN_STATUS_OK;
+}
+
 enum scan_status scan_case_mount_empty(const struct scan_campaign *campaign,
                                        struct choice_driver *choices, struct scan_case *scan_case)
 {
@@ -75,19 +102,15 @@ enum scan_status scan_case_mount_empty(const struct scan_campaign *campaign,
                                                          &scan_case->residency) != SCAN_STATUS_OK) {
         return SCAN_STATUS_NO_MEMORY;
     }
-    const enum fsim_status fsim_status = fsim_device_create(
-        &campaign->geometry, scan_campaign_profile(campaign), &scan_case->device);
+    struct fsim_profile profile = *scan_campaign_profile(campaign);
+    profile.program_settles_unstable_bits = scan_case->program_settles_unstable_bits;
+    const enum fsim_status fsim_status =
+        fsim_device_create(&campaign->geometry, &profile, &scan_case->device);
     if (fsim_status != FSIM_STATUS_OK) {
         return fsim_status == FSIM_STATUS_NO_MEMORY ? SCAN_STATUS_NO_MEMORY
                                                     : SCAN_STATUS_DEVICE_ERROR;
     }
-    if (scan_case->resolve_at_first_read &&
-        fsim_device_resolve_at_first_read(scan_case->device, scan_case->max_value_changes) !=
-            FSIM_STATUS_OK) {
-        return SCAN_STATUS_DEVICE_ERROR;
-    }
-    if (scan_case->hold_reads_until_released &&
-        fsim_device_hold_reads_until_released(scan_case->device) != FSIM_STATUS_OK) {
+    if (scan_apply_resolution(scan_case) != SCAN_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
     if (fsim_device_set_choice_driver(scan_case->device, choices) != FSIM_STATUS_OK) {

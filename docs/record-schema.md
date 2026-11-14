@@ -79,7 +79,7 @@ A campaign writes its records in this order: the clean-cut, torn-program and tor
 
 | Field | Type | Meaning |
 |---|---|---|
-| `schema_version` | integer, `1` | Record schema version. |
+| `schema_version` | integer, `2` | Record schema version. |
 | `record_type` | string, `explore_result` | Record discriminator. |
 | `library` | string | Adapter identifier, such as `littlefs`. |
 | `workload_seed` | unsigned 64-bit integer | Seed used to generate the workload. |
@@ -87,6 +87,15 @@ A campaign writes its records in this order: the clean-cut, torn-program and tor
 | `max_value_changes` | unsigned 32-bit integer | Value changes that the device may make over a run, counted over all its unstable bytes together. |
 | `max_runs_per_case` | unsigned 64-bit integer | Runs that the case may make before it stops. |
 | `state_pruning` | boolean | Whether a run that reaches a checkpoint state an earlier run reached, with other choices before the checkpoint, stops there. |
+| `retry_interrupted_update` | boolean | Whether the case puts the interrupted update again after recovery. The record type `explore_retry_result` names this flag. |
+| `preload_before_update` | boolean | Whether filler puts precede the update. The record type names this flag with `preload`. |
+| `choose_completed_units` | boolean | Whether the case chooses the number of units that its interrupted program completes. The record type names this flag with `units`. |
+| `resident_keys` | boolean | Whether the preloaded case puts resident keys, which its update never rewrites. The record type does not name this flag. |
+| `preload_collection` | boolean | Whether the filler puts follow the collection plan rather than the erase plan. The record type does not name this flag. |
+| `program_settles_unstable_bits` | boolean | Whether a completed program settles the unstable bits it reaches, as the device profile of [the fault model](fault-model.md) does. |
+| `max_mixed_bytes` | unsigned 32-bit integer | Deferred bytes that may take a mixed outcome in resolution at first read, or `0` for none. |
+| `max_erase_deviations` | unsigned 32-bit integer | Deviations from their base that the bytes of an interrupted erase may take in resolution at first access, or `0` when erases do not resolve at first access. |
+| `hold_reads_until_released` | boolean | Whether a read of an unstable byte keeps its last value until a library instance mounts. |
 | `run_count` | unsigned 64-bit integer | Runs made for the case. |
 | `pruned_run_count` | unsigned 64-bit integer | Runs stopped at a checkpoint state an earlier run reached with other choices before the checkpoint. |
 | `state_count` | unsigned 64-bit integer | Distinct checkpoint states reached by the case. |
@@ -97,7 +106,8 @@ A campaign writes its records in this order: the clean-cut, torn-program and tor
 | `details` | string | Details of the first violating run, or `no explored run violated an oracle rule`. |
 | `choice_sequence` | array of unsigned 32-bit integers | Choices of the first violating run, in call order; empty when no run violated a rule. |
 
-Every field is required. A campaign writes one record for each program operation of the update, in the order of those operations. The record holds no times.
+Every field is required. The replay and sampling tools read schema version 2 only: a record of version 1
+has none of the workload and switch fields, and they refuse it. A campaign writes one record for each program operation of the update, in the order of those operations. The record holds no times.
 
 A run with the retry writes the same fields, in the same order, with `record_type` `explore_retry_result`.
 Its cases put the interrupted update again after recovery, as [`scan-campaign.md`](scan-campaign.md#retrying-the-interrupted-update) describes.
@@ -111,6 +121,12 @@ with the word `units` after the first word of its record type: `explore_units_re
 `explore_units_retry_result`, `explore_units_preload_result` and `explore_units_preload_retry_result`.
 The `choice_sequence` of such a record starts with the number of completed units, as
 [`exploration.md`](exploration.md#what-an-exploration-covers) describes.
+
+The words `settle`, `mixed-bytes`, `erase-deviations` and `hold-reads` set the four switch fields of the
+record, as [`exploration.md`](exploration.md#the-switches-of-an-exploration) describes. A record of an
+exploration without them has `false` and `0` in those fields. The words `resident-keys` and `collection`
+set the fields `resident_keys` and `preload_collection`, so that the record names the workload family of
+its exploration.
 
 ## Double-read event record
 

@@ -2,14 +2,18 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <choice/choice.h>
-#include <explore/explore.h>
+#include <explore/record.h>
 #include <scan/deferred_case.h>
 #include <scan/scan.h>
 #include <scan/target.h>
 
 #include "scan_cli.h"
+
+/* The longest line of an exploration output, which holds one record with its choice sequence. */
+#define REPLAY_MAX_LINE_BYTES (1U << 22)
 
 struct replay_request {
     const struct scan_target *target;
@@ -20,9 +24,46 @@ struct replay_request {
     size_t value_count;
 };
 
-/* Reads the six command-line words into `request_out`. On failure, a diagnostic is written and
- * `request_out` holds no allocation. */
-static bool parse_request(char **arguments, struct replay_request *request_out)
+/* Copies the line numbered `number`, counted from 1, of the file at `path` into `line`. Returns
+ * false, after a diagnostic, when the file cannot be read or closed, has no such line, or has a
+ * line longer than the buffer before that line. */
+static bool read_numbered_line(const char *path, uint64_t number, char *line, size_t line_bytes)
+{
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) {
+        perror("Could not open exploration output");
+        return false;
+    }
+    uint64_t current = 0U;
+    bool found = false;
+    bool too_long = false;
+    while (!found && !too_long && fgets(line, (int)line_bytes, file) != NULL) {
+        ++current;
+        too_long = strchr(line, '\n') == NULL && !feof(file);
+        found = !too_long && current == number;
+    }
+    if (fclose(file) != 0) {
+        perror("Could not close exploration output");
+        return false;
+    }
+    if (too_long) {
+        scan_cli_diagnose("Line %llu of the exploration output is longer than %zu bytes\n",
+                          (unsigned long long)current, line_bytes);
+        return false;
+    }
+    if (!found) {
+        scan_cli_diagnose("The exploration output has no record %llu\n",
+                          (unsigned long long)number);
+        return false;
+    }
+    return true;
+}
+
+/* Reads the record named by the command line into `request_out`: the library and the geometry, the
+ * exploration output, and the number of the record in it. The record gives the seed, the cut index,
+ * the value-change bound, the choice sequence, and the workload and switches of the configuration.
+ * On failure, a diagnostic is written and `request_out` holds no allocation. */
+static bool parse_request(char **arguments, char *line, struct replay_request *request_out)
 {
     request_out->target = scan_cli_find_target(arguments[1]);
     const struct fsim_geometry *geometry = scan_cli_find_geometry(arguments[2]);
@@ -30,24 +71,25 @@ static bool parse_request(char **arguments, struct replay_request *request_out)
         scan_cli_diagnose("Unknown library or geometry: %s %s\n", arguments[1], arguments[2]);
         return false;
     }
-    request_out->config.flash_geometry = *geometry;
-    if (!scan_cli_parse_uint64(arguments[3], &request_out->config.workload_seed)) {
-        scan_cli_diagnose("Invalid seed: %s\n", arguments[3]);
+    uint64_t number = 0U;
+    if (!scan_cli_parse_uint64(arguments[4], &number) || number == 0U) {
+        scan_cli_diagnose("Invalid record number, expected a number from 1: %s\n", arguments[4]);
         return false;
     }
-    if (!scan_cli_parse_uint64(arguments[4], &request_out->cut_index)) {
-        scan_cli_diagnose("Invalid cut index: %s\n", arguments[4]);
+    if (!read_numbered_line(arguments[3], number, line, REPLAY_MAX_LINE_BYTES)) {
         return false;
     }
-    if (!scan_cli_parse_uint32(arguments[5], &request_out->max_value_changes)) {
-        scan_cli_diagnose("Invalid max value changes: %s\n", arguments[5]);
+    struct explore_result_line fields = {0};
+    if (explore_read_result_line(line, request_out->target->name, &fields) != SCAN_STATUS_OK) {
+        scan_cli_diagnose("Record %llu is not an explore_result line of %s\n",
+                          (unsigned long long)number, arguments[1]);
         return false;
     }
-    if (!scan_cli_parse_choice_argument(arguments[6], &request_out->values,
-                                        &request_out->value_count)) {
-        scan_cli_diagnose("Invalid choice sequence: %s\n", arguments[6]);
-        return false;
-    }
+    scan_cli_config_from_result_line(geometry, &fields, &request_out->config);
+    request_out->cut_index = fields.cut_operation_index;
+    request_out->max_value_changes = fields.limits.max_value_changes;
+    request_out->values = fields.choices;
+    request_out->value_count = fields.choice_count;
     return true;
 }
 
@@ -77,28 +119,23 @@ static bool run_replay(const struct replay_request *request,
 
 int main(int argc, char **argv)
 {
-    if (argc < 7) {
-        scan_cli_diagnose("Usage: %s <library> <geometry> <seed> <cut index> <max value changes> "
-                          "<choices, comma-separated, empty for none, or @file holding them> "
-                          "[retry] [preload] [units]\n",
+    if (argc < 5) {
+        scan_cli_diagnose("Usage: %s <library> <geometry> <explore output.jsonl> "
+                          "<record number, counted from 1>\n",
                           argv[0]);
         return EXIT_FAILURE;
     }
-    bool retry = false;
-    bool preload = false;
-    bool units = false;
-    if (!scan_cli_parse_options(7, argc, argv, &retry, &preload, &units)) {
-        scan_cli_diagnose(
-            "Invalid optional word: expected retry, preload or units, each at most once\n");
+    char *line = malloc(REPLAY_MAX_LINE_BYTES);
+    if (line == NULL) {
+        scan_cli_diagnose("Out of memory while reading the exploration output\n");
         return EXIT_FAILURE;
     }
     struct replay_request request = {0};
-    if (!parse_request(argv, &request)) {
+    const bool parsed = parse_request(argv, line, &request);
+    free(line);
+    if (!parsed) {
         return EXIT_FAILURE;
     }
-    request.config.retry_interrupted_update = retry;
-    request.config.preload_before_update = preload;
-    request.config.choose_completed_units = units;
     struct scan_deferred_result result = {0};
     const bool replayed = run_replay(&request, &result);
     free(request.values);

@@ -280,7 +280,7 @@ static void test_watch_brackets_each_littlefs_run_with_its_begin_and_end(void)
     struct watch_recorder recorder;
     memset(&recorder, 0, sizeof(recorder));
     const struct explore_run_watch watch = recorder_watch(&recorder);
-    const struct explore_limits limits = {0U, 4096U, true};
+    const struct explore_limits limits = {0U, 4096U, true, false, 0U, 0U, false};
     struct explore_case_result result =
         explore_watched_or_fail(littlefs_scan_target(), &littlefs_config, 33U, &limits, &watch);
 
@@ -318,7 +318,7 @@ static void test_watch_reports_the_instance_boundaries_of_each_littlefs_run(void
     struct watch_recorder recorder;
     memset(&recorder, 0, sizeof(recorder));
     const struct explore_run_watch watch = recorder_watch(&recorder);
-    const struct explore_limits limits = {0U, 4096U, true};
+    const struct explore_limits limits = {0U, 4096U, true, false, 0U, 0U, false};
     struct explore_case_result result =
         explore_watched_or_fail(littlefs_scan_target(), &littlefs_config, 33U, &limits, &watch);
 
@@ -350,7 +350,7 @@ static void test_watched_littlefs_case_matches_the_unwatched_case(void)
     struct watch_recorder recorder;
     memset(&recorder, 0, sizeof(recorder));
     const struct explore_run_watch watch = recorder_watch(&recorder);
-    const struct explore_limits limits = {0U, 4096U, true};
+    const struct explore_limits limits = {0U, 4096U, true, false, 0U, 0U, false};
     struct explore_case_result unwatched =
         explore_unwatched_or_fail(littlefs_scan_target(), &littlefs_config, 33U, &limits);
     struct explore_case_result watched =
@@ -366,7 +366,7 @@ static void test_watched_littlefs_case_matches_the_unwatched_case(void)
  * pruned, and complete. */
 static void test_null_watch_gives_the_same_result_as_the_watched_littlefs_case(void)
 {
-    const struct explore_limits limits = {0U, 4096U, true};
+    const struct explore_limits limits = {0U, 4096U, true, false, 0U, 0U, false};
     struct explore_case_result result =
         explore_watched_or_fail(littlefs_scan_target(), &littlefs_config, 33U, &limits, NULL);
 
@@ -385,7 +385,7 @@ static void test_watch_sees_every_flashdb_run_including_the_pruned_ones(void)
     struct watch_recorder recorder;
     memset(&recorder, 0, sizeof(recorder));
     const struct explore_run_watch watch = recorder_watch(&recorder);
-    const struct explore_limits limits = {2U, 4096U, true};
+    const struct explore_limits limits = {2U, 4096U, true, false, 0U, 0U, false};
     struct explore_case_result result =
         explore_watched_or_fail(flashdb_scan_target(), &flashdb_config, 163U, &limits, &watch);
 
@@ -414,7 +414,7 @@ static void test_begin_run_failure_stops_the_littlefs_case_at_its_run(void)
     recorder.begin_fails_at_run = 2U;
     recorder.begin_failure = SCAN_STATUS_NO_MEMORY;
     const struct explore_run_watch watch = recorder_watch(&recorder);
-    const struct explore_limits limits = {0U, 4096U, true};
+    const struct explore_limits limits = {0U, 4096U, true, false, 0U, 0U, false};
     const struct scan_preload_plan plan =
         find_plan_or_fail(littlefs_scan_target(), &littlefs_config);
     struct explore_case_result result = {0};
@@ -441,7 +441,7 @@ static void test_end_run_failure_stops_the_littlefs_case_at_its_run(void)
     recorder.end_fails_at_run = 3U;
     recorder.end_failure = SCAN_STATUS_DEVICE_ERROR;
     const struct explore_run_watch watch = recorder_watch(&recorder);
-    const struct explore_limits limits = {0U, 4096U, true};
+    const struct explore_limits limits = {0U, 4096U, true, false, 0U, 0U, false};
     const struct scan_preload_plan plan =
         find_plan_or_fail(littlefs_scan_target(), &littlefs_config);
     struct explore_case_result result = {0};
@@ -474,7 +474,7 @@ static enum scan_status explore_refused_case(const struct explore_run_watch *wat
 {
     const struct scan_preload_plan plan =
         find_plan_or_fail(littlefs_scan_target(), &littlefs_config);
-    const struct explore_limits limits = {0U, 4096U, true};
+    const struct explore_limits limits = {0U, 4096U, true, false, 0U, 0U, false};
     fill_stale_result(result);
     return explore_case_watched(littlefs_scan_target(), &littlefs_config, &plan, 33U, &limits,
                                 watch, result);
@@ -520,7 +520,7 @@ static void test_run_limit_of_one_reports_one_run_and_stops_incomplete(void)
     struct watch_recorder recorder;
     memset(&recorder, 0, sizeof(recorder));
     const struct explore_run_watch watch = recorder_watch(&recorder);
-    const struct explore_limits one_run = {0U, 1U, true};
+    const struct explore_limits one_run = {0U, 1U, true, false, 0U, 0U, false};
     struct explore_case_result result =
         explore_watched_or_fail(littlefs_scan_target(), &littlefs_config, 33U, &one_run, &watch);
 
@@ -544,8 +544,8 @@ static void test_watched_case_refuses_invalid_arguments_before_any_run(void)
     struct watch_recorder recorder;
     memset(&recorder, 0, sizeof(recorder));
     const struct explore_run_watch watch = recorder_watch(&recorder);
-    const struct explore_limits limits = {0U, 4096U, true};
-    const struct explore_limits no_runs = {0U, 0U, true};
+    const struct explore_limits limits = {0U, 4096U, true, false, 0U, 0U, false};
+    const struct explore_limits no_runs = {0U, 0U, true, false, 0U, 0U, false};
     const struct scan_preload_plan plan =
         find_plan_or_fail(littlefs_scan_target(), &littlefs_config);
     const struct scan_preload_plan unreached = {false, 0U};
@@ -598,7 +598,7 @@ static void test_run_that_the_scan_refuses_gets_a_begin_and_no_end(void)
     struct watch_recorder recorder;
     memset(&recorder, 0, sizeof(recorder));
     const struct explore_run_watch watch = recorder_watch(&recorder);
-    const struct explore_limits limits = {0U, 4096U, true};
+    const struct explore_limits limits = {0U, 4096U, true, false, 0U, 0U, false};
     const struct scan_preload_plan plan =
         find_plan_or_fail(littlefs_scan_target(), &littlefs_config);
     struct explore_case_result result;
@@ -636,7 +636,7 @@ static void test_run_outcome_reports_every_littlefs_run_in_order_with_no_rule(vo
     struct watch_recorder recorder;
     memset(&recorder, 0, sizeof(recorder));
     const struct explore_run_watch watch = recorder_watch(&recorder);
-    const struct explore_limits limits = {0U, 4096U, true};
+    const struct explore_limits limits = {0U, 4096U, true, false, 0U, 0U, false};
     struct explore_case_result result = explore_watched_or_fail(
         littlefs_scan_target(), &littlefs_units_config, 33U, &limits, &watch);
     size_t pruned = 0U;
@@ -663,7 +663,7 @@ static void test_run_outcome_reports_the_violating_runs_of_a_littlefs_case(void)
     struct watch_recorder recorder;
     memset(&recorder, 0, sizeof(recorder));
     const struct explore_run_watch watch = recorder_watch(&recorder);
-    const struct explore_limits limits = {1U, 4096U, true};
+    const struct explore_limits limits = {1U, 4096U, true, false, 0U, 0U, false};
     struct explore_case_result result = explore_watched_or_fail(
         littlefs_scan_target(), &littlefs_units_config, 33U, &limits, &watch);
     size_t violating = 0U;

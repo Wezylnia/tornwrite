@@ -24,27 +24,28 @@ filler puts of [`scan-campaign.md`](scan-campaign.md#preloading-the-update), and
 `explore_preload_result`; the two words together give `explore_preload_retry_result`. The optional word
 `units` makes each case choose the number of units that its interrupted program completes, as the first
 choice of every run (see "What an exploration covers"); its records have the word `units` after the
-first word, as in `explore_units_result` and `explore_units_preload_retry_result`. The words come in any
-order, each at most once. The tool prints one summary line, and a preload whose plan is not reached adds
+first word, as in `explore_units_result` and `explore_units_preload_retry_result`. The switch words `settle`, `mixed-bytes <n>`, `erase-deviations <n>` and `hold-reads` are described in
+[the switches](#the-switches-of-an-exploration). The words come in any order, each at most once. The tool prints one summary line, and a preload whose plan is not reached adds
 the line `preload_not_reached=1` and writes no records:
 
 ```text
-records=8 runs=1293 pruned_runs=395 violating_runs=38
+records=8 runs=1281 pruned_runs=389 violating_runs=32
 ```
 
 It exits with status zero only when no run violated an oracle rule and the output was written and
 closed without error. A case that stops at the run limit has `complete` set to `false` in its
 record; the exit status does not depend on it.
 
-Replay one violating record with `replay_exploration`. Its arguments are the library, the geometry,
-the seed, the cut index and the value-change bound of the record, and its `choice_sequence`, given as
-a comma-separated list or as `@` followed by a file that holds it:
+Replay one violating record with `replay_exploration`. Its arguments are the library, the geometry, the
+exploration output and the number of the record in it, counted from 1. The record gives the seed, the
+cut index, the value-change bound, the choice sequence, and the workload and switches of its
+exploration, so no other word is given:
 
 ```bash
-build/gcc/tools/replay_exploration flashdb 16x4096-prog1 0x20261018 156 2 @choices.txt
+build/gcc/tools/replay_exploration flashdb 16x4096-prog1 explore.jsonl 2
 ```
 
-The optional words `retry`, `preload` and `units` replay a record of an exploration made with them. The tool prints one line with the
+The geometry is the one argument that the record does not give. The tool prints one line with the
 same fields as `replay_scan`. The cut of a deferred case is always taken
 at a program operation, so `cut_triggered` is always `1`:
 
@@ -62,8 +63,9 @@ operations, and writes one `double_read_event` record per event, as
 build/gcc/tools/check_double_reads littlefs 8x256-prog16 539365400 33 1 2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0 events.jsonl
 ```
 
-The arguments are those of `replay_exploration`, followed by the output file; the optional words
-`retry`, `preload` and `units` come after it. The records are written after the run, in the order of
+The arguments are the library, the geometry, the seed, the cut index, the value-change bound and the
+choice sequence, followed by the output file. The optional words `retry`, `preload` and `units` come
+after it, and the switch words of [the switches](#the-switches-of-an-exploration) are not offered by this tool. The records are written after the run, in the order of
 its events, with the choices that the run took, so `replay_exploration` replays a record's run from
 its `choice_sequence`. The tool prints the number of events of each kind and the outcome of the run
 on one line, and exits with status zero when the run and the output succeed, whatever its events:
@@ -72,7 +74,7 @@ on one line, and exits with status zero when the run and the output succeed, wha
 read_again_by_one_instance=5 read_again_by_a_later_instance=1 programmed_while_unsettled=0 programmed_without_a_read=0 violation_rule=none choices_exhausted=0
 ```
 
-`explore_double_reads` takes the arguments of `run_exploration` and explores every program operation
+`explore_double_reads` takes the arguments of `run_exploration` with the words `retry`, `preload` and `units`, and explores every program operation
 of the update in the same way, with the double-read checker on each run, pruned runs included. For each
 case it writes the `explore_result` record, then one `double_read_site` record per site of the case, as
 [`record-schema.md`](record-schema.md#double-read-site-record) defines it: the events of one kind with
@@ -101,6 +103,26 @@ is the site. The script lists the layer of each library with the part of the lib
 from. A site record adds its event and run counts, and an event record adds one event and its run. A case
 is a cut of one exploration, named by its seed, its cut, its value-change bound and its switches. Event
 records and site records of the same runs are not given together, or their events count twice.
+
+## The switches of an exploration
+
+Four words set the device of every case of an exploration. Each word is optional, comes at most once,
+and is off when absent. The record of each case holds its values in the four switch fields of the
+[explore result record](record-schema.md#explore-result-record).
+
+| Word | Argument | What it sets | Record field |
+|---|---|---|---|
+| `settle` | none | A completed program settles the unstable bits it reaches, as the device profile `program_settles_unstable_bits` does ([fault model](fault-model.md)). | `program_settles_unstable_bits` |
+| `mixed-bytes <n>` | a positive integer `n` | Up to `n` deferred bytes may take a mixed outcome in resolution at first read. | `max_mixed_bytes` |
+| `erase-deviations <n>` | a positive integer `n` | Interrupted erases resolve at first access, and up to `n` of their bytes may deviate from their base. | `max_erase_deviations` |
+| `hold-reads` | none | A read of an unstable byte keeps its last value until a library instance mounts, which releases the holds. | `hold_reads_until_released` |
+
+The number of `mixed-bytes` and of `erase-deviations` is the next argument after its word, and `0` is
+refused for it. A record's `0` therefore means that its word is absent.
+
+The bound of `erase-deviations` applies to interrupted erases, and an exploration cuts only program
+operations, so the word changes no run until an exploration cuts erases. The record still states the bound, so a
+replay or a sample is made with the same switches as the exploration it reads.
 
 ## What an exploration covers
 
@@ -142,12 +164,13 @@ records and site records of the same runs are not given together, or their event
 `run_exploration` and, for each record, draws as many samples of its cut as the record's `run_count`:
 
 ```bash
-build/gcc/tools/sample_cuts flashdb 16x4096-prog1 samples.jsonl 0x20261018 per-byte 2 explore.jsonl
+build/gcc/tools/sample_cuts flashdb 16x4096-prog1 samples.jsonl per-byte explore.jsonl
 ```
 
-The arguments are the library, the geometry, the output file, the workload seed, the model, the
-value-change bound and the exploration output. The optional words `retry`, `preload` and `units` select
-the configuration of the exploration that is sampled, as for `run_exploration`. The model is one of:
+The arguments are the library, the geometry, the output file, the model and the exploration output.
+Each record of the exploration output gives the workload seed, the value-change bound, the workload
+and the switches of its exploration, so each sample draws from the configuration of its own
+exploration. The model is one of:
 
 - `per-bit`: the eager torn program of the cut. Sample `i`, counted from 0, draws its bits from a random
   driver seeded with the workload seed plus the operation's offset plus `i << 32`, so sample 0 is the

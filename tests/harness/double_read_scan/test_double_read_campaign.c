@@ -51,10 +51,17 @@ static const struct scan_config littlefs_config = {
 #define LINE_COUNT    32U
 
 #define EXPLORE_LINE(type, cut, runs, states, complete)                                            \
-    "{\"schema_version\":1,\"record_type\":\"" type "\",\"library\":\"littlefs\","                 \
+    EXPLORE_LINE_UNITS("false", type, cut, runs, states, complete)
+#define EXPLORE_LINE_UNITS(units, type, cut, runs, states, complete)                               \
+    "{\"schema_version\":2,\"record_type\":\"" type "\",\"library\":\"littlefs\","                 \
     "\"workload_seed\":539365400,\"cut_operation_index\":" cut ",\"max_value_changes\":0,"         \
-    "\"max_runs_per_case\":" runs ",\"state_pruning\":true,\"run_count\":" states                  \
-    ",\"pruned_run_count\":0,\"state_count\":" states ",\"violating_run_count\":0,"                \
+    "\"max_runs_per_case\":" runs                                                                  \
+    ",\"state_pruning\":true,\"retry_interrupted_update\":false,\"preload_before_update\":false,"  \
+    "\"choose_completed_units\":" units ",\"resident_keys\":false,\"preload_collection\":false,"   \
+    "\"program_settles_unstable_bits\":false,"                                                     \
+    "\"max_mixed_bytes\":0,\"max_erase_deviations\":0,\"hold_reads_until_released\":false,"        \
+    "\"run_count\":" states ",\"pruned_run_count\":0,\"state_count\":" states                      \
+    ",\"violating_run_count\":0,"                                                                  \
     "\"first_violation_run\":0,\"complete\":" complete ",\"violation_rule\":null,"                 \
     "\"details\":\"no explored run violated an oracle rule\",\"choice_sequence\":[]}\n"
 
@@ -142,7 +149,7 @@ static void test_campaign_writes_each_case_record_and_then_its_sites(void)
         {SITE_START("117", "false", ONE), SITE_END("2", "2", "3", "2,0", "303", "3", "4394")},
         {SITE_START("117", "false", ONE), SITE_END("2", "2", "3", "2,0", "307", "3", "4394")}};
     static char lines[LINE_COUNT][LINE_CAPACITY];
-    const struct explore_limits limits = {0U, 4096U, true};
+    const struct explore_limits limits = {0U, 4096U, true, false, 0U, 0U, false};
     struct double_read_scan_summary summary;
     FILE *stream = open_stream();
 
@@ -189,7 +196,7 @@ static void test_campaign_writes_the_chosen_units_switch_into_its_records(void)
         SITE_END("27", "1", "1", "0,0", "54", "3", "4356")};
     static char lines[LINE_COUNT][LINE_CAPACITY];
     struct scan_config config = littlefs_config;
-    const struct explore_limits limits = {0U, 3U, true};
+    const struct explore_limits limits = {0U, 3U, true, false, 0U, 0U, false};
     struct double_read_scan_summary summary;
     FILE *stream = open_stream();
 
@@ -198,11 +205,11 @@ static void test_campaign_writes_the_chosen_units_switch_into_its_records(void)
         DOUBLE_READ_STATUS_OK,
         double_read_scan_run_campaign(littlefs_scan_target(), &config, &limits, stream, &summary));
     (void)read_lines(stream, lines, LINE_COUNT);
-    TEST_ASSERT_EQUAL_STRING(EXPLORE_LINE("explore_units_result", "33", "3", "3", "false"),
-                             lines[0]);
+    TEST_ASSERT_EQUAL_STRING(
+        EXPLORE_LINE_UNITS("true", "explore_units_result", "33", "3", "3", "false"), lines[0]);
     expect_site(lines[1], &first_site, 1U);
-    TEST_ASSERT_EQUAL_STRING(EXPLORE_LINE("explore_units_result", "35", "3", "3", "false"),
-                             lines[7]);
+    TEST_ASSERT_EQUAL_STRING(
+        EXPLORE_LINE_UNITS("true", "explore_units_result", "35", "3", "3", "false"), lines[7]);
     expect_site(lines[8], &program_site, 8U);
 }
 
@@ -230,8 +237,8 @@ static void expect_refused(const struct scan_target *target, const struct scan_c
 
 static void test_campaign_refuses_bad_arguments_and_clears_the_summary(void)
 {
-    const struct explore_limits limits = {0U, 4096U, true};
-    const struct explore_limits no_runs = {0U, 0U, true};
+    const struct explore_limits limits = {0U, 4096U, true, false, 0U, 0U, false};
+    const struct explore_limits no_runs = {0U, 0U, true, false, 0U, 0U, false};
     FILE *stream = open_stream();
 
     expect_refused(NULL, &littlefs_config, &limits, stream, DOUBLE_READ_STATUS_INVALID_ARGUMENT);
@@ -252,7 +259,7 @@ static void test_campaign_refuses_bad_arguments_and_clears_the_summary(void)
 /* The campaign of the first test, with a stream that cannot be written: the first record fails. */
 static void test_campaign_with_a_stream_that_cannot_be_written_reports_io_error(void)
 {
-    const struct explore_limits limits = {0U, 4096U, true};
+    const struct explore_limits limits = {0U, 4096U, true, false, 0U, 0U, false};
     FILE *stream = fopen("/dev/null", "r");
 
     TEST_ASSERT_NOT_NULL(stream);
@@ -270,7 +277,7 @@ static void test_campaign_that_fails_in_a_later_case_clears_the_summary(void)
 {
     static char lines[LINE_COUNT][LINE_CAPACITY];
     static char buffer[2U * LINE_CAPACITY];
-    const struct explore_limits limits = {0U, 4096U, true};
+    const struct explore_limits limits = {0U, 4096U, true, false, 0U, 0U, false};
     struct double_read_scan_summary summary;
     FILE *stream = open_stream();
 
@@ -417,7 +424,7 @@ static void test_run_results_agree_with_the_site_records_of_a_violating_littlefs
     static const uint64_t cut_list[1] = {33U};
     static const struct double_read_scan_options options = {
         .run_results = true, .cut_indices = cut_list, .cut_count = 1U};
-    const struct explore_limits limits = {1U, 4096U, true};
+    const struct explore_limits limits = {1U, 4096U, true, false, 0U, 0U, false};
     struct double_read_scan_summary summary = {0};
     uint64_t site_run_counts[VIOLATING_SITE_COUNT + 1U] = {0};
     uint64_t listed[VIOLATING_SITE_COUNT + 1U] = {0};
@@ -449,7 +456,7 @@ static void test_run_results_agree_with_the_site_records_of_a_violating_littlefs
 static void run_cut_list_campaign(const struct double_read_scan_options *options, FILE *stream,
                                   struct double_read_scan_summary *summary)
 {
-    const struct explore_limits limits = {0U, 4096U, true};
+    const struct explore_limits limits = {0U, 4096U, true, false, 0U, 0U, false};
 
     TEST_ASSERT_EQUAL_INT(DOUBLE_READ_STATUS_OK, double_read_scan_run_campaign_with_options(
                                                      littlefs_scan_target(), &littlefs_config,
@@ -494,7 +501,7 @@ static void test_cut_list_with_a_cut_that_is_not_a_program_target_is_refused(voi
         .run_results = false, .cut_indices = not_a_target, .cut_count = 1U};
     static const struct double_read_scan_options no_array = {
         .run_results = false, .cut_indices = NULL, .cut_count = 1U};
-    const struct explore_limits limits = {0U, 4096U, true};
+    const struct explore_limits limits = {0U, 4096U, true, false, 0U, 0U, false};
     struct double_read_scan_summary summary;
     FILE *stream = open_stream();
 

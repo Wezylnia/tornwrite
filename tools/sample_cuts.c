@@ -29,44 +29,44 @@ static bool parse_model(const char *text, enum scan_sample_model *model_out)
     return false;
 }
 
-/* Samples the cut and run count of one explore_result line of the exploration that the arguments
- * name, and writes its sample_result record. */
+/* Samples the cut and run count of one explore_result line, with the configuration that the line
+ * records, and writes its sample_result record. */
 static enum scan_status sample_line(const struct scan_target *target,
-                                    const struct scan_config *config, enum scan_sample_model model,
-                                    uint32_t max_value_changes, const char *line, FILE *output)
+                                    const struct fsim_geometry *geometry,
+                                    enum scan_sample_model model, const char *line, FILE *output)
 {
-    struct explore_result_line fields = {0U, 0U};
-    if (explore_read_result_line(line, target->name, config->workload_seed,
-                                 config->retry_interrupted_update, config->preload_before_update,
-                                 config->choose_completed_units, &fields) != SCAN_STATUS_OK) {
+    struct explore_result_line fields = {0};
+    if (explore_read_result_line(line, target->name, &fields) != SCAN_STATUS_OK) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
-    const uint64_t cut_operation_index = fields.cut_operation_index;
-    const uint64_t run_count = fields.run_count;
+    struct scan_config config = {0};
+    scan_cli_config_from_result_line(geometry, &fields, &config);
     struct scan_sample_result result = {0};
-    enum scan_status status = scan_sample_cut(target, config, cut_operation_index, model,
-                                              max_value_changes, run_count, &result);
+    enum scan_status status =
+        scan_sample_cut(target, &config, fields.cut_operation_index, model,
+                        fields.limits.max_value_changes, fields.run_count, &result);
     if (status == SCAN_STATUS_OK) {
         const struct scan_sample_record record = {
             .library = target->name,
-            .workload_seed = config->workload_seed,
-            .cut_operation_index = cut_operation_index,
+            .workload_seed = config.workload_seed,
+            .cut_operation_index = fields.cut_operation_index,
             .model = model,
-            .max_value_changes = max_value_changes,
+            .max_value_changes = fields.limits.max_value_changes,
             .result = &result,
         };
         status = scan_sample_record_write(output, &record);
     }
     scan_sample_result_destroy(&result);
+    explore_result_line_destroy(&fields);
     return status;
 }
 
 /* Samples every line of `exploration` and writes one sample_result record per line to `output`.
  * A line that does not fit the buffer, or that the reader refuses, is refused. */
 static enum scan_status sample_exploration(const struct scan_target *target,
-                                           const struct scan_config *config,
-                                           enum scan_sample_model model, uint32_t max_value_changes,
-                                           FILE *exploration, FILE *output)
+                                           const struct fsim_geometry *geometry,
+                                           enum scan_sample_model model, FILE *exploration,
+                                           FILE *output)
 {
     char *line = malloc(SAMPLE_CUTS_MAX_LINE_BYTES);
     if (line == NULL) {
@@ -78,41 +78,19 @@ static enum scan_status sample_exploration(const struct scan_target *target,
         if (strchr(line, '\n') == NULL && !feof(exploration)) {
             status = SCAN_STATUS_INVALID_ARGUMENT;
         } else {
-            status = sample_line(target, config, model, max_value_changes, line, output);
+            status = sample_line(target, geometry, model, line, output);
         }
     }
     free(line);
     return status;
 }
 
-/* Parses the model, the value-change bound and the optional words of the command line. Returns
- * false, after a diagnostic, when one of them is refused. */
-static bool parse_sampling_options(int argc, char **argv, enum scan_sample_model *model_out,
-                                   uint32_t *max_value_changes_out, bool *retry_out,
-                                   bool *preload_out, bool *units_out)
-{
-    if (!parse_model(argv[5], model_out)) {
-        scan_cli_diagnose("Unknown model, expected per-bit or per-byte: %s\n", argv[5]);
-        return false;
-    }
-    if (!scan_cli_parse_uint32(argv[6], max_value_changes_out)) {
-        scan_cli_diagnose("Invalid max value changes: %s\n", argv[6]);
-        return false;
-    }
-    if (!scan_cli_parse_options(8, argc, argv, retry_out, preload_out, units_out)) {
-        scan_cli_diagnose(
-            "Invalid optional word: expected retry, preload or units, each at most once\n");
-        return false;
-    }
-    return true;
-}
-
 /* Samples the cuts of the exploration output at `exploration_path` and writes the sample records to
  * `output_path`. Returns false, after a diagnostic, when a file cannot be opened, written or
  * closed, or when a line is refused. */
-static bool sample_files(const struct scan_target *target, const struct scan_config *config,
-                         enum scan_sample_model model, uint32_t max_value_changes,
-                         const char *exploration_path, const char *output_path)
+static bool sample_files(const struct scan_target *target, const struct fsim_geometry *geometry,
+                         enum scan_sample_model model, const char *exploration_path,
+                         const char *output_path)
 {
     FILE *exploration = fopen(exploration_path, "rb");
     if (exploration == NULL) {
@@ -127,7 +105,7 @@ static bool sample_files(const struct scan_target *target, const struct scan_con
         return false;
     }
     const enum scan_status status =
-        sample_exploration(target, config, model, max_value_changes, exploration, output);
+        sample_exploration(target, geometry, model, exploration, output);
     const int flush_status = fflush(output);
     const int close_status = fclose(output);
     const int exploration_close_status = fclose(exploration);
@@ -142,19 +120,15 @@ static bool sample_files(const struct scan_target *target, const struct scan_con
 
 int main(int argc, char **argv)
 {
-    if (argc < 8) {
-        scan_cli_diagnose("Usage: %s <library> <geometry> <output.jsonl> <seed> "
-                          "<per-bit|per-byte> <max value changes> <exploration output.jsonl> "
-                          "[retry] [preload] [units]\n",
+    if (argc < 6) {
+        scan_cli_diagnose("Usage: %s <library> <geometry> <output.jsonl> "
+                          "<per-bit|per-byte> <exploration output.jsonl>\n",
                           argv[0]);
         return EXIT_FAILURE;
     }
     enum scan_sample_model model = SCAN_SAMPLE_PER_BIT;
-    uint32_t max_value_changes = 0U;
-    bool retry = false;
-    bool preload = false;
-    bool units = false;
-    if (!parse_sampling_options(argc, argv, &model, &max_value_changes, &retry, &preload, &units)) {
+    if (!parse_model(argv[4], &model)) {
+        scan_cli_diagnose("Unknown model, expected per-bit or per-byte: %s\n", argv[4]);
         return EXIT_FAILURE;
     }
     const struct scan_target *target = scan_cli_find_target(argv[1]);
@@ -163,16 +137,5 @@ int main(int argc, char **argv)
         scan_cli_diagnose("Unknown library or geometry: %s %s\n", argv[1], argv[2]);
         return EXIT_FAILURE;
     }
-    uint64_t seed = 0U;
-    if (!scan_cli_parse_uint64(argv[4], &seed)) {
-        scan_cli_diagnose("Invalid seed: %s\n", argv[4]);
-        return EXIT_FAILURE;
-    }
-    const struct scan_config config = {.flash_geometry = *geometry,
-                                       .workload_seed = seed,
-                                       .retry_interrupted_update = retry,
-                                       .preload_before_update = preload,
-                                       .choose_completed_units = units};
-    return sample_files(target, &config, model, max_value_changes, argv[7], argv[3]) ? EXIT_SUCCESS
-                                                                                     : EXIT_FAILURE;
+    return sample_files(target, geometry, model, argv[5], argv[3]) ? EXIT_SUCCESS : EXIT_FAILURE;
 }

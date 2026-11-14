@@ -37,7 +37,7 @@ void tearDown(void)
 static void test_campaign_writes_one_record_per_program_target(void)
 {
     const struct scan_target *target = littlefs_scan_target();
-    const struct explore_limits limits = {0U, 2U, true};
+    const struct explore_limits limits = {0U, 2U, true, false, 0U, 0U, false};
     struct explore_summary summary = {0};
     uint64_t *indices = NULL;
     size_t program_count = 0U;
@@ -53,7 +53,7 @@ static void test_campaign_writes_one_record_per_program_target(void)
     TEST_ASSERT_EQUAL_UINT64(program_count, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(
         program_count, stream_count_lines_with_prefix(
-                           stream, "{\"schema_version\":1,\"record_type\":\"explore_result\","));
+                           stream, "{\"schema_version\":2,\"record_type\":\"explore_result\","));
     TEST_ASSERT_EQUAL_UINT64(program_count, stream_count_lines(stream));
     /* A cut of a 16-byte program unit leaves more than one deferred byte, so each tree has more
      * than two runs, and the limit of two runs stops each of the three cases: 3 * 2 = 6 runs, and
@@ -71,7 +71,7 @@ static void test_campaign_writes_one_record_per_program_target(void)
 static void test_campaign_rejects_null_arguments(void)
 {
     const struct scan_target *target = littlefs_scan_target();
-    const struct explore_limits limits = {0U, 2U, true};
+    const struct explore_limits limits = {0U, 2U, true, false, 0U, 0U, false};
     struct explore_summary summary = {0};
     FILE *stream = tmpfile();
     TEST_ASSERT_NOT_NULL(stream);
@@ -93,7 +93,7 @@ static void test_campaign_rejects_null_arguments(void)
 static void test_campaign_with_one_run_per_case_counts_one_run_per_target(void)
 {
     const struct scan_target *target = littlefs_scan_target();
-    const struct explore_limits limits = {0U, 1U, true};
+    const struct explore_limits limits = {0U, 1U, true, false, 0U, 0U, false};
     struct explore_summary summary = {0};
     uint64_t *indices = NULL;
     size_t program_count = 0U;
@@ -121,7 +121,7 @@ static void test_campaign_with_one_run_per_case_counts_one_run_per_target(void)
 static void test_campaign_with_chosen_units_writes_units_records(void)
 {
     const struct scan_target *target = littlefs_scan_target();
-    const struct explore_limits limits = {0U, 1U, true};
+    const struct explore_limits limits = {0U, 1U, true, false, 0U, 0U, false};
     struct scan_config config = campaign_config;
     config.choose_completed_units = true;
     struct explore_summary summary = {0};
@@ -135,7 +135,7 @@ static void test_campaign_with_chosen_units_writes_units_records(void)
     TEST_ASSERT_EQUAL_UINT64(0U, summary.violating_run_count);
     TEST_ASSERT_EQUAL_UINT64(
         3U, stream_count_lines_with_prefix(
-                stream, "{\"schema_version\":1,\"record_type\":\"explore_units_result\","));
+                stream, "{\"schema_version\":2,\"record_type\":\"explore_units_result\","));
     TEST_ASSERT_EQUAL_UINT64(3U, stream_count_lines(stream));
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
@@ -145,7 +145,7 @@ static void test_campaign_with_chosen_units_writes_units_records(void)
 static void test_campaign_refuses_a_zero_run_limit(void)
 {
     const struct scan_target *target = littlefs_scan_target();
-    const struct explore_limits limits = {0U, 0U, true};
+    const struct explore_limits limits = {0U, 0U, true, false, 0U, 0U, false};
     struct explore_summary summary = {0};
     FILE *stream = tmpfile();
     TEST_ASSERT_NOT_NULL(stream);
@@ -161,7 +161,7 @@ static void test_campaign_refuses_a_zero_run_limit(void)
 static void test_campaign_reports_a_write_error(void)
 {
     const struct scan_target *target = littlefs_scan_target();
-    const struct explore_limits limits = {0U, 2U, true};
+    const struct explore_limits limits = {0U, 2U, true, false, 0U, 0U, false};
     struct explore_summary summary = {0};
     FILE *stream = fopen("/dev/null", "r");
     TEST_ASSERT_NOT_NULL(stream);
@@ -172,9 +172,34 @@ static void test_campaign_reports_a_write_error(void)
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
+/* A campaign whose limits set the four switches writes them in each of its three records, with the
+ * values of the limits: the settle switch on, the bounds 2 and 3, and the held reads on. */
+static void test_campaign_records_state_the_switches_of_its_limits(void)
+{
+    const struct scan_target *target = littlefs_scan_target();
+    const struct explore_limits limits = {0U, 1U, true, true, 2U, 3U, true};
+    struct explore_summary summary = {0};
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK, explore_run_campaign(target, &campaign_config, &limits, stream, &summary));
+    TEST_ASSERT_EQUAL_UINT64(3U, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(
+        3U, stream_count_lines_with_field(stream, "program_settles_unstable_bits", "true"));
+    TEST_ASSERT_EQUAL_UINT64(3U, stream_count_lines_with_field(stream, "max_mixed_bytes", "2"));
+    TEST_ASSERT_EQUAL_UINT64(3U,
+                             stream_count_lines_with_field(stream, "max_erase_deviations", "3"));
+    TEST_ASSERT_EQUAL_UINT64(
+        3U, stream_count_lines_with_field(stream, "hold_reads_until_released", "true"));
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_campaign_records_state_the_switches_of_its_limits);
     RUN_TEST(test_campaign_writes_one_record_per_program_target);
     RUN_TEST(test_campaign_rejects_null_arguments);
     RUN_TEST(test_campaign_with_one_run_per_case_counts_one_run_per_target);

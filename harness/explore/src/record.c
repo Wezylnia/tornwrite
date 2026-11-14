@@ -9,7 +9,7 @@
 #include <scan/scan.h>
 
 /* The record schema version of docs/record-schema.md. */
-#define EXPLORE_RECORD_SCHEMA_VERSION 1U
+#define EXPLORE_RECORD_SCHEMA_VERSION 2U
 
 /* The details of a case without a violation. */
 #define EXPLORE_NO_VIOLATION_DETAILS "no explored run violated an oracle rule"
@@ -59,6 +59,46 @@ const char *explore_record_type_name(bool retry, bool preload, bool units)
     return explore_record_type_names[index];
 }
 
+/* Writes the workload fields of the record, which name the flags of its exploration. */
+static enum jsonl_status explore_put_workload(struct jsonl_record *json,
+                                              const struct explore_record *record)
+{
+    enum jsonl_status status =
+        jsonl_put_bool(json, "retry_interrupted_update", record->retry_interrupted_update);
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_bool(json, "preload_before_update", record->preload_before_update);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_bool(json, "choose_completed_units", record->choose_completed_units);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_bool(json, "resident_keys", record->resident_keys);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_bool(json, "preload_collection", record->preload_collection);
+    }
+    return status;
+}
+
+/* Writes the four switches and bounds of the deferred cases of the record. */
+static enum jsonl_status explore_put_switches(struct jsonl_record *json,
+                                              const struct explore_limits *limits)
+{
+    enum jsonl_status status = jsonl_put_bool(json, "program_settles_unstable_bits",
+                                              limits->program_settles_unstable_bits);
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "max_mixed_bytes", limits->max_mixed_bytes);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = jsonl_put_uint(json, "max_erase_deviations", limits->max_erase_deviations);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status =
+            jsonl_put_bool(json, "hold_reads_until_released", limits->hold_reads_until_released);
+    }
+    return status;
+}
+
 static enum jsonl_status explore_put_identity(struct jsonl_record *json,
                                               const struct explore_record *record)
 {
@@ -87,6 +127,12 @@ static enum jsonl_status explore_put_identity(struct jsonl_record *json,
     }
     if (status == JSONL_STATUS_OK) {
         status = jsonl_put_bool(json, "state_pruning", record->limits.prune_states);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = explore_put_workload(json, record);
+    }
+    if (status == JSONL_STATUS_OK) {
+        status = explore_put_switches(json, &record->limits);
     }
     return status;
 }

@@ -140,8 +140,8 @@ static void assert_walks_without_and_with_pruning(const struct scan_target *targ
                                                   const struct walk_outcome *unpruned,
                                                   const struct walk_outcome *pruned)
 {
-    const struct explore_limits without_pruning = {2U, 4096U, false};
-    const struct explore_limits with_pruning = {2U, 4096U, true};
+    const struct explore_limits without_pruning = {2U, 4096U, false, false, 0U, 0U, false};
+    const struct explore_limits with_pruning = {2U, 4096U, true, false, 0U, 0U, false};
     struct explore_case_result unpruned_result =
         explore_or_fail(target, config, cut_operation_index, without_pruning);
     struct explore_case_result pruned_result =
@@ -157,8 +157,8 @@ static void test_limits_need_at_least_one_run_and_arguments_are_checked(void)
 {
     const struct scan_target *target = littlefs_scan_target();
     const uint64_t cut = first_program_index(target, &littlefs_config);
-    const struct explore_limits no_runs = {0U, 0U, true};
-    const struct explore_limits one_run = {0U, 1U, true};
+    const struct explore_limits no_runs = {0U, 0U, true, false, 0U, 0U, false};
+    const struct explore_limits one_run = {0U, 1U, true, false, 0U, 0U, false};
     struct explore_case_result result = {0};
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
@@ -181,7 +181,7 @@ static void test_a_fully_explored_case_counts_its_runs_and_states(void)
 {
     const struct scan_target *target = littlefs_scan_target();
     const uint64_t cut = first_program_index(target, &littlefs_config);
-    const struct explore_limits limits = {0U, 4096U, true};
+    const struct explore_limits limits = {0U, 4096U, true, false, 0U, 0U, false};
     struct explore_case_result result = explore_or_fail(target, &littlefs_config, cut, limits);
 
     TEST_ASSERT_TRUE(result.complete);
@@ -297,8 +297,8 @@ static void test_run_limit_stops_an_incomplete_case(void)
 {
     const struct scan_target *target = littlefs_scan_target();
     const uint64_t cut = first_program_index(target, &littlefs_config);
-    const struct explore_limits unlimited = {0U, 4096U, false};
-    const struct explore_limits one_run = {0U, 1U, false};
+    const struct explore_limits unlimited = {0U, 4096U, false, false, 0U, 0U, false};
+    const struct explore_limits one_run = {0U, 1U, false, false, 0U, 0U, false};
     struct explore_case_result full = explore_or_fail(target, &littlefs_config, cut, unlimited);
     struct explore_case_result limited = explore_or_fail(target, &littlefs_config, cut, one_run);
 
@@ -314,7 +314,7 @@ static void test_run_limit_stops_an_incomplete_case(void)
 static void test_flashdb_cut_without_value_changes_shows_no_violation(void)
 {
     const struct scan_target *target = flashdb_scan_target();
-    const struct explore_limits limits = {0U, 256U, true};
+    const struct explore_limits limits = {0U, 256U, true, false, 0U, 0U, false};
     struct explore_case_result result = explore_or_fail(target, &flashdb_config, 156U, limits);
     static const struct walk_outcome walk = {4U, 0U, 4U, 0U, 0U, NULL, NULL, NULL, 0U};
 
@@ -340,7 +340,7 @@ static void test_first_violation_records_choices_that_replay_to_the_same_rule(vo
                                              choices,
                                              5U};
     const struct scan_target *target = flashdb_scan_target();
-    const struct explore_limits limits = {2U, 4096U, true};
+    const struct explore_limits limits = {2U, 4096U, true, false, 0U, 0U, false};
     struct explore_case_result result = explore_or_fail(target, &flashdb_config, 156U, limits);
     struct choice_driver *replay = NULL;
     struct scan_deferred_result replayed = {0};
@@ -363,9 +363,9 @@ static void test_run_limit_equal_to_the_run_count_completes_the_case(void)
 {
     const struct scan_target *target = littlefs_scan_target();
     const uint64_t cut = first_program_index(target, &littlefs_config);
-    const struct explore_limits unlimited = {0U, 4096U, false};
+    const struct explore_limits unlimited = {0U, 4096U, false, false, 0U, 0U, false};
     struct explore_case_result full = explore_or_fail(target, &littlefs_config, cut, unlimited);
-    const struct explore_limits exact = {0U, full.run_count, false};
+    const struct explore_limits exact = {0U, full.run_count, false, false, 0U, 0U, false};
     struct explore_case_result limited = explore_or_fail(target, &littlefs_config, cut, exact);
 
     TEST_ASSERT_TRUE(full.complete);
@@ -381,9 +381,9 @@ static void test_run_limit_one_below_the_run_count_stops_the_case(void)
 {
     const struct scan_target *target = littlefs_scan_target();
     const uint64_t cut = first_program_index(target, &littlefs_config);
-    const struct explore_limits unlimited = {0U, 4096U, false};
+    const struct explore_limits unlimited = {0U, 4096U, false, false, 0U, 0U, false};
     struct explore_case_result full = explore_or_fail(target, &littlefs_config, cut, unlimited);
-    const struct explore_limits below = {0U, full.run_count - 1U, false};
+    const struct explore_limits below = {0U, full.run_count - 1U, false, false, 0U, 0U, false};
     struct explore_case_result limited = explore_or_fail(target, &littlefs_config, cut, below);
 
     TEST_ASSERT_EQUAL_UINT64(4U, full.run_count);
@@ -399,9 +399,9 @@ static void test_largest_run_limit_completes_the_case_like_a_smaller_one(void)
 {
     const struct scan_target *target = littlefs_scan_target();
     const uint64_t cut = first_program_index(target, &littlefs_config);
-    const struct explore_limits unlimited = {0U, 4096U, false};
+    const struct explore_limits unlimited = {0U, 4096U, false, false, 0U, 0U, false};
     struct explore_case_result full = explore_or_fail(target, &littlefs_config, cut, unlimited);
-    const struct explore_limits largest = {0U, UINT64_MAX, false};
+    const struct explore_limits largest = {0U, UINT64_MAX, false, false, 0U, 0U, false};
     struct explore_case_result result = explore_or_fail(target, &littlefs_config, cut, largest);
 
     TEST_ASSERT_TRUE(full.complete);
@@ -419,7 +419,7 @@ static void test_largest_value_change_budget_is_accepted(void)
 {
     const struct scan_target *target = littlefs_scan_target();
     const uint64_t cut = first_program_index(target, &littlefs_config);
-    const struct explore_limits limits = {UINT32_MAX, 64U, false};
+    const struct explore_limits limits = {UINT32_MAX, 64U, false, false, 0U, 0U, false};
     struct explore_case_result result = explore_or_fail(target, &littlefs_config, cut, limits);
 
     TEST_ASSERT_TRUE(result.complete);
@@ -433,7 +433,7 @@ static void test_last_program_operation_is_explored(void)
 {
     const struct scan_target *target = littlefs_scan_target();
     const uint64_t last = last_program_index(target, &littlefs_config);
-    const struct explore_limits limits = {0U, 4096U, true};
+    const struct explore_limits limits = {0U, 4096U, true, false, 0U, 0U, false};
     struct explore_case_result result = explore_or_fail(target, &littlefs_config, last, limits);
 
     TEST_ASSERT_TRUE(result.complete);
@@ -446,7 +446,7 @@ static void test_index_after_the_last_program_operation_is_refused(void)
 {
     const struct scan_target *target = littlefs_scan_target();
     const uint64_t after_last = last_program_index(target, &littlefs_config) + 1U;
-    const struct explore_limits limits = {0U, 4096U, true};
+    const struct explore_limits limits = {0U, 4096U, true, false, 0U, 0U, false};
     struct explore_case_result result = {0};
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
@@ -481,7 +481,7 @@ static void test_a_case_formats_the_flash_once_however_many_runs_it_makes(void)
     counting.format_and_mount = counting_format_and_mount;
     format_count = 0U;
     const struct scan_preload_plan plan = {.reached = true, .filler_put_count = 0U};
-    const struct explore_limits limits = {0U, 4096U, true};
+    const struct explore_limits limits = {0U, 4096U, true, false, 0U, 0U, false};
     struct explore_case_result result = {0};
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, explore_case_watched(&counting, &littlefs_config, &plan,
@@ -492,9 +492,156 @@ static void test_a_case_formats_the_flash_once_however_many_runs_it_makes(void)
     explore_case_result_destroy(&result);
 }
 
+/* With the settle switch, the completed program of FlashDB cut 156 settles the unstable bits it
+ * reaches. The case then makes 26 runs in 6 states, 2 of them pruned, and 6 violating runs, with
+ * its first violation at run 4. Without the switch the same cut makes 42 runs in 7 states, 8
+ * violating runs, and its first violation at run 14. The values are those of run_exploration on
+ * this configuration with the word settle. */
+static void test_settle_switch_changes_the_runs_of_flashdb_cut_156(void)
+{
+    const struct explore_limits limits = {2U, 4096U, true, true, 0U, 0U, false};
+    struct explore_case_result result = {0};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, explore_case(flashdb_scan_target(), &flashdb_config, 156U,
+                                                       &limits, &result));
+    TEST_ASSERT_EQUAL_UINT64(26U, result.run_count);
+    TEST_ASSERT_EQUAL_UINT64(2U, result.pruned_run_count);
+    TEST_ASSERT_EQUAL_UINT64(6U, result.state_count);
+    TEST_ASSERT_EQUAL_UINT64(6U, result.violating_run_count);
+    TEST_ASSERT_EQUAL_UINT64(4U, result.first_violation_run);
+    TEST_ASSERT_TRUE(result.complete);
+    TEST_ASSERT_EQUAL_STRING("cut_partial_value", result.violation_rule);
+    explore_case_result_destroy(&result);
+}
+
+static enum scan_status ignore_begin_run(void *context, uint64_t run_number)
+{
+    (void)context;
+    (void)run_number;
+    return SCAN_STATUS_OK;
+}
+
+static void ignore_operation(void *context, const struct fsim_device *device,
+                             uint64_t operation_index, enum fsim_trace_operation operation,
+                             uint64_t address_bytes, uint64_t length_bytes, uint32_t instance)
+{
+    (void)context;
+    (void)device;
+    (void)operation_index;
+    (void)operation;
+    (void)address_bytes;
+    (void)length_bytes;
+    (void)instance;
+}
+
+static enum scan_status ignore_end_run(void *context, uint64_t run_number, const uint32_t *choices,
+                                       size_t choice_count)
+{
+    (void)context;
+    (void)run_number;
+    (void)choices;
+    (void)choice_count;
+    return SCAN_STATUS_OK;
+}
+
+static void ignore_run_outcome(void *context, uint64_t run_number, bool pruned,
+                               const char *violation_rule)
+{
+    (void)context;
+    (void)run_number;
+    (void)pruned;
+    (void)violation_rule;
+}
+
+/* The settle switch reaches the runs that a watch observes, as the double-read checks run them: the
+ * watched walk of FlashDB cut 156 gives the outcome of the unwatched walk in
+ * test_settle_switch_changes_the_runs_of_flashdb_cut_156. */
+static void test_settle_switch_reaches_the_runs_that_a_watch_observes(void)
+{
+    const struct explore_limits limits = {2U, 4096U, true, true, 0U, 0U, false};
+    const struct explore_run_watch watch = {.begin_run = ignore_begin_run,
+                                            .operation = ignore_operation,
+                                            .end_run = ignore_end_run,
+                                            .run_outcome = ignore_run_outcome,
+                                            .context = NULL};
+    const struct scan_preload_plan plan = {.reached = true, .filler_put_count = 0U};
+    struct explore_case_result result = {0};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          explore_case_watched(flashdb_scan_target(), &flashdb_config, &plan, 156U,
+                                               &limits, &watch, &result));
+    TEST_ASSERT_EQUAL_UINT64(26U, result.run_count);
+    TEST_ASSERT_EQUAL_UINT64(2U, result.pruned_run_count);
+    TEST_ASSERT_EQUAL_UINT64(6U, result.state_count);
+    TEST_ASSERT_EQUAL_UINT64(6U, result.violating_run_count);
+    TEST_ASSERT_EQUAL_UINT64(4U, result.first_violation_run);
+    explore_case_result_destroy(&result);
+}
+
+/* With the hold-reads switch, a read of an unstable byte keeps its last value. LittleFS cut 35 then
+ * makes 6 runs in 4 states, with no pruned run and no violation, where the default makes 38 runs in
+ * 8 states with 2 pruned. The values are those of run_exploration with the word hold-reads. */
+static void test_hold_reads_switch_keeps_the_read_values_of_littlefs_cut_35(void)
+{
+    const struct explore_limits limits = {2U, 4096U, true, false, 0U, 0U, true};
+    struct explore_case_result result = {0};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, explore_case(littlefs_scan_target(), &littlefs_config,
+                                                       35U, &limits, &result));
+    TEST_ASSERT_EQUAL_UINT64(6U, result.run_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, result.pruned_run_count);
+    TEST_ASSERT_EQUAL_UINT64(4U, result.state_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, result.violating_run_count);
+    TEST_ASSERT_TRUE(result.complete);
+    TEST_ASSERT_NULL(result.violation_rule);
+    explore_case_result_destroy(&result);
+}
+
+/* A mixed-bytes bound of 1 lets a deferred byte with at least two deferred bits take the mixed
+ * outcome. On LittleFS cut 35 the case then makes 68 runs in 38 states, 2 of them pruned, where the
+ * default makes 38 runs in 8 states. The values are those of run_exploration with the word
+ * mixed-bytes 1. */
+static void test_mixed_bytes_bound_adds_the_mixed_states_of_littlefs_cut_35(void)
+{
+    const struct explore_limits limits = {2U, 4096U, true, false, 1U, 0U, false};
+    struct explore_case_result result = {0};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, explore_case(littlefs_scan_target(), &littlefs_config,
+                                                       35U, &limits, &result));
+    TEST_ASSERT_EQUAL_UINT64(68U, result.run_count);
+    TEST_ASSERT_EQUAL_UINT64(2U, result.pruned_run_count);
+    TEST_ASSERT_EQUAL_UINT64(38U, result.state_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, result.violating_run_count);
+    TEST_ASSERT_TRUE(result.complete);
+    explore_case_result_destroy(&result);
+}
+
+/* The erase-deviations bound takes effect only where an interrupted erase resolves at first access.
+ * An exploration cuts program operations, so no interrupted erase is explored, and LittleFS cut 35
+ * makes the same 38 runs in 8 states as without the bound. This test guards that: it fails when an
+ * explored case starts to change with the bound. */
+static void test_erase_deviations_bound_leaves_the_runs_of_a_program_cut_unchanged(void)
+{
+    const struct explore_limits limits = {2U, 4096U, true, false, 0U, 1U, false};
+    struct explore_case_result result = {0};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, explore_case(littlefs_scan_target(), &littlefs_config,
+                                                       35U, &limits, &result));
+    TEST_ASSERT_EQUAL_UINT64(38U, result.run_count);
+    TEST_ASSERT_EQUAL_UINT64(2U, result.pruned_run_count);
+    TEST_ASSERT_EQUAL_UINT64(8U, result.state_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, result.violating_run_count);
+    explore_case_result_destroy(&result);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_settle_switch_changes_the_runs_of_flashdb_cut_156);
+    RUN_TEST(test_settle_switch_reaches_the_runs_that_a_watch_observes);
+    RUN_TEST(test_hold_reads_switch_keeps_the_read_values_of_littlefs_cut_35);
+    RUN_TEST(test_mixed_bytes_bound_adds_the_mixed_states_of_littlefs_cut_35);
+    RUN_TEST(test_erase_deviations_bound_leaves_the_runs_of_a_program_cut_unchanged);
     RUN_TEST(test_limits_need_at_least_one_run_and_arguments_are_checked);
     RUN_TEST(test_a_fully_explored_case_counts_its_runs_and_states);
     RUN_TEST(test_pruning_keeps_the_first_violation_of_flashdb_cut_163);

@@ -198,6 +198,8 @@ static enum double_read_status write_case(const struct scan_target *target,
         .retry_interrupted_update = config->retry_interrupted_update,
         .preload_before_update = config->preload_before_update,
         .choose_completed_units = config->choose_completed_units,
+        .resident_keys = config->resident_keys,
+        .preload_collection = config->preload_collection,
         .result = result,
     };
     const enum scan_status written = explore_record_write(stream, &record);

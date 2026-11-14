@@ -210,6 +210,16 @@ static enum scan_status scan_evaluate_deferred_case(struct scan_case *scan_case,
                                      result_out);
 }
 
+/* Copies the switches and bounds of a deferred case from `config` into `scan_case`. */
+static void scan_set_deferred_switches(const struct scan_config *config,
+                                       struct scan_case *scan_case)
+{
+    scan_case->program_settles_unstable_bits = config->program_settles_unstable_bits;
+    scan_case->max_mixed_bytes = config->max_mixed_bytes;
+    scan_case->max_erase_deviations = config->max_erase_deviations;
+    scan_case->hold_reads_until_released = config->hold_reads_until_released;
+}
+
 enum scan_status scan_run_deferred_case(const struct scan_target *target,
                                         const struct scan_config *config,
                                         uint64_t cut_operation_index, uint32_t max_value_changes,
@@ -280,6 +290,7 @@ enum scan_status scan_run_deferred_case_watched(
     struct scan_case scan_case = {0};
     scan_case.resolve_at_first_read = true;
     scan_case.max_value_changes = max_value_changes;
+    scan_set_deferred_switches(config, &scan_case);
     scan_case.checkpoint = checkpoint;
     scan_case.watch = watch;
     status = scan_case_create(&campaign, config->workload_seed, choices, &scan_case);
@@ -377,6 +388,7 @@ enum scan_status scan_deferred_cut_create(const struct scan_target *target,
     cut->choose_completed_units = config->choose_completed_units;
     cut->scan_case.resolve_at_first_read = true;
     cut->scan_case.max_value_changes = max_value_changes;
+    scan_set_deferred_switches(config, &cut->scan_case);
     if (choice_create_prefix(NULL, 0U, &cut->capture_choices) != CHOICE_STATUS_OK) {
         free(cut);
         return SCAN_STATUS_NO_MEMORY;

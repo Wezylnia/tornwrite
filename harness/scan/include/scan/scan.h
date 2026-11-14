@@ -59,6 +59,19 @@ struct scan_config {
      * holds programmed bytes. Resident keys and the absence of the preload refuse it, as
      * scan_plan_collection does. */
     bool preload_collection;
+    /* When true, a completed program of a deferred case settles the unstable bits it reaches, as
+     * the device profile does. Only the deferred case reads this switch. */
+    bool program_settles_unstable_bits;
+    /* The number of deferred bytes that may take a mixed outcome in a deferred case, or 0 for none.
+     * Only the deferred case reads this bound. */
+    uint32_t max_mixed_bytes;
+    /* The number of deviations that the bytes of an interrupted erase may take in a deferred case,
+     * or 0 when its erases do not resolve at first access. Only the deferred case reads this bound.
+     */
+    uint32_t max_erase_deviations;
+    /* When true, the reads of a deferred case hold their values until a library instance mounts.
+     * Only the deferred case reads this switch. */
+    bool hold_reads_until_released;
 };
 
 /* The filler puts that precede the update of a configuration. `reached` is false when no count up

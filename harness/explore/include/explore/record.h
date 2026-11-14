@@ -1,6 +1,7 @@
 #ifndef EXPLORE_RECORD_H
 #define EXPLORE_RECORD_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 
@@ -23,10 +24,16 @@ struct explore_record {
      * program. Its record type has the word units after the first word, as in explore_units_result
      * and explore_units_preload_retry_result. */
     bool choose_completed_units;
+    /* True for an exploration whose preloaded cases put resident keys. The record type does not
+     * name this flag. */
+    bool resident_keys;
+    /* True for an exploration whose preload is the collection plan. The record type does not name
+     * this flag. */
+    bool preload_collection;
     const struct explore_case_result *result;
 };
 
-/* Writes one explore_result record as a JSON Lines v1 line, followed by LF, to `stream`. The caller
+/* Writes one explore_result record as a JSON Lines v2 line, followed by LF, to `stream`. The caller
  * owns and flushes the stream. Invalid records write no bytes. Returns INVALID_ARGUMENT for a NULL
  * input, a zero cut index, a missing library, a violation without details, or a choice count
  * without a sequence; NO_MEMORY, COUNTER_OVERFLOW, or IO_ERROR otherwise. */
@@ -38,20 +45,35 @@ explore_record_write(FILE *stream, const struct explore_record *record);
  * `preload` is true, then the word retry when `retry` is true. */
 const char *explore_record_type_name(bool retry, bool preload, bool units);
 
-/* The fields of an explore_result line that the sampling tool reads. */
+/* The fields of an explore_result line that the replay and sampling tools read: the workload and
+ * the switches of the exploration that wrote the line, the cut, the run count, and the choice
+ * sequence of the first violating run. `choices` is owned by the caller and released with
+ * explore_result_line_destroy. */
 struct explore_result_line {
+    uint64_t workload_seed;
     uint64_t cut_operation_index;
     uint64_t run_count;
+    struct explore_limits limits;
+    bool retry_interrupted_update;
+    bool preload_before_update;
+    bool choose_completed_units;
+    bool resident_keys;
+    bool preload_collection;
+    uint32_t *choices;
+    size_t choice_count;
 };
 
-/* Reads the cut index and the run count of one explore_result line of the exploration with the
- * given library, workload seed and options. The line's record type must be the one that the options
- * name, and its library and workload seed must match. Each field is found by its JSON name, and the
- * other fields are not checked. Each number must be followed by ',' or '}' and must fit in 64 bits.
- * Stores the fields in `*result_out` on success and leaves it unchanged otherwise. Returns
- * INVALID_ARGUMENT for a NULL argument and for a line that does not match. */
+/* Reads one explore_result line of the exploration of `library` into `*result_out`. Each field is
+ * found by its JSON name. The schema version must be 2, the record type must name the retry,
+ * preload and units flags that the line sets, and each number must fit its type and be followed by
+ * ',' or '}', or by ']' inside the choice sequence. A refused line leaves `*result_out` unchanged.
+ * Returns INVALID_ARGUMENT for a NULL argument and for a line that does not match, and NO_MEMORY
+ * when the choice sequence cannot be allocated. */
 EXPLORE_WARN_UNUSED_RESULT enum scan_status
-explore_read_result_line(const char *line, const char *library, uint64_t workload_seed, bool retry,
-                         bool preload, bool units, struct explore_result_line *result_out);
+explore_read_result_line(const char *line, const char *library,
+                         struct explore_result_line *result_out);
+
+/* Releases the choice sequence of a line read by explore_read_result_line and clears it. */
+void explore_result_line_destroy(struct explore_result_line *fields);
 
 #endif

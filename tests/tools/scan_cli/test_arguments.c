@@ -1092,58 +1092,40 @@ static void run_preload_token_tests(void)
     RUN_TEST(test_take_preload_refuses_a_key_count_that_is_not_a_32_bit_number);
 }
 
-/* The exploration words are read after the seven positional arguments: the preload, the units and
- * the resident word in any order, and the resident word with the preload sets the resident output.
- */
+/* The exploration words are read after the seven positional arguments, in any order, each at most
+ * once. The resident word needs the preload word, and the outputs of the words it sets are on. */
 static void test_exploration_words_set_the_resident_and_units_outputs(void)
 {
     char *words[] = {"tool",          "a",      "b", "c", "d", "e", "f", "g", "units",
                      "resident-keys", "preload"};
-    bool retry = true;
-    bool preload = false;
-    bool units = false;
-    bool resident = false;
-    bool collection = false;
+    struct scan_cli_exploration_words parsed = {0};
 
-    TEST_ASSERT_TRUE(scan_cli_parse_exploration_options(8, 11, words, &retry, &preload, &units,
-                                                        &resident, &collection));
-    TEST_ASSERT_FALSE(retry);
-    TEST_ASSERT_TRUE(preload);
-    TEST_ASSERT_TRUE(units);
-    TEST_ASSERT_TRUE(resident);
+    TEST_ASSERT_TRUE(scan_cli_parse_exploration_words(8, 11, words, &parsed));
+    TEST_ASSERT_TRUE(parsed.preload);
+    TEST_ASSERT_TRUE(parsed.units);
+    TEST_ASSERT_TRUE(parsed.resident);
 }
 
 /* The resident word alone is refused, and the outputs keep their values. */
 static void test_exploration_refuses_the_resident_word_without_the_preload(void)
 {
     char *words[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "resident-keys"};
-    bool retry = false;
-    bool preload = true;
-    bool units = true;
-    bool resident = false;
-    bool collection = false;
+    struct scan_cli_exploration_words parsed = {0};
+    parsed.units = true;
 
-    TEST_ASSERT_FALSE(scan_cli_parse_exploration_options(8, 9, words, &retry, &preload, &units,
-                                                         &resident, &collection));
-    TEST_ASSERT_FALSE(retry);
-    TEST_ASSERT_TRUE(preload);
-    TEST_ASSERT_TRUE(units);
-    TEST_ASSERT_FALSE(resident);
+    TEST_ASSERT_FALSE(scan_cli_parse_exploration_words(8, 9, words, &parsed));
+    TEST_ASSERT_TRUE(parsed.units);
+    TEST_ASSERT_FALSE(parsed.resident);
 }
 
 /* Exploration has no pre-programming profile, so the pre-programming word is refused. */
 static void test_exploration_refuses_the_pre_programming_word(void)
 {
     char *words[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "preload", "pre-programming-nor"};
-    bool retry = false;
-    bool preload = false;
-    bool units = false;
-    bool resident = false;
-    bool collection = false;
+    struct scan_cli_exploration_words parsed = {0};
 
-    TEST_ASSERT_FALSE(scan_cli_parse_exploration_options(8, 10, words, &retry, &preload, &units,
-                                                         &resident, &collection));
-    TEST_ASSERT_FALSE(preload);
+    TEST_ASSERT_FALSE(scan_cli_parse_exploration_words(8, 10, words, &parsed));
+    TEST_ASSERT_FALSE(parsed.preload);
 }
 
 /* The collection word with the preload sets the collection output, and the resident output is
@@ -1151,32 +1133,22 @@ static void test_exploration_refuses_the_pre_programming_word(void)
 static void test_exploration_collection_word_with_the_preload_sets_the_collection_output(void)
 {
     char *words[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "preload", "collection"};
-    bool retry = false;
-    bool preload = false;
-    bool units = false;
-    bool resident = true;
-    bool collection = false;
+    struct scan_cli_exploration_words parsed = {0};
 
-    TEST_ASSERT_TRUE(scan_cli_parse_exploration_options(8, 10, words, &retry, &preload, &units,
-                                                        &resident, &collection));
-    TEST_ASSERT_TRUE(preload);
-    TEST_ASSERT_TRUE(collection);
-    TEST_ASSERT_FALSE(resident);
+    TEST_ASSERT_TRUE(scan_cli_parse_exploration_words(8, 10, words, &parsed));
+    TEST_ASSERT_TRUE(parsed.preload);
+    TEST_ASSERT_TRUE(parsed.collection);
+    TEST_ASSERT_FALSE(parsed.resident);
 }
 
 /* The collection word alone is refused, and the collection output keeps its value. */
 static void test_exploration_refuses_the_collection_word_without_the_preload(void)
 {
     char *words[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "collection"};
-    bool retry = false;
-    bool preload = false;
-    bool units = false;
-    bool resident = false;
-    bool collection = false;
+    struct scan_cli_exploration_words parsed = {0};
 
-    TEST_ASSERT_FALSE(scan_cli_parse_exploration_options(8, 9, words, &retry, &preload, &units,
-                                                         &resident, &collection));
-    TEST_ASSERT_FALSE(collection);
+    TEST_ASSERT_FALSE(scan_cli_parse_exploration_words(8, 9, words, &parsed));
+    TEST_ASSERT_FALSE(parsed.collection);
 }
 
 /* The collection word refuses resident keys, since the collection plan does not measure them. */
@@ -1184,15 +1156,268 @@ static void test_exploration_refuses_the_collection_word_with_resident_keys(void
 {
     char *words[] = {"tool",          "a",         "b", "c", "d", "e", "f", "g", "preload",
                      "resident-keys", "collection"};
+    struct scan_cli_exploration_words parsed = {0};
+
+    TEST_ASSERT_FALSE(scan_cli_parse_exploration_words(8, 11, words, &parsed));
+    TEST_ASSERT_FALSE(parsed.collection);
+}
+
+/* The settle word sets its output alone, and the bounds stay at zero. */
+static void test_exploration_settle_word_sets_the_settle_output(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "settle"};
+    struct scan_cli_exploration_words parsed = {0};
+
+    TEST_ASSERT_TRUE(scan_cli_parse_exploration_words(8, 9, words, &parsed));
+    TEST_ASSERT_TRUE(parsed.settle);
+    TEST_ASSERT_FALSE(parsed.hold_reads);
+    TEST_ASSERT_EQUAL_UINT32(0U, parsed.mixed_bytes);
+    TEST_ASSERT_EQUAL_UINT32(0U, parsed.erase_deviations);
+}
+
+/* The hold-reads word sets its output alone. */
+static void test_exploration_hold_reads_word_sets_the_hold_output(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "hold-reads"};
+    struct scan_cli_exploration_words parsed = {0};
+
+    TEST_ASSERT_TRUE(scan_cli_parse_exploration_words(8, 9, words, &parsed));
+    TEST_ASSERT_TRUE(parsed.hold_reads);
+    TEST_ASSERT_FALSE(parsed.settle);
+}
+
+/* The mixed-bytes word takes the number after it as its bound. */
+static void test_exploration_mixed_bytes_word_takes_the_number_after_it(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "mixed-bytes", "3"};
+    struct scan_cli_exploration_words parsed = {0};
+
+    TEST_ASSERT_TRUE(scan_cli_parse_exploration_words(8, 10, words, &parsed));
+    TEST_ASSERT_EQUAL_UINT32(3U, parsed.mixed_bytes);
+    TEST_ASSERT_EQUAL_UINT32(0U, parsed.erase_deviations);
+}
+
+/* The erase-deviations word takes the number after it as its bound. */
+static void test_exploration_erase_deviations_word_takes_the_number_after_it(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "erase-deviations", "2"};
+    struct scan_cli_exploration_words parsed = {0};
+
+    TEST_ASSERT_TRUE(scan_cli_parse_exploration_words(8, 10, words, &parsed));
+    TEST_ASSERT_EQUAL_UINT32(2U, parsed.erase_deviations);
+    TEST_ASSERT_EQUAL_UINT32(0U, parsed.mixed_bytes);
+}
+
+/* A bound word refuses zero, a missing number, a number that is not a number, and a number above
+ * the 32-bit range, and its output keeps its value. */
+static void test_exploration_bound_words_refuse_zero_missing_and_non_numeric_values(void)
+{
+    char *zero_mixed[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "mixed-bytes", "0"};
+    char *zero_erase[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "erase-deviations", "0"};
+    char *missing[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "mixed-bytes"};
+    char *text[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "erase-deviations", "two"};
+    char *too_large[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "mixed-bytes", "4294967296"};
+    struct scan_cli_exploration_words parsed = {0};
+
+    TEST_ASSERT_FALSE(scan_cli_parse_exploration_words(8, 10, zero_mixed, &parsed));
+    TEST_ASSERT_FALSE(scan_cli_parse_exploration_words(8, 10, zero_erase, &parsed));
+    TEST_ASSERT_FALSE(scan_cli_parse_exploration_words(8, 9, missing, &parsed));
+    TEST_ASSERT_FALSE(scan_cli_parse_exploration_words(8, 10, text, &parsed));
+    TEST_ASSERT_FALSE(scan_cli_parse_exploration_words(8, 10, too_large, &parsed));
+    TEST_ASSERT_EQUAL_UINT32(0U, parsed.mixed_bytes);
+    TEST_ASSERT_EQUAL_UINT32(0U, parsed.erase_deviations);
+}
+
+/* A repeated bound word and a repeated switch word are refused. */
+static void test_exploration_refuses_a_repeated_switch_word(void)
+{
+    char *bound[] = {"tool", "a", "b",           "c", "d",           "e",
+                     "f",    "g", "mixed-bytes", "1", "mixed-bytes", "2"};
+    char *switched[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "settle", "settle"};
+    struct scan_cli_exploration_words parsed = {0};
+
+    TEST_ASSERT_FALSE(scan_cli_parse_exploration_words(8, 12, bound, &parsed));
+    TEST_ASSERT_FALSE(scan_cli_parse_exploration_words(8, 10, switched, &parsed));
+}
+
+/* Without the switch words, every switch is off and both bounds are zero. */
+static void test_exploration_switch_words_are_off_without_them(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "e", "f", "g"};
+    struct scan_cli_exploration_words parsed = {0};
+    parsed.settle = true;
+    parsed.hold_reads = true;
+    parsed.mixed_bytes = 7U;
+    parsed.erase_deviations = 7U;
+
+    TEST_ASSERT_TRUE(scan_cli_parse_exploration_words(8, 8, words, &parsed));
+    TEST_ASSERT_FALSE(parsed.settle);
+    TEST_ASSERT_FALSE(parsed.hold_reads);
+    TEST_ASSERT_EQUAL_UINT32(0U, parsed.mixed_bytes);
+    TEST_ASSERT_EQUAL_UINT32(0U, parsed.erase_deviations);
+}
+
+/* Parses the words of an exploration that combine the flags, the switches and both bounds. */
+static void parse_combined_exploration_words(struct scan_cli_exploration_words *parsed)
+{
+    char *words[] = {"tool", "a",       "b",      "c",           "d",
+                     "e",    "f",       "g",      "hold-reads",  "erase-deviations",
+                     "5",    "preload", "settle", "mixed-bytes", "2",
+                     "units"};
+
+    TEST_ASSERT_TRUE(scan_cli_parse_exploration_words(8, 16, words, parsed));
+}
+
+/* The switch words and the flags combine in any order. */
+static void test_exploration_words_combine_in_any_order(void)
+{
+    struct scan_cli_exploration_words parsed = {0};
+    parse_combined_exploration_words(&parsed);
+    TEST_ASSERT_TRUE(parsed.preload);
+    TEST_ASSERT_TRUE(parsed.units);
+    TEST_ASSERT_TRUE(parsed.settle);
+    TEST_ASSERT_TRUE(parsed.hold_reads);
+}
+
+/* The bound words of the same combination are read with their numbers. */
+static void test_exploration_bounds_combine_with_the_other_words(void)
+{
+    struct scan_cli_exploration_words parsed = {0};
+    parse_combined_exploration_words(&parsed);
+    TEST_ASSERT_EQUAL_UINT32(2U, parsed.mixed_bytes);
+    TEST_ASSERT_EQUAL_UINT32(5U, parsed.erase_deviations);
+}
+
+/* The parsed words set the four switches and bounds of the explore limits, and leave the other
+ * limits as they were. */
+static void test_exploration_words_apply_their_switches_to_the_explore_limits(void)
+{
+    char *words[] = {"tool",
+                     "a",
+                     "b",
+                     "c",
+                     "d",
+                     "e",
+                     "f",
+                     "g",
+                     "settle",
+                     "hold-reads",
+                     "mixed-bytes",
+                     "2",
+                     "erase-deviations",
+                     "3"};
+    struct scan_cli_exploration_words parsed = {0};
+    struct explore_limits limits = {5U, 7U, false, false, 0U, 0U, false};
+
+    TEST_ASSERT_TRUE(scan_cli_parse_exploration_words(8, 14, words, &parsed));
+    scan_cli_apply_exploration_limits(&parsed, &limits);
+    TEST_ASSERT_EQUAL_UINT32(5U, limits.max_value_changes);
+    TEST_ASSERT_EQUAL_UINT64(7U, limits.max_runs_per_case);
+    TEST_ASSERT_FALSE(limits.prune_states);
+    TEST_ASSERT_TRUE(limits.program_settles_unstable_bits);
+    TEST_ASSERT_EQUAL_UINT32(2U, limits.max_mixed_bytes);
+    TEST_ASSERT_EQUAL_UINT32(3U, limits.max_erase_deviations);
+    TEST_ASSERT_TRUE(limits.hold_reads_until_released);
+}
+
+/* Sets a scan configuration from an explore line that was read: the geometry of 16 sectors, the
+ * workload seed 9, the preload with the collection plan, and every switch of the line on. */
+static void build_config_from_line(struct scan_config *config)
+{
+    const struct fsim_geometry geometry = {.sector_size_bytes = 4096U,
+                                           .sector_count = 16U,
+                                           .read_unit_bytes = 1U,
+                                           .program_unit_bytes = 1U};
+    struct explore_result_line fields = {0};
+    fields.workload_seed = 9U;
+    fields.preload_before_update = true;
+    fields.preload_collection = true;
+    fields.limits.program_settles_unstable_bits = true;
+    fields.limits.max_mixed_bytes = 2U;
+    fields.limits.max_erase_deviations = 3U;
+    fields.limits.hold_reads_until_released = true;
+    scan_cli_config_from_result_line(&geometry, &fields, config);
+}
+
+/* The scan configuration of a line takes the geometry given and the workload seed of the line. */
+static void test_result_line_config_takes_the_geometry_and_seed(void)
+{
+    struct scan_config config = {0};
+    build_config_from_line(&config);
+    TEST_ASSERT_EQUAL_UINT32(16U, config.flash_geometry.sector_count);
+    TEST_ASSERT_EQUAL_UINT64(9U, config.workload_seed);
+}
+
+/* The scan configuration takes the workload flags of the line, and leaves the flags the line does
+ * not set off. */
+static void test_result_line_config_takes_the_workload_flags(void)
+{
+    struct scan_config config = {0};
+    build_config_from_line(&config);
+    TEST_ASSERT_TRUE(config.preload_before_update);
+    TEST_ASSERT_TRUE(config.preload_collection);
+    TEST_ASSERT_FALSE(config.retry_interrupted_update);
+    TEST_ASSERT_FALSE(config.resident_keys);
+}
+
+/* The scan configuration takes the four switches of the line. */
+static void test_result_line_config_takes_the_switches(void)
+{
+    struct scan_config config = {0};
+    build_config_from_line(&config);
+    TEST_ASSERT_TRUE(config.program_settles_unstable_bits);
+    TEST_ASSERT_EQUAL_UINT32(2U, config.max_mixed_bytes);
+    TEST_ASSERT_EQUAL_UINT32(3U, config.max_erase_deviations);
+    TEST_ASSERT_TRUE(config.hold_reads_until_released);
+}
+
+/* The campaign tools refuse the switch words, which belong to the exploration tools. */
+static void test_campaign_tools_refuse_the_exploration_switch_words(void)
+{
+    char *settle[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "settle"};
+    char *mixed[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "mixed-bytes", "2"};
     bool retry = false;
     bool preload = false;
     bool units = false;
-    bool resident = false;
-    bool collection = false;
+    bool pre_programming = false;
 
-    TEST_ASSERT_FALSE(scan_cli_parse_exploration_options(8, 11, words, &retry, &preload, &units,
-                                                         &resident, &collection));
-    TEST_ASSERT_FALSE(collection);
+    TEST_ASSERT_FALSE(scan_cli_parse_options(8, 9, settle, &retry, &preload, &units));
+    TEST_ASSERT_FALSE(
+        scan_cli_parse_campaign_options(8, 10, mixed, &retry, &preload, &pre_programming));
+}
+
+/* Parses the words of an exploration with the preload, the collection plan, the settle switch and
+ * the bounds, and applies them to the scan configuration. */
+static void apply_exploration_words_to_config(struct scan_config *config)
+{
+    char *words[] = {"tool",   "a",          "b",           "c",       "d",
+                     "e",      "f",          "g",           "preload", "collection",
+                     "settle", "hold-reads", "mixed-bytes", "2",       "erase-deviations",
+                     "3"};
+    struct scan_cli_exploration_words parsed = {0};
+
+    TEST_ASSERT_TRUE(scan_cli_parse_exploration_words(8, 16, words, &parsed));
+    scan_cli_apply_exploration_words(&parsed, config);
+}
+
+/* The parsed flags and switches of the words set the scan configuration. */
+static void test_exploration_words_apply_their_switches_to_the_scan_config(void)
+{
+    struct scan_config config = {0};
+    apply_exploration_words_to_config(&config);
+    TEST_ASSERT_TRUE(config.preload_before_update);
+    TEST_ASSERT_TRUE(config.preload_collection);
+    TEST_ASSERT_TRUE(config.program_settles_unstable_bits);
+    TEST_ASSERT_TRUE(config.hold_reads_until_released);
+}
+
+/* The parsed bound words set the bounds of the scan configuration. */
+static void test_exploration_bound_words_apply_their_bounds_to_the_scan_config(void)
+{
+    struct scan_config config = {0};
+    apply_exploration_words_to_config(&config);
+    TEST_ASSERT_EQUAL_UINT32(2U, config.max_mixed_bytes);
+    TEST_ASSERT_EQUAL_UINT32(3U, config.max_erase_deviations);
 }
 
 /* Runs the tests of the campaign words and the traced campaign words. */
@@ -1212,6 +1437,22 @@ static void run_campaign_word_tests(void)
     RUN_TEST(test_exploration_collection_word_with_the_preload_sets_the_collection_output);
     RUN_TEST(test_exploration_refuses_the_collection_word_without_the_preload);
     RUN_TEST(test_exploration_refuses_the_collection_word_with_resident_keys);
+    RUN_TEST(test_exploration_settle_word_sets_the_settle_output);
+    RUN_TEST(test_exploration_hold_reads_word_sets_the_hold_output);
+    RUN_TEST(test_exploration_mixed_bytes_word_takes_the_number_after_it);
+    RUN_TEST(test_exploration_erase_deviations_word_takes_the_number_after_it);
+    RUN_TEST(test_exploration_bound_words_refuse_zero_missing_and_non_numeric_values);
+    RUN_TEST(test_exploration_refuses_a_repeated_switch_word);
+    RUN_TEST(test_exploration_switch_words_are_off_without_them);
+    RUN_TEST(test_exploration_words_combine_in_any_order);
+    RUN_TEST(test_exploration_bounds_combine_with_the_other_words);
+    RUN_TEST(test_exploration_words_apply_their_switches_to_the_scan_config);
+    RUN_TEST(test_exploration_bound_words_apply_their_bounds_to_the_scan_config);
+    RUN_TEST(test_exploration_words_apply_their_switches_to_the_explore_limits);
+    RUN_TEST(test_result_line_config_takes_the_geometry_and_seed);
+    RUN_TEST(test_result_line_config_takes_the_workload_flags);
+    RUN_TEST(test_result_line_config_takes_the_switches);
+    RUN_TEST(test_campaign_tools_refuse_the_exploration_switch_words);
     RUN_TEST(test_traced_resident_word_reads_with_the_trace_pair);
     RUN_TEST(test_traced_campaign_word_reads_the_trace_pair_and_the_word);
 }

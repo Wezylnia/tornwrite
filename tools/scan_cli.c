@@ -273,7 +273,7 @@ bool scan_cli_parse_weights(const char *text, uint32_t *weights_out, size_t coun
     return parsed;
 }
 
-/* The optional words that a tool was given. */
+/* The optional words that a parser reads. */
 struct scan_cli_words {
     bool retry;
     bool preload;
@@ -282,6 +282,22 @@ struct scan_cli_words {
     bool pre_programming;
     bool resident;
     bool collection;
+    bool settle;
+    bool hold_reads;
+    uint32_t mixed_bytes;
+    uint32_t erase_deviations;
+};
+
+/* The words that a parser reads beyond retry and preload. `switches` admits the words of an
+ * exploration that set the device of a deferred case: settle, hold-reads, mixed-bytes and
+ * erase-deviations. */
+struct scan_cli_word_set {
+    bool units;
+    bool trace;
+    bool pre_programming;
+    bool resident;
+    bool collection;
+    bool switches;
 };
 
 /* Takes the word at `*index_inout` when it is the word trace followed by a path, and moves the
@@ -297,6 +313,36 @@ static bool scan_cli_take_trace_pair(int argc, char **argv, int *index_inout, co
     return true;
 }
 
+/* Takes the positive 32-bit number after the word at `*index_inout`, and moves the index to it.
+ * Returns false, leaving the index and the output unchanged, when the number is missing, is not a
+ * 32-bit integer, or is zero. */
+static bool scan_cli_take_bound_pair(int argc, char **argv, int *index_inout, uint32_t *bound_out)
+{
+    const int number_index = *index_inout + 1;
+    uint32_t bound = 0U;
+    if (number_index >= argc || !scan_cli_parse_uint32(argv[number_index], &bound) || bound == 0U) {
+        return false;
+    }
+    *bound_out = bound;
+    *index_inout = number_index;
+    return true;
+}
+
+/* Takes the bound word at `*index_inout`, mixed-bytes or erase-deviations, with its number, when
+ * the word has not been given yet. Returns false, leaving the index and the words unchanged,
+ * otherwise. */
+static bool scan_cli_take_bound_word(int argc, char **argv, int *index_inout,
+                                     struct scan_cli_words *words)
+{
+    if (strcmp(argv[*index_inout], "mixed-bytes") == 0 && words->mixed_bytes == 0U) {
+        return scan_cli_take_bound_pair(argc, argv, index_inout, &words->mixed_bytes);
+    }
+    if (strcmp(argv[*index_inout], "erase-deviations") == 0 && words->erase_deviations == 0U) {
+        return scan_cli_take_bound_pair(argc, argv, index_inout, &words->erase_deviations);
+    }
+    return false;
+}
+
 /* Returns false for a word that lacks the word it needs: resident-keys without preload, and
  * collection without preload or together with resident-keys. */
 static bool scan_cli_words_are_consistent(const struct scan_cli_words *words)
@@ -310,37 +356,84 @@ static bool scan_cli_words_are_consistent(const struct scan_cli_words *words)
     return true;
 }
 
-/* Reads the words from index `first` to `argc` - 1. The words units, trace, pre-programming-nor,
- * resident-keys and collection are read only when `units_allowed`, `trace_allowed`,
- * `pre_programming_allowed`, `resident_allowed` and `collection_allowed` say that the tool takes
- * them. The word collection refuses resident-keys. Each word, and the trace pair, is given at most
- * once. Stores the words in `words_out` only on success. */
-static bool scan_cli_read_words(int first, int argc, char **argv, bool units_allowed,
-                                bool trace_allowed, bool pre_programming_allowed,
-                                bool resident_allowed, bool collection_allowed,
+/* Takes the word `word` when `allowed` admits it and the word has not been given yet, and sets its
+ * flag. Returns false otherwise. */
+static bool scan_cli_take_flag_word(const char *word, const struct scan_cli_word_set *allowed,
+                                    struct scan_cli_words *words)
+{
+    if (strcmp(word, "retry") == 0 && !words->retry) {
+        words->retry = true;
+        return true;
+    }
+    if (strcmp(word, "preload") == 0 && !words->preload) {
+        words->preload = true;
+        return true;
+    }
+    if (allowed->units && strcmp(word, "units") == 0 && !words->units) {
+        words->units = true;
+        return true;
+    }
+    if (allowed->pre_programming && strcmp(word, "pre-programming-nor") == 0 &&
+        !words->pre_programming) {
+        words->pre_programming = true;
+        return true;
+    }
+    if (allowed->resident && strcmp(word, "resident-keys") == 0 && !words->resident) {
+        words->resident = true;
+        return true;
+    }
+    if (allowed->collection && strcmp(word, "collection") == 0 && !words->collection) {
+        words->collection = true;
+        return true;
+    }
+    return false;
+}
+
+/* Takes the trace word at `*index_inout`, with its path, when `allowed` admits the trace pair and
+ * no trace has been given. Returns false, leaving the index and the words unchanged, otherwise. */
+static bool scan_cli_take_trace_word(int argc, char **argv, int *index_inout,
+                                     const struct scan_cli_word_set *allowed,
+                                     struct scan_cli_words *words)
+{
+    return allowed->trace && strcmp(argv[*index_inout], "trace") == 0 &&
+           words->trace_path == NULL &&
+           scan_cli_take_trace_pair(argc, argv, index_inout, &words->trace_path);
+}
+
+/* Takes the switch word at `*index_inout` when `allowed` admits the switches of an exploration and
+ * the word has not been given yet: settle, hold-reads, or a bound word with its number. Returns
+ * false, leaving the index and the words unchanged, otherwise. */
+static bool scan_cli_take_switch_word(int argc, char **argv, int *index_inout,
+                                      const struct scan_cli_word_set *allowed,
+                                      struct scan_cli_words *words)
+{
+    if (!allowed->switches) {
+        return false;
+    }
+    if (strcmp(argv[*index_inout], "settle") == 0 && !words->settle) {
+        words->settle = true;
+        return true;
+    }
+    if (strcmp(argv[*index_inout], "hold-reads") == 0 && !words->hold_reads) {
+        words->hold_reads = true;
+        return true;
+    }
+    return scan_cli_take_bound_word(argc, argv, index_inout, words);
+}
+
+/* Reads the words from index `first` to `argc` - 1. A word beyond retry and preload is read only
+ * when `allowed` admits it. Each word, and the trace pair, is given at most once, and each bound
+ * word takes the number after it. Stores the words in `words_out` only on success. */
+static bool scan_cli_read_words(int first, int argc, char **argv,
+                                const struct scan_cli_word_set *allowed,
                                 struct scan_cli_words *words_out)
 {
-    struct scan_cli_words words = {false, false, false, NULL, false, false, false};
+    struct scan_cli_words words = {0};
     for (int index = first; index < argc; ++index) {
-        if (strcmp(argv[index], "retry") == 0 && !words.retry) {
-            words.retry = true;
-        } else if (strcmp(argv[index], "preload") == 0 && !words.preload) {
-            words.preload = true;
-        } else if (units_allowed && strcmp(argv[index], "units") == 0 && !words.units) {
-            words.units = true;
-        } else if (pre_programming_allowed && strcmp(argv[index], "pre-programming-nor") == 0 &&
-                   !words.pre_programming) {
-            words.pre_programming = true;
-        } else if (trace_allowed && strcmp(argv[index], "trace") == 0 && words.trace_path == NULL &&
-                   scan_cli_take_trace_pair(argc, argv, &index, &words.trace_path)) {
-            continue;
-        } else if (resident_allowed && strcmp(argv[index], "resident-keys") == 0 &&
-                   !words.resident) {
-            words.resident = true;
-        } else if (collection_allowed && strcmp(argv[index], "collection") == 0 &&
-                   !words.collection) {
-            words.collection = true;
-        } else {
+        const bool taken = scan_cli_take_flag_word(argv[index], allowed, &words) ||
+                           scan_cli_take_trace_word(argc, argv, &index, allowed, &words) ||
+                           scan_cli_take_switch_word(argc, argv, &index, allowed, &words);
+        if (!taken) {
             return false;
         }
     }
@@ -354,9 +447,9 @@ static bool scan_cli_read_words(int first, int argc, char **argv, bool units_all
 bool scan_cli_parse_options(int first, int argc, char **argv, bool *retry_out, bool *preload_out,
                             bool *units_out)
 {
-    struct scan_cli_words words = {false, false, false, NULL, false, false, false};
-    if (!scan_cli_read_words(first, argc, argv, units_out != NULL, false, false, false, false,
-                             &words)) {
+    const struct scan_cli_word_set allowed = {.units = units_out != NULL};
+    struct scan_cli_words words = {0};
+    if (!scan_cli_read_words(first, argc, argv, &allowed, &words)) {
         return false;
     }
     *retry_out = words.retry;
@@ -370,8 +463,9 @@ bool scan_cli_parse_options(int first, int argc, char **argv, bool *retry_out, b
 bool scan_cli_parse_campaign_options(int first, int argc, char **argv, bool *retry_out,
                                      bool *preload_out, bool *pre_programming_out)
 {
-    struct scan_cli_words words = {false, false, false, NULL, false, false, false};
-    if (!scan_cli_read_words(first, argc, argv, false, false, true, false, false, &words)) {
+    const struct scan_cli_word_set allowed = {.pre_programming = true};
+    struct scan_cli_words words = {0};
+    if (!scan_cli_read_words(first, argc, argv, &allowed, &words)) {
         return false;
     }
     *retry_out = words.retry;
@@ -383,8 +477,9 @@ bool scan_cli_parse_campaign_options(int first, int argc, char **argv, bool *ret
 bool scan_cli_parse_traced_options(int first, int argc, char **argv, bool *retry_out,
                                    bool *preload_out, const char **trace_path_out)
 {
-    struct scan_cli_words words = {false, false, false, NULL, false, false, false};
-    if (!scan_cli_read_words(first, argc, argv, false, true, false, false, false, &words)) {
+    const struct scan_cli_word_set allowed = {.trace = true};
+    struct scan_cli_words words = {0};
+    if (!scan_cli_read_words(first, argc, argv, &allowed, &words)) {
         return false;
     }
     *retry_out = words.retry;
@@ -393,12 +488,41 @@ bool scan_cli_parse_traced_options(int first, int argc, char **argv, bool *retry
     return true;
 }
 
+void scan_cli_config_from_result_line(const struct fsim_geometry *geometry,
+                                      const struct explore_result_line *fields,
+                                      struct scan_config *config_out)
+{
+    *config_out = (struct scan_config){
+        .flash_geometry = *geometry,
+        .workload_seed = fields->workload_seed,
+        .retry_interrupted_update = fields->retry_interrupted_update,
+        .preload_before_update = fields->preload_before_update,
+        .choose_completed_units = fields->choose_completed_units,
+        .resident_keys = fields->resident_keys,
+        .preload_collection = fields->preload_collection,
+        .program_settles_unstable_bits = fields->limits.program_settles_unstable_bits,
+        .max_mixed_bytes = fields->limits.max_mixed_bytes,
+        .max_erase_deviations = fields->limits.max_erase_deviations,
+        .hold_reads_until_released = fields->limits.hold_reads_until_released,
+    };
+}
+
+void scan_cli_apply_exploration_limits(const struct scan_cli_exploration_words *words,
+                                       struct explore_limits *limits)
+{
+    limits->program_settles_unstable_bits = words->settle;
+    limits->max_mixed_bytes = words->mixed_bytes;
+    limits->max_erase_deviations = words->erase_deviations;
+    limits->hold_reads_until_released = words->hold_reads;
+}
+
 bool scan_cli_parse_resident_campaign_options(int first, int argc, char **argv, bool *retry_out,
                                               bool *preload_out, bool *pre_programming_out,
                                               bool *resident_out)
 {
-    struct scan_cli_words words = {false, false, false, NULL, false, false, false};
-    if (!scan_cli_read_words(first, argc, argv, false, false, true, true, false, &words)) {
+    const struct scan_cli_word_set allowed = {.pre_programming = true, .resident = true};
+    struct scan_cli_words words = {0};
+    if (!scan_cli_read_words(first, argc, argv, &allowed, &words)) {
         return false;
     }
     *retry_out = words.retry;
@@ -408,20 +532,39 @@ bool scan_cli_parse_resident_campaign_options(int first, int argc, char **argv, 
     return true;
 }
 
-bool scan_cli_parse_exploration_options(int first, int argc, char **argv, bool *retry_out,
-                                        bool *preload_out, bool *units_out, bool *resident_out,
-                                        bool *collection_out)
+bool scan_cli_parse_exploration_words(int first, int argc, char **argv,
+                                      struct scan_cli_exploration_words *words_out)
 {
-    struct scan_cli_words words = {false, false, false, NULL, false, false, false};
-    if (!scan_cli_read_words(first, argc, argv, true, false, false, true, true, &words)) {
+    const struct scan_cli_word_set allowed = {
+        .units = true, .resident = true, .collection = true, .switches = true};
+    struct scan_cli_words words = {0};
+    if (!scan_cli_read_words(first, argc, argv, &allowed, &words)) {
         return false;
     }
-    *retry_out = words.retry;
-    *preload_out = words.preload;
-    *units_out = words.units;
-    *resident_out = words.resident;
-    *collection_out = words.collection;
+    words_out->retry = words.retry;
+    words_out->preload = words.preload;
+    words_out->units = words.units;
+    words_out->resident = words.resident;
+    words_out->collection = words.collection;
+    words_out->settle = words.settle;
+    words_out->hold_reads = words.hold_reads;
+    words_out->mixed_bytes = words.mixed_bytes;
+    words_out->erase_deviations = words.erase_deviations;
     return true;
+}
+
+void scan_cli_apply_exploration_words(const struct scan_cli_exploration_words *words,
+                                      struct scan_config *config)
+{
+    config->retry_interrupted_update = words->retry;
+    config->preload_before_update = words->preload;
+    config->choose_completed_units = words->units;
+    config->resident_keys = words->resident;
+    config->preload_collection = words->collection;
+    config->program_settles_unstable_bits = words->settle;
+    config->max_mixed_bytes = words->mixed_bytes;
+    config->max_erase_deviations = words->erase_deviations;
+    config->hold_reads_until_released = words->hold_reads;
 }
 
 bool scan_cli_parse_resident_traced_campaign_options(int first, int argc, char **argv,
@@ -429,8 +572,10 @@ bool scan_cli_parse_resident_traced_campaign_options(int first, int argc, char *
                                                      const char **trace_path_out,
                                                      bool *pre_programming_out, bool *resident_out)
 {
-    struct scan_cli_words words = {false, false, false, NULL, false, false, false};
-    if (!scan_cli_read_words(first, argc, argv, false, true, true, true, false, &words)) {
+    const struct scan_cli_word_set allowed = {
+        .trace = true, .pre_programming = true, .resident = true};
+    struct scan_cli_words words = {0};
+    if (!scan_cli_read_words(first, argc, argv, &allowed, &words)) {
         return false;
     }
     *retry_out = words.retry;
@@ -445,8 +590,9 @@ bool scan_cli_parse_traced_campaign_options(int first, int argc, char **argv, bo
                                             bool *preload_out, const char **trace_path_out,
                                             bool *pre_programming_out)
 {
-    struct scan_cli_words words = {false, false, false, NULL, false, false, false};
-    if (!scan_cli_read_words(first, argc, argv, false, true, true, false, false, &words)) {
+    const struct scan_cli_word_set allowed = {.trace = true, .pre_programming = true};
+    struct scan_cli_words words = {0};
+    if (!scan_cli_read_words(first, argc, argv, &allowed, &words)) {
         return false;
     }
     *retry_out = words.retry;

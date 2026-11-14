@@ -26,6 +26,15 @@ struct explore_limits {
     /* Stops a run at a checkpoint state that an earlier run reached with other choices before the
      * checkpoint. A run that continues that state runs to its end. */
     bool prune_states;
+    /* True when a completed program settles the unstable bits it reaches, as the device's profile
+     * does (docs/fault-model.md). */
+    bool program_settles_unstable_bits;
+    /* The number of deferred bytes that may take a mixed outcome in resolution at first read. */
+    uint32_t max_mixed_bytes;
+    /* The number of interrupted erases that may deviate from their base value. */
+    uint32_t max_erase_deviations;
+    /* True when the device holds the values of its reads until a library instance mounts. */
+    bool hold_reads_until_released;
 };
 
 /* The outcome of one explored case. `violation_rule` and `details` are the static strings of the

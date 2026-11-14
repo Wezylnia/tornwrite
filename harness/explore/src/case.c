@@ -319,6 +319,19 @@ void explore_case_result_destroy(struct explore_case_result *result)
     result->violation_choice_count = 0U;
 }
 
+/* Returns the configuration of the deferred cases of an exploration: `config` with the four
+ * switches and bounds of `limits`, which the exploration's records state. */
+static struct scan_config explore_deferred_config(const struct scan_config *config,
+                                                  const struct explore_limits *limits)
+{
+    struct scan_config deferred = *config;
+    deferred.program_settles_unstable_bits = limits->program_settles_unstable_bits;
+    deferred.max_mixed_bytes = limits->max_mixed_bytes;
+    deferred.max_erase_deviations = limits->max_erase_deviations;
+    deferred.hold_reads_until_released = limits->hold_reads_until_released;
+    return deferred;
+}
+
 enum scan_status explore_case(const struct scan_target *target, const struct scan_config *config,
                               uint64_t cut_operation_index, const struct explore_limits *limits,
                               struct explore_case_result *result_out)
@@ -351,18 +364,19 @@ explore_case_watched(const struct scan_target *target, const struct scan_config 
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
 
+    const struct scan_config deferred_config = explore_deferred_config(config, limits);
     struct explore_walk walk = {.prune_states = limits->prune_states,
                                 .plan = plan,
                                 .watch = watch,
                                 .status = SCAN_STATUS_OK};
     enum scan_status status = explore_state_set_create(&walk.states);
     if (status == SCAN_STATUS_OK && watch == NULL) {
-        status = scan_deferred_cut_create(target, config, plan, cut_operation_index,
+        status = scan_deferred_cut_create(target, &deferred_config, plan, cut_operation_index,
                                           limits->max_value_changes, &walk.cut);
     }
     if (status == SCAN_STATUS_OK) {
-        status =
-            explore_walk_sequences(target, config, cut_operation_index, limits, &walk, result_out);
+        status = explore_walk_sequences(target, &deferred_config, cut_operation_index, limits,
+                                        &walk, result_out);
     }
     if (status == SCAN_STATUS_OK) {
         result_out->state_count = explore_state_set_count(walk.states);

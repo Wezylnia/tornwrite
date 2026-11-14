@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include <explore/explore.h>
+#include <explore/record.h>
 #include <flashsim/flashsim.h>
 #include <scan/record.h>
 #include <scan/scan.h>
@@ -106,14 +107,46 @@ bool scan_cli_parse_resident_campaign_options(int first, int argc, char **argv, 
                                               bool *preload_out, bool *pre_programming_out,
                                               bool *resident_out);
 
-/* Parses the optional words of a tool that explores a scan case: the words retry, preload, units,
- * resident-keys and collection, each at most once. The words resident-keys and collection need the
- * word preload, and the word collection refuses resident-keys, because the collection plan does not
- * measure resident keys. The word pre-programming-nor is refused. Sets the outputs only on success,
- * and returns false, leaving them unchanged, for any other word. */
-bool scan_cli_parse_exploration_options(int first, int argc, char **argv, bool *retry_out,
-                                        bool *preload_out, bool *units_out, bool *resident_out,
-                                        bool *collection_out);
+/* The optional words of a tool that explores a scan case, or replays or samples one of its cases:
+ * the words retry, preload, units, resident-keys, collection, settle and hold-reads, and the bounds
+ * mixed-bytes and erase-deviations, each followed by its positive number. The words resident-keys
+ * and collection need the word preload, and the word collection refuses resident-keys, because the
+ * collection plan does not measure resident keys. The word pre-programming-nor is refused. Each
+ * word is given at most once. */
+struct scan_cli_exploration_words {
+    bool retry;
+    bool preload;
+    bool units;
+    bool resident;
+    bool collection;
+    bool settle;
+    bool hold_reads;
+    uint32_t mixed_bytes;
+    uint32_t erase_deviations;
+};
+
+/* Parses the optional words of an exploration tool, from index `first` to `argc` - 1, as
+ * struct scan_cli_exploration_words describes. Sets the outputs only on success, and returns false,
+ * leaving them unchanged, for any other word, a repeated word, a word without the word it needs,
+ * and a bound that is missing, zero or not a 32-bit number. */
+bool scan_cli_parse_exploration_words(int first, int argc, char **argv,
+                                      struct scan_cli_exploration_words *words_out);
+
+/* Sets the four switches and bounds of `limits` that the words select, and leaves the other bounds
+ * of `limits` as they are. */
+void scan_cli_apply_exploration_limits(const struct scan_cli_exploration_words *words,
+                                       struct explore_limits *limits);
+
+/* Sets the scan configuration of a deferred case from an explore_result line that was read: the
+ * geometry given, and the workload seed, the flags and the switches that the line records. */
+void scan_cli_config_from_result_line(const struct fsim_geometry *geometry,
+                                      const struct explore_result_line *fields,
+                                      struct scan_config *config_out);
+
+/* Sets the flags of `config` that the words select: the retry, the preload, the units, the resident
+ * keys, the collection and the four switches of a deferred case. */
+void scan_cli_apply_exploration_words(const struct scan_cli_exploration_words *words,
+                                      struct scan_config *config);
 
 /* Parses the optional words of a tool that replays a scan case with resident keys and writes a
  * trace: the words of scan_cli_parse_resident_campaign_options and the pair "trace <path>". The
