@@ -7,11 +7,17 @@
 #include <lfs.h>
 #include <littlefs_kv/littlefs_kv.h>
 
+/* The directory of the cross-pair put mode that holds the keys' files, and the prefix that names a
+ * file in it. */
+#define LFS_KV_VALUES_DIRECTORY "values"
+#define LFS_KV_VALUES_PREFIX    LFS_KV_VALUES_DIRECTORY "/"
+
 enum {
     LFS_KV_BLOCK_CYCLES = 100,
     LFS_KV_CACHE_SIZE_BYTES = 256,
     LFS_KV_LOOKAHEAD_SIZE_BYTES = 16,
-    LFS_KV_PATH_BYTES = (LFS_KV_MAX_KEY_LENGTH_BYTES * 2U) + 2U
+    LFS_KV_VALUES_PREFIX_BYTES = sizeof(LFS_KV_VALUES_PREFIX) - 1U,
+    LFS_KV_PATH_BYTES = LFS_KV_VALUES_PREFIX_BYTES + (LFS_KV_MAX_KEY_LENGTH_BYTES * 2U) + 2U
 };
 
 struct lfs_kv {
@@ -127,7 +133,8 @@ lfs_kv_create_with_put_mode(struct fsim_device *device, const struct lfs_kv_geom
         return LFS_KV_STATUS_INVALID_ARGUMENT;
     }
     *adapter_out = NULL;
-    if (put_mode != LFS_KV_PUT_STAGED && put_mode != LFS_KV_PUT_IN_PLACE) {
+    if (put_mode != LFS_KV_PUT_STAGED && put_mode != LFS_KV_PUT_IN_PLACE &&
+        put_mode != LFS_KV_PUT_CROSS_PAIR) {
         return LFS_KV_STATUS_INVALID_ARGUMENT;
     }
     if (device == NULL || !lfs_kv_geometry_valid(geometry) ||
@@ -178,6 +185,12 @@ LFS_KV_WARN_UNUSED_RESULT enum lfs_kv_status lfs_kv_format_and_mount(struct lfs_
     }
     if (lfs_format(&adapter->filesystem, &adapter->config) < 0 ||
         lfs_mount(&adapter->filesystem, &adapter->config) < 0) {
+        return LFS_KV_STATUS_LITTLEFS_ERROR;
+    }
+    if (adapter->put_mode == LFS_KV_PUT_CROSS_PAIR &&
+        lfs_mkdir(&adapter->filesystem, LFS_KV_VALUES_DIRECTORY) < 0) {
+        /* The unmount's own failure cannot change the error that the call reports. */
+        (void)lfs_unmount(&adapter->filesystem);
         return LFS_KV_STATUS_LITTLEFS_ERROR;
     }
     adapter->mounted = true;
@@ -232,20 +245,34 @@ static enum kv_status lfs_kv_close_after_failure(struct lfs_kv *adapter, lfs_fil
     return close_error < 0 ? lfs_kv_map_error(close_error) : failure;
 }
 
-static bool lfs_kv_make_path(const uint8_t *key, size_t key_length_bytes, char prefix,
-                             char path[LFS_KV_PATH_BYTES])
+/* Writes into `path` the directory prefix, the one-character `prefix` and the key in lowercase
+ * hexadecimal. The prefix is empty or LFS_KV_VALUES_PREFIX. Returns false for a key that is NULL,
+ * empty or longer than the limit. */
+static bool lfs_kv_make_path(const uint8_t *key, size_t key_length_bytes, const char *directory,
+                             char prefix, char path[LFS_KV_PATH_BYTES])
 {
     static const char hex[] = "0123456789abcdef";
     if (key == NULL || key_length_bytes == 0U || key_length_bytes > LFS_KV_MAX_KEY_LENGTH_BYTES) {
         return false;
     }
-    path[0] = prefix;
+    const size_t directory_bytes = strlen(directory);
+    char *name = path + directory_bytes;
+    memcpy(path, directory, directory_bytes + 1U);
+    name[0] = prefix;
     for (size_t index = 0U; index < key_length_bytes; ++index) {
-        path[1U + (index * 2U)] = hex[key[index] >> 4U];
-        path[2U + (index * 2U)] = hex[key[index] & UINT8_C(0x0F)];
+        name[1U + (index * 2U)] = hex[key[index] >> 4U];
+        name[2U + (index * 2U)] = hex[key[index] & UINT8_C(0x0F)];
     }
-    path[1U + (key_length_bytes * 2U)] = '\0';
+    name[1U + (key_length_bytes * 2U)] = '\0';
     return true;
+}
+
+/* Writes the path of the key's file: in the root, or in `values` in the cross-pair put mode. */
+static bool lfs_kv_make_key_path(const struct lfs_kv *adapter, const uint8_t *key,
+                                 size_t key_length_bytes, char path[LFS_KV_PATH_BYTES])
+{
+    const char *directory = adapter->put_mode == LFS_KV_PUT_CROSS_PAIR ? LFS_KV_VALUES_PREFIX : "";
+    return lfs_kv_make_path(key, key_length_bytes, directory, 'k', path);
 }
 
 /* Writes the value into the key's file, truncating it first, with no staging file and no rename. A
@@ -276,8 +303,8 @@ static enum kv_status lfs_kv_put(void *context, const uint8_t *key, size_t key_l
     char staging_path[LFS_KV_PATH_BYTES];
     if (adapter == NULL || !adapter->mounted || value_length_bytes > LFS_KV_MAX_VALUE_BYTES ||
         value_length_bytes == 0U || value == NULL ||
-        !lfs_kv_make_path(key, key_length_bytes, 'k', key_path) ||
-        !lfs_kv_make_path(key, key_length_bytes, 't', staging_path)) {
+        !lfs_kv_make_key_path(adapter, key, key_length_bytes, key_path) ||
+        !lfs_kv_make_path(key, key_length_bytes, "", 't', staging_path)) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
 
@@ -285,6 +312,7 @@ static enum kv_status lfs_kv_put(void *context, const uint8_t *key, size_t key_l
     case LFS_KV_PUT_IN_PLACE:
         return lfs_kv_put_in_place(adapter, key_path, value, value_length_bytes);
     case LFS_KV_PUT_STAGED:
+    case LFS_KV_PUT_CROSS_PAIR:
         break;
     }
     lfs_file_t file;
@@ -314,7 +342,7 @@ static enum kv_status lfs_kv_get(void *context, const uint8_t *key, size_t key_l
     char path[LFS_KV_PATH_BYTES];
     if (adapter == NULL || !adapter->mounted || value_length_out == NULL ||
         (value_capacity_bytes > 0U && value == NULL) ||
-        !lfs_kv_make_path(key, key_length_bytes, 'k', path)) {
+        !lfs_kv_make_key_path(adapter, key, key_length_bytes, path)) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
     lfs_file_t file;
@@ -356,7 +384,7 @@ static enum kv_status lfs_kv_remove(void *context, const uint8_t *key, size_t ke
     struct lfs_kv *adapter = context;
     char path[LFS_KV_PATH_BYTES];
     if (adapter == NULL || !adapter->mounted ||
-        !lfs_kv_make_path(key, key_length_bytes, 'k', path)) {
+        !lfs_kv_make_key_path(adapter, key, key_length_bytes, path)) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
     return lfs_kv_map_error(lfs_remove(&adapter->filesystem, path));

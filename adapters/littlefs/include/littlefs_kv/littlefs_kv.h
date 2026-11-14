@@ -28,8 +28,11 @@ enum lfs_kv_status {
 /* The ways a put writes a key's file. STAGED writes the value to a staging file and renames it over
  * the key's file, so a power cut leaves the old value or the new one. IN_PLACE truncates the key's
  * file and writes the value into it, with no staging file and no rename, so a power cut between the
- * two steps can leave the key with a shorter value. */
-enum lfs_kv_put_mode { LFS_KV_PUT_STAGED = 0, LFS_KV_PUT_IN_PLACE = 1 };
+ * two steps can leave the key with a shorter value. CROSS_PAIR keeps the keys in the directory
+ * `values`: it writes the value to the staging file in the root and renames the file into `values`,
+ * so the rename crosses two metadata pairs and commits twice. The format creates `values`; a put on
+ * a volume that has none returns NOT_FOUND. */
+enum lfs_kv_put_mode { LFS_KV_PUT_STAGED = 0, LFS_KV_PUT_IN_PLACE = 1, LFS_KV_PUT_CROSS_PAIR = 2 };
 
 struct lfs_kv_geometry {
     size_t block_size_bytes;

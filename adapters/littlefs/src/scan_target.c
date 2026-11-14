@@ -92,3 +92,33 @@ const struct scan_target *littlefs_in_place_scan_target(void)
 {
     return &littlefs_in_place_scan_target_value;
 }
+
+/* The cross-pair put keeps the keys in a directory of its own, which takes a metadata pair beside
+ * the root pair. */
+enum { LFS_CROSS_PAIR_MIN_SECTORS = 4 };
+
+static bool lfs_cross_pair_scan_supports_geometry(const struct fsim_geometry *geometry)
+{
+    return lfs_scan_supports_geometry(geometry) &&
+           geometry->sector_count >= (size_t)LFS_CROSS_PAIR_MIN_SECTORS;
+}
+
+static enum scan_status lfs_cross_pair_scan_create(struct fsim_device *device, void **adapter_out)
+{
+    return lfs_scan_create_with_put_mode(device, LFS_KV_PUT_CROSS_PAIR, adapter_out);
+}
+
+static const struct scan_target littlefs_cross_pair_scan_target_value = {
+    .name = "littlefs_cross_pair",
+    .supports_geometry = lfs_cross_pair_scan_supports_geometry,
+    .create = lfs_cross_pair_scan_create,
+    .destroy = lfs_scan_destroy,
+    .format_and_mount = lfs_scan_format_and_mount,
+    .mount = lfs_scan_mount,
+    .as_store = lfs_scan_as_store,
+};
+
+const struct scan_target *littlefs_cross_pair_scan_target(void)
+{
+    return &littlefs_cross_pair_scan_target_value;
+}

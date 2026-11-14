@@ -254,6 +254,13 @@ flash_durability_add_test(littlefs.kv
     SOURCE adapters/littlefs/test_littlefs_kv.c
     LIBRARIES littlefs_kv littlefs_scan_target workload refmodel oracle flashsim)
 target_include_directories(test_littlefs_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters)
+flash_durability_add_test(littlefs.cross_pair
+    SOURCE adapters/littlefs/test_littlefs_cross_pair.c
+    LIBRARIES littlefs_kv littlefs_scan_target flashsim)
+flash_durability_add_test(littlefs.cross_pair_scan
+    SOURCE adapters/littlefs/test_littlefs_cross_pair_scan.c
+    LIBRARIES scan littlefs_scan_target)
+target_include_directories(test_littlefs_cross_pair_scan PRIVATE ${PROJECT_SOURCE_DIR}/tests/harness/scan)
 flash_durability_add_test(littlefs.collect
     SOURCE adapters/littlefs/test_littlefs_collect.c
     LIBRARIES littlefs_kv flashsim choice)

@@ -18,7 +18,16 @@ buffer of the adapter and copies it to the caller only when the read and the clo
 adapter allocates nothing. A value update in the default put mode, `LFS_KV_PUT_STAGED`, writes a staging file, closes it, and
 renames it to the key's path. The put mode `LFS_KV_PUT_IN_PLACE` truncates the key's file and writes
 the value into it, with no staging file and no rename, so a power cut between the two steps can leave
-the key with a shorter or empty value. The put mode is chosen when the adapter is created with
+the key with a shorter or empty value. The put mode `LFS_KV_PUT_CROSS_PAIR` keeps the keys in the
+directory `values`, which the format creates, and renames the staging file from the root into it, so
+the rename crosses two metadata pairs and commits twice: the commit in `values` adds the entry, and
+the commit in the root deletes the staging entry. Between the two commits the medium holds a pending
+move in the library's global state. The layout puts a follower behind the moved entry: the staging
+entry `t<key>` sorts before `values` in the root, so the pending move names the entry that precedes
+`values`, and `lfs_dir_getslice` hides the entry that follows it (littlefs#1227, which hides the
+follower whatever its kind). While the pending move is on the medium, every key reads as absent. A
+put on a volume that has no `values` returns `KV_STATUS_NOT_FOUND`, and `lfs_kv_mount` does not
+create the directory. The put mode is chosen when the adapter is created with
 `lfs_kv_create_with_put_mode` and does not change afterwards.
 The adapter reports a program or an erase that the flash fails (`FSIM_STATUS_OPERATION_FAILED`, a
 worn sector) to LittleFS as `LFS_ERR_CORRUPT`, the library's bad block, and any other failure of a
@@ -64,6 +73,13 @@ of the STM32F407 boards.
 callbacks as `littlefs`, but its adapter runs in the in-place put mode. The tools select the target
 by that name.
 
+`littlefs_cross_pair_scan_target` names the target `littlefs_cross_pair`. Its adapter runs in the
+cross-pair put mode, and it accepts the geometries of `littlefs` that have at least four sectors:
+the root pair takes two and the pair of `values` two more. On 16 sectors of 4096 bytes with 16-byte
+read and program units and the workload seed `0x20261018`, its campaign has 254 records and 27
+violations, all of the rule `cut_partial_value`: 26 clean cuts and the torn program of the root
+commit that ends the rename. The `littlefs` target has no violation on the same campaign.
+
 ## Recorded cut at operation 193
 
 The recorded torn program of seed `0x2026102F` (8x256-prog16, operation 193) completes 8 units and
@@ -87,7 +103,15 @@ root pair leaves `NO_SPACE` with the first value readable.
 preservation on errors, key-length limits, geometry mismatch, weak-sector choices, 10,000 seeded
 operations against the reference model, both put modes (the in-place put writes the key's file with
 no staging file, the staged put leaves its staging name in flash, and a put mode outside the
-enumeration is refused), and the put of the in-place scan target. `tests/harness/scan/test_scan.c` checks the scan campaign's
+enumeration is refused), and the put of the in-place scan target.
+`tests/adapters/littlefs/test_littlefs_cross_pair.c` checks the cross-pair put mode: the format
+creates `values`, the key's file is in `values` and not in the root, replace, remove, the key-length
+limits, a mount that creates nothing, the `NOT_FOUND` of a put on a volume without `values`, and the
+put of the cross-pair scan target. `tests/adapters/littlefs/test_littlefs_cross_pair_scan.c` checks
+the cross-pair campaign: the four programs of the update, the cut-by-cut outcome of its clean cuts
+(the pending move after the first commit of the rename until the second), the torn program of the
+second commit, the four-sector minimum, and the staged target's campaign without a violation beside
+it. `tests/harness/scan/test_scan.c` checks the scan campaign's
 JSONL records, fault-model coverage, zero oracle violations, and byte-for-byte determinism for a
 fixed seed. `tests/regressions/littlefs/test_littlefs_recorded_cuts.c` replays the recorded cut of
 seed `0x2026102F`, pins its CRC word and unstable mask, the probe put and the read-back, and a
