@@ -302,6 +302,9 @@ flash_durability_add_test(regressions.flashdb.preloaded_probe_unwritable
 flash_durability_add_test(regressions.flashdb.preloaded_torn_header_erased
     SOURCE regressions/flashdb/test_flashdb_preloaded_torn_header_erased.c
     LIBRARIES scan flashdb_scan_target choice)
+flash_durability_add_test(regressions.flashdb.collection_cut_partial_value
+    SOURCE regressions/flashdb/test_flashdb_collection_cut_partial_value.c
+    LIBRARIES maintenance flashdb_scan_target choice)
 flash_durability_add_test(regressions.flashkv.recorded_cuts
     SOURCE regressions/flashkv/test_flashkv_recorded_cuts.c
     LIBRARIES scan flashkv_scan_target choice)
