@@ -11,6 +11,12 @@ no-violation verdict only when its bounds reach the study's: a mixed-byte bound 
 deviation bound of at least 1 for an erase case, and, for the two unstable models, value-change bounds 1
 and 2 both present. Records below the bounds are counted apart and reported as outside them.
 
+The fault-free verdict comes from the uncut run records, and the clean-cut verdict from the case records of a
+clean cut. Each is keyed by the family its record names: an uncut record names all five flags, while a case
+record names only the retry, the preload and the resident keys through its record type, so a case record
+never reaches a family with units or collection. Neither model has value-change or mixed-byte bounds: a group
+violates when a record names a rule, and otherwise has no_violation.
+
 Run as a script, the module reads the records of the given files or directories and prints the verdict
 matrix. It exits with status 1, and lists the cells, when a violation under a less hostile model meets a
 no-violation verdict under a more hostile one.
@@ -38,6 +44,18 @@ FAMILY_FIELDS = (
 VERDICT_VIOLATION = "violation"
 VERDICT_NO_VIOLATION = "no_violation"
 VERDICT_INCOMPLETE = "incomplete"
+UNCUT_RECORD_TYPE = "scan_uncut_result"
+CASE_RECORD_TYPES = (
+    "scan_result",
+    "scan_retry_result",
+    "scan_preload_result",
+    "scan_preload_retry_result",
+    "scan_resident_preload_result",
+    "scan_resident_preload_retry_result",
+)
+FAULT_FREE_MODEL = "fault-free"
+CLEAN_CUT_MODEL = "clean-cut"
+UNBOUNDED_MODELS = (FAULT_FREE_MODEL, CLEAN_CUT_MODEL)
 
 
 def is_explore_record(record):
@@ -82,6 +100,40 @@ def reaches_study_bounds(record):
     return True
 
 
+def is_uncut_record(record):
+    """Returns true when the record is the uncut run of a campaign."""
+    return record.get("record_type") == UNCUT_RECORD_TYPE
+
+
+def is_clean_cut_record(record):
+    """Returns true when the record is a case record of a clean cut, whatever its family."""
+    return record.get("record_type") in CASE_RECORD_TYPES and record.get("fault_model") == "clean_cut"
+
+
+def case_record_family(record):
+    """Returns the workload family that the record type of a case record names, in the order of
+    FAMILY_FIELDS. The type names the retry, the preload and the resident keys; a case record names
+    neither units nor collection, so both are false."""
+    record_type = record.get("record_type", "")
+    return ("retry" in record_type, "preload" in record_type, False, "resident" in record_type, False)
+
+
+def unbounded_verdict(records):
+    """Returns the verdict of a group of records of a model without study bounds: violation when a record
+    of the group names a rule, and no_violation otherwise."""
+    if any(violates(record) for record in records):
+        return VERDICT_VIOLATION
+    return VERDICT_NO_VIOLATION
+
+
+def group_verdict(records, model):
+    """Returns the verdict of a group of records of one model: unbounded_verdict for the fault-free and
+    clean-cut models, and case_verdict for the explore models."""
+    if model in UNBOUNDED_MODELS:
+        return unbounded_verdict(records)
+    return case_verdict(records, model)
+
+
 def case_verdict(records, model):
     """Returns the verdict of a group of records of one model.
 
@@ -100,24 +152,31 @@ def case_verdict(records, model):
 
 
 def verdict_matrix(records):
-    """Returns the verdicts of the explore records, the count of records below the study's bounds per
-    cell, and the count of records that belong to no model.
+    """Returns the verdicts of the records, the count per cell of explore records below the study's bounds,
+    and the count of explore records that belong to no model.
 
-    The matrix maps (store, workload family, model) to a verdict. A record's store is its library."""
+    The matrix maps (store, workload family, model) to a verdict. A record's store is its library. An uncut
+    record gives the fault-free model, and a clean-cut case record gives the clean-cut model; each takes its
+    family from the record itself."""
     groups = {}
     unclassified = 0
     for record in records:
-        if not is_explore_record(record):
+        if is_uncut_record(record):
+            key = (record["library"], workload_family(record), FAULT_FREE_MODEL)
+        elif is_clean_cut_record(record):
+            key = (record["library"], case_record_family(record), CLEAN_CUT_MODEL)
+        elif is_explore_record(record):
+            model = explore_model(record)
+            if model is None:
+                unclassified += 1
+                continue
+            key = (record["library"], workload_family(record), model)
+        else:
             continue
-        model = explore_model(record)
-        if model is None:
-            unclassified += 1
-            continue
-        key = (record["library"], workload_family(record), model)
         groups.setdefault(key, []).append(record)
-    matrix = {key: case_verdict(group, key[2]) for key, group in groups.items()}
+    matrix = {key: group_verdict(group, key[2]) for key, group in groups.items()}
     outside = {
-        key: sum(1 for record in group if not reaches_study_bounds(record))
+        key: sum(1 for record in group if is_explore_record(record) and not reaches_study_bounds(record))
         for key, group in groups.items()
     }
     return matrix, outside, unclassified

@@ -226,5 +226,91 @@ class GradeTest(unittest.TestCase):
         self.assertIsNone(verdicts.grade_of_store(matrix, "flashkv"))
 
 
+def uncut_record(library="zephyr_nvs", violation_rule=None, preload=False, resident_keys=False):
+    """Returns an uncut run record of the given family flags and outcome."""
+    return {
+        "record_type": "scan_uncut_result",
+        "schema_version": 2,
+        "library": library,
+        "cut_operation_index": None,
+        "fault_model": "none",
+        "violation_rule": violation_rule,
+        "retry_interrupted_update": False,
+        "preload_before_update": preload,
+        "choose_completed_units": False,
+        "resident_keys": resident_keys,
+        "preload_collection": False,
+    }
+
+
+def case_record(
+    record_type="scan_result",
+    fault_model="clean_cut",
+    violation_rule=None,
+    library="zephyr_nvs",
+):
+    """Returns a case record of the given type, fault model and outcome."""
+    return {
+        "record_type": record_type,
+        "schema_version": 1,
+        "library": library,
+        "fault_model": fault_model,
+        "violation_rule": violation_rule,
+    }
+
+
+class UncutAndCleanCutVerdictTest(unittest.TestCase):
+    PLAIN = (False, False, False, False, False)
+
+    def test_fault_free_verdict_is_no_violation_for_an_uncut_record_without_a_violation(self):
+        matrix, _, _ = verdicts.verdict_matrix([uncut_record()])
+        self.assertEqual("no_violation", matrix[("zephyr_nvs", self.PLAIN, "fault-free")])
+
+    def test_fault_free_verdict_is_violation_when_an_uncut_record_names_a_rule(self):
+        records = [uncut_record(violation_rule="recovery_not_writable")]
+        matrix, _, _ = verdicts.verdict_matrix(records)
+        self.assertEqual("violation", matrix[("zephyr_nvs", self.PLAIN, "fault-free")])
+
+    def test_fault_free_verdict_keeps_a_preloaded_family_apart_from_a_plain_one(self):
+        records = [
+            uncut_record(violation_rule="recovery_not_writable"),
+            uncut_record(preload=True),
+        ]
+        matrix, _, _ = verdicts.verdict_matrix(records)
+        preloaded = (False, True, False, False, False)
+        self.assertEqual("violation", matrix[("zephyr_nvs", self.PLAIN, "fault-free")])
+        self.assertEqual("no_violation", matrix[("zephyr_nvs", preloaded, "fault-free")])
+
+    def test_clean_cut_verdict_is_no_violation_for_clean_cut_case_records_without_a_violation(self):
+        records = [case_record(), case_record(record_type="scan_result")]
+        matrix, _, _ = verdicts.verdict_matrix(records)
+        self.assertEqual("no_violation", matrix[("zephyr_nvs", self.PLAIN, "clean-cut")])
+
+    def test_clean_cut_verdict_is_violation_when_a_clean_cut_case_record_names_a_rule(self):
+        records = [case_record(), case_record(violation_rule="cut_partial_value")]
+        matrix, _, _ = verdicts.verdict_matrix(records)
+        self.assertEqual("violation", matrix[("zephyr_nvs", self.PLAIN, "clean-cut")])
+
+    def test_clean_cut_verdict_ignores_case_records_of_other_fault_models(self):
+        records = [case_record(fault_model="torn_program", violation_rule="cut_partial_value")]
+        matrix, _, _ = verdicts.verdict_matrix(records)
+        self.assertEqual({}, matrix)
+
+    def test_clean_cut_family_is_taken_from_the_record_type(self):
+        records = [case_record(record_type="scan_resident_preload_retry_result")]
+        matrix, _, _ = verdicts.verdict_matrix(records)
+        resident_retry = (True, True, False, True, False)
+        self.assertEqual({("zephyr_nvs", resident_retry, "clean-cut"): "no_violation"}, matrix)
+
+    def test_uncut_and_clean_cut_verdicts_count_no_record_outside_bounds(self):
+        matrix, outside, _ = verdicts.verdict_matrix([uncut_record(), case_record()])
+        self.assertEqual(0, outside[("zephyr_nvs", self.PLAIN, "fault-free")])
+        self.assertEqual(0, outside[("zephyr_nvs", self.PLAIN, "clean-cut")])
+
+    def test_grade_reaches_clean_cut_from_an_uncut_record_and_clean_cut_case_records(self):
+        matrix, _, _ = verdicts.verdict_matrix([uncut_record(), case_record()])
+        self.assertEqual("clean-cut", verdicts.grade_of_store(matrix, "zephyr_nvs"))
+
+
 if __name__ == "__main__":
     unittest.main()
