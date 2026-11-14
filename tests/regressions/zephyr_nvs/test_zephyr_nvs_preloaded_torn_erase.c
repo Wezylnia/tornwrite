@@ -45,6 +45,7 @@ static const struct scan_config config = {
 #define BASE_OPERATION_COUNT   1647U
 #define UPDATE_OPERATION_COUNT 305U
 #define CUT_OFFSET             19045U
+#define PINNED_ERASE_COUNT     1U
 #endif
 
 void setUp(void)
@@ -116,9 +117,41 @@ static void replay_torn_erase_at_the_cut(const struct scan_campaign *campaign, s
 }
 #endif
 
+#ifndef ZEPHYR_NVS_PRE_FIX_TREE
+/* Runs the torn erase of every erase operation of the update, and asserts the
+ * number of erase operations, the number of torn erase cases and the number of
+ * violations. Each erase operation gets one torn erase case, and none of them
+ * reports a violation on the pinned tree. */
+static void run_torn_erase_of_each_erase(const struct scan_campaign *campaign,
+                                         const struct scan_update_trace *trace)
+{
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+    struct scan_summary summary = {0};
+    uint64_t erase_count = 0U;
+    for (uint64_t offset = 1U; offset <= trace->count; ++offset) {
+        const struct scan_update_operation *operation = &trace->operations[offset - 1U];
+        if (operation->kind != FSIM_TRACE_OPERATION_ERASE) {
+            continue;
+        }
+        ++erase_count;
+        TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                              scan_torn_erase_target(campaign, stream, config.workload_seed, offset,
+                                                     scan_operation_sector(campaign, operation),
+                                                     &summary));
+    }
+    TEST_ASSERT_EQUAL_UINT64(PINNED_ERASE_COUNT, erase_count);
+    TEST_ASSERT_EQUAL_UINT64(PINNED_ERASE_COUNT, summary.torn_erase_cases);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.violation_count);
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+#endif
+
 /* Measures the update of the seed after the plain preload and places the cut in
  * it. On the pre-fix tree the cut is an erase, and the torn erase there is
- * replayed. */
+ * replayed. On the pinned tree the torn erase of every erase operation of the
+ * update is run. */
 static void test_cut_20692_is_the_recorded_operation_of_this_tree(void)
 {
     const struct scan_target *target = zephyr_nvs_scan_target();
@@ -138,6 +171,7 @@ static void test_cut_20692_is_the_recorded_operation_of_this_tree(void)
     free(trace.operations);
     replay_torn_erase_at_the_cut(&campaign, sector);
 #else
+    run_torn_erase_of_each_erase(&campaign, &trace);
     free(trace.operations);
 #endif
 }
