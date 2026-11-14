@@ -328,6 +328,13 @@ target_include_directories(test_zephyr_nvs_preloaded_torn_erase PRIVATE ${PROJEC
 if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE STREQUAL "zephyr-at-50ed105d")
     target_compile_definitions(test_zephyr_nvs_preloaded_torn_erase PRIVATE ZEPHYR_NVS_PRE_FIX_TREE)
 endif()
+flash_durability_add_test(regressions.zephyr_nvs.resident_torn_erase
+    SOURCE regressions/zephyr_nvs/test_zephyr_nvs_resident_torn_erase.c
+    LIBRARIES scan zephyr_nvs_scan_target choice)
+target_include_directories(test_zephyr_nvs_resident_torn_erase PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
+if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE STREQUAL "zephyr-at-c387a0dd")
+    target_compile_definitions(test_zephyr_nvs_resident_torn_erase PRIVATE ZEPHYR_NVS_PRE_FIX_TREE)
+endif()
 flash_durability_add_test(regressions.zms.recovery_state
     SOURCE regressions/zms/test_zms_recovery_state.c
     LIBRARIES zms_kv workload choice flashsim)
