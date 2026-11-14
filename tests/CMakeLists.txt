@@ -708,6 +708,8 @@ add_test(NAME analysis.boundary_store_grades
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_boundary_store_grades.py)
 add_test(NAME analysis.verdicts
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_verdicts.py)
+add_test(NAME analysis.study_cells
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_study_cells.py)
 add_test(NAME analysis.summary
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_summary.py)
 add_test(NAME analysis.markdown
