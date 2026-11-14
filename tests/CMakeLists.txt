@@ -379,6 +379,12 @@ flash_durability_add_test(regressions.zms.torn_entry_offset
 flash_durability_add_test(regressions.zms.write_after_torn_data_write
     SOURCE regressions/zms/test_zms_write_after_torn_data_write.c
     LIBRARIES zms_kv kvapi flashsim choice)
+flash_durability_add_test(regressions.levelx.unstable_mapping_words
+    SOURCE regressions/levelx/test_levelx_unstable_mapping_words.c
+    LIBRARIES scan levelx_scan_target choice)
+flash_durability_add_test(regressions.levelx.half_erased_block_header
+    SOURCE regressions/levelx/test_levelx_half_erased_block_header.c
+    LIBRARIES scan levelx_scan_target choice)
 flash_durability_add_test(regressions.littlefs.rename_across_pairs_cut
     SOURCE regressions/littlefs/test_littlefs_rename_across_pairs_cut.c
     LIBRARIES littlefs_vendor flashsim choice)
