@@ -289,6 +289,8 @@ struct scan_cli_words {
     bool hold_reads;
     uint32_t mixed_bytes;
     uint32_t erase_deviations;
+    bool erase_deviations_given;
+    bool erase_cut;
 };
 
 /* The words that a parser reads beyond retry and preload. `switches` admits the words of an
@@ -301,6 +303,7 @@ struct scan_cli_word_set {
     bool resident;
     bool collection;
     bool switches;
+    bool erase_cut;
 };
 
 /* Takes the word at `*index_inout` when it is the word trace followed by a path, and moves the
@@ -316,14 +319,16 @@ static bool scan_cli_take_trace_pair(int argc, char **argv, int *index_inout, co
     return true;
 }
 
-/* Takes the positive 32-bit number after the word at `*index_inout`, and moves the index to it.
- * Returns false, leaving the index and the output unchanged, when the number is missing, is not a
- * 32-bit integer, or is zero. */
-static bool scan_cli_take_bound_pair(int argc, char **argv, int *index_inout, uint32_t *bound_out)
+/* Takes the 32-bit number after the word at `*index_inout`, and moves the index to it. Returns
+ * false, leaving the index and the output unchanged, when the number is missing or is not a 32-bit
+ * integer, and when it is zero and `allow_zero` is false. */
+static bool scan_cli_take_bound_pair(int argc, char **argv, int *index_inout, uint32_t *bound_out,
+                                     bool allow_zero)
 {
     const int number_index = *index_inout + 1;
     uint32_t bound = 0U;
-    if (number_index >= argc || !scan_cli_parse_uint32(argv[number_index], &bound) || bound == 0U) {
+    if (number_index >= argc || !scan_cli_parse_uint32(argv[number_index], &bound) ||
+        (bound == 0U && !allow_zero)) {
         return false;
     }
     *bound_out = bound;
@@ -338,10 +343,14 @@ static bool scan_cli_take_bound_word(int argc, char **argv, int *index_inout,
                                      struct scan_cli_words *words)
 {
     if (strcmp(argv[*index_inout], "mixed-bytes") == 0 && words->mixed_bytes == 0U) {
-        return scan_cli_take_bound_pair(argc, argv, index_inout, &words->mixed_bytes);
+        return scan_cli_take_bound_pair(argc, argv, index_inout, &words->mixed_bytes, false);
     }
-    if (strcmp(argv[*index_inout], "erase-deviations") == 0 && words->erase_deviations == 0U) {
-        return scan_cli_take_bound_pair(argc, argv, index_inout, &words->erase_deviations);
+    if (strcmp(argv[*index_inout], "erase-deviations") == 0 && !words->erase_deviations_given) {
+        if (!scan_cli_take_bound_pair(argc, argv, index_inout, &words->erase_deviations, true)) {
+            return false;
+        }
+        words->erase_deviations_given = true;
+        return true;
     }
     return false;
 }
@@ -387,6 +396,10 @@ static bool scan_cli_take_flag_word(const char *word, const struct scan_cli_word
     }
     if (allowed->collection && strcmp(word, "collection") == 0 && !words->collection) {
         words->collection = true;
+        return true;
+    }
+    if (allowed->erase_cut && strcmp(word, "erase") == 0 && !words->erase_cut) {
+        words->erase_cut = true;
         return true;
     }
     return false;
@@ -441,6 +454,9 @@ static bool scan_cli_read_words(int first, int argc, char **argv,
         }
     }
     if (!scan_cli_words_are_consistent(&words)) {
+        return false;
+    }
+    if (words.erase_deviations_given && words.erase_deviations == 0U && !words.erase_cut) {
         return false;
     }
     *words_out = words;
@@ -539,7 +555,7 @@ bool scan_cli_parse_exploration_words(int first, int argc, char **argv,
                                       struct scan_cli_exploration_words *words_out)
 {
     const struct scan_cli_word_set allowed = {
-        .units = true, .resident = true, .collection = true, .switches = true};
+        .units = true, .resident = true, .collection = true, .switches = true, .erase_cut = true};
     struct scan_cli_words words = {0};
     if (!scan_cli_read_words(first, argc, argv, &allowed, &words)) {
         return false;
@@ -553,6 +569,7 @@ bool scan_cli_parse_exploration_words(int first, int argc, char **argv,
     words_out->hold_reads = words.hold_reads;
     words_out->mixed_bytes = words.mixed_bytes;
     words_out->erase_deviations = words.erase_deviations;
+    words_out->erase_cut = words.erase_cut;
     return true;
 }
 

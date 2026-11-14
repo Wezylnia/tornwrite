@@ -118,15 +118,21 @@ and is off when absent. The record of each case holds its values in the four swi
 | `hold-reads` | none | A read of an unstable byte keeps its last value until a library instance mounts, which releases the holds. | `hold_reads_until_released` |
 
 The number of `mixed-bytes` and of `erase-deviations` is the next argument after its word, and `0` is
-refused for it. A record's `0` therefore means that its word is absent.
+refused for it, except for `erase-deviations` with the word `erase`, where `0` allows the base only.
+Without `erase`, a record's `0` therefore means that its word is absent.
 
-The bound of `erase-deviations` applies to interrupted erases, and an exploration cuts only program
-operations, so the word changes no run until an exploration cuts erases. The record still states the bound, so a
+The word `erase` takes no argument. It cuts the erase operations of the update instead of its program
+operations, and its records carry the cut kind `erase` after the cut index, where the others carry
+`program`. The bound of `erase-deviations` applies to interrupted erases. Without `erase`, an exploration
+cuts only program operations, so the word changes no run. The record still states the bound, so a
 replay or a sample is made with the same switches as the exploration it reads.
 
 ## What an exploration covers
 
 - One case per program operation of the uninterrupted update, cut at that operation.
+- With `erase`, one case per erase operation of the uninterrupted update, torn at that operation. The
+  walk draws the base of the erased sector and the state of each deferred byte at its first access, and
+  every run runs the whole update, since an erase is not captured as a program request is.
 - The choices of the interrupted unit: the state of each deferred byte at its first access, and the
   value of each unstable byte at each read. The number of value changes is bounded by the argument.
 - The completed units of the torn program come from a random driver seeded with the workload seed
@@ -144,8 +150,8 @@ replay or a sample is made with the same switches as the exploration it reads.
 
 ## What is not covered
 
-- Clean cuts, torn erases, weak-sector cases and the nested recovery case are not explored. They
-  stay in the eager campaign (`run_scan`).
+- Clean cuts, weak-sector cases and the nested recovery case are not explored. They stay in the eager
+  campaign (`run_scan`). Torn erases are explored only with the word `erase`.
 - The tree of a case grows with the number of bytes that are accessed after the cut, and a program
   unit of more than one byte adds the bytes of the unit. The explorations therefore use the
   `16x4096-prog1` geometry, whose interrupted unit is one byte.

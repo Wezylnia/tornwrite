@@ -1229,6 +1229,45 @@ static void test_exploration_bound_words_refuse_zero_missing_and_non_numeric_val
     TEST_ASSERT_EQUAL_UINT32(0U, parsed.erase_deviations);
 }
 
+/* The erase word selects the erase operations as the cuts of an exploration. */
+static void test_exploration_erase_word_selects_the_erase_cuts(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "erase"};
+    struct scan_cli_exploration_words parsed = {0};
+
+    TEST_ASSERT_TRUE(scan_cli_parse_exploration_words(8, 9, words, &parsed));
+    TEST_ASSERT_TRUE(parsed.erase_cut);
+    TEST_ASSERT_EQUAL_UINT32(0U, parsed.erase_deviations);
+}
+
+/* With the erase word, erase-deviations takes zero, which allows the base only, and that bound is
+ * the one the output holds. */
+static void test_exploration_erase_word_allows_a_zero_erase_deviations_bound(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "erase", "erase-deviations", "0"};
+    struct scan_cli_exploration_words parsed = {0};
+
+    TEST_ASSERT_TRUE(scan_cli_parse_exploration_words(8, 11, words, &parsed));
+    TEST_ASSERT_TRUE(parsed.erase_cut);
+    TEST_ASSERT_EQUAL_UINT32(0U, parsed.erase_deviations);
+}
+
+/* The erase word is refused for a tool that runs a campaign, and a repeated erase word is refused.
+ */
+static void test_erase_word_is_refused_for_a_campaign_and_when_repeated(void)
+{
+    char *campaign[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "erase"};
+    char *repeated[] = {"tool", "a", "b", "c", "d", "e", "f", "g", "erase", "erase"};
+    struct scan_cli_exploration_words parsed = {0};
+    bool retry = false;
+    bool preload = false;
+    bool pre_programming = false;
+    bool resident = false;
+    TEST_ASSERT_FALSE(scan_cli_parse_resident_campaign_options(8, 9, campaign, &retry, &preload,
+                                                               &pre_programming, &resident));
+    TEST_ASSERT_FALSE(scan_cli_parse_exploration_words(8, 10, repeated, &parsed));
+}
+
 /* A repeated bound word and a repeated switch word are refused. */
 static void test_exploration_refuses_a_repeated_switch_word(void)
 {
@@ -1443,6 +1482,9 @@ static void run_campaign_word_tests(void)
     RUN_TEST(test_exploration_mixed_bytes_word_takes_the_number_after_it);
     RUN_TEST(test_exploration_erase_deviations_word_takes_the_number_after_it);
     RUN_TEST(test_exploration_bound_words_refuse_zero_missing_and_non_numeric_values);
+    RUN_TEST(test_exploration_erase_word_selects_the_erase_cuts);
+    RUN_TEST(test_exploration_erase_word_allows_a_zero_erase_deviations_bound);
+    RUN_TEST(test_erase_word_is_refused_for_a_campaign_and_when_repeated);
     RUN_TEST(test_exploration_refuses_a_repeated_switch_word);
     RUN_TEST(test_exploration_switch_words_are_off_without_them);
     RUN_TEST(test_exploration_words_combine_in_any_order);

@@ -111,8 +111,10 @@ bool scan_cli_parse_resident_campaign_options(int first, int argc, char **argv, 
  * the words retry, preload, units, resident-keys, collection, settle and hold-reads, and the bounds
  * mixed-bytes and erase-deviations, each followed by its positive number. The words resident-keys
  * and collection need the word preload, and the word collection refuses resident-keys, because the
- * collection plan does not measure resident keys. The word pre-programming-nor is refused. Each
- * word is given at most once. */
+ * collection plan does not measure resident keys. The word pre-programming-nor is refused. The word
+ * erase makes the exploration cut the erase operations of the update instead of its program
+ * operations; with it, erase-deviations may be zero, which allows the base only. Each word is given
+ * at most once. */
 struct scan_cli_exploration_words {
     bool retry;
     bool preload;
@@ -121,6 +123,7 @@ struct scan_cli_exploration_words {
     bool collection;
     bool settle;
     bool hold_reads;
+    bool erase_cut;
     uint32_t mixed_bytes;
     uint32_t erase_deviations;
 };
@@ -128,7 +131,8 @@ struct scan_cli_exploration_words {
 /* Parses the optional words of an exploration tool, from index `first` to `argc` - 1, as
  * struct scan_cli_exploration_words describes. Sets the outputs only on success, and returns false,
  * leaving them unchanged, for any other word, a repeated word, a word without the word it needs,
- * and a bound that is missing, zero or not a 32-bit number. */
+ * a bound that is missing or not a 32-bit number, and a zero bound, except erase-deviations with
+ * the word erase. */
 bool scan_cli_parse_exploration_words(int first, int argc, char **argv,
                                       struct scan_cli_exploration_words *words_out);
 
