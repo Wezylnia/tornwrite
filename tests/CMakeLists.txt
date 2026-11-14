@@ -161,6 +161,12 @@ target_include_directories(test_deferred_case PRIVATE ${PROJECT_SOURCE_DIR}/harn
 flash_durability_add_test(scan.nested_sweep
     SOURCE harness/scan/test_nested_sweep.c LIBRARIES scan flashdb_scan_target choice)
 target_include_directories(test_nested_sweep PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
+# The equivalence check runs for tens of minutes, so it is built on request and is not a CTest entry.
+add_executable(test_nested_sweep_snapshot_equivalence EXCLUDE_FROM_ALL
+    harness/scan/test_nested_sweep_snapshot_equivalence.c)
+target_link_libraries(test_nested_sweep_snapshot_equivalence PRIVATE scan flashdb_scan_target choice unity)
+target_include_directories(test_nested_sweep_snapshot_equivalence PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
+flash_durability_enable_warnings(test_nested_sweep_snapshot_equivalence)
 flash_durability_add_test(scan.deferred_erase_case
     SOURCE harness/scan/test_deferred_erase_case.c LIBRARIES scan littlefs_scan_target)
 flash_durability_add_test(scan.deferred_case_settling
