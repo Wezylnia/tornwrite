@@ -221,8 +221,9 @@ configuration as not reached, with the same report. This is the case of a key-ta
 
 The records of a campaign with resident keys have the record types `scan_resident_preload_result`, or
 `scan_resident_preload_retry_result` with `retry`, and the fields of a `scan_result` record. The plain
-`preload` records are unchanged. `replay_scan` takes the word too, and so does `run_scan`; the other tools
-refuse it.
+`preload` records are unchanged. `replay_scan` takes the word too, and it takes the words `units` and
+`collection` of the campaign tools, so that a record replays with the words of its family. `run_scan`
+takes the same words; the other tools refuse them.
 
 Filler put count of the erase plan for 16 sectors of 4096 bytes and seed 0x20261018, for each target,
 measured at commit ce44a1a. The erase plan is the one of `scan_plan_preload`: the smallest count within

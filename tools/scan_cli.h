@@ -188,13 +188,14 @@ void scan_cli_config_from_result_line(const struct fsim_geometry *geometry,
 void scan_cli_apply_exploration_words(const struct scan_cli_exploration_words *words,
                                       struct scan_config *config);
 
-/* Parses the optional words of a tool that replays a scan case with resident keys and writes a
- * trace: the words of scan_cli_parse_resident_campaign_options and the pair "trace <path>". The
- * refusals are those of scan_cli_parse_resident_campaign_options. */
-bool scan_cli_parse_resident_traced_campaign_options(int first, int argc, char **argv,
-                                                     bool *retry_out, bool *preload_out,
-                                                     const char **trace_path_out,
-                                                     bool *pre_programming_out, bool *resident_out);
+/* Parses the optional words of a tool that replays a scan case and writes a trace: the words of
+ * struct scan_cli_campaign_words, as scan_cli_parse_scan_campaign_options reads them, and the pair
+ * "trace <path>". Sets the outputs only on success, and returns false, leaving them unchanged, for
+ * the refusals of scan_cli_parse_scan_campaign_options, for a trace word without a path, and for a
+ * repeated trace word. */
+bool scan_cli_parse_replay_campaign_options(int first, int argc, char **argv,
+                                            struct scan_cli_campaign_words *words_out,
+                                            const char **trace_path_out);
 
 /* The case that a replay tool runs, read from its command line. */
 struct scan_cli_replay_request {

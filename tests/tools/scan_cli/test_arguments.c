@@ -1059,21 +1059,106 @@ static void test_scan_campaign_words_set_the_collection_flag_and_clear_the_absen
     TEST_ASSERT_FALSE(config.erase_starts_with_pre_program);
 }
 
-/* The traced resident words read the trace pair and the resident word together. */
-static void test_traced_resident_word_reads_with_the_trace_pair(void)
+/* The replay words read the trace pair together with the preload, units and collection words. */
+static void test_replay_campaign_words_read_the_trace_pair_with_units_and_collection(void)
 {
-    char *words[] = {"tool", "a", "b", "c", "d", "trace", "trace.txt", "preload", "resident-keys"};
-    bool retry = false;
-    bool preload = false;
-    bool pre_programming = false;
-    bool resident = false;
+    char *words[] = {"tool",    "a",     "b",          "c",     "d",
+                     "preload", "units", "collection", "trace", "trace.txt"};
+    struct scan_cli_campaign_words parsed = {0};
     const char *trace_path = NULL;
 
-    TEST_ASSERT_TRUE(scan_cli_parse_resident_traced_campaign_options(
-        5, 9, words, &retry, &preload, &trace_path, &pre_programming, &resident));
-    TEST_ASSERT_TRUE(preload);
-    TEST_ASSERT_TRUE(resident);
+    TEST_ASSERT_TRUE(scan_cli_parse_replay_campaign_options(5, 10, words, &parsed, &trace_path));
+    TEST_ASSERT_TRUE(parsed.preload);
+    TEST_ASSERT_TRUE(parsed.units);
+    TEST_ASSERT_TRUE(parsed.collection);
+    TEST_ASSERT_FALSE(parsed.resident);
     TEST_ASSERT_EQUAL_STRING("trace.txt", trace_path);
+}
+
+/* The replay words read the resident-keys word with the preload word and the trace pair. */
+static void test_replay_resident_word_reads_with_the_preload_and_the_trace_pair(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "trace", "trace.txt", "preload", "resident-keys"};
+    struct scan_cli_campaign_words parsed = {0};
+    const char *trace_path = NULL;
+
+    TEST_ASSERT_TRUE(scan_cli_parse_replay_campaign_options(5, 9, words, &parsed, &trace_path));
+    TEST_ASSERT_TRUE(parsed.preload);
+    TEST_ASSERT_TRUE(parsed.resident);
+    TEST_ASSERT_FALSE(parsed.collection);
+    TEST_ASSERT_EQUAL_STRING("trace.txt", trace_path);
+}
+
+/* The replay word units sets the units output and clears the others. */
+static void test_replay_units_word_sets_the_units_output_alone(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "units"};
+    struct scan_cli_campaign_words parsed = {.preload = true, .collection = true};
+    const char *trace_path = "unset";
+
+    TEST_ASSERT_TRUE(scan_cli_parse_replay_campaign_options(5, 6, words, &parsed, &trace_path));
+    TEST_ASSERT_TRUE(parsed.units);
+    TEST_ASSERT_FALSE(parsed.preload);
+    TEST_ASSERT_FALSE(parsed.collection);
+    TEST_ASSERT_NULL(trace_path);
+}
+
+/* The replay word collection sets the collection output, with the preload word it needs. */
+static void test_replay_collection_word_with_the_preload_sets_the_collection_output(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "preload", "collection"};
+    struct scan_cli_campaign_words parsed = {0};
+    const char *trace_path = NULL;
+
+    TEST_ASSERT_TRUE(scan_cli_parse_replay_campaign_options(5, 7, words, &parsed, &trace_path));
+    TEST_ASSERT_TRUE(parsed.collection);
+    TEST_ASSERT_TRUE(parsed.preload);
+    TEST_ASSERT_FALSE(parsed.units);
+}
+
+/* The replay word collection is refused without the preload word. */
+static void test_replay_collection_word_alone_is_refused(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "collection"};
+    struct scan_cli_campaign_words parsed = {0};
+    const char *trace_path = NULL;
+
+    TEST_ASSERT_FALSE(scan_cli_parse_replay_campaign_options(5, 6, words, &parsed, &trace_path));
+}
+
+/* The replay word collection is refused with the resident-keys word. */
+static void test_replay_collection_word_is_refused_with_resident_keys(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "preload", "resident-keys", "collection"};
+    struct scan_cli_campaign_words parsed = {0};
+    const char *trace_path = NULL;
+
+    TEST_ASSERT_FALSE(scan_cli_parse_replay_campaign_options(5, 8, words, &parsed, &trace_path));
+}
+
+/* The replay word units is refused when it is given twice. */
+static void test_replay_repeated_units_word_is_refused(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "units", "units"};
+    struct scan_cli_campaign_words parsed = {0};
+    const char *trace_path = NULL;
+
+    TEST_ASSERT_FALSE(scan_cli_parse_replay_campaign_options(5, 7, words, &parsed, &trace_path));
+}
+
+/* The units and collection words of a replay reach the flags of the replayed configuration. */
+static void test_replay_units_and_collection_words_set_the_config_flags(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "preload", "units", "collection"};
+    struct scan_cli_campaign_words parsed = {0};
+    const char *trace_path = NULL;
+    struct scan_config config = {0};
+
+    TEST_ASSERT_TRUE(scan_cli_parse_replay_campaign_options(5, 8, words, &parsed, &trace_path));
+    scan_cli_apply_campaign_words(&parsed, &config);
+    TEST_ASSERT_TRUE(config.choose_completed_units);
+    TEST_ASSERT_TRUE(config.preload_collection);
+    TEST_ASSERT_TRUE(config.preload_before_update);
 }
 
 /* The traced campaign words read the trace pair and the pre-programming word together. */
@@ -1660,6 +1745,20 @@ static void test_exploration_bound_words_apply_their_bounds_to_the_scan_config(v
     TEST_ASSERT_EQUAL_UINT32(3U, config.max_erase_deviations);
 }
 
+/* Runs the tests of the replay words: the trace pair, and the units, collection and resident words.
+ */
+static void run_replay_word_tests(void)
+{
+    RUN_TEST(test_replay_campaign_words_read_the_trace_pair_with_units_and_collection);
+    RUN_TEST(test_replay_resident_word_reads_with_the_preload_and_the_trace_pair);
+    RUN_TEST(test_replay_units_word_sets_the_units_output_alone);
+    RUN_TEST(test_replay_collection_word_with_the_preload_sets_the_collection_output);
+    RUN_TEST(test_replay_collection_word_alone_is_refused);
+    RUN_TEST(test_replay_collection_word_is_refused_with_resident_keys);
+    RUN_TEST(test_replay_repeated_units_word_is_refused);
+    RUN_TEST(test_replay_units_and_collection_words_set_the_config_flags);
+}
+
 /* Runs the tests of the campaign words and the traced campaign words. */
 static void run_campaign_word_tests(void)
 {
@@ -1704,7 +1803,6 @@ static void run_campaign_word_tests(void)
     RUN_TEST(test_result_line_config_takes_the_workload_flags);
     RUN_TEST(test_result_line_config_takes_the_switches);
     RUN_TEST(test_campaign_tools_refuse_the_exploration_switch_words);
-    RUN_TEST(test_traced_resident_word_reads_with_the_trace_pair);
     RUN_TEST(test_traced_campaign_word_reads_the_trace_pair_and_the_word);
 }
 
@@ -1754,6 +1852,7 @@ int main(void)
     RUN_TEST(test_parse_uint32_accepts_zero);
     RUN_TEST(test_choice_argument_reads_one_value_and_the_largest_value);
     run_campaign_word_tests();
+    run_replay_word_tests();
     RUN_TEST(test_choice_argument_refuses_a_sign_and_leading_white_space);
     RUN_TEST(test_choice_argument_refuses_an_at_sign_without_a_path);
     RUN_TEST(test_choice_argument_reads_an_empty_file_as_the_empty_sequence);

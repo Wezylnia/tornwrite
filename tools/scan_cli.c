@@ -664,22 +664,26 @@ void scan_cli_apply_exploration_words(const struct scan_cli_exploration_words *w
     config->hold_reads_until_released = words->hold_reads;
 }
 
-bool scan_cli_parse_resident_traced_campaign_options(int first, int argc, char **argv,
-                                                     bool *retry_out, bool *preload_out,
-                                                     const char **trace_path_out,
-                                                     bool *pre_programming_out, bool *resident_out)
+bool scan_cli_parse_replay_campaign_options(int first, int argc, char **argv,
+                                            struct scan_cli_campaign_words *words_out,
+                                            const char **trace_path_out)
 {
-    const struct scan_cli_word_set allowed = {
-        .trace = true, .pre_programming = true, .resident = true};
+    const struct scan_cli_word_set allowed = {.trace = true,
+                                              .pre_programming = true,
+                                              .resident = true,
+                                              .units = true,
+                                              .collection = true};
     struct scan_cli_words words = {0};
     if (!scan_cli_read_words(first, argc, argv, &allowed, &words)) {
         return false;
     }
-    *retry_out = words.retry;
-    *preload_out = words.preload;
+    words_out->retry = words.retry;
+    words_out->preload = words.preload;
+    words_out->pre_programming = words.pre_programming;
+    words_out->resident = words.resident;
+    words_out->units = words.units;
+    words_out->collection = words.collection;
     *trace_path_out = words.trace_path;
-    *pre_programming_out = words.pre_programming;
-    *resident_out = words.resident;
     return true;
 }
 
