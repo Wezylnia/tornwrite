@@ -710,6 +710,10 @@ add_test(NAME analysis.verdicts
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_verdicts.py)
 add_test(NAME analysis.study_cells
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_study_cells.py)
+add_test(NAME analysis.recall_table
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_recall_table.py)
+add_test(NAME analysis.recall_run
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_recall_run.py)
 add_test(NAME analysis.summary
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_summary.py)
 add_test(NAME analysis.markdown
