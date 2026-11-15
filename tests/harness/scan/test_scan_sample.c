@@ -255,6 +255,40 @@ static void test_first_per_bit_sample_has_the_eager_violation(void)
     scan_sample_result_destroy(&sample);
 }
 
+/* The per-bit model tears the bits of each program at the cut, as the eager campaign does. The
+ * per-byte model with no value change resolves each deferred byte at its first read, with the
+ * settle switch on and one mixed byte allowed. At FlashDB cut 156 with seed 0x20261018, both models
+ * draw sample 0 from the same seed. The per-bit sample reaches the eager violation and the per-byte
+ * sample does not, so the two models differ at this cut. The sampling result holds no flash image,
+ * so the final images are not compared; only the outcomes are. */
+static void test_per_byte_zero_value_changes_sample_misses_the_per_bit_violation(void)
+{
+    static const uint32_t eager_choices[6] = {0U, 2U, 0U, 1U, 1U, 0U};
+    struct scan_config cell_config = flashdb_config;
+    cell_config.program_settles_unstable_bits = true;
+    cell_config.max_mixed_bytes = 1U;
+    struct scan_sample_result per_bit = {0};
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_sample_cut(flashdb_scan_target(), &cell_config, 156U,
+                                                          SCAN_SAMPLE_PER_BIT, 0U, 1U, &per_bit));
+    TEST_ASSERT_EQUAL_UINT64(1U, per_bit.violating_sample_count);
+    TEST_ASSERT_EQUAL_UINT64(1U, per_bit.first_violation_sample);
+    TEST_ASSERT_EQUAL_STRING("cut_partial_value", per_bit.violation_rule);
+    TEST_ASSERT_EQUAL_STRING("recovered state is neither complete update state", per_bit.details);
+    TEST_ASSERT_EQUAL_UINT(6U, per_bit.choice_count);
+    TEST_ASSERT_EQUAL_UINT32_ARRAY(eager_choices, per_bit.choices, 6U);
+    struct scan_sample_result per_byte = {0};
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_sample_cut(flashdb_scan_target(), &cell_config, 156U,
+                                                          SCAN_SAMPLE_PER_BYTE, 0U, 1U, &per_byte));
+    TEST_ASSERT_EQUAL_UINT64(1U, per_byte.sample_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, per_byte.violating_sample_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, per_byte.first_violation_sample);
+    TEST_ASSERT_NULL(per_byte.violation_rule);
+    TEST_ASSERT_EQUAL_STRING("no sample violated an oracle rule", per_byte.details);
+    TEST_ASSERT_EQUAL_UINT(0U, per_byte.choice_count);
+    scan_sample_result_destroy(&per_bit);
+    scan_sample_result_destroy(&per_byte);
+}
+
 /* A torn-program run refuses null arguments and an index that is not a program operation. */
 static void test_torn_program_case_refuses_invalid_arguments(void)
 {
@@ -319,6 +353,7 @@ int main(void)
     RUN_TEST(test_sample_cut_refuses_invalid_arguments);
     RUN_TEST(test_sample_cut_counts_its_samples_under_both_models);
     RUN_TEST(test_first_per_bit_sample_has_the_eager_violation);
+    RUN_TEST(test_per_byte_zero_value_changes_sample_misses_the_per_bit_violation);
     RUN_TEST(test_torn_program_case_refuses_invalid_arguments);
     RUN_TEST(test_sample_result_destroy_accepts_a_result_without_choices);
     return UNITY_END();
