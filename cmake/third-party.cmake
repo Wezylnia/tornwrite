@@ -170,6 +170,36 @@ target_link_libraries(zephyr_nvs_vendor PUBLIC zephyr_nvs_flash)
 # The NVS store that the adapter links: the pinned one, unless the option below names a pre-fix tree.
 set(zephyr_nvs_store_vendor zephyr_nvs_vendor)
 
+# Zephyr settings over its FCB backend: the settings and FCB sources, and the CRC8 routine of the FCB
+# entries. The Zephyr headers these sources include from outside the checked-out files come from
+# adapters/zephyr_settings/compat, which is searched before Zephyr's own include directory. The flash
+# areas that the backend opens are the zephyr_settings_flash target. The two CONFIG_ macros are the
+# ones the compiled sources test; settings_backend_init is compiled but never called, and the store
+# sets its own FCB magic.
+add_library(zephyr_settings_vendor STATIC
+    ${PROJECT_SOURCE_DIR}/third_party/zephyr/subsys/settings/src/settings.c
+    ${PROJECT_SOURCE_DIR}/third_party/zephyr/subsys/settings/src/settings_store.c
+    ${PROJECT_SOURCE_DIR}/third_party/zephyr/subsys/settings/src/settings_line.c
+    ${PROJECT_SOURCE_DIR}/third_party/zephyr/subsys/settings/src/settings_fcb.c
+    ${PROJECT_SOURCE_DIR}/third_party/zephyr/subsys/fs/fcb/fcb.c
+    ${PROJECT_SOURCE_DIR}/third_party/zephyr/subsys/fs/fcb/fcb_append.c
+    ${PROJECT_SOURCE_DIR}/third_party/zephyr/subsys/fs/fcb/fcb_elem_info.c
+    ${PROJECT_SOURCE_DIR}/third_party/zephyr/subsys/fs/fcb/fcb_getnext.c
+    ${PROJECT_SOURCE_DIR}/third_party/zephyr/subsys/fs/fcb/fcb_rotate.c
+    ${PROJECT_SOURCE_DIR}/third_party/zephyr/subsys/fs/fcb/fcb_walk.c
+    ${PROJECT_SOURCE_DIR}/third_party/zephyr/subsys/crc/crc8_sw.c
+)
+target_include_directories(zephyr_settings_vendor SYSTEM PUBLIC
+    ${PROJECT_SOURCE_DIR}/adapters/zephyr_settings/compat
+    ${PROJECT_SOURCE_DIR}/third_party/zephyr/include
+    ${PROJECT_SOURCE_DIR}/third_party/zephyr/subsys/settings/include
+)
+target_link_libraries(zephyr_settings_vendor PUBLIC zephyr_settings_flash)
+target_compile_definitions(zephyr_settings_vendor PRIVATE
+    CONFIG_SETTINGS_FCB_NUM_AREAS=1
+    CONFIG_SETTINGS_FCB_MAGIC=0x5E7F3C0DU
+)
+
 # Zephyr ZMS and the CRC8 routine that its entries use. The Zephyr headers these sources include from
 # outside the checked-out files come from adapters/zms/compat, which is searched before Zephyr's own
 # include directory; the flash driver they call is the zms_flash target.

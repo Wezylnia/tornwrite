@@ -67,8 +67,8 @@ static void test_parse_uint64_refuses_empty_trailing_and_overflowing_text(void)
 static void test_find_target_returns_each_scan_target_by_its_name(void)
 {
     static const char *const names[] = {
-        "littlefs",     "littlefs_in_place", "littlefs_cross_pair", "flashdb", "spiffs",
-        "spiffs_check", "flashkv",           "zephyr_nvs",          "zms",     "levelx"};
+        "littlefs", "littlefs_in_place", "littlefs_cross_pair", "flashdb", "spiffs", "spiffs_check",
+        "flashkv",  "zephyr_nvs",        "zephyr_settings",     "zms",     "levelx"};
 
     for (size_t index = 0U; index < sizeof(names) / sizeof(names[0]); ++index) {
         const struct scan_target *target = scan_cli_find_target(names[index]);
