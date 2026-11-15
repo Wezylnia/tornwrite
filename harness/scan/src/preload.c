@@ -87,6 +87,14 @@ static enum scan_status scan_search_plan(const struct scan_target *target,
     return SCAN_STATUS_OK;
 }
 
+/* Returns true when `target` names a known plan for the seed of `config`, and `config` has no
+ * resident keys, which the known plan does not describe. */
+static bool scan_has_known_plan(const struct scan_target *target, const struct scan_config *config)
+{
+    return target->known_preload != NULL &&
+           target->known_preload->workload_seed == config->workload_seed && !config->resident_keys;
+}
+
 enum scan_status scan_plan_preload(const struct scan_target *target,
                                    const struct scan_config *config,
                                    struct scan_preload_plan *plan_out)
@@ -106,6 +114,11 @@ enum scan_status scan_plan_preload(const struct scan_target *target,
     }
     if (!target->supports_geometry(&config->flash_geometry)) {
         return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    if (scan_has_known_plan(target, config)) {
+        *plan_out = (struct scan_preload_plan){
+            .reached = true, .filler_put_count = target->known_preload->filler_put_count};
+        return SCAN_STATUS_OK;
     }
     return scan_search_plan(target, config, false, plan_out);
 }

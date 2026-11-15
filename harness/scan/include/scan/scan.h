@@ -106,7 +106,9 @@ struct scan_summary {
 
 /* Finds the preload plan of `config` for `target`: the smallest filler count from 0 whose
  * uninterrupted update erases a sector, measured on a freshly formatted store with the workload
- * seed. With `preload_collection`, the plan is the collection plan of scan_plan_collection instead.
+ * seed, or the known plan of the target for that seed when the config has no resident keys (see
+ * struct scan_target). With `preload_collection`, the plan is the collection plan of
+ * scan_plan_collection instead.
  * Without a preload, the plan is reached with no filler puts. Returns INVALID_ARGUMENT for null
  * arguments, for the refusals of scan_plan_collection when `preload_collection` is set, and for a
  * geometry the target does not support when the preload is on; NO_MEMORY or DEVICE_ERROR when a

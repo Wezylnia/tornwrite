@@ -8,6 +8,13 @@
 #include <kvapi/kvapi.h>
 #include <scan/scan.h>
 
+/* A preload plan that a target knows in advance: the filler put count of the plain preload's erase
+ * plan for one workload seed, on the geometry that the target supports. */
+struct scan_known_preload {
+    uint64_t workload_seed;
+    uint32_t filler_put_count;
+};
+
 /* Describes one storage library to the power-cut scanner. The scanner builds the simulated flash
  * from the campaign's geometry and drives the library only through the operations below. */
 struct scan_target {
@@ -47,6 +54,10 @@ struct scan_target {
      * again. Returns DEVICE_ERROR while another instance holds the binding. NULL when the library
      * does not release its binding. */
     enum scan_status (*resume)(void *adapter);
+    /* Optional. When not NULL, scan_plan_preload returns this plan for a config with the seed that
+     * it names and without resident keys, on a geometry that the target supports, instead of
+     * measuring every count. NULL for a target without a known plan. */
+    const struct scan_known_preload *known_preload;
 };
 
 #endif
