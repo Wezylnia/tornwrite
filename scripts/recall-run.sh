@@ -6,7 +6,8 @@
 # cut. The per-bit row is the per-bit tear model, a model of its own: it differs in its model from the cell
 # whose exploration runs beside it, and it is not a sample of that cell. The native eager campaign runs the scan
 # campaign at the defect's cut only, with the words of the defect's family, and its case count is a count of its
-# own. analysis/recall_table.py classifies the outputs.
+# own. Its cases run with the settle switch off, since run_scan takes no settle word.
+# analysis/recall_table.py classifies the outputs.
 #
 # Usage: scripts/recall-run.sh <manifest> <build root> <output directory> <run limit>
 #   <manifest>    a tab-separated file with the header

@@ -157,14 +157,14 @@ class RecallTableTest(unittest.TestCase):
             [
                 "defect\ttree\tlibrary\tfamily\tcut_kind\tcut_operation_index\tcell\texploration\t"
                 "exploration_runs\texploration_reason\tsampling\tsampling_samples\tsampling_reason\t"
-                "eager_per_bit\teager_per_bit_samples\teager_per_bit_reason\tnative\tnative_cases\t"
-                "native_reason",
+                "eager_per_bit\teager_per_bit_samples\teager_per_bit_reason\tnative_settle\tnative\t"
+                "native_cases\tnative_reason",
                 "D-A\tdefault\tflashkv\tbase\tprogram\t9\ttorn-stable-vc0\treached\t5\t"
                 "lost acknowledged write\tmissed\t5\tno violating sample in 5 samples\treached\t5\t"
-                "lost acknowledged write\treached\t1\tlost acknowledged write",
+                "lost acknowledged write\tsettle off\treached\t1\tlost acknowledged write",
                 "D-B\tdefault\tflashkv\tbase\tprogram\t10\ttorn-stable-vc0\tmissed\t3\t"
                 "no violation in 3 runs, complete\terror\t0\tsampling failed:1\terror\t2\t"
-                "sample count differs from the exploration runs (3)\tmissed\t0\tno case at the cut",
+                "sample count differs from the exploration runs (3)\tsettle off\tmissed\t0\tno case at the cut",
             ],
         )
 

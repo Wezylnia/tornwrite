@@ -8,7 +8,8 @@ sample count that differs from the exploration's run count, are errors and are n
 
 The per-bit eager row is the per-bit tear model, a model of its own: it draws each bit of the interrupted
 program at the cut, and it differs in its model from the cell whose exploration runs beside it. The native
-columns count the cases of the eager campaign at the cut, as a count of their own.
+columns count the cases of the eager campaign at the cut, as a count of their own. run_scan takes no settle
+word, so the native cases run with the settle switch off, which the native_settle column states.
 
 Usage: recall_table.py <runs.tsv>
 
@@ -42,12 +43,15 @@ COLUMNS = (
     "eager_per_bit",
     "eager_per_bit_samples",
     "eager_per_bit_reason",
+    "native_settle",
     "native",
     "native_cases",
     "native_reason",
 )
 TOOL_OK = "ok"
 SAMPLE_RECORD_TYPE = "sample_result"
+# The settle switch of the native eager campaign. run_scan takes no settle word, and its cases never set the switch.
+NATIVE_SETTLE_SWITCH = "settle off"
 
 
 def classify_exploration(state, records, cut):
@@ -140,6 +144,7 @@ def main(argv):
             *exploration,
             *sampling,
             *eager_per_bit,
+            NATIVE_SETTLE_SWITCH,
             *native,
         ]
         print("\t".join(str(field) for field in fields))

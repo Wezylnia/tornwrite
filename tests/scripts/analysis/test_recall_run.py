@@ -44,16 +44,16 @@ MANIFEST = (
 EXPECTED_TABLE = [
     "defect\ttree\tlibrary\tfamily\tcut_kind\tcut_operation_index\tcell\texploration\t"
     "exploration_runs\texploration_reason\tsampling\tsampling_samples\tsampling_reason\t"
-    "eager_per_bit\teager_per_bit_samples\teager_per_bit_reason\tnative\tnative_cases\tnative_reason",
+    "eager_per_bit\teager_per_bit_samples\teager_per_bit_reason\tnative_settle\tnative\tnative_cases\tnative_reason",
     "D-A\tdefault\tflashkv\tbase\tprogram\t9\ttorn-stable-vc0\tmissed\t1\t"
     "no violation in 1 runs, complete\tmissed\t1\tno violating sample in 1 samples\tmissed\t1\t"
-    "no violating sample in 1 samples\tmissed\t1\tno violation in 1 cases",
+    "no violating sample in 1 samples\tsettle off\tmissed\t1\tno violation in 1 cases",
     "D-B\tdefault\tflashkv\tbase\tprogram\t10\ttorn-stable-vc0\tmissed\t1\t"
     "no violation in 1 runs, complete\tmissed\t1\tno violating sample in 1 samples\tmissed\t1\t"
-    "no violating sample in 1 samples\tmissed\t1\tno violation in 1 cases",
+    "no violating sample in 1 samples\tsettle off\tmissed\t1\tno violation in 1 cases",
     "D-C\tdefault\tflashkv\tpreload-retry\tprogram\t9\ttorn-stable-vc0\tmissed\t1\t"
     "no violation in 1 runs, complete\tmissed\t1\tno violating sample in 1 samples\tmissed\t1\t"
-    "no violating sample in 1 samples\tmissed\t1\tno violation in 1 cases",
+    "no violating sample in 1 samples\tsettle off\tmissed\t1\tno violation in 1 cases",
 ]
 
 
