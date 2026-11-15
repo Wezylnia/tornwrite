@@ -148,7 +148,7 @@ are not cut points, so their counts in the summary are zero. `operations_per_upd
 the count of the whole update.
 
 ```sh
-build/gcc/tools/run_scan zephyr_nvs 16x4096-prog1 results.jsonl 0x20261018 cuts=1-200
+build/gcc/tools/run_scan zephyr_settings 16x4096-prog1 results.jsonl 0x20261018 cuts=1-200
 ```
 
 ## Retrying the interrupted update
@@ -186,7 +186,9 @@ build/gcc/tools/run_scan zephyr_nvs 16x4096-prog1 results.jsonl 0x20261018 prelo
 ```
 
 The word can come with `retry`, in either order. Before its cases run, the campaign finds the smallest
-count `k` of filler puts, from 0 to 4096, for which the uninterrupted update erases a sector. Filler put
+count `k` of filler puts, from 0 to 4096, for which the uninterrupted update erases a sector. A target
+that names a known plan for the seed returns that count without the search: `zephyr_settings` names
+2039 for seed `0x20261018`, so the search from 0 is skipped for that seed. Filler put
 `g` writes generation `g` of the filler key, which is the workload key's id plus 2. Each case runs after
 the `k` filler puts, with the checks of the table above. The filler key is in the reference models, so
 cut atomicity, the committed state and mount determinism cover it.

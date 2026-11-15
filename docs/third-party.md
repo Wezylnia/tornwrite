@@ -77,6 +77,14 @@
   drivers they call are in `adapters/zephyr_nvs/src/flash_device.c` and
   `adapters/zms/src/flash_device.c`. The build reads only these sources and
   `include/zephyr/kvss/nvs.h`, `include/zephyr/kvss/zms.h` and `include/zephyr/sys/crc.h`.
+- Use by the settings adapter: the settings subsystem (`subsys/settings/src/settings.c`,
+  `settings_store.c`, `settings_line.c` and `settings_fcb.c`), the flash circular buffer that stores its
+  records (`subsys/fs/fcb/`: `fcb.c`, `fcb_append.c`, `fcb_elem_info.c`, `fcb_getnext.c`, `fcb_rotate.c`
+  and `fcb_walk.c`) and the CRC8 routine of the FCB sector headers (`subsys/crc/crc8_sw.c`). They are
+  compiled by the `zephyr_settings_vendor` target with `CONFIG_SETTINGS_FCB_NUM_AREAS=1` and
+  `CONFIG_SETTINGS_FCB_MAGIC=0x5E7F3C0D`. The Zephyr headers they include are replaced by the
+  compatibility headers in `adapters/zephyr_settings/compat`, and the flash areas they use are in
+  `adapters/zephyr_settings/src/settings_flash.c`.
 - Use by the Zephyr module: `platforms/zephyr/run-native-sim.sh` builds the applications of the
   module with Zephyr's CMake package (`share/zephyr-package`) for `native_sim/native/64`, with the
   host compiler. Without a west workspace the module is passed in `ZEPHYR_MODULES`, so west is not

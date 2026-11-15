@@ -44,6 +44,9 @@
 | `zephyr_nvs_flash` | `adapters/zephyr_nvs` (`src/flash_device.c`) | The Zephyr flash driver calls that NVS makes, on a flashsim device, and the compatibility headers (`compat/`) for the Zephyr headers NVS includes | `flashsim` |
 | `zephyr_nvs_kv` | `adapters/zephyr_nvs` | Zephyr NVS on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, `zephyr_nvs_flash`, `zephyr_nvs_vendor` |
 | `zephyr_nvs_scan_target` | `adapters/zephyr_nvs` (`src/scan_target.c`) | Scan target that runs Zephyr NVS for `scan`; its store maps each key to the NVS id | `zephyr_nvs_kv`, `scan` |
+| `zephyr_settings_flash` | `adapters/zephyr_settings` (`src/settings_flash.c`) | The Zephyr flash-area and device calls that the settings subsystem makes, on a flashsim device, and the compatibility headers (`compat/`) for the Zephyr headers that the subsystem includes | `flashsim` |
+| `zephyr_settings_kv` | `adapters/zephyr_settings` | Zephyr settings over its FCB backend, exposed through `kvapi` | `flashsim`, `kvapi`, `zephyr_settings_flash`, `zephyr_settings_vendor` |
+| `zephyr_settings_scan_target` | `adapters/zephyr_settings` (`src/scan_target.c`) | Scan target that runs Zephyr settings for `scan`; its store maps each four-byte key to a settings name | `zephyr_settings_kv`, `scan` |
 | `zms_flash` | `adapters/zms` (`src/flash_device.c`) | The Zephyr flash driver calls that ZMS makes, on a flashsim device, and the compatibility headers (`compat/`) for the Zephyr headers ZMS includes | `flashsim`, `kvapi` |
 | `zms_kv` | `adapters/zms` | Zephyr ZMS on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, `zms_flash`, `zms_vendor` |
 | `zms_scan_target` | `adapters/zms` (`src/scan_target.c`) | Scan target that runs Zephyr ZMS for `scan`; its store passes each key to ZMS as its 32-bit id | `zms_kv`, `scan` |
@@ -75,7 +78,7 @@ has no cycles.
   project flags and call only the C interface of `nvs.h` and `nvs_flash.h`. The executables stay C
   programs, linked by the C compiler with the runtime libraries that the C++ compiler names
   (`CMAKE_CXX_IMPLICIT_LINK_LIBRARIES`).
-- No module keeps mutable global state, with five exceptions. Three are a single static binding each, because
+- No module keeps mutable global state, with six exceptions. Three are a single static binding each, because
   the interface that each serves passes no context pointer. The FlashDB adapter keeps a binding to its
   live adapter, because FAL calls the flash operations without a context pointer; a second
   `flashdb_kv_create` while one adapter is alive returns `BUSY`. The traced scan target of
@@ -90,6 +93,10 @@ has no cycles.
   The fifth is host-only too: `tools/measure_heap.c` keeps the target and the store of the library under
   measurement in one static binding, because the functions of `struct scan_target` take no context pointer. The
   program measures one library per process.
+  The sixth is the flash driver of the Zephyr settings adapter (`adapters/zephyr_settings/src/settings_flash.c`):
+  it keeps a binding to its bound device, because the settings subsystem opens its flash areas with
+  `flash_area_open`, which takes no context pointer. A second `zephyr_settings_kv_create` while one adapter
+  is alive returns `BUSY`.
 - A scan target with a static binding sets `static_binding` in `struct scan_target`. Such a target may
   also release its binding with `suspend`, and bind a released instance again with `resume`. A suspended
   instance keeps its library state, so the nested sweep (`scan_run_nested_sweep`) runs a second instance
@@ -130,6 +137,11 @@ A module directory has the same shape everywhere:
   The adapters keep the defaults, so only `engine.configured_capacities`, which reaches flashsim
   through a port of its own, links it.
 - A scan target is the module `<library>_scan_target` in `adapters/<library>/src/scan_target.c`.
+- The `known_preload` field of `struct scan_target` is optional. A target that sets it names the plain
+  preload plan of one workload seed (`struct scan_known_preload`). For that seed, on a config without
+  resident keys, `scan_plan_preload` returns the named filler put count without measuring every count
+  from 0; for any other seed, or with resident keys, it searches as it does for every target without the
+  field. The zephyr_settings target sets it for seed `0x20261018`, and its test pins the count.
 - `tests/input_generator.h` is the SplitMix64 generator of the generated-input tests. Those tests
   draw their inputs from it and never from `choice` or `workload`.
 - `tests/flash_image/flash_image_bit_flip.h` is a test tool that inverts one stored bit of a
@@ -158,13 +170,13 @@ A module directory has the same shape everywhere:
 
 Module prefixes: `jsonl_`, `choice_`, `fsim_`, `kv_`, `ref_`, `wl_`, `oracle_`, `scan_`, `explore_`,
 `shrink_`, `lfs_kv_`,
-`flashdb_kv_`, `easyflash_kv_`, `spiffs_kv_`, `flashkv_` (the engine's adapter), `zephyr_nvs_`, `zms_`,
+`flashdb_kv_`, `easyflash_kv_`, `spiffs_kv_`, `flashkv_` (the engine's adapter), `zephyr_nvs_`, `zephyr_settings_`, `zms_`,
 `esp_idf_nvs_partition_`, `esp_idf_nvs_kv_`, `levelx_kv_`, `levelx_flash_` and `fkv_` (the engine). The scan targets are `littlefs_scan_target`, `littlefs_in_place_scan_target`, `littlefs_cross_pair_scan_target`, `flashdb_scan_target`, `spiffs_scan_target`,
-`flashkv_scan_target`, `zephyr_nvs_scan_target`, `zms_scan_target`, `esp_idf_nvs_scan_target` and `levelx_scan_target`, and the shared argument helpers of the scan tools use `scan_cli_`. The
+`flashkv_scan_target`, `zephyr_nvs_scan_target`, `zephyr_settings_scan_target`, `zms_scan_target`, `esp_idf_nvs_scan_target` and `levelx_scan_target`, and the shared argument helpers of the scan tools use `scan_cli_`. The
 compatibility headers in `adapters/zephyr_nvs/compat` and `adapters/zms/compat` keep the names of the Zephyr headers and
 interfaces they replace. The ZMS flash driver defines those calls under the prefix `zms_flash_device_`, and its
-`zephyr/drivers/flash.h` maps Zephyr's names to them, so that ZMS and Zephyr NVS link into one program. The
-compatibility headers in `adapters/esp_idf_nvs/compat` keep the names of the ESP-IDF headers, and the
+`zephyr/drivers/flash.h` maps Zephyr's names to them, so that ZMS and Zephyr NVS link into one program. The settings adapter's headers in `adapters/zephyr_settings/compat` rename its flash names under
+`zephyr_settings_flash_`, for the same reason. The compatibility headers in `adapters/esp_idf_nvs/compat` keep the names of the ESP-IDF headers, and the
 partition shim defines the ESP-IDF partition calls under their ESP-IDF names (`esp_partition_`).
 
 Names describe what a thing is or does. They never carry a sequence number, a work stage, a

@@ -29,6 +29,7 @@ adapters/           one directory per storage library, binding it to flashsim an
   littlefs/
   spiffs/
   zephyr_nvs/
+  zephyr_settings/
   zms/
 tools/              command-line programs built on the harness: scan, exploration and degradation runs, their replays, trace replay and choice shrinking
 platforms/          RTOS ports of the engine: the programs every platform runs, FreeRTOS with its boards, and the Zephyr module
@@ -146,6 +147,7 @@ summary line. Its exit code is TLC's: 0 when every invariant holds, 12 when one 
 | [flashkv-adapter.md](docs/flashkv-adapter.md) | flashkv engine adapter and scan target |
 | [levelx-adapter.md](docs/levelx-adapter.md) | LevelX NOR adapter, its flash driver, type header and scan target |
 | [zephyr-nvs-adapter.md](docs/zephyr-nvs-adapter.md) | Zephyr NVS adapter, its flash driver and compatibility headers |
+| [zephyr-settings-adapter.md](docs/zephyr-settings-adapter.md) | Zephyr settings adapter over its FCB backend, its flash driver, compatibility headers and scan target |
 | [zms-adapter.md](docs/zms-adapter.md) | Zephyr ZMS adapter, its flash driver, compatibility headers and scan target |
 | [scan-campaign.md](docs/scan-campaign.md) | Running a scan campaign for a target, replaying and tracing one case, replaying a trace, shortening a choice sequence, and sampling cuts on a multi-key workload |
 | [third-party.md](docs/third-party.md) | Third-party components, versions and licenses |
