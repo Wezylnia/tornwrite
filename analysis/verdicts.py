@@ -1,5 +1,5 @@
 """Derives the explore model of each explore record, the verdict of each store, workload family and model,
-the monotonicity of the verdicts and the grade of each store.
+the verdict of each rung of each store, the monotonicity of the verdicts and the grade of each store.
 
 The explore models are the graded models, from the most benign to the most hostile:
 torn-stable, unstable-read and unsettled-program. The model of a record comes from its value-change
@@ -17,9 +17,13 @@ in it, and the file's closing record, which the tool writes last, gives the coun
 match before a clean-cut no-violation verdict is accepted. Neither model has value-change or mixed-byte bounds:
 a group violates when a record names a rule, and otherwise has no_violation.
 
+A rung is one model of the ladder. Its verdict covers the ten study families of STUDY_FAMILIES: a rung for
+which one of them has no verdict is not measured, and no grade is given above it.
+
 Run as a script, the module reads the records of the given files or directories, prints the verdict
-matrix and the grade of each store. It exits with status 1, and lists the cells, when a violation under a
-less hostile model meets a no-violation verdict under a more hostile one.
+matrix, the verdict of each rung of each store and the grade of each store. It exits with status 1, and
+lists the cells, when a violation under a less hostile model meets a no-violation verdict under a more
+hostile one.
 """
 
 import sys
@@ -41,9 +45,24 @@ FAMILY_FIELDS = (
     "resident_keys",
     "preload_collection",
 )
+# The ten workload families of the graded study, in the order of scripts/study-cells.sh. Each is the
+# tuple of the flags of FAMILY_FIELDS that its workload sets.
+STUDY_FAMILIES = (
+    (False, False, False, False, False),
+    (True, False, False, False, False),
+    (False, False, True, False, False),
+    (True, False, True, False, False),
+    (False, True, False, False, False),
+    (True, True, False, False, False),
+    (False, True, True, False, False),
+    (True, True, True, False, False),
+    (False, True, False, True, False),
+    (False, True, False, False, True),
+)
 VERDICT_VIOLATION = "violation"
 VERDICT_NO_VIOLATION = "no_violation"
 VERDICT_INCOMPLETE = "incomplete"
+VERDICT_NOT_MEASURED = "not measured"
 UNCUT_RECORD_TYPE = "scan_uncut_result"
 CASE_RECORD_TYPES = (
     "scan_result",
@@ -255,19 +274,40 @@ def monotonicity_errors(matrix):
     return errors
 
 
+def rung_verdict(matrix, store, model):
+    """Returns the verdict of the rung of the model for the store over the ten study families: not measured
+    while one of them has no verdict for the model, violation when one violates, incomplete when one is
+    incomplete, and no_violation when every family has no_violation."""
+    verdicts_of_rung = [matrix.get((store, family, model)) for family in STUDY_FAMILIES]
+    if any(verdict is None for verdict in verdicts_of_rung):
+        return VERDICT_NOT_MEASURED
+    if VERDICT_VIOLATION in verdicts_of_rung:
+        return VERDICT_VIOLATION
+    if VERDICT_INCOMPLETE in verdicts_of_rung:
+        return VERDICT_INCOMPLETE
+    return VERDICT_NO_VIOLATION
+
+
 def grade_of_store(matrix, store):
-    """Returns the grade of the store: the most hostile model of the ladder for which every workload
-    family has no_violation, and every model below it has no_violation too. A missing verdict or a
-    violation stops the ladder, so a violation in an uncut run leaves no grade."""
-    families = {family for name, family, _ in matrix if name == store}
+    """Returns the grade of the store: the most hostile model of the ladder up to which every rung has
+    no_violation. A rung that is not measured, or that has a violation or an incomplete verdict, stops the
+    ladder, so no grade is given above it."""
     grade = None
     for model in LADDER:
-        if not families or not all(
-            matrix.get((store, family, model)) == VERDICT_NO_VIOLATION for family in families
-        ):
+        if rung_verdict(matrix, store, model) != VERDICT_NO_VIOLATION:
             break
         grade = model
     return grade
+
+
+def rung_lines(matrix):
+    """Returns one line per store and rung of the matrix, in name order and ladder order, with the verdict of
+    the rung or not measured."""
+    return [
+        f"rung\t{store}\t{model}\t{rung_verdict(matrix, store, model)}"
+        for store in sorted({store for store, _, _ in matrix})
+        for model in LADDER
+    ]
 
 
 def grade_lines(matrix):
@@ -295,6 +335,8 @@ def main(argv):
         print(
             f"{store}\t{format_family(family)}\t{model}\t{verdict}\toutside_bounds={outside[(store, family, model)]}"
         )
+    for line in rung_lines(matrix):
+        print(line)
     for line in grade_lines(matrix):
         print(line)
     print(f"unclassified_records={unclassified}")

@@ -1,7 +1,8 @@
 """Tests of analysis/verdicts.py on small literal records: the model of each record, the verdict of each
 group under the study's bounds, the workload family that keeps groups apart, the monotonicity check and
-the grade of a store."""
+the rungs and the grade of a store."""
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -184,7 +185,7 @@ class GradeTest(unittest.TestCase):
     FAMILY_A = (False, False, False, False, False)
     FAMILY_B = (False, True, False, False, False)
 
-    def matrix(self, verdicts_by_model, families=(FAMILY_A, FAMILY_B), store="zephyr_nvs"):
+    def matrix(self, verdicts_by_model, families=verdicts.STUDY_FAMILIES, store="zephyr_nvs"):
         """Returns a matrix in which every family has the given verdict for each listed model."""
         result = {}
         for family in families:
@@ -231,6 +232,110 @@ class GradeTest(unittest.TestCase):
         self.assertEqual(
             ["grade\tflashkv\tnone", "grade\tzephyr_nvs\tfault-free"],
             verdicts.grade_lines(matrix),
+        )
+
+
+class StudyFamiliesTest(unittest.TestCase):
+    FAMILY_WORD_FIELDS = {"retry": 0, "preload": 1, "units": 2, "resident-keys": 3, "collection": 4}
+
+    def test_study_families_are_the_ten_families_of_the_graded_study(self):
+        self.assertEqual(
+            [
+                "plain",
+                "retry_interrupted_update",
+                "choose_completed_units",
+                "retry_interrupted_update+choose_completed_units",
+                "preload_before_update",
+                "retry_interrupted_update+preload_before_update",
+                "preload_before_update+choose_completed_units",
+                "retry_interrupted_update+preload_before_update+choose_completed_units",
+                "preload_before_update+resident_keys",
+                "preload_before_update+preload_collection",
+            ],
+            [verdicts.format_family(family) for family in verdicts.STUDY_FAMILIES],
+        )
+
+    def test_study_families_match_the_family_words_of_the_study_cells(self):
+        text = (REPOSITORY / "scripts" / "study-cells.sh").read_text(encoding="utf-8")
+        block = re.search(r"STUDY_FAMILY_WORDS=\((.*?)\n\)", text, re.DOTALL).group(1)
+        families = []
+        for words in re.findall(r'"([^"]*)"', block):
+            flags = [False] * len(verdicts.FAMILY_FIELDS)
+            for word in words.split():
+                flags[self.FAMILY_WORD_FIELDS[word]] = True
+            families.append(tuple(flags))
+        self.assertEqual(list(verdicts.STUDY_FAMILIES), families)
+
+
+class RungVerdictTest(unittest.TestCase):
+    STORE = "zephyr_nvs"
+
+    def rung(self, model, families, verdict="no_violation"):
+        """Returns a matrix in which each of the families has the verdict for the model."""
+        return {(self.STORE, family, model): verdict for family in families}
+
+    def full_ladder(self):
+        """Returns a matrix in which each of the ten study families has no_violation on every rung."""
+        matrix = {}
+        for model in verdicts.LADDER:
+            matrix.update(self.rung(model, verdicts.STUDY_FAMILIES))
+        return matrix
+
+    def test_rung_is_not_measured_while_one_study_family_has_no_verdict(self):
+        matrix = self.rung("clean-cut", verdicts.STUDY_FAMILIES[:9])
+        self.assertEqual("not measured", verdicts.rung_verdict(matrix, self.STORE, "clean-cut"))
+
+    def test_rung_is_not_measured_for_a_store_without_verdicts(self):
+        self.assertEqual("not measured", verdicts.rung_verdict({}, self.STORE, "fault-free"))
+
+    def test_rung_is_no_violation_when_every_study_family_has_no_violation(self):
+        matrix = self.rung("fault-free", verdicts.STUDY_FAMILIES)
+        self.assertEqual("no_violation", verdicts.rung_verdict(matrix, self.STORE, "fault-free"))
+
+    def test_rung_is_violation_when_one_study_family_violates(self):
+        matrix = self.rung("fault-free", verdicts.STUDY_FAMILIES)
+        matrix[(self.STORE, verdicts.STUDY_FAMILIES[7], "fault-free")] = "violation"
+        self.assertEqual("violation", verdicts.rung_verdict(matrix, self.STORE, "fault-free"))
+
+    def test_rung_is_incomplete_when_one_study_family_is_incomplete_and_none_violates(self):
+        matrix = self.rung("fault-free", verdicts.STUDY_FAMILIES)
+        matrix[(self.STORE, verdicts.STUDY_FAMILIES[7], "fault-free")] = "incomplete"
+        self.assertEqual("incomplete", verdicts.rung_verdict(matrix, self.STORE, "fault-free"))
+
+    def test_grade_is_the_last_rung_when_every_study_family_has_no_violation(self):
+        self.assertEqual("unsettled-program", verdicts.grade_of_store(self.full_ladder(), self.STORE))
+
+    def test_grade_is_none_for_a_store_whose_study_family_is_absent_from_every_rung(self):
+        matrix = {}
+        for model in verdicts.LADDER:
+            matrix.update(self.rung(model, verdicts.STUDY_FAMILIES[:9]))
+        self.assertIsNone(verdicts.grade_of_store(matrix, self.STORE))
+
+    def test_grade_is_none_while_fault_free_and_clean_cut_cover_five_of_ten_families(self):
+        matrix = self.full_ladder()
+        for family in verdicts.STUDY_FAMILIES[5:]:
+            del matrix[(self.STORE, family, "fault-free")]
+            del matrix[(self.STORE, family, "clean-cut")]
+        self.assertIsNone(verdicts.grade_of_store(matrix, self.STORE))
+
+    def test_grade_stops_at_the_rung_before_one_that_is_not_measured(self):
+        matrix = self.full_ladder()
+        del matrix[(self.STORE, verdicts.STUDY_FAMILIES[9], "clean-cut")]
+        self.assertEqual("fault-free", verdicts.grade_of_store(matrix, self.STORE))
+
+    def test_rung_lines_print_not_measured_for_a_rung_with_a_missing_study_family(self):
+        matrix = self.full_ladder()
+        for family in verdicts.STUDY_FAMILIES[5:]:
+            del matrix[(self.STORE, family, "fault-free")]
+        self.assertEqual(
+            [
+                "rung\tzephyr_nvs\tfault-free\tnot measured",
+                "rung\tzephyr_nvs\tclean-cut\tno_violation",
+                "rung\tzephyr_nvs\ttorn-stable\tno_violation",
+                "rung\tzephyr_nvs\tunstable-read\tno_violation",
+                "rung\tzephyr_nvs\tunsettled-program\tno_violation",
+            ],
+            verdicts.rung_lines(matrix),
         )
 
 
@@ -401,9 +506,13 @@ class UncutAndCleanCutVerdictTest(unittest.TestCase):
         self.assertEqual(0, outside[("zephyr_nvs", self.PLAIN, "clean-cut")])
 
     def test_grade_reaches_clean_cut_from_an_uncut_record_and_a_closed_campaign(self):
-        campaign = [uncut_record(), case_record(), campaign_end_record(1, 0)]
-        matrix, _, _ = verdicts.verdict_matrix([campaign])
+        matrix = {}
+        for family in verdicts.STUDY_FAMILIES:
+            flags = dict(zip(verdicts.FAMILY_FIELDS, family))
+            campaign = [{**uncut_record(), **flags}, case_record(), campaign_end_record(1, 0)]
+            matrix.update(verdicts.verdict_matrix([campaign])[0])
         self.assertEqual("clean-cut", verdicts.grade_of_store(matrix, "zephyr_nvs"))
+
 
 if __name__ == "__main__":
     unittest.main()
