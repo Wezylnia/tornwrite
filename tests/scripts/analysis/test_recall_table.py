@@ -1,5 +1,7 @@
 """Tests of analysis/recall_table.py on literal records: the result of each method for a defect at its cut,
-the reason of a miss, the error of a failed tool or of a budget that differs, and the table of a runs file."""
+the reason of a miss, the error of a failed tool or of a budget that differs, and the table of a runs file.
+The per-bit row is the per-bit tear model, a model of its own; the native row counts the cases of the eager
+campaign at the cut."""
 
 import contextlib
 import io
@@ -90,7 +92,7 @@ class SamplingTest(unittest.TestCase):
         )
 
 
-class EagerTest(unittest.TestCase):
+class NativeEagerTest(unittest.TestCase):
     def test_named_case_at_the_cut_reaches_with_its_rule(self):
         self.assertEqual(
             recall_table.classify_eager(
@@ -107,7 +109,7 @@ class EagerTest(unittest.TestCase):
 
 
 class RecallTableTest(unittest.TestCase):
-    def test_table_has_one_line_per_defect_with_the_three_methods(self):
+    def test_table_has_one_line_per_defect_with_the_four_rows(self):
         with tempfile.TemporaryDirectory() as scratch:
             base = Path(scratch)
             (base / "explorations").mkdir()
@@ -123,7 +125,14 @@ class RecallTableTest(unittest.TestCase):
                 '"violating_sample_count":0,"violation_rule":null}\n',
                 encoding="utf-8",
             )
-            (base / "eager.jsonl").write_text(
+            (base / "explorations" / "bit-samples.jsonl").write_text(
+                '{"record_type":"sample_result","cut_operation_index":9,"sample_count":5,'
+                '"violating_sample_count":1,"violation_rule":"lost acknowledged write"}\n'
+                '{"record_type":"sample_result","cut_operation_index":10,"sample_count":2,'
+                '"violating_sample_count":0,"violation_rule":null}\n',
+                encoding="utf-8",
+            )
+            (base / "native.jsonl").write_text(
                 '{"record_type":"scan_result","cut_operation_index":9,'
                 '"violation_rule":"lost acknowledged write"}\n',
                 encoding="utf-8",
@@ -131,11 +140,12 @@ class RecallTableTest(unittest.TestCase):
             runs = base / "runs.tsv"
             runs.write_text(
                 "defect\ttree\tlibrary\tfamily\tcut_kind\tcut_operation_index\tcell\texploration_file\t"
-                "exploration_state\tsampling_file\tsampling_state\teager_file\teager_state\n"
+                "exploration_state\tsampling_file\tsampling_state\teager_file\teager_state\t"
+                "native_file\tnative_state\n"
                 "D-A\tdefault\tflashkv\tbase\tprogram\t9\ttorn-stable-vc0\texplorations/explore.jsonl\t"
-                "ok\texplorations/samples.jsonl\tok\teager.jsonl\tok\n"
+                "ok\texplorations/samples.jsonl\tok\texplorations/bit-samples.jsonl\tok\tnative.jsonl\tok\n"
                 "D-B\tdefault\tflashkv\tbase\tprogram\t10\ttorn-stable-vc0\texplorations/explore.jsonl\t"
-                "ok\texplorations/samples.jsonl\tfailed:1\teager.jsonl\tok\n",
+                "ok\texplorations/samples.jsonl\tfailed:1\texplorations/bit-samples.jsonl\tok\tnative.jsonl\tok\n",
                 encoding="utf-8",
             )
             output = io.StringIO()
@@ -147,13 +157,14 @@ class RecallTableTest(unittest.TestCase):
             [
                 "defect\ttree\tlibrary\tfamily\tcut_kind\tcut_operation_index\tcell\texploration\t"
                 "exploration_runs\texploration_reason\tsampling\tsampling_samples\tsampling_reason\t"
-                "eager\teager_cases\teager_reason",
+                "eager_per_bit\teager_per_bit_samples\teager_per_bit_reason\tnative\tnative_cases\t"
+                "native_reason",
                 "D-A\tdefault\tflashkv\tbase\tprogram\t9\ttorn-stable-vc0\treached\t5\t"
-                "lost acknowledged write\tmissed\t5\tno violating sample in 5 samples\treached\t1\t"
-                "lost acknowledged write",
+                "lost acknowledged write\tmissed\t5\tno violating sample in 5 samples\treached\t5\t"
+                "lost acknowledged write\treached\t1\tlost acknowledged write",
                 "D-B\tdefault\tflashkv\tbase\tprogram\t10\ttorn-stable-vc0\tmissed\t3\t"
-                "no violation in 3 runs, complete\terror\t0\tsampling failed:1\tmissed\t0\t"
-                "no case at the cut",
+                "no violation in 3 runs, complete\terror\t0\tsampling failed:1\terror\t2\t"
+                "sample count differs from the exploration runs (3)\tmissed\t0\tno case at the cut",
             ],
         )
 

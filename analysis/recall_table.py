@@ -1,10 +1,14 @@
-"""Classifies each defect of the recall run by the three methods and prints the recall table.
+"""Classifies each defect of the recall run by its rows and prints the recall table.
 
-A method reaches a defect when its records at the defect's cut name a violation: the exploration when a run
-of the cut violated a rule, the budget-matched sampling when a sample of the cut violated a rule, and the
-eager campaign when a case at the cut names a rule. A method that does not reach the defect misses it, and
-the table gives the reason. A failed tool, and a sample count that differs from the exploration's run count,
-are errors and are not counted as misses.
+A row reaches a defect when its records at the defect's cut name a violation: the exploration when a run of
+the cut violated a rule, the per-byte sampling when a sample of the cut violated a rule, the per-bit eager row
+when a per-bit sample of the cut violated a rule, and the native eager campaign when a case at the cut names a
+rule. A row that does not reach the defect misses it, and the table gives the reason. A failed tool, and a
+sample count that differs from the exploration's run count, are errors and are not counted as misses.
+
+The per-bit eager row is the per-bit tear model, a model of its own: it draws each bit of the interrupted
+program at the cut, and it differs in its model from the cell whose exploration runs beside it. The native
+columns count the cases of the eager campaign at the cut, as a count of their own.
 
 Usage: recall_table.py <runs.tsv>
 
@@ -35,9 +39,12 @@ COLUMNS = (
     "sampling",
     "sampling_samples",
     "sampling_reason",
-    "eager",
-    "eager_cases",
-    "eager_reason",
+    "eager_per_bit",
+    "eager_per_bit_samples",
+    "eager_per_bit_reason",
+    "native",
+    "native_cases",
+    "native_reason",
 )
 TOOL_OK = "ok"
 SAMPLE_RECORD_TYPE = "sample_result"
@@ -81,7 +88,7 @@ def classify_sampling(state, records, cut, exploration_runs):
 
 
 def classify_eager(state, records, cut):
-    """Returns (result, cases, reason) of the eager campaign at a cut: the number of case records at the cut."""
+    """Returns (result, cases, reason) of the native eager campaign at a cut: the number of case records at the cut."""
     if state != TOOL_OK:
         return ("error", 0, f"eager campaign {state}")
     at_cut = [record for record in records if is_case_record(record) and record.get("cut_operation_index") == cut]
@@ -118,7 +125,10 @@ def main(argv):
         sampling = classify_sampling(
             row["sampling_state"], records_of(row["sampling_file"]), cut, exploration[1]
         )
-        eager = classify_eager(row["eager_state"], records_of(row["eager_file"]), cut)
+        eager_per_bit = classify_sampling(
+            row["eager_state"], records_of(row["eager_file"]), cut, exploration[1]
+        )
+        native = classify_eager(row["native_state"], records_of(row["native_file"]), cut)
         fields = [
             row["defect"],
             row["tree"],
@@ -129,7 +139,8 @@ def main(argv):
             row["cell"],
             *exploration,
             *sampling,
-            *eager,
+            *eager_per_bit,
+            *native,
         ]
         print("\t".join(str(field) for field in fields))
     return 0
