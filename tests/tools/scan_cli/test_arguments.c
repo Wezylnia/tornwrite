@@ -966,6 +966,99 @@ static void test_repeated_resident_word_is_refused(void)
                                                                &pre_programming, &resident));
 }
 
+/* The units word is read by the scan campaign words without the preload, and it sets the units
+ * output. */
+static void test_scan_campaign_units_word_sets_the_units_output(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "units"};
+    struct scan_cli_campaign_words parsed = {0};
+
+    TEST_ASSERT_TRUE(scan_cli_parse_scan_campaign_options(5, 6, words, &parsed));
+    TEST_ASSERT_TRUE(parsed.units);
+    TEST_ASSERT_FALSE(parsed.collection);
+    TEST_ASSERT_FALSE(parsed.retry);
+}
+
+/* The collection word is read with the preload, and it sets the collection output. */
+static void test_scan_campaign_collection_word_with_the_preload_sets_the_collection_output(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "preload", "collection"};
+    struct scan_cli_campaign_words parsed = {0};
+
+    TEST_ASSERT_TRUE(scan_cli_parse_scan_campaign_options(5, 7, words, &parsed));
+    TEST_ASSERT_TRUE(parsed.preload);
+    TEST_ASSERT_TRUE(parsed.collection);
+    TEST_ASSERT_FALSE(parsed.units);
+    TEST_ASSERT_FALSE(parsed.resident);
+}
+
+/* The collection word alone is refused: the collection plan needs the preload. */
+static void test_scan_campaign_collection_word_alone_is_refused(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "collection"};
+    struct scan_cli_campaign_words parsed = {0};
+
+    TEST_ASSERT_FALSE(scan_cli_parse_scan_campaign_options(5, 6, words, &parsed));
+}
+
+/* The collection word is refused with resident keys, which the collection plan does not measure. */
+static void test_scan_campaign_collection_word_is_refused_with_resident_keys(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "preload", "resident-keys", "collection"};
+    struct scan_cli_campaign_words parsed = {0};
+
+    TEST_ASSERT_FALSE(scan_cli_parse_scan_campaign_options(5, 8, words, &parsed));
+}
+
+/* The units word is given at most once. */
+static void test_scan_campaign_repeated_units_word_is_refused(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "units", "units"};
+    struct scan_cli_campaign_words parsed = {0};
+
+    TEST_ASSERT_FALSE(scan_cli_parse_scan_campaign_options(5, 7, words, &parsed));
+}
+
+/* The erase word is an exploration word, and the scan campaign words refuse it. */
+static void test_scan_campaign_erase_word_is_refused(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "erase"};
+    struct scan_cli_campaign_words parsed = {0};
+
+    TEST_ASSERT_FALSE(scan_cli_parse_scan_campaign_options(5, 6, words, &parsed));
+}
+
+/* The retry, preload and units words set their config flags. */
+static void test_scan_campaign_words_set_the_retry_preload_and_units_config_flags(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "retry", "preload", "units"};
+    struct scan_cli_campaign_words parsed = {0};
+    struct scan_config config = {0};
+
+    TEST_ASSERT_TRUE(scan_cli_parse_scan_campaign_options(5, 8, words, &parsed));
+    scan_cli_apply_campaign_words(&parsed, &config);
+    TEST_ASSERT_TRUE(config.retry_interrupted_update);
+    TEST_ASSERT_TRUE(config.preload_before_update);
+    TEST_ASSERT_TRUE(config.choose_completed_units);
+}
+
+/* The collection word sets its config flag, and an absent resident or pre-programming word clears
+ * the flag that the config held. */
+static void test_scan_campaign_words_set_the_collection_flag_and_clear_the_absent_ones(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "preload", "collection"};
+    struct scan_cli_campaign_words parsed = {0};
+    struct scan_config config = {0};
+    config.resident_keys = true;
+    config.erase_starts_with_pre_program = true;
+
+    TEST_ASSERT_TRUE(scan_cli_parse_scan_campaign_options(5, 7, words, &parsed));
+    scan_cli_apply_campaign_words(&parsed, &config);
+    TEST_ASSERT_TRUE(config.preload_collection);
+    TEST_ASSERT_FALSE(config.resident_keys);
+    TEST_ASSERT_FALSE(config.erase_starts_with_pre_program);
+}
+
 /* The traced resident words read the trace pair and the resident word together. */
 static void test_traced_resident_word_reads_with_the_trace_pair(void)
 {
@@ -1577,6 +1670,14 @@ static void run_campaign_word_tests(void)
     RUN_TEST(test_resident_word_with_the_preload_sets_the_resident_output);
     RUN_TEST(test_resident_word_alone_is_refused);
     RUN_TEST(test_resident_word_is_refused_by_a_tool_without_it);
+    RUN_TEST(test_scan_campaign_units_word_sets_the_units_output);
+    RUN_TEST(test_scan_campaign_collection_word_with_the_preload_sets_the_collection_output);
+    RUN_TEST(test_scan_campaign_collection_word_alone_is_refused);
+    RUN_TEST(test_scan_campaign_collection_word_is_refused_with_resident_keys);
+    RUN_TEST(test_scan_campaign_repeated_units_word_is_refused);
+    RUN_TEST(test_scan_campaign_erase_word_is_refused);
+    RUN_TEST(test_scan_campaign_words_set_the_retry_preload_and_units_config_flags);
+    RUN_TEST(test_scan_campaign_words_set_the_collection_flag_and_clear_the_absent_ones);
     RUN_TEST(test_repeated_resident_word_is_refused);
     RUN_TEST(test_exploration_words_set_the_resident_and_units_outputs);
     RUN_TEST(test_exploration_refuses_the_resident_word_without_the_preload);

@@ -595,6 +595,39 @@ bool scan_cli_parse_resident_campaign_options(int first, int argc, char **argv, 
     return true;
 }
 
+/* Parses the optional words of a scan campaign tool: the words of
+ * scan_cli_parse_resident_campaign_options, and the words units and collection. */
+bool scan_cli_parse_scan_campaign_options(int first, int argc, char **argv,
+                                          struct scan_cli_campaign_words *words_out)
+{
+    const struct scan_cli_word_set allowed = {
+        .units = true, .pre_programming = true, .resident = true, .collection = true};
+    struct scan_cli_words words = {0};
+    if (!scan_cli_read_words(first, argc, argv, &allowed, &words)) {
+        return false;
+    }
+    words_out->retry = words.retry;
+    words_out->preload = words.preload;
+    words_out->pre_programming = words.pre_programming;
+    words_out->resident = words.resident;
+    words_out->units = words.units;
+    words_out->collection = words.collection;
+    return true;
+}
+
+/* Sets the flags of `config` from the campaign words: each flag takes the value of its word, and an
+ * absent word clears it. */
+void scan_cli_apply_campaign_words(const struct scan_cli_campaign_words *words,
+                                   struct scan_config *config)
+{
+    config->retry_interrupted_update = words->retry;
+    config->preload_before_update = words->preload;
+    config->erase_starts_with_pre_program = words->pre_programming;
+    config->resident_keys = words->resident;
+    config->choose_completed_units = words->units;
+    config->preload_collection = words->collection;
+}
+
 bool scan_cli_parse_exploration_words(int first, int argc, char **argv,
                                       struct scan_cli_exploration_words *words_out)
 {

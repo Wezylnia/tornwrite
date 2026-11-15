@@ -25,15 +25,14 @@ static bool print_summary(const struct scan_summary *summary)
     return first_line >= 0 && second_line >= 0 && not_reached_line >= 0;
 }
 
-/* Reads the optional words of the campaign from index 5. Returns false, after a diagnostic, for a
- * word that the tool does not take and for a repeated word. */
-static bool read_campaign_words(int argc, char **argv, bool *retry_out, bool *preload_out,
-                                bool *pre_programming_out, bool *resident_out)
+/* Reads the optional words of the campaign from index 5 into `words_out`. Returns false, after a
+ * diagnostic, for a word that the tool does not take and for a repeated word. */
+static bool read_campaign_words(int argc, char **argv, struct scan_cli_campaign_words *words_out)
 {
-    if (!scan_cli_parse_resident_campaign_options(5, argc, argv, retry_out, preload_out,
-                                                  pre_programming_out, resident_out)) {
-        scan_cli_diagnose("Invalid optional word: expected retry, preload, pre-programming-nor or "
-                          "resident-keys (which needs preload), each at most once\n");
+    if (!scan_cli_parse_scan_campaign_options(5, argc, argv, words_out)) {
+        scan_cli_diagnose("Invalid optional word: expected retry, preload, pre-programming-nor, "
+                          "resident-keys (which needs preload), units, or collection (which needs "
+                          "preload and refuses resident-keys), each at most once\n");
         return false;
     }
     return true;
@@ -92,8 +91,8 @@ int main(int argc, char **argv)
 {
     if (argc < 5) {
         scan_cli_diagnose("Usage: %s <library> <geometry> <output.jsonl> <seed> "
-                          "[retry] [preload] [pre-programming-nor] [resident-keys] "
-                          "[cuts=<first>-<last>]\n",
+                          "[retry] [preload] [pre-programming-nor] [resident-keys] [units] "
+                          "[collection] [cuts=<first>-<last>]\n",
                           argv[0]);
         return EXIT_FAILURE;
     }
@@ -106,11 +105,8 @@ int main(int argc, char **argv)
                           argv[argc - 1]);
         return EXIT_FAILURE;
     }
-    bool retry = false;
-    bool preload = false;
-    bool pre_programming = false;
-    bool resident = false;
-    if (!read_campaign_words(positional, argv, &retry, &preload, &pre_programming, &resident)) {
+    struct scan_cli_campaign_words words = {0};
+    if (!read_campaign_words(positional, argv, &words)) {
         return EXIT_FAILURE;
     }
 
@@ -127,13 +123,10 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
 
-    const struct scan_config config = {.flash_geometry = *geometry,
-                                       .erase_starts_with_pre_program = pre_programming,
-                                       .workload_seed = seed,
-                                       .retry_interrupted_update = retry,
-                                       .preload_before_update = preload,
-                                       .resident_keys = resident,
-                                       .first_cut_operation = first_cut,
-                                       .last_cut_operation = last_cut};
+    struct scan_config config = {.flash_geometry = *geometry,
+                                 .workload_seed = seed,
+                                 .first_cut_operation = first_cut,
+                                 .last_cut_operation = last_cut};
+    scan_cli_apply_campaign_words(&words, &config);
     return run_and_report(target, &config, argv[3]);
 }

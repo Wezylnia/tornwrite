@@ -101,6 +101,32 @@ bool scan_cli_parse_traced_options(int first, int argc, char **argv, bool *retry
 bool scan_cli_parse_campaign_options(int first, int argc, char **argv, bool *retry_out,
                                      bool *preload_out, bool *pre_programming_out);
 
+/* The optional words of a tool that runs a scan campaign: the words of
+ * scan_cli_parse_resident_campaign_options, and the words units and collection. The word collection
+ * needs the word preload, and it refuses the word resident-keys. Each word is given at most once.
+ */
+struct scan_cli_campaign_words {
+    bool retry;
+    bool preload;
+    bool pre_programming;
+    bool resident;
+    bool units;
+    bool collection;
+};
+
+/* Parses the optional words of a scan campaign tool, from index `first` to `argc` - 1, as
+ * struct scan_cli_campaign_words describes. Sets the output only on success, and returns false,
+ * leaving it unchanged, for any other word, a repeated word, and a word without the word it needs.
+ */
+bool scan_cli_parse_scan_campaign_options(int first, int argc, char **argv,
+                                          struct scan_cli_campaign_words *words_out);
+
+/* Sets the flags of `config` that the campaign words select: the retry, the preload, the
+ * pre-programming erase, the resident keys, the units and the collection. An absent word clears
+ * its flag. */
+void scan_cli_apply_campaign_words(const struct scan_cli_campaign_words *words,
+                                   struct scan_config *config);
+
 /* Parses the optional words of a tool that replays a scan case and writes a trace: the words of
  * scan_cli_parse_campaign_options and the pair "trace <path>", as scan_cli_parse_traced_options
  * reads it. Returns false, leaving the outputs unchanged, for the same refusals. */
