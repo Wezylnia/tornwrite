@@ -434,6 +434,247 @@ static void test_resident_record_without_preload_is_refused_and_writes_nothing(v
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
+/* A record of a campaign that chooses the completed units carries the record type
+ * scan_units_result. */
+static void test_units_record_has_its_own_record_type(void)
+{
+    static const uint32_t choices[] = {1U};
+    static const char expected[] =
+        "{\"schema_version\":1,\"record_type\":\"scan_units_result\",\"library\":\"littlefs\","
+        "\"workload_seed\":7,\"cut_operation_index\":3,\"fault_model\":\"clean_cut\","
+        "\"choice_sequence\":[1],\"violation_rule\":null,\"details\":\"pass\"}\n";
+    const struct scan_record record = {
+        .library = "littlefs",
+        .workload_seed = 7U,
+        .cut_operation_index = 3U,
+        .fault_model = SCAN_FAULT_CLEAN_CUT,
+        .choice_sequence = choices,
+        .choice_count = 1U,
+        .violation_rule = NULL,
+        .details = "pass",
+        .units = true,
+    };
+    FILE *stream = tmpfile();
+    if (stream == NULL) {
+        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
+    }
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_record_write(stream, &record));
+    expect_stream_text(stream, expected);
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* A record of a units retry campaign carries the record type scan_units_retry_result. */
+static void test_units_retry_record_names_the_units_and_the_retry(void)
+{
+    static const uint32_t choices[] = {1U};
+    static const char expected[] =
+        "{\"schema_version\":1,\"record_type\":\"scan_units_retry_result\",\"library\":"
+        "\"littlefs\","
+        "\"workload_seed\":7,\"cut_operation_index\":3,\"fault_model\":\"clean_cut\","
+        "\"choice_sequence\":[1],\"violation_rule\":null,\"details\":\"pass\"}\n";
+    const struct scan_record record = {
+        .library = "littlefs",
+        .workload_seed = 7U,
+        .cut_operation_index = 3U,
+        .fault_model = SCAN_FAULT_CLEAN_CUT,
+        .choice_sequence = choices,
+        .choice_count = 1U,
+        .violation_rule = NULL,
+        .details = "pass",
+        .retry = true,
+        .units = true,
+    };
+    FILE *stream = tmpfile();
+    if (stream == NULL) {
+        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
+    }
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_record_write(stream, &record));
+    expect_stream_text(stream, expected);
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* A record of a preloaded units campaign carries the record type scan_units_preload_result. */
+static void test_units_preload_record_names_the_units_and_the_preload(void)
+{
+    static const uint32_t choices[] = {1U};
+    static const char expected[] =
+        "{\"schema_version\":1,\"record_type\":\"scan_units_preload_result\","
+        "\"library\":\"littlefs\","
+        "\"workload_seed\":7,\"cut_operation_index\":3,\"fault_model\":\"clean_cut\","
+        "\"choice_sequence\":[1],\"violation_rule\":null,\"details\":\"pass\"}\n";
+    const struct scan_record record = {
+        .library = "littlefs",
+        .workload_seed = 7U,
+        .cut_operation_index = 3U,
+        .fault_model = SCAN_FAULT_CLEAN_CUT,
+        .choice_sequence = choices,
+        .choice_count = 1U,
+        .violation_rule = NULL,
+        .details = "pass",
+        .preload = true,
+        .units = true,
+    };
+    FILE *stream = tmpfile();
+    if (stream == NULL) {
+        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
+    }
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_record_write(stream, &record));
+    expect_stream_text(stream, expected);
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* A record of a preloaded retry units campaign carries the record type
+ * scan_units_preload_retry_result. */
+static void test_units_preload_retry_record_names_all_three_flags(void)
+{
+    static const uint32_t choices[] = {1U};
+    static const char expected[] =
+        "{\"schema_version\":1,\"record_type\":\"scan_units_preload_retry_result\","
+        "\"library\":\"littlefs\","
+        "\"workload_seed\":7,\"cut_operation_index\":3,\"fault_model\":\"clean_cut\","
+        "\"choice_sequence\":[1],\"violation_rule\":null,\"details\":\"pass\"}\n";
+    const struct scan_record record = {
+        .library = "littlefs",
+        .workload_seed = 7U,
+        .cut_operation_index = 3U,
+        .fault_model = SCAN_FAULT_CLEAN_CUT,
+        .choice_sequence = choices,
+        .choice_count = 1U,
+        .violation_rule = NULL,
+        .details = "pass",
+        .retry = true,
+        .preload = true,
+        .units = true,
+    };
+    FILE *stream = tmpfile();
+    if (stream == NULL) {
+        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
+    }
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_record_write(stream, &record));
+    expect_stream_text(stream, expected);
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* A record of a preloaded collection campaign carries the record type
+ * scan_collection_preload_result. */
+static void test_collection_preload_record_has_its_own_record_type(void)
+{
+    static const uint32_t choices[] = {1U};
+    static const char expected[] =
+        "{\"schema_version\":1,\"record_type\":\"scan_collection_preload_result\","
+        "\"library\":\"littlefs\","
+        "\"workload_seed\":7,\"cut_operation_index\":3,\"fault_model\":\"clean_cut\","
+        "\"choice_sequence\":[1],\"violation_rule\":null,\"details\":\"pass\"}\n";
+    const struct scan_record record = {
+        .library = "littlefs",
+        .workload_seed = 7U,
+        .cut_operation_index = 3U,
+        .fault_model = SCAN_FAULT_CLEAN_CUT,
+        .choice_sequence = choices,
+        .choice_count = 1U,
+        .violation_rule = NULL,
+        .details = "pass",
+        .preload = true,
+        .collection = true,
+    };
+    FILE *stream = tmpfile();
+    if (stream == NULL) {
+        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
+    }
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_record_write(stream, &record));
+    expect_stream_text(stream, expected);
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* A record of a preloaded retry collection campaign carries the record type
+ * scan_collection_preload_retry_result. */
+static void test_collection_preload_retry_record_names_the_collection_and_the_retry(void)
+{
+    static const uint32_t choices[] = {1U};
+    static const char expected[] =
+        "{\"schema_version\":1,\"record_type\":\"scan_collection_preload_retry_result\","
+        "\"library\":\"littlefs\","
+        "\"workload_seed\":7,\"cut_operation_index\":3,\"fault_model\":\"clean_cut\","
+        "\"choice_sequence\":[1],\"violation_rule\":null,\"details\":\"pass\"}\n";
+    const struct scan_record record = {
+        .library = "littlefs",
+        .workload_seed = 7U,
+        .cut_operation_index = 3U,
+        .fault_model = SCAN_FAULT_CLEAN_CUT,
+        .choice_sequence = choices,
+        .choice_count = 1U,
+        .violation_rule = NULL,
+        .details = "pass",
+        .retry = true,
+        .preload = true,
+        .collection = true,
+    };
+    FILE *stream = tmpfile();
+    if (stream == NULL) {
+        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
+    }
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_record_write(stream, &record));
+    expect_stream_text(stream, expected);
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* Units exclude resident keys and collection: a record that combines them is refused, and writes no
+ * bytes. */
+static void test_units_with_resident_or_collection_is_refused_without_output(void)
+{
+    static const uint32_t choices[] = {1U};
+    struct scan_record record = {
+        .library = "littlefs",
+        .workload_seed = 7U,
+        .cut_operation_index = 3U,
+        .fault_model = SCAN_FAULT_CLEAN_CUT,
+        .choice_sequence = choices,
+        .choice_count = 1U,
+        .violation_rule = NULL,
+        .details = "pass",
+        .preload = true,
+        .units = true,
+        .resident_keys = true,
+    };
+    FILE *stream = tmpfile();
+    if (stream == NULL) {
+        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
+    }
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT, scan_record_write(stream, &record));
+    record.resident_keys = false;
+    record.collection = true;
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT, scan_record_write(stream, &record));
+    expect_stream_text(stream, "");
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* A collection record needs a preload and excludes resident keys: each other form is refused. */
+static void test_collection_record_refused_without_preload_or_with_residents(void)
+{
+    static const uint32_t choices[] = {1U};
+    struct scan_record record = {
+        .library = "littlefs",
+        .workload_seed = 7U,
+        .cut_operation_index = 3U,
+        .fault_model = SCAN_FAULT_CLEAN_CUT,
+        .choice_sequence = choices,
+        .choice_count = 1U,
+        .violation_rule = NULL,
+        .details = "pass",
+        .collection = true,
+    };
+    FILE *stream = tmpfile();
+    if (stream == NULL) {
+        TEST_FAIL_MESSAGE("the record cannot be written to a temporary file");
+    }
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT, scan_record_write(stream, &record));
+    record.preload = true;
+    record.resident_keys = true;
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT, scan_record_write(stream, &record));
+    expect_stream_text(stream, "");
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -453,5 +694,13 @@ int main(void)
     RUN_TEST(test_resident_preload_record_has_its_own_record_type);
     RUN_TEST(test_resident_preload_retry_record_names_the_residents_and_the_retry);
     RUN_TEST(test_resident_record_without_preload_is_refused_and_writes_nothing);
+    RUN_TEST(test_units_record_has_its_own_record_type);
+    RUN_TEST(test_units_retry_record_names_the_units_and_the_retry);
+    RUN_TEST(test_units_preload_record_names_the_units_and_the_preload);
+    RUN_TEST(test_units_preload_retry_record_names_all_three_flags);
+    RUN_TEST(test_collection_preload_record_has_its_own_record_type);
+    RUN_TEST(test_collection_preload_retry_record_names_the_collection_and_the_retry);
+    RUN_TEST(test_units_with_resident_or_collection_is_refused_without_output);
+    RUN_TEST(test_collection_record_refused_without_preload_or_with_residents);
     return UNITY_END();
 }

@@ -73,6 +73,15 @@ A preloaded campaign with resident keys (the word `resident-keys`, which needs `
 fields with `record_type` `scan_resident_preload_result`, and with the retry
 `scan_resident_preload_retry_result`.
 
+A campaign whose cases choose the completed units of the interrupted program writes the same fields with
+`record_type` `scan_units_result`, with the retry `scan_units_retry_result`, with the preload
+`scan_units_preload_result`, and with the preload and the retry `scan_units_preload_retry_result`. A units
+campaign excludes resident keys and collection.
+
+A preloaded campaign whose filler puts follow the collection plan (the `preload_collection` flag of the
+uncut record) writes the same fields with `record_type` `scan_collection_preload_result`, and with the retry
+`scan_collection_preload_retry_result`. It requires the preload and excludes resident keys.
+
 A campaign writes its records in this order: the clean-cut, torn-program and torn-erase cases of each operation of the update, then the weak-sector case, then the nested recovery case. In schema v1 the nested recovery record has `fault_model` `clean_cut`; its `cut_operation_index` is the first flash operation of the recovery mount, where the second cut is armed, and its `choice_sequence` holds the phase of the update's cut and the phase of the recovery cut. It is recognised by its place, the last record of a campaign. `replay_scan` given its fields runs a plain clean cut, which is a different case.
 
 ## Uncut run record

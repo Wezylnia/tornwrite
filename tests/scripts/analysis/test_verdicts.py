@@ -234,6 +234,40 @@ class GradeTest(unittest.TestCase):
         )
 
 
+class CaseRecordFamilyTest(unittest.TestCase):
+    NEW_TYPES = {
+        "scan_units_result": (False, False, True, False, False),
+        "scan_units_retry_result": (True, False, True, False, False),
+        "scan_units_preload_result": (False, True, True, False, False),
+        "scan_units_preload_retry_result": (True, True, True, False, False),
+        "scan_collection_preload_result": (False, True, False, False, True),
+        "scan_collection_preload_retry_result": (True, True, False, False, True),
+    }
+    EXISTING_TYPES = {
+        "scan_result": (False, False, False, False, False),
+        "scan_retry_result": (True, False, False, False, False),
+        "scan_preload_result": (False, True, False, False, False),
+        "scan_preload_retry_result": (True, True, False, False, False),
+        "scan_resident_preload_result": (False, True, False, True, False),
+        "scan_resident_preload_retry_result": (True, True, False, True, False),
+    }
+
+    def test_each_units_and_collection_type_names_its_family(self):
+        for record_type, family in self.NEW_TYPES.items():
+            with self.subTest(record_type=record_type):
+                self.assertEqual(family, verdicts.case_record_family({"record_type": record_type}))
+
+    def test_each_existing_scan_type_keeps_its_family(self):
+        for record_type, family in self.EXISTING_TYPES.items():
+            with self.subTest(record_type=record_type):
+                self.assertEqual(family, verdicts.case_record_family({"record_type": record_type}))
+
+    def test_each_units_and_collection_type_is_a_case_record(self):
+        for record_type in self.NEW_TYPES:
+            with self.subTest(record_type=record_type):
+                self.assertTrue(verdicts.is_case_record({"record_type": record_type}))
+
+
 def uncut_record(library="zephyr_nvs", violation_rule=None, preload=False, resident_keys=False):
     """Returns an uncut run record of the given family flags and outcome."""
     return {

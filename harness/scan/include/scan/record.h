@@ -39,12 +39,22 @@ struct scan_record {
      * scan_resident_preload_result, or scan_resident_preload_retry_result with `retry`. Requires
      * `preload`. */
     bool resident_keys;
+    /* True for a case that chooses the completed units of its interrupted program, which writes the
+     * record types scan_units_result, scan_units_retry_result, scan_units_preload_result or
+     * scan_units_preload_retry_result, as `retry` and `preload` name them. Excludes resident keys
+     * and collection. */
+    bool units;
+    /* True for a case of a preloaded campaign with the collection plan, which writes the record
+     * types scan_collection_preload_result, or scan_collection_preload_retry_result with `retry`.
+     * Requires `preload` and excludes resident keys. */
+    bool collection;
 };
 
-/* Writes one scan record, of the record type that its `retry` and `preload` flags name, as a JSON
+/* Writes one scan record, of the record type that its flags name, as a JSON
  * Lines v1 line, followed by LF, to `stream`. The caller owns and flushes the stream. Invalid
  * records write no bytes. Returns INVALID_ARGUMENT for a NULL input, a zero cut index, an unknown
- * fault model, a missing required string, invalid UTF-8, or a choice count without a sequence;
+ * fault model, a flag combination that names no record type, a missing required string, invalid
+ * UTF-8, or a choice count without a sequence;
  * NO_MEMORY, COUNTER_OVERFLOW, or IO_ERROR otherwise. */
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_record_write(FILE *stream,
                                                            const struct scan_record *record);

@@ -52,6 +52,12 @@ CASE_RECORD_TYPES = (
     "scan_preload_retry_result",
     "scan_resident_preload_result",
     "scan_resident_preload_retry_result",
+    "scan_units_result",
+    "scan_units_retry_result",
+    "scan_units_preload_result",
+    "scan_units_preload_retry_result",
+    "scan_collection_preload_result",
+    "scan_collection_preload_retry_result",
 )
 FAULT_FREE_MODEL = "fault-free"
 CLEAN_CUT_MODEL = "clean-cut"
@@ -143,10 +149,16 @@ def campaign_is_closed(campaign):
 
 def case_record_family(record):
     """Returns the workload family that the record type of a case record names, in the order of
-    FAMILY_FIELDS. The type names the retry, the preload and the resident keys; a case record names
-    neither units nor collection, so both are false."""
+    FAMILY_FIELDS. The type names the retry, the units, the preload, the resident keys and the
+    collection; a type that names none of them is the base family."""
     record_type = record.get("record_type", "")
-    return ("retry" in record_type, "preload" in record_type, False, "resident" in record_type, False)
+    return (
+        "retry" in record_type,
+        "preload" in record_type,
+        "units" in record_type,
+        "resident" in record_type,
+        "collection" in record_type,
+    )
 
 
 def unbounded_verdict(records, closed=True):
