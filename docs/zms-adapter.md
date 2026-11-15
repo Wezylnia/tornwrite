@@ -113,14 +113,16 @@ the library sources:
 
 Three behaviours of `subsys/kvss/zms/zms.c` give the violations outside the weak-sector case:
 
-- **Data that no ATE names.** A put programs its data and then its ATE (`zms_flash_write_entry`).
+- **Data that no ATE names: a library defect.** A put programs its data and then its ATE (`zms_flash_write_entry`).
   The mount sets the data write address from the last valid ATE (`zms_recover_last_ate`) and checks
   that the next ATE slot is erased (`zms_init`), but not the data area. A cut between the two
   programs leaves the update's data at the next data write address. The next put with data outside
   its ATE programs over it and stores the AND of the two values, and ZMS keeps no data CRC by
   default, so the write probe reads back other bytes (`recovery_not_writable`). A retried put of the
   same value programs the same bytes and passes, unless the cut left unstable bits, which a program
-  does not settle (`confirmed_write_missing`, or `mount_divergence` between two mounts).
+  does not settle (`confirmed_write_missing`, or `mount_divergence` between two mounts). The field report
+  of this defect is zephyr#121747; the clean cut before the update's entry program is pinned by
+  `tests/regressions/zms/test_zms_recorded_cuts.c`, test `test_clean_cut_before_the_update_ate_fails_the_write_probe`.
 - **An open sector without an empty ATE.** A put that closes a sector writes the close ATE, then
   erases the next sector and writes its empty ATE (`zms_sector_close`, `zms_gc`). A cut between the
   two leaves a closed sector followed by a sector with no valid empty ATE. The mount takes that
