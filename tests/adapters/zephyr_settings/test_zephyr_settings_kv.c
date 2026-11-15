@@ -343,6 +343,42 @@ static void test_put_into_a_full_store_reports_no_space(void)
     TEST_ASSERT_EQUAL_HEX8_ARRAY(value, output, ZEPHYR_SETTINGS_KV_MAX_VALUE_BYTES);
 }
 
+/* A sector whose erase count has reached the endurance of the profile draws one end-of-life outcome
+ * from the choice driver. An outcome of 1 fails the erase with OPERATION_FAILED and no power cut.
+ * The failed erase still counts, and it draws its partial states from the same driver. The prefix
+ * driver answers 0 to every pick after the outcome, so the format reports LIBRARY_ERROR at that
+ * sector and erases no sector after it. */
+static void test_format_stops_at_a_failed_erase_and_reports_library_error(void)
+{
+    static const uint32_t end_of_life_outcome[] = {1U};
+    static struct fsim_profile worn_profile;
+    struct choice_driver *choices = NULL;
+    uint64_t erase_count = 0U;
+
+    worn_profile = fsim_profile_generic_nor;
+    worn_profile.endurance_erases = 1U;
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_create(&test_layout, &worn_profile, &test_device));
+    TEST_ASSERT_EQUAL_INT(ZEPHYR_SETTINGS_KV_STATUS_OK,
+                          zephyr_settings_kv_create(test_device, &test_adapter));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_erase_sector(test_device, 2U));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_prefix(end_of_life_outcome, 1U, &choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(test_device, choices));
+    TEST_ASSERT_EQUAL_INT(ZEPHYR_SETTINGS_KV_STATUS_LIBRARY_ERROR,
+                          zephyr_settings_kv_format(test_adapter));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(test_device, NULL));
+    choice_driver_destroy(choices);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_get_erase_count(test_device, 0U, &erase_count));
+    TEST_ASSERT_EQUAL_UINT64(1U, erase_count);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_get_erase_count(test_device, 1U, &erase_count));
+    TEST_ASSERT_EQUAL_UINT64(1U, erase_count);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_get_erase_count(test_device, 2U, &erase_count));
+    TEST_ASSERT_EQUAL_UINT64(2U, erase_count);
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_get_erase_count(test_device, 3U, &erase_count));
+    TEST_ASSERT_EQUAL_UINT64(0U, erase_count);
+}
+
 /* The seeded workloads: the reference model holds SEEDED_KEY_COUNT keys, and the store runs on
  * SEEDED_SECTOR_COUNT sectors of 512 bytes. The store fills and compacts during each seed's run,
  * and every get of the workload walks the whole store, so the store is kept small. */
@@ -421,6 +457,7 @@ int main(void)
     RUN_TEST(test_format_refused_by_a_power_cut_reports_library_error);
     RUN_TEST(test_put_refused_by_a_power_cut_reports_io_error);
     RUN_TEST(test_put_into_a_full_store_reports_no_space);
+    RUN_TEST(test_format_stops_at_a_failed_erase_and_reports_library_error);
     RUN_TEST(test_seeded_workloads_match_reference_and_erase_sectors);
     return UNITY_END();
 }

@@ -116,6 +116,50 @@ static void test_plan_refuses_null_arguments(void)
                           scan_plan_preload(littlefs_scan_target(), &littlefs_config, NULL));
 }
 
+/* A known plan that names another workload seed is not used: the plan comes from the search of the
+ * config's seed, which reaches the update with zero filler puts for LittleFS. */
+static const struct scan_known_preload other_seed_known_preload = {
+    .workload_seed = UINT64_C(0x20261019),
+    .filler_put_count = 7U,
+};
+
+static void test_known_plan_of_another_seed_is_not_returned(void)
+{
+    struct scan_target target = *littlefs_scan_target();
+    struct scan_config config = littlefs_config;
+    struct scan_preload_plan plan = {false, 1U};
+
+    target.known_preload = &other_seed_known_preload;
+    config.preload_before_update = true;
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_plan_preload(&target, &config, &plan));
+    TEST_ASSERT_TRUE(plan.reached);
+    TEST_ASSERT_EQUAL_UINT32(0U, plan.filler_put_count);
+}
+
+/* With resident keys the known plan is not used, so the plan of a target that names one equals the
+ * plan of the search exactly. */
+static const struct scan_known_preload same_seed_known_preload = {
+    .workload_seed = UINT64_C(0x20261018),
+    .filler_put_count = 4000U,
+};
+
+static void test_known_plan_is_not_used_with_resident_keys(void)
+{
+    struct scan_target target = *littlefs_scan_target();
+    struct scan_config config = littlefs_config;
+    struct scan_preload_plan known_plan_result = {false, 0U};
+    struct scan_preload_plan searched_plan = {false, 0U};
+
+    target.known_preload = &same_seed_known_preload;
+    config.preload_before_update = true;
+    config.resident_keys = true;
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_plan_preload(&target, &config, &known_plan_result));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_plan_preload(littlefs_scan_target(), &config, &searched_plan));
+    TEST_ASSERT_EQUAL_INT(searched_plan.reached, known_plan_result.reached);
+    TEST_ASSERT_EQUAL_UINT32(searched_plan.filler_put_count, known_plan_result.filler_put_count);
+}
+
 /* With the preload on, a geometry the target rejects is refused, since the plan measures it. */
 static void test_plan_refuses_a_geometry_the_target_rejects_when_preloaded(void)
 {
@@ -492,6 +536,8 @@ int main(void)
     RUN_TEST(test_plan_refuses_resident_keys_without_the_preload);
     RUN_TEST(test_plan_refuses_null_arguments);
     RUN_TEST(test_plan_refuses_a_geometry_the_target_rejects_when_preloaded);
+    RUN_TEST(test_known_plan_of_another_seed_is_not_returned);
+    RUN_TEST(test_known_plan_is_not_used_with_resident_keys);
     RUN_TEST(test_preload_without_filler_puts_runs_the_same_cases);
     RUN_TEST(test_preloaded_retry_campaign_writes_its_own_record_type);
     return UNITY_END();
