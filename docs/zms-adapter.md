@@ -123,9 +123,10 @@ Three behaviours of `subsys/kvss/zms/zms.c` give the violations outside the weak
   does not settle (`confirmed_write_missing`, or `mount_divergence` between two mounts). The field report
   of this defect is zephyr#121747; the clean cut before the update's entry program is pinned by
   `tests/regressions/zms/test_zms_recorded_cuts.c`, test `test_clean_cut_before_the_update_ate_fails_the_write_probe`.
-- **An open sector without an empty ATE.** A put that closes a sector writes the close ATE, then
-  erases the next sector and writes its empty ATE (`zms_sector_close`, `zms_gc`). A cut between the
-  two leaves a closed sector followed by a sector with no valid empty ATE. The mount takes that
+- **An open sector without an empty ATE: a library defect.** A put that closes a sector writes the close ATE,
+  then erases the next sector and writes its empty ATE (`zms_sector_close`, `zms_gc`). A cut between the
+  two leaves a closed sector followed by a sector with no valid empty ATE. This is the window between
+  the close ATE and the empty ATE of the next sector, and the mount does not repair it. The mount takes that
   sector as the open one and its cycle counter from the invalid empty ATE (`zms_init`), while a
   lookup checks each ATE against cycle 0, which `zms_get_sector_cycle` gives a sector without an empty
   ATE. No entry written after the mount is found: the write probe fails, and a retried update is lost.
