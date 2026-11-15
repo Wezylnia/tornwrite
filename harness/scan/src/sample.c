@@ -57,9 +57,9 @@ static enum scan_status scan_run_sample(const struct sample_request *request,
 {
     if (request->model == SCAN_SAMPLE_PER_BIT) {
         struct scan_replay_result replay = {0};
-        const enum scan_status status =
-            scan_run_torn_program_at(&request->campaign, request->config->workload_seed,
-                                     request->cut_operation_index, driver, &replay);
+        const enum scan_status status = scan_run_torn_program_at(
+            &request->campaign, request->config->workload_seed, request->cut_operation_index,
+            request->config->program_settles_unstable_bits, driver, &replay);
         *rule_out = replay.violation_rule;
         *details_out = replay.details;
         return status;

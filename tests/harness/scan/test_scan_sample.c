@@ -260,10 +260,12 @@ static void test_first_per_bit_sample_has_the_eager_violation(void)
  * settle switch on and one mixed byte allowed. At FlashDB cut 156 with seed 0x20261018, both models
  * draw sample 0 from the same seed. The per-bit sample reaches the eager violation and the per-byte
  * sample does not, so the two models differ at this cut. The sampling result holds no flash image,
- * so the final images are not compared; only the outcomes are. */
+ * so the final images are not compared; only the outcomes are. With the settle switch on, the
+ * completed program at operation 468 clears the mark of bit 5, so the fourth read draws nothing,
+ * and the per-bit sample records five choices. */
 static void test_per_byte_zero_value_changes_sample_misses_the_per_bit_violation(void)
 {
-    static const uint32_t eager_choices[6] = {0U, 2U, 0U, 1U, 1U, 0U};
+    static const uint32_t per_bit_choices[5] = {0U, 2U, 0U, 1U, 1U};
     struct scan_config cell_config = flashdb_config;
     cell_config.program_settles_unstable_bits = true;
     cell_config.max_mixed_bytes = 1U;
@@ -274,8 +276,8 @@ static void test_per_byte_zero_value_changes_sample_misses_the_per_bit_violation
     TEST_ASSERT_EQUAL_UINT64(1U, per_bit.first_violation_sample);
     TEST_ASSERT_EQUAL_STRING("cut_partial_value", per_bit.violation_rule);
     TEST_ASSERT_EQUAL_STRING("recovered state is neither complete update state", per_bit.details);
-    TEST_ASSERT_EQUAL_UINT(6U, per_bit.choice_count);
-    TEST_ASSERT_EQUAL_UINT32_ARRAY(eager_choices, per_bit.choices, 6U);
+    TEST_ASSERT_EQUAL_UINT(5U, per_bit.choice_count);
+    TEST_ASSERT_EQUAL_UINT32_ARRAY(per_bit_choices, per_bit.choices, 5U);
     struct scan_sample_result per_byte = {0};
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_sample_cut(flashdb_scan_target(), &cell_config, 156U,
                                                           SCAN_SAMPLE_PER_BYTE, 0U, 1U, &per_byte));
@@ -343,9 +345,34 @@ static void test_per_byte_samples_of_one_cut_format_the_flash_twice(void)
     scan_sample_result_destroy(&result);
 }
 
+/* The eager per-bit case at cut 156 applies the settle switch of its config to the completed
+ * program at operation 468, which requests bit 5 as 0 on the unstable byte 16. The mark goes, so
+ * the fourth read draws nothing, and the case records five choices, not six. */
+static void test_eager_per_bit_case_with_settling_config_clears_the_mark_at_operation_468(void)
+{
+    static const uint32_t settled_choices[5] = {0U, 2U, 0U, 1U, 1U};
+    struct scan_config settling_config = flashdb_config;
+    settling_config.program_settles_unstable_bits = true;
+    struct choice_driver *driver = NULL;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_random(flashdb_config.workload_seed + 13U, &driver));
+    struct scan_replay_result eager = {0};
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK,
+        scan_run_torn_program_case(flashdb_scan_target(), &settling_config, 156U, driver, &eager));
+    const uint32_t *recorded = NULL;
+    size_t recorded_count = 0U;
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_get_recorded(driver, &recorded, &recorded_count));
+    TEST_ASSERT_EQUAL_UINT(5U, recorded_count);
+    TEST_ASSERT_EQUAL_UINT32_ARRAY(settled_choices, recorded, 5U);
+    choice_driver_destroy(driver);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_eager_per_bit_case_with_settling_config_clears_the_mark_at_operation_468);
     RUN_TEST(test_per_byte_samples_of_one_cut_format_the_flash_twice);
     RUN_TEST(test_sample_record_with_a_violation_names_the_first_violating_sample);
     RUN_TEST(test_sample_record_without_a_violation_writes_null_and_no_choices);

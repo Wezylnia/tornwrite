@@ -333,13 +333,15 @@ SCAN_WARN_UNUSED_RESULT enum scan_status scan_weak_case_check(struct scan_case *
  * offset of the program operation at `cut_operation_index` in the measured update, counted from its
  * first operation as the eager campaign counts offsets. It returns INVALID_ARGUMENT for an index
  * that is not a program operation of the update. scan_run_torn_program_at runs the torn-program
- * case at that index with the choices of `choices`, as the eager campaign runs it. */
+ * case at that index with the choices of `choices`, as the eager campaign runs it. The device
+ * settles the unstable bits of its completed programs when `program_settles_unstable_bits` is set,
+ * as scan_config gives it. */
 SCAN_WARN_UNUSED_RESULT enum scan_status
 scan_torn_program_offset(const struct scan_campaign *campaign, uint64_t seed,
                          uint64_t cut_operation_index, uint64_t *offset_out);
 SCAN_WARN_UNUSED_RESULT enum scan_status
 scan_run_torn_program_at(const struct scan_campaign *campaign, uint64_t seed,
-                         uint64_t cut_operation_index, struct choice_driver *choices,
-                         struct scan_replay_result *result_out);
+                         uint64_t cut_operation_index, bool program_settles_unstable_bits,
+                         struct choice_driver *choices, struct scan_replay_result *result_out);
 
 #endif

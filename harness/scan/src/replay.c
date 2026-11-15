@@ -194,10 +194,11 @@ scan_torn_program_offset(const struct scan_campaign *campaign, uint64_t seed,
 
 SCAN_WARN_UNUSED_RESULT enum scan_status
 scan_run_torn_program_at(const struct scan_campaign *campaign, uint64_t seed,
-                         uint64_t cut_operation_index, struct choice_driver *choices,
-                         struct scan_replay_result *result_out)
+                         uint64_t cut_operation_index, bool program_settles_unstable_bits,
+                         struct choice_driver *choices, struct scan_replay_result *result_out)
 {
     struct scan_case scan_case = {0};
+    scan_case.program_settles_unstable_bits = program_settles_unstable_bits;
     enum scan_status status = scan_case_create(campaign, seed, choices, &scan_case);
     if (status == SCAN_STATUS_OK &&
         fsim_device_arm_torn_program(scan_case.device, cut_operation_index, choices) !=
@@ -252,6 +253,6 @@ scan_run_torn_program_case(const struct scan_target *target, const struct scan_c
     if (status != SCAN_STATUS_OK) {
         return status;
     }
-    return scan_run_torn_program_at(&campaign, config->workload_seed, cut_operation_index, choices,
-                                    result_out);
+    return scan_run_torn_program_at(&campaign, config->workload_seed, cut_operation_index,
+                                    config->program_settles_unstable_bits, choices, result_out);
 }
