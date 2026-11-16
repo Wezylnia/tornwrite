@@ -18,7 +18,13 @@
  *
  * With no value change, the recovery's erased check reads the interrupted byte at the data position
  * as 0xff. The write probe then programs its key over that byte, the read-back differs from the
- * value written, and the run reports recovery_not_writable. */
+ * value written, and the run reports recovery_not_writable.
+ *
+ * This tree holds the fix of zephyr#103029 (its code commit is c200ff1e), so the
+ * replay is a post-fix control of that issue. Its outcome is recovery_not_writable,
+ * not the mount failure that the issue describes. The collection exploration of
+ * this tree gives one violating run of 24 at bound 0 and three of 420 at bound 1;
+ * the pinned tree gives none in 16 and in 386 runs. */
 
 #define CUT_OPERATION_INDEX         21440U
 #define COLLECTION_PLAN_FILLER_PUTS 2534U
