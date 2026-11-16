@@ -797,6 +797,80 @@ static void test_replay_of_a_recorded_run_reproduces_its_count_time_and_wear_for
     ASSERT_CLASS_REACHED(classes.sectors_erased_twice);
 }
 
+/* Observer that the getter tests attach: it ignores every operation. */
+static void ignore_operation(void *context, uint64_t operation_index,
+                             enum fsim_trace_operation operation, uint64_t address_bytes,
+                             uint64_t length_bytes)
+{
+    (void)context;
+    (void)operation_index;
+    (void)operation;
+    (void)address_bytes;
+    (void)length_bytes;
+}
+
+static void test_operation_observer_getter_returns_the_attached_observer_and_context(void)
+{
+    struct fsim_device *device = create_device(&byte_geometry, &literal_timing);
+    int marker = 0;
+    fsim_operation_observer observer = NULL;
+    void *context = NULL;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_set_operation_observer(device, ignore_operation, &marker));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_get_operation_observer(device, &observer, &context));
+    TEST_ASSERT_TRUE(observer == ignore_operation);
+    TEST_ASSERT_EQUAL_PTR(&marker, context);
+    fsim_device_destroy(device);
+}
+
+static void test_operation_observer_getter_reports_none_for_a_device_without_an_observer(void)
+{
+    struct fsim_device *device = create_device(&byte_geometry, &literal_timing);
+    fsim_operation_observer observer = ignore_operation;
+    int marker = 0;
+    void *context = &marker;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_get_operation_observer(device, &observer, &context));
+    TEST_ASSERT_TRUE(observer == NULL);
+    TEST_ASSERT_TRUE(context == NULL);
+    fsim_device_destroy(device);
+}
+
+static void test_operation_observer_getter_reports_none_once_the_observer_is_detached(void)
+{
+    struct fsim_device *device = create_device(&byte_geometry, &literal_timing);
+    int marker = 0;
+    fsim_operation_observer observer = ignore_operation;
+    void *context = &marker;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_set_operation_observer(device, ignore_operation, &marker));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_operation_observer(device, NULL, NULL));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
+                          fsim_device_get_operation_observer(device, &observer, &context));
+    TEST_ASSERT_TRUE(observer == NULL);
+    TEST_ASSERT_TRUE(context == NULL);
+    fsim_device_destroy(device);
+}
+
+static void test_operation_observer_getter_refuses_null_arguments(void)
+{
+    struct fsim_device *device = create_device(&byte_geometry, &literal_timing);
+    fsim_operation_observer observer = NULL;
+    void *context = NULL;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT,
+                          fsim_device_get_operation_observer(NULL, &observer, &context));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT,
+                          fsim_device_get_operation_observer(device, NULL, &context));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT,
+                          fsim_device_get_operation_observer(device, &observer, NULL));
+    fsim_device_destroy(device);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -825,5 +899,9 @@ int main(void)
     RUN_TEST(test_result_record_refuses_null_arguments_and_writes_nothing);
     RUN_TEST(test_result_record_to_a_read_only_stream_reports_an_io_error);
     RUN_TEST(test_replay_of_a_recorded_run_reproduces_its_count_time_and_wear_for_seeded_runs);
+    RUN_TEST(test_operation_observer_getter_returns_the_attached_observer_and_context);
+    RUN_TEST(test_operation_observer_getter_reports_none_for_a_device_without_an_observer);
+    RUN_TEST(test_operation_observer_getter_reports_none_once_the_observer_is_detached);
+    RUN_TEST(test_operation_observer_getter_refuses_null_arguments);
     return UNITY_END();
 }

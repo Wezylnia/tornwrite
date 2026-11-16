@@ -5,7 +5,10 @@
 #include <stdlib.h>
 
 #include <flashkv_kv/scan_target.h>
+#include <flashsim/flashsim.h>
+#include <flashsim/trace.h>
 #include <littlefs_kv/scan_target.h>
+#include <scan/replay.h>
 #include <scan/scan.h>
 #include <scan/target.h>
 #include <unity.h>
@@ -41,6 +44,62 @@ static const struct scan_config preloaded_16x4096_config = {
     .workload_seed = UINT64_C(0x20261018),
     .preload_before_update = true,
 };
+
+/* The operation of the watched index, which the observer of the test below reports when it arrives.
+ */
+static uint64_t watched_operation_index;
+static bool watched_operation_reported;
+static const struct scan_target *observed_inner_target;
+
+static void record_watched_operation(void *context, uint64_t operation_index,
+                                     enum fsim_trace_operation operation, uint64_t address_bytes,
+                                     uint64_t length_bytes)
+{
+    (void)context;
+    (void)operation;
+    (void)address_bytes;
+    (void)length_bytes;
+    if (operation_index == watched_operation_index) {
+        watched_operation_reported = true;
+    }
+}
+
+/* Creates the library instance through the FlashKV target and attaches the recording observer to
+ * its device, as a trace does when it wraps a target. */
+static enum scan_status create_observed_instance(struct fsim_device *device, void **adapter_out)
+{
+    const enum scan_status status = observed_inner_target->create(device, adapter_out);
+    if (status != SCAN_STATUS_OK) {
+        return status;
+    }
+    return fsim_device_set_operation_observer(device, record_watched_operation, NULL) ==
+                   FSIM_STATUS_OK
+               ? SCAN_STATUS_OK
+               : SCAN_STATUS_DEVICE_ERROR;
+}
+
+/* A ZMS case with resident keys runs its placements before the cut, and the observer of its device
+ * keeps observing afterwards: the cut operation 11065 of the case, applied in full, is reported to
+ * the observer that the target attached. */
+static void test_resident_placement_keeps_the_observer_of_the_device_for_the_cut_operation(void)
+{
+    static const uint32_t applied_choice[1] = {1U};
+    static const uint64_t cut_operation_index = 11065U;
+    struct scan_config config = preloaded_16x4096_config;
+    struct scan_target observed = *zms_scan_target();
+    struct scan_replay_result result = {0};
+
+    config.resident_keys = true;
+    observed.create = create_observed_instance;
+    observed_inner_target = zms_scan_target();
+    watched_operation_index = cut_operation_index;
+    watched_operation_reported = false;
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_replay_case(&observed, &config, SCAN_FAULT_CLEAN_CUT,
+                                           cut_operation_index, applied_choice, 1U, &result));
+    TEST_ASSERT_TRUE(result.cut_triggered);
+    TEST_ASSERT_TRUE(watched_operation_reported);
+}
 
 void setUp(void)
 {
@@ -540,5 +599,6 @@ int main(void)
     RUN_TEST(test_known_plan_is_not_used_with_resident_keys);
     RUN_TEST(test_preload_without_filler_puts_runs_the_same_cases);
     RUN_TEST(test_preloaded_retry_campaign_writes_its_own_record_type);
+    RUN_TEST(test_resident_placement_keeps_the_observer_of_the_device_for_the_cut_operation);
     return UNITY_END();
 }

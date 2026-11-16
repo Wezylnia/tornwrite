@@ -26,6 +26,13 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status
 fsim_device_set_operation_observer(struct fsim_device *device, fsim_operation_observer observer,
                                    void *context);
 
+/* Returns the observer and the context that `device` holds, as fsim_device_set_operation_observer
+ * set them: both NULL when none is attached. Returns INVALID_ARGUMENT when `device`, `observer_out`
+ * or `context_out` is NULL. */
+FSIM_WARN_UNUSED_RESULT enum fsim_status
+fsim_device_get_operation_observer(const struct fsim_device *device,
+                                   fsim_operation_observer *observer_out, void **context_out);
+
 /* Writes one flash_operation record, followed by LF, to `stream`. The operation index is
  * one-based, the operation is read, program or erase, and `result` is zero or a negative module
  * error. The caller owns and flushes `stream`. Invalid arguments write no bytes. Returns

@@ -131,10 +131,12 @@ enum scan_status scan_case_mount_empty(const struct scan_campaign *campaign,
 }
 
 /* Tracks the operations of one put of a preloaded case: the sector of its first program, and the
- * residency marks of the sectors that it erases. Each operation is forwarded to the watch of the
- * case, when it has one. */
+ * residency marks of the sectors that it erases. Each operation is forwarded to the observer that
+ * the device held before the put, so a watch or a trace keeps observing the case. */
 struct scan_placement_tracker {
     struct scan_case *scan_case;
+    fsim_operation_observer previous_observer;
+    void *previous_context;
     bool program_seen;
     size_t program_sector;
 };
@@ -145,8 +147,9 @@ static void scan_track_placement(void *context, uint64_t operation_index,
 {
     struct scan_placement_tracker *tracker = context;
     struct scan_case *scan_case = tracker->scan_case;
-    if (scan_case->watch != NULL) {
-        scan_watch_operation(scan_case, operation_index, operation, address_bytes, length_bytes);
+    if (tracker->previous_observer != NULL) {
+        tracker->previous_observer(tracker->previous_context, operation_index, operation,
+                                   address_bytes, length_bytes);
     }
     const size_t sector = (size_t)(address_bytes / (uint64_t)scan_case->geometry.sector_size_bytes);
     if (operation == FSIM_TRACE_OPERATION_ERASE) {
@@ -157,25 +160,30 @@ static void scan_track_placement(void *context, uint64_t operation_index,
     }
 }
 
-/* Attaches the placement tracker to the device of the case, in place of its watch. */
+/* Attaches the placement tracker to the device of the case, in place of the observer that the
+ * device holds. The tracker keeps that observer and forwards each operation to it. */
 static enum scan_status scan_begin_placement(struct scan_case *scan_case,
                                              struct scan_placement_tracker *tracker)
 {
     tracker->scan_case = scan_case;
     tracker->program_seen = false;
     tracker->program_sector = 0U;
+    if (fsim_device_get_operation_observer(scan_case->device, &tracker->previous_observer,
+                                           &tracker->previous_context) != FSIM_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
     return fsim_device_set_operation_observer(scan_case->device, scan_track_placement, tracker) ==
                    FSIM_STATUS_OK
                ? SCAN_STATUS_OK
                : SCAN_STATUS_DEVICE_ERROR;
 }
 
-/* Gives the device of the case back its watch, or no observer when the case has none. */
-static enum scan_status scan_end_placement(struct scan_case *scan_case)
+/* Gives the device of the case back the observer that it held before the placement. */
+static enum scan_status scan_end_placement(struct scan_case *scan_case,
+                                           const struct scan_placement_tracker *tracker)
 {
-    const fsim_operation_observer observer = scan_case->watch != NULL ? scan_watch_operation : NULL;
-    return fsim_device_set_operation_observer(scan_case->device, observer, scan_case) ==
-                   FSIM_STATUS_OK
+    return fsim_device_set_operation_observer(scan_case->device, tracker->previous_observer,
+                                              tracker->previous_context) == FSIM_STATUS_OK
                ? SCAN_STATUS_OK
                : SCAN_STATUS_DEVICE_ERROR;
 }
@@ -200,14 +208,14 @@ static enum scan_status scan_put_resident(uint32_t key_id, size_t sector,
         wl_encode_value(resident_id, SCAN_RESIDENT_VALUE_GENERATION, value) != WL_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
-    struct scan_placement_tracker tracker = {scan_case, false, 0U};
+    struct scan_placement_tracker tracker = {scan_case, NULL, NULL, false, 0U};
     if (scan_begin_placement(scan_case, &tracker) != SCAN_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
     const struct kv_store store = scan_case_store(scan_case);
     const bool stored =
         store.put(store.context, key, sizeof(key), value, sizeof(value)) == KV_STATUS_OK;
-    if (scan_end_placement(scan_case) != SCAN_STATUS_OK) {
+    if (scan_end_placement(scan_case, &tracker) != SCAN_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
     if (!stored || !tracker.program_seen || tracker.program_sector != sector) {
@@ -232,14 +240,14 @@ static enum scan_status scan_put_filler_generation(bool resident_keys, uint32_t 
     if (wl_encode_value(key_id + 2U, generation, filler_value) != WL_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
-    struct scan_placement_tracker tracker = {scan_case, false, 0U};
+    struct scan_placement_tracker tracker = {scan_case, NULL, NULL, false, 0U};
     if (resident_keys && scan_begin_placement(scan_case, &tracker) != SCAN_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
     const struct kv_store store = scan_case_store(scan_case);
     const bool stored = store.put(store.context, filler_key, WL_KEY_BYTES, filler_value,
                                   sizeof(filler_value)) == KV_STATUS_OK;
-    if (resident_keys && scan_end_placement(scan_case) != SCAN_STATUS_OK) {
+    if (resident_keys && scan_end_placement(scan_case, &tracker) != SCAN_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
     if (!stored) {

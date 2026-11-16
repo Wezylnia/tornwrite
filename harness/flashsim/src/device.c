@@ -190,6 +190,18 @@ enum fsim_status fsim_device_set_operation_observer(struct fsim_device *device,
     return FSIM_STATUS_OK;
 }
 
+enum fsim_status fsim_device_get_operation_observer(const struct fsim_device *device,
+                                                    fsim_operation_observer *observer_out,
+                                                    void **context_out)
+{
+    if (device == NULL || observer_out == NULL || context_out == NULL) {
+        return FSIM_STATUS_INVALID_ARGUMENT;
+    }
+    *observer_out = device->operation_observer;
+    *context_out = device->operation_observer_context;
+    return FSIM_STATUS_OK;
+}
+
 enum fsim_status fsim_device_set_timing(struct fsim_device *device,
                                         const struct fsim_timing *timing)
 {

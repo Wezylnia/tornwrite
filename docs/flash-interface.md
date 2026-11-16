@@ -58,7 +58,9 @@ clean cut before an operation leaves it unreported, because it never runs; a cle
 operation, a torn program, a torn erase and a failed operation count the operation, and the callback
 reports it. The status of the reported operation is the one that `fsim_device_get_last_operation_status`
 returns inside the callback. The scanner uses the observer to record the operations of an
-uninterrupted update.
+uninterrupted update. `fsim_device_get_operation_observer` returns the attached observer and its
+context, NULL for both when none is attached, so a caller that attaches its own observer can give
+back the one it replaced; the scanner's placement tracker does this for the operations of a put.
 
 ## Trace replay
 
