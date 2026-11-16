@@ -12,14 +12,23 @@
 
 #include "scan_internal.h"
 
-/* Operation 20692 of the Zephyr NVS update after the plain preload of seed
- * 0x20261018 on the 16x4096-prog1 flash. The preload and the update differ
- * between trees. On the pre-fix tree zephyr-at-50ed105d, the update starts
- * after 14873 operations and has 5821, so the cut is its operation 5819, an
- * erase: a torn erase there leaves a partly written state. The build of that
- * tree defines ZEPHYR_NVS_PRE_FIX_TREE. On the pinned tree, the update starts
- * after 1647 operations and has 305, so the cut lies beyond it and no operation
- * of the update is cut. */
+/* Replays the torn erase at operation 20692 of the Zephyr NVS update after the
+ * plain preload of seed 0x20261018 on the 16x4096-prog1 flash. The preload and
+ * the update differ between trees.
+ *
+ * On zephyr-at-50ed105d, which holds the fix of zephyr#26407 and predates the
+ * fix of zephyr#34722, the update starts after 14873 operations and has 5821,
+ * so the cut is its operation 5819, an erase of sector 0 that ends a garbage
+ * collection. The build of that tree defines ZEPHYR_NVS_PRE_FIX_TREE, and the
+ * test asserts cut_partial_value: the mount erases the sector that holds the
+ * copy, and the restarted collection erases the source. This is the mechanism
+ * of zephyr#34722, whose fix adds the GC-done ATE. So on that tree the test is
+ * a post-fix control for zephyr#26407 and a reproduction of the mechanism of
+ * zephyr#34722.
+ *
+ * On the pinned tree the update starts after 1647 operations and has 305, of
+ * which one is an erase. The test runs the torn erase of that operation and
+ * asserts that it reports no violation. */
 
 #define CUT_OPERATION_INDEX 20692U
 
