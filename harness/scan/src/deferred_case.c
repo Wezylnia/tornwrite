@@ -26,6 +26,8 @@ static enum scan_status scan_deferred_campaign(const struct scan_target *target,
     campaign_out->retry_interrupted_update = config->retry_interrupted_update;
     campaign_out->filler_put_count = plan->filler_put_count;
     campaign_out->preload_before_update = config->preload_before_update;
+    campaign_out->erase_starts_with_pre_program = config->erase_starts_with_pre_program;
+    campaign_out->resident_keys = config->resident_keys;
     return SCAN_STATUS_OK;
 }
 

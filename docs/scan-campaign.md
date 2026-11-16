@@ -305,6 +305,11 @@ recovery, as [`fault-model.md`](fault-model.md#faults) describes.
 build/gcc/tools/run_scan littlefs 8x256-prog16 results.jsonl 0x20261018 pre-programming-nor
 ```
 
+A deferred erase run (an erase cut of explore or of `replay_exploration`) under this profile is
+refused with `DEVICE_ERROR`: the flash refuses the erase resolution at first access that such a run sets, with
+`FSIM_STATUS_UNSUPPORTED_PROFILE` (`harness/flashsim/src/resolution.c`). A deferred program run, and a campaign,
+run under this profile.
+
 The word can come with `retry` or `preload`, in any order, each at most once. A campaign without the word
 has the generic profile. Its records do not name the profile, so `replay_scan` and `shrink_choices` take
 the same word to reproduce a record of this campaign. The exploration and sampling tools do not take the

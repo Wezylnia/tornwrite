@@ -4,10 +4,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include <choice/choice.h>
 #include <flashkv_kv/scan_target.h>
 #include <flashsim/flashsim.h>
 #include <flashsim/trace.h>
 #include <littlefs_kv/scan_target.h>
+#include <scan/deferred_case.h>
 #include <scan/replay.h>
 #include <scan/scan.h>
 #include <scan/target.h>
@@ -45,43 +47,99 @@ static const struct scan_config preloaded_16x4096_config = {
     .preload_before_update = true,
 };
 
-/* The operation of the watched index, which the observer of the test below reports when it arrives.
- */
-static uint64_t watched_operation_index;
-static bool watched_operation_reported;
-static const struct scan_target *observed_inner_target;
+/* The flash operations that the observer of a device has received: their number, the index of the
+ * last one, how many arrived out of sequence, and how many of each kind. A non-zero `limit_index`
+ * leaves the operations after it uncounted. */
+struct operation_tally {
+    uint64_t count;
+    uint64_t last_index;
+    uint64_t out_of_sequence_count;
+    uint64_t erase_count;
+    uint64_t program_count;
+    uint64_t read_count;
+    uint64_t limit_index;
+};
 
-static void record_watched_operation(void *context, uint64_t operation_index,
-                                     enum fsim_trace_operation operation, uint64_t address_bytes,
-                                     uint64_t length_bytes)
+/* Counts one operation into the tally that `context` points to. */
+static void tally_operation(void *context, uint64_t operation_index,
+                            enum fsim_trace_operation operation, uint64_t address_bytes,
+                            uint64_t length_bytes)
 {
-    (void)context;
-    (void)operation;
+    struct operation_tally *tally = context;
     (void)address_bytes;
     (void)length_bytes;
-    if (operation_index == watched_operation_index) {
-        watched_operation_reported = true;
+    if (tally->limit_index != 0U && operation_index > tally->limit_index) {
+        return;
+    }
+    if (operation_index != tally->last_index + 1U) {
+        ++tally->out_of_sequence_count;
+    }
+    tally->last_index = operation_index;
+    ++tally->count;
+    if (operation == FSIM_TRACE_OPERATION_ERASE) {
+        ++tally->erase_count;
+    } else if (operation == FSIM_TRACE_OPERATION_PROGRAM) {
+        ++tally->program_count;
+    } else {
+        ++tally->read_count;
     }
 }
 
-/* Creates the library instance through the FlashKV target and attaches the recording observer to
- * its device, as a trace does when it wraps a target. */
-static enum scan_status create_observed_instance(struct fsim_device *device, void **adapter_out)
+/* The watch form of tally_operation: a deferred run also passes the device and the instance. */
+static void tally_watched_operation(void *context, const struct fsim_device *device,
+                                    uint64_t operation_index, enum fsim_trace_operation operation,
+                                    uint64_t address_bytes, uint64_t length_bytes,
+                                    uint32_t instance)
 {
-    const enum scan_status status = observed_inner_target->create(device, adapter_out);
+    (void)device;
+    (void)instance;
+    tally_operation(context, operation_index, operation, address_bytes, length_bytes);
+}
+
+/* The tally that the observer of the ZMS instance of the test below counts into. */
+static struct operation_tally observed_operations;
+
+/* Accepts the continuation of a deferred run at its checkpoint. */
+static bool accept_checkpoint(void *context, uint64_t flash_digest, uint64_t first_values_digest,
+                              const uint8_t *value, size_t value_length, bool present)
+{
+    (void)context;
+    (void)flash_digest;
+    (void)first_values_digest;
+    (void)value;
+    (void)value_length;
+    (void)present;
+    return true;
+}
+
+/* Creates the ZMS instance and attaches observed_operations to its device as the observer, as a
+ * trace does when it wraps a target. The create function of a target receives no context, so the
+ * tally is named by the file. */
+static enum scan_status create_tallied_instance(struct fsim_device *device, void **adapter_out)
+{
+    struct fsim_stats stats = {0};
+    if (fsim_device_get_stats(device, &stats) != FSIM_STATUS_OK) {
+        return SCAN_STATUS_DEVICE_ERROR;
+    }
+    if (stats.operation_count == 0U) {
+        observed_operations = (struct operation_tally){0};
+    }
+    const enum scan_status status = zms_scan_target()->create(device, adapter_out);
     if (status != SCAN_STATUS_OK) {
         return status;
     }
-    return fsim_device_set_operation_observer(device, record_watched_operation, NULL) ==
+    return fsim_device_set_operation_observer(device, tally_operation, &observed_operations) ==
                    FSIM_STATUS_OK
                ? SCAN_STATUS_OK
                : SCAN_STATUS_DEVICE_ERROR;
 }
 
-/* A ZMS case with resident keys runs its placements before the cut, and the observer of its device
- * keeps observing afterwards: the cut operation 11065 of the case, applied in full, is reported to
- * the observer that the target attached. */
-static void test_resident_placement_keeps_the_observer_of_the_device_for_the_cut_operation(void)
+/* The placements of resident keys are flash operations of the filler puts before the cut, and the
+ * observer that the target attaches to the device of a ZMS case with resident keys counts every one
+ * of them. The reference is the trace of the same case, written by replay_scan with the words
+ * preload and resident-keys and the clean cut 11065 applied: it holds 54348 operations, numbered 1
+ * to 54348, of which 33 are erases, 3850 programs and 50465 reads. */
+static void test_resident_case_observer_receives_every_operation_of_the_case(void)
 {
     static const uint32_t applied_choice[1] = {1U};
     static const uint64_t cut_operation_index = 11065U;
@@ -90,15 +148,84 @@ static void test_resident_placement_keeps_the_observer_of_the_device_for_the_cut
     struct scan_replay_result result = {0};
 
     config.resident_keys = true;
-    observed.create = create_observed_instance;
-    observed_inner_target = zms_scan_target();
-    watched_operation_index = cut_operation_index;
-    watched_operation_reported = false;
+    observed.create = create_tallied_instance;
+    observed_operations = (struct operation_tally){0};
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
                           scan_replay_case(&observed, &config, SCAN_FAULT_CLEAN_CUT,
                                            cut_operation_index, applied_choice, 1U, &result));
     TEST_ASSERT_TRUE(result.cut_triggered);
-    TEST_ASSERT_TRUE(watched_operation_reported);
+    TEST_ASSERT_EQUAL_UINT64(54348U, observed_operations.count);
+    TEST_ASSERT_EQUAL_UINT64(54348U, observed_operations.last_index);
+    TEST_ASSERT_EQUAL_UINT64(0U, observed_operations.out_of_sequence_count);
+    TEST_ASSERT_EQUAL_UINT64(33U, observed_operations.erase_count);
+    TEST_ASSERT_EQUAL_UINT64(3850U, observed_operations.program_count);
+    TEST_ASSERT_EQUAL_UINT64(50465U, observed_operations.read_count);
+}
+
+/* A watch of a deferred run of the resident ZMS case sees every operation up to its cut. The run
+ * measures the update of the resident case, and its cut is operation 6300 of the trace of that
+ * case, a program. The trace holds 32 erases, 3840 programs and 2428 reads among operations 1 to
+ * 6300, and the watch counts exactly those. */
+static void test_watch_of_a_resident_case_sees_every_operation_up_to_the_cut(void)
+{
+    static const uint64_t cut_operation_index = 6300U;
+    struct scan_config config = preloaded_16x4096_config;
+    struct scan_preload_plan plan = {false, 0U};
+    struct operation_tally tally = {.limit_index = cut_operation_index};
+    const struct scan_operation_watch watch = {.operation = tally_watched_operation,
+                                               .context = &tally};
+    const struct scan_checkpoint checkpoint = {.continue_case = accept_checkpoint, .context = NULL};
+    struct choice_driver *choices = NULL;
+    struct scan_deferred_result result = {0};
+
+    config.resident_keys = true;
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_plan_preload(zms_scan_target(), &config, &plan));
+    TEST_ASSERT_TRUE(plan.reached);
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_prefix(NULL, 0U, &choices));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_run_deferred_case_watched(zms_scan_target(), &config, &plan,
+                                                         cut_operation_index, 0U, choices,
+                                                         &checkpoint, &watch, &result));
+    choice_driver_destroy(choices);
+    TEST_ASSERT_EQUAL_UINT64(6300U, tally.count);
+    TEST_ASSERT_EQUAL_UINT64(6300U, tally.last_index);
+    TEST_ASSERT_EQUAL_UINT64(0U, tally.out_of_sequence_count);
+    TEST_ASSERT_EQUAL_UINT64(32U, tally.erase_count);
+    TEST_ASSERT_EQUAL_UINT64(3840U, tally.program_count);
+    TEST_ASSERT_EQUAL_UINT64(2428U, tally.read_count);
+}
+
+/* LittleFS in 8 sectors of 256 bytes with 16-byte units, with the pre-programming switch. The
+ * replay of the pre-programming torn erase at operation 105 uses this configuration. */
+static const struct scan_config pre_erase_littlefs_config = {
+    .flash_geometry = {.sector_size_bytes = 256U,
+                       .sector_count = 8U,
+                       .read_unit_bytes = 16U,
+                       .program_unit_bytes = 16U},
+    .erase_starts_with_pre_program = true,
+    .workload_seed = UINT64_C(0x20261018),
+};
+
+/* A deferred erase run of a pre-programming configuration is refused with DEVICE_ERROR. The
+ * pre-programming profile makes the flash refuse the erase resolution at first access, which the
+ * deferred erase run sets, with UNSUPPORTED_PROFILE (harness/flashsim/src/resolution.c:42), and the
+ * run reports that as a device error. The refusal shows that the profile reaches the device of the
+ * deferred run: under the generic profile the cut at operation 105 is measured differently and the
+ * run returns INVALID_ARGUMENT. */
+static void
+test_deferred_erase_of_a_pre_programming_configuration_is_refused_as_a_device_error(void)
+{
+    static const uint32_t choice_values[1] = {2U};
+    const struct scan_preload_plan plan = {true, 0U};
+    struct choice_driver *choices = NULL;
+    struct scan_deferred_result result = {0};
+
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_replay(choice_values, 1U, &choices));
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_DEVICE_ERROR,
+        scan_run_deferred_erase_case_watched(littlefs_scan_target(), &pre_erase_littlefs_config,
+                                             &plan, 105U, 0U, choices, NULL, NULL, &result));
+    choice_driver_destroy(choices);
 }
 
 void setUp(void)
@@ -599,6 +726,8 @@ int main(void)
     RUN_TEST(test_known_plan_is_not_used_with_resident_keys);
     RUN_TEST(test_preload_without_filler_puts_runs_the_same_cases);
     RUN_TEST(test_preloaded_retry_campaign_writes_its_own_record_type);
-    RUN_TEST(test_resident_placement_keeps_the_observer_of_the_device_for_the_cut_operation);
+    RUN_TEST(test_resident_case_observer_receives_every_operation_of_the_case);
+    RUN_TEST(test_watch_of_a_resident_case_sees_every_operation_up_to_the_cut);
+    RUN_TEST(test_deferred_erase_of_a_pre_programming_configuration_is_refused_as_a_device_error);
     return UNITY_END();
 }
