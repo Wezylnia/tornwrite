@@ -12,13 +12,21 @@ deviation bound of at least 1 for an erase case, and, for the two unstable model
 and 2 both present. Records below the bounds are counted apart and reported as outside them.
 
 The fault-free verdict comes from the uncut run records. The clean-cut verdict comes from the case records of
-a clean cut, read from a campaign file: the file's uncut record names the workload family of every case record
-in it, and the file's closing record, which the tool writes last, gives the counts that its case records must
-match before a clean-cut no-violation verdict is accepted. Neither model has value-change or mixed-byte bounds:
+a clean cut, read from a campaign file, except its nested recovery case, which the nested verdicts report apart
+(nested_record_indices). The file's uncut record names the workload family of every case record in it, and the
+file's closing record, which the tool writes last, gives the counts that its case records must match before a
+clean-cut no-violation verdict is accepted. Neither model has value-change or mixed-byte bounds:
 a group violates when a record names a rule, and otherwise has no_violation.
 
+The monotonicity check pairs the verdicts of one store and one workload family along the ladder: a violation under a less
+hostile model must not meet no_violation under a more hostile one. Every pair of explore models is checked. The clean cut
+is checked against torn-stable only in the families with choose_completed_units, where the walk contains the run with no
+completed unit and the byte unchanged, which is the single clean cut. In the other families the completed units of a torn
+program come from a seeded driver (harness/scan/src/deferred_case.c, when choose_completed_units is false), so torn-stable
+there is not a superset of the clean cut, and the pair is not checked.
+
 A rung is one model of the ladder. Its verdict covers the ten study families of STUDY_FAMILIES: a rung for
-which one of them has no verdict is not measured, and no grade is given above it.
+which one of them has no verdict has the verdict not_measured, and no grade is given above it.
 
 Run as a script, the module reads the records of the given files or directories, prints the verdict
 matrix, the verdict of each rung of each store and the grade of each store. It exits with status 1, and
@@ -62,7 +70,7 @@ STUDY_FAMILIES = (
 VERDICT_VIOLATION = "violation"
 VERDICT_NO_VIOLATION = "no_violation"
 VERDICT_INCOMPLETE = "incomplete"
-VERDICT_NOT_MEASURED = "not measured"
+VERDICT_NOT_MEASURED = "not_measured"
 UNCUT_RECORD_TYPE = "scan_uncut_result"
 CASE_RECORD_TYPES = (
     "scan_result",
@@ -82,6 +90,7 @@ FAULT_FREE_MODEL = "fault-free"
 CLEAN_CUT_MODEL = "clean-cut"
 UNBOUNDED_MODELS = (FAULT_FREE_MODEL, CLEAN_CUT_MODEL)
 CAMPAIGN_END_RECORD_TYPE = "scan_campaign_end"
+WEAK_SECTOR_FAULT_MODEL = "weak_sector"
 
 
 def is_explore_record(record):
@@ -109,6 +118,12 @@ def explore_model(record):
 def workload_family(record):
     """Returns the workload family of the record: the values of the fields that name its workload."""
     return tuple(bool(record.get(field, False)) for field in FAMILY_FIELDS)
+
+
+def has_completed_units(family):
+    """Returns true when the family sets choose_completed_units, so that its torn programs draw their completed
+    units from the walk."""
+    return family[FAMILY_FIELDS.index("choose_completed_units")]
 
 
 def violates(record):
@@ -164,6 +179,21 @@ def campaign_is_closed(campaign):
     cases = [record for record in campaign if is_case_record(record)]
     violations = sum(1 for record in cases if record.get("violation_rule") is not None)
     return ends[0].get("record_count") == len(cases) and ends[0].get("violation_count") == violations
+
+
+def nested_record_indices(campaign):
+    """Returns the indices of the nested recovery case records of a campaign.
+
+    The scan writes the nested case right after the weak-sector case, and runs that case only in a campaign without
+    a cut range and without a retry. So the nested record is the clean-cut case record that follows a weak-sector
+    case record. A campaign without such a pair has no nested record, and each of its clean cuts is a single cut."""
+    return {
+        index + 1
+        for index, record in enumerate(campaign[:-1])
+        if is_case_record(record)
+        and record.get("fault_model") == WEAK_SECTOR_FAULT_MODEL
+        and is_clean_cut_record(campaign[index + 1])
+    }
 
 
 def case_record_family(record):
@@ -231,10 +261,15 @@ def verdict_matrix(campaigns):
     for campaign in campaigns:
         family = campaign_family(campaign)
         closed = campaign_is_closed(campaign)
-        for record in campaign:
+        nested = nested_record_indices(campaign)
+        for index, record in enumerate(campaign):
             if is_uncut_record(record):
                 key = (record["library"], workload_family(record), FAULT_FREE_MODEL)
             elif is_clean_cut_record(record):
+                if index in nested:
+                    if family is None:
+                        unclassified += 1
+                    continue
                 if family is None:
                     unclassified += 1
                     continue
@@ -258,24 +293,64 @@ def verdict_matrix(campaigns):
     return matrix, outside, unclassified
 
 
+def nested_verdicts(campaigns):
+    """Returns the verdict and the count of the nested recovery case records per store and workload family, as a map
+    from (store, family) to (verdict, count). A group is violation when a record names a rule, no_violation when all
+    its campaigns are closed, and incomplete otherwise. A nested record of a campaign without a workload family is
+    not attributed."""
+    groups = {}
+    open_keys = set()
+    for campaign in campaigns:
+        family = campaign_family(campaign)
+        if family is None:
+            continue
+        closed = campaign_is_closed(campaign)
+        for index in nested_record_indices(campaign):
+            key = (campaign[index]["library"], family)
+            groups.setdefault(key, []).append(campaign[index])
+            if not closed:
+                open_keys.add(key)
+    return {
+        key: (unbounded_verdict(group, key not in open_keys), len(group))
+        for key, group in groups.items()
+    }
+
+
+def nested_lines(nested):
+    """Returns one line per store and workload family of the nested verdicts, in name and family order, with the
+    verdict and the count of the nested cases."""
+    return [
+        f"nested\t{store}\t{format_family(family)}\t{verdict}\tcases={count}"
+        for (store, family), (verdict, count) in sorted(nested.items())
+    ]
+
+
+def monotonicity_pairs(family):
+    """Returns the pairs of models (less hostile, more hostile) whose verdicts must not cross in the family: every
+    pair of explore models, and the clean cut with torn-stable when the family sets choose_completed_units."""
+    pairs = [(lower, upper) for index, lower in enumerate(EXPLORE_MODELS) for upper in EXPLORE_MODELS[index + 1 :]]
+    if has_completed_units(family):
+        pairs.insert(0, (CLEAN_CUT_MODEL, EXPLORE_MODELS[0]))
+    return pairs
+
+
 def monotonicity_errors(matrix):
-    """Returns the cells where a violation under a less hostile explore model meets no-violation under a
-    more hostile one. Each cell is (store, workload family, less hostile model, more hostile model)."""
+    """Returns the cells where a violation under a less hostile model meets no-violation under a more hostile one,
+    for each pair of monotonicity_pairs. Each cell is (store, workload family, less hostile model, more hostile model)."""
     errors = []
     cells = sorted({(store, family) for store, family, _ in matrix})
     for store, family in cells:
-        for index, lower in enumerate(EXPLORE_MODELS):
-            for upper in EXPLORE_MODELS[index + 1 :]:
-                if (
-                    matrix.get((store, family, lower)) == VERDICT_VIOLATION
-                    and matrix.get((store, family, upper)) == VERDICT_NO_VIOLATION
-                ):
-                    errors.append((store, family, lower, upper))
+        for lower, upper in monotonicity_pairs(family):
+            if (
+                matrix.get((store, family, lower)) == VERDICT_VIOLATION
+                and matrix.get((store, family, upper)) == VERDICT_NO_VIOLATION
+            ):
+                errors.append((store, family, lower, upper))
     return errors
 
 
 def rung_verdict(matrix, store, model):
-    """Returns the verdict of the rung of the model for the store over the ten study families: not measured
+    """Returns the verdict of the rung of the model for the store over the ten study families: not_measured
     while one of them has no verdict for the model, violation when one violates, incomplete when one is
     incomplete, and no_violation when every family has no_violation."""
     verdicts_of_rung = [matrix.get((store, family, model)) for family in STUDY_FAMILIES]
@@ -290,7 +365,7 @@ def rung_verdict(matrix, store, model):
 
 def grade_of_store(matrix, store):
     """Returns the grade of the store: the most hostile model of the ladder up to which every rung has
-    no_violation. A rung that is not measured, or that has a violation or an incomplete verdict, stops the
+    no_violation. A rung whose verdict is not_measured, or that has a violation or an incomplete verdict, stops the
     ladder, so no grade is given above it."""
     grade = None
     for model in LADDER:
@@ -302,7 +377,7 @@ def grade_of_store(matrix, store):
 
 def rung_lines(matrix):
     """Returns one line per store and rung of the matrix, in name order and ladder order, with the verdict of
-    the rung or not measured."""
+    the rung or not_measured."""
     return [
         f"rung\t{store}\t{model}\t{rung_verdict(matrix, store, model)}"
         for store in sorted({store for store, _, _ in matrix})
@@ -335,6 +410,8 @@ def main(argv):
         print(
             f"{store}\t{format_family(family)}\t{model}\t{verdict}\toutside_bounds={outside[(store, family, model)]}"
         )
+    for line in nested_lines(nested_verdicts(campaigns)):
+        print(line)
     for line in rung_lines(matrix):
         print(line)
     for line in grade_lines(matrix):

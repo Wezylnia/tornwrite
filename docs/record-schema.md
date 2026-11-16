@@ -131,6 +131,11 @@ completes without an error. The analysis accepts a clean-cut no-violation verdic
 is present and whose case records match its two counts. A file without the record, or with counts that differ, does
 not establish that its campaign has no violation.
 
+The nested recovery case is the clean-cut case record that follows the weak-sector case record. The analysis leaves it
+out of the clean-cut verdict and reports it apart, per store and workload family, as the nested verdict. A campaign
+with a cut range or a retry writes no weak-sector case record, so it has no nested record, and its last clean cut stays
+a single cut.
+
 ## Explore result record
 
 | Field | Type | Meaning |

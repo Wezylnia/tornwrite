@@ -180,6 +180,25 @@ class MonotonicityTest(unittest.TestCase):
         }
         self.assertEqual([], verdicts.monotonicity_errors(matrix))
 
+    def test_monotonicity_error_lists_clean_cut_violation_with_torn_stable_pass_for_completed_units(self):
+        family = (False, False, True, False, False)
+        matrix = {
+            ("zephyr_nvs", family, "clean-cut"): "violation",
+            ("zephyr_nvs", family, "torn-stable"): "no_violation",
+        }
+        self.assertEqual(
+            [("zephyr_nvs", family, "clean-cut", "torn-stable")],
+            verdicts.monotonicity_errors(matrix),
+        )
+
+    def test_monotonicity_does_not_pair_clean_cut_with_torn_stable_without_completed_units(self):
+        family = (False, False, False, False, False)
+        matrix = {
+            ("zephyr_nvs", family, "clean-cut"): "violation",
+            ("zephyr_nvs", family, "torn-stable"): "no_violation",
+        }
+        self.assertEqual([], verdicts.monotonicity_errors(matrix))
+
 
 class GradeTest(unittest.TestCase):
     FAMILY_A = (False, False, False, False, False)
@@ -283,10 +302,10 @@ class RungVerdictTest(unittest.TestCase):
 
     def test_rung_is_not_measured_while_one_study_family_has_no_verdict(self):
         matrix = self.rung("clean-cut", verdicts.STUDY_FAMILIES[:9])
-        self.assertEqual("not measured", verdicts.rung_verdict(matrix, self.STORE, "clean-cut"))
+        self.assertEqual("not_measured", verdicts.rung_verdict(matrix, self.STORE, "clean-cut"))
 
     def test_rung_is_not_measured_for_a_store_without_verdicts(self):
-        self.assertEqual("not measured", verdicts.rung_verdict({}, self.STORE, "fault-free"))
+        self.assertEqual("not_measured", verdicts.rung_verdict({}, self.STORE, "fault-free"))
 
     def test_rung_is_no_violation_when_every_study_family_has_no_violation(self):
         matrix = self.rung("fault-free", verdicts.STUDY_FAMILIES)
@@ -329,7 +348,7 @@ class RungVerdictTest(unittest.TestCase):
             del matrix[(self.STORE, family, "fault-free")]
         self.assertEqual(
             [
-                "rung\tzephyr_nvs\tfault-free\tnot measured",
+                "rung\tzephyr_nvs\tfault-free\tnot_measured",
                 "rung\tzephyr_nvs\tclean-cut\tno_violation",
                 "rung\tzephyr_nvs\ttorn-stable\tno_violation",
                 "rung\tzephyr_nvs\tunstable-read\tno_violation",
@@ -373,7 +392,7 @@ class CaseRecordFamilyTest(unittest.TestCase):
                 self.assertTrue(verdicts.is_case_record({"record_type": record_type}))
 
 
-def uncut_record(library="zephyr_nvs", violation_rule=None, preload=False, resident_keys=False):
+def uncut_record(library="zephyr_nvs", violation_rule=None, preload=False, resident_keys=False, retry=False):
     """Returns an uncut run record of the given family flags and outcome."""
     return {
         "record_type": "scan_uncut_result",
@@ -382,7 +401,7 @@ def uncut_record(library="zephyr_nvs", violation_rule=None, preload=False, resid
         "cut_operation_index": None,
         "fault_model": "none",
         "violation_rule": violation_rule,
-        "retry_interrupted_update": False,
+        "retry_interrupted_update": retry,
         "preload_before_update": preload,
         "choose_completed_units": False,
         "resident_keys": resident_keys,
@@ -512,6 +531,82 @@ class UncutAndCleanCutVerdictTest(unittest.TestCase):
             campaign = [{**uncut_record(), **flags}, case_record(), campaign_end_record(1, 0)]
             matrix.update(verdicts.verdict_matrix([campaign])[0])
         self.assertEqual("clean-cut", verdicts.grade_of_store(matrix, "zephyr_nvs"))
+
+
+class NestedRecoveryCaseTest(unittest.TestCase):
+    PLAIN = (False, False, False, False, False)
+
+    def test_clean_cut_verdict_leaves_out_the_nested_case_after_the_weak_sector_record(self):
+        campaign = [
+            uncut_record(),
+            case_record(),
+            case_record(fault_model="weak_sector"),
+            case_record(violation_rule="cut_partial_value"),
+            campaign_end_record(3, 1),
+        ]
+        matrix, _, _ = verdicts.verdict_matrix([campaign])
+        self.assertEqual("no_violation", matrix[("zephyr_nvs", self.PLAIN, "clean-cut")])
+
+    def test_nested_verdict_is_violation_when_the_nested_case_names_a_rule(self):
+        campaign = [
+            uncut_record(),
+            case_record(),
+            case_record(fault_model="weak_sector"),
+            case_record(violation_rule="cut_partial_value"),
+            campaign_end_record(3, 1),
+        ]
+        nested = verdicts.nested_verdicts([campaign])
+        self.assertEqual(("violation", 1), nested[("zephyr_nvs", self.PLAIN)])
+
+    def test_nested_verdict_is_no_violation_for_a_closed_campaign_without_a_violation(self):
+        campaign = [
+            uncut_record(),
+            case_record(),
+            case_record(fault_model="weak_sector"),
+            case_record(),
+            campaign_end_record(3, 0),
+        ]
+        nested = verdicts.nested_verdicts([campaign])
+        self.assertEqual(("no_violation", 1), nested[("zephyr_nvs", self.PLAIN)])
+
+    def test_nested_verdict_is_incomplete_without_a_closing_record(self):
+        campaign = [
+            uncut_record(),
+            case_record(),
+            case_record(fault_model="weak_sector"),
+            case_record(),
+        ]
+        nested = verdicts.nested_verdicts([campaign])
+        self.assertEqual(("incomplete", 1), nested[("zephyr_nvs", self.PLAIN)])
+
+    def test_campaign_without_a_weak_sector_record_keeps_its_last_clean_cut_as_a_single_cut(self):
+        campaign = [
+            uncut_record(),
+            case_record(),
+            case_record(violation_rule="cut_partial_value"),
+            campaign_end_record(2, 1),
+        ]
+        matrix, _, _ = verdicts.verdict_matrix([campaign])
+        self.assertEqual("violation", matrix[("zephyr_nvs", self.PLAIN, "clean-cut")])
+        self.assertEqual({}, verdicts.nested_verdicts([campaign]))
+
+    def test_retry_campaign_without_a_weak_sector_record_keeps_its_last_clean_cut_as_a_single_cut(self):
+        campaign = [
+            uncut_record(retry=True),
+            case_record(record_type="scan_retry_result"),
+            case_record(record_type="scan_retry_result", violation_rule="cut_partial_value"),
+            campaign_end_record(2, 1),
+        ]
+        matrix, _, _ = verdicts.verdict_matrix([campaign])
+        retry = (True, False, False, False, False)
+        self.assertEqual("violation", matrix[("zephyr_nvs", retry, "clean-cut")])
+        self.assertEqual({}, verdicts.nested_verdicts([campaign]))
+
+    def test_nested_lines_give_the_verdict_and_the_count_per_store_and_family(self):
+        nested = {("zephyr_nvs", self.PLAIN): ("violation", 1)}
+        self.assertEqual(
+            ["nested\tzephyr_nvs\tplain\tviolation\tcases=1"], verdicts.nested_lines(nested)
+        )
 
 
 if __name__ == "__main__":
