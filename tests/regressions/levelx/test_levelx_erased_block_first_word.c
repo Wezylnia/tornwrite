@@ -230,12 +230,55 @@ static void replay_the_erase(const uint32_t *choices, size_t choice_count,
     choice_driver_destroy(driver);
 }
 
-/* The walk has one run for each way that the bytes of the first word and, after a deviation, of
- * the later reads take their outcomes. The runs 542 and 543 are consecutive leaves of the tree:
- * the run with choices 0, 0, 0, 0, 1 ends after its fifth draw, because the one deviation is
- * spent, and the next sibling is the outcome 2 of the same byte with its first value 0. The other
- * counts are the walk's own: the number of deferred bytes that a path reads after the first word
- * depends on the outcomes before it. */
+/* The counts of the walk, derived from its tree and the first-access rules. Two inputs are read
+ * from the run and not derived: the state of block 1 at the cut and the programs that the open
+ * makes after it.
+ *
+ * Runs: 686 = 2 + 3 * (184 + 44). The torn erase draws its base (0 erased, 1 unchanged), and each
+ * deferred byte draws its outcome (0 base, 1 other result, 2 unstable) at its first access until
+ * the one deviation is spent. An unstable byte draws its value, 0 or 1, at its first read, and with
+ * no value change later reads repeat it. On a path whose outcome draws are all 0, the number of
+ * draws is the number of deferred bytes that the open reads: E on the erased base, U on the
+ * unchanged base. A deviation at one of those draws is outcome 1 (one leaf: no draw follows) or
+ * outcome 2 with value 0 or 1 (two leaves), so each draw adds 3 runs and each base adds its
+ * all-base run. E = 184 and U = 44 follow from the 184 deferred bytes at the cut (read): the
+ * 11-word header holds 44 bytes that are not 0xFF (erase count word, two logical-sector words,
+ * one bitmap word, 7 mapping words: lx_api.h:679-684, open_extended.c:130-147), and each of the 7
+ * data sectors holds 20 (a 4-byte length and the 16-byte value: levelx_kv.h:30-33,
+ * workload.h:9), 140 in all. On the erased base the first word reads 0xFFFFFFFF, so the open
+ * verifies the block (open_extended.c:372, :395), which reads it in eight reads of 512 bytes
+ * and passes (flash_driver.c:107-124): 4 draws for the first word and 180 for the rest, 184. On
+ * the unchanged base the first word stays 0, the verify finds a byte that is not 0xFF in the
+ * first read of 512 bytes, and the open erases the block again (open_extended.c:417-420), so the
+ * draws end with that read: 4 + 40, 44.
+ *
+ * Order: runs are depth first with the last draw varying fastest. Run 1 is the erased all-base
+ * path, and each of the draws 184 down to 5 takes 3 runs, 180 * 3 = 540, runs 2 to 541. Draw 4
+ * is byte 3 of the first word: run 542 is its outcome 1 (choices 0, 0, 0, 0, 1, which end after
+ * the fifth draw because the deviation is spent) and run 543 its outcome 2 with value 0.
+ *
+ * States: 684 runs reach the checkpoint, and the 2 violating runs fail the open before it.
+ * A run stops there when its state key (flash, unstable and deferred masks, last read values,
+ * deviation count) was reached before, so 496 = 684 - 188 stop. The 188 states are:
+ *  - 1 + 1: the all-base path of each base.
+ *  - 1: block 1 erased again by the open with the deviation spent. A byte that is not 0xFF
+ *    fails the verify (outcome 1 keeps the stored byte, and an unstable byte that reads 0 reads
+ *    the stored byte) or the first word is the marker 0, and a complete erase clears every
+ *    marker, so the state does not depend on the byte. 492 runs reach it: 183 + 183 on the
+ *    erased base (outcome 1, and outcome 2 with value 0, at every draw but draw 4) and
+ *    41 + 44 + 41 on the unchanged base (outcome 1, outcome 2 with value 0, outcome 2 with
+ *    value 1; outcomes 1 and value 1 at the draws 1 to 3 are the next item).
+ *  - 6: unchanged base, byte 0, 1 or 2 of the first word erased (outcome 1) or unstable
+ *    reading 1 (outcome 2). The word is not 0 and bit 31 is clear, so the open keeps the
+ *    block (open_extended.c:235, :372): 3 bytes * 2 outcomes.
+ *  - 179: erased base, one byte unstable reading 1. The verify passes, the block is not
+ *    erased again, and the byte keeps its unstable marker, so the state differs with the byte.
+ *    A later program settles the bits for which it requests 0 (docs/fault-model.md, row
+ *    Settling program). The open programs the bitmap word 0x100C to 0x0000007F
+ *    (open_extended.c:437) and the erase count word 0x1000 to 0x80000001, then 0x00000001
+ *    (:452, :466), read from the run. So bytes 0x1001 to 0x1003 and 0x100D to 0x100F lose their
+ *    markers and share one state, and the other 178 bytes (0x1000 and 0x100C keep a marker on
+ *    their 1-bits) have one state each. */
 static void test_walk_with_one_deviation_has_two_violating_runs_that_deviate_the_top_byte(void)
 {
     static const uint32_t unchanged_top_byte[5] = {0U, 0U, 0U, 0U, 1U};
@@ -265,8 +308,10 @@ static void test_walk_with_one_deviation_has_two_violating_runs_that_deviate_the
 }
 
 /* With no deviation allowed every byte takes its base without a draw, so the only draw is the base
- * of the torn erase, which has two values: two runs, erased and unchanged. Neither violates. The
- * walk's checkpoint reaches one state for each. */
+ * of the torn erase, which has two values: two runs, erased and unchanged. Neither violates. Their
+ * states differ, so there are 2 states and no pruned run: the unchanged base leaves the first word
+ * 0, which makes the open erase block 1 again, and the erased base does not (open_extended.c:372,
+ * :395, :417-420). */
 static void test_walk_without_a_deviation_has_two_runs_and_no_violation(void)
 {
     struct run_recorder recorder = {0};
