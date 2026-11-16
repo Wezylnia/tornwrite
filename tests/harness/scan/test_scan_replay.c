@@ -14,8 +14,9 @@
 #include "stream_checks.h"
 
 /* Statuses that no test returns: NO_MEMORY, which comes only from an allocation failure that the
- * tests reach through no hook. DEVICE_ERROR from the device statistics and from the library's
- * format is not reached either, because the simulator does not fail those calls for a valid case.
+ * tests reach through no hook. DEVICE_ERROR from the device statistics, from the library's format
+ * and from the byte read of a range inside the device is not reached either, because the simulator
+ * does not fail those calls for a valid case, and a range outside the device is refused first.
  */
 
 static const struct scan_config replay_config = {
@@ -165,6 +166,14 @@ static void test_replayed_clean_cut_reproduces_the_recorded_outcome(void)
     TEST_ASSERT_FALSE(result.choices_exhausted);
 }
 
+/* The first 16 bytes of the LittleFS device of replay_config after the update of the clean cut at
+ * operation 30, read before the recovery mount. They are the superblock of block 0: the revision 1,
+ * little-endian (third_party/littlefs/lfs.c:2005); the superblock entry's tag, type 0x0ff and
+ * length 8 (lfs.h:107, lfs.c:4512), stored big-endian and XOR-ed with the erased value 0xffffffff
+ * (lfs.c:1631 and 1987), which gives f0 0f ff f7; and the magic "littlefs" (lfs.c:4515). */
+static const uint8_t superblock_start_bytes[16] = {0x01, 0x00, 0x00, 0x00, 0xf0, 0x0f, 0xff, 0xf7,
+                                                   'l',  'i',  't',  't',  'l',  'e',  'f',  's'};
+
 /* A replay with a byte range reads the range from the device after the update, and it keeps the
  * outcome of the replay without one: the clean cut at operation 30 with choice [1] of the test
  * above. The range is the first 16 bytes of the device. */
@@ -181,6 +190,7 @@ static void test_replay_with_a_range_reads_it_and_keeps_the_outcome(void)
                                                       SCAN_FAULT_CLEAN_CUT, 30U, choices, 1U,
                                                       &range, &result));
     TEST_ASSERT_TRUE(range.captured);
+    TEST_ASSERT_EQUAL_MEMORY(superblock_start_bytes, bytes, sizeof(bytes));
     TEST_ASSERT_TRUE(result.cut_triggered);
     TEST_ASSERT_NULL(result.violation_rule);
     TEST_ASSERT_EQUAL_STRING("recovered state matches a complete update state", result.details);
@@ -219,6 +229,58 @@ static void test_replay_refuses_an_empty_unbuffered_or_out_of_device_byte_range(
                           scan_replay_case_with_range(littlefs_scan_target(), &erase_config,
                                                       SCAN_FAULT_WEAK_SECTOR, 42U, choices, 1U,
                                                       &whole_range, &result));
+}
+
+/* A byte range that ends at the last byte of the 2048-byte device of erase_config is accepted, and
+ * so is the last byte alone. */
+static void test_replay_byte_range_ending_at_the_device_end_is_accepted(void)
+{
+    static const uint32_t choices[] = {1U};
+    struct scan_replay_result result = {0};
+    uint8_t bytes[16] = {0U};
+    struct scan_replay_byte_range whole_tail = {
+        .address_bytes = 2032U, .length_bytes = 16U, .bytes_out = bytes, .captured = false};
+    struct scan_replay_byte_range last_byte = {
+        .address_bytes = 2047U, .length_bytes = 1U, .bytes_out = bytes, .captured = false};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_replay_case_with_range(littlefs_scan_target(), &erase_config,
+                                                      SCAN_FAULT_CLEAN_CUT, 30U, choices, 1U,
+                                                      &whole_tail, &result));
+    TEST_ASSERT_TRUE(whole_tail.captured);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_replay_case_with_range(littlefs_scan_target(), &erase_config,
+                                                      SCAN_FAULT_CLEAN_CUT, 30U, choices, 1U,
+                                                      &last_byte, &result));
+    TEST_ASSERT_TRUE(last_byte.captured);
+}
+
+/* A byte range that reaches one byte past the 2048-byte device of erase_config is refused, from
+ * the last byte of the device or from its end. A refused range captures nothing and leaves the
+ * result as it was. */
+static void test_replay_byte_range_one_byte_past_the_device_end_is_refused(void)
+{
+    static const uint32_t choices[] = {1U};
+    struct scan_replay_result result = {0};
+    const struct scan_replay_result untouched = {0};
+    uint8_t bytes[16] = {0U};
+    struct scan_replay_byte_range past_tail = {
+        .address_bytes = 2033U, .length_bytes = 16U, .bytes_out = bytes, .captured = false};
+    struct scan_replay_byte_range past_end = {
+        .address_bytes = 2048U, .length_bytes = 1U, .bytes_out = bytes, .captured = false};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          scan_replay_case_with_range(littlefs_scan_target(), &erase_config,
+                                                      SCAN_FAULT_CLEAN_CUT, 30U, choices, 1U,
+                                                      &past_tail, &result));
+    TEST_ASSERT_FALSE(past_tail.captured);
+    TEST_ASSERT_EQUAL_MEMORY(&untouched, &result, sizeof(result));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          scan_replay_case_with_range(littlefs_scan_target(), &erase_config,
+                                                      SCAN_FAULT_CLEAN_CUT, 30U, choices, 1U,
+                                                      &past_end, &result));
+    TEST_ASSERT_FALSE(past_end.captured);
+    TEST_ASSERT_EQUAL_MEMORY(&untouched, &result, sizeof(result));
 }
 
 /* A clean cut draws its phase when it is armed. An empty sequence is one value short, so arming
@@ -437,6 +499,8 @@ int main(void)
     RUN_TEST(test_replayed_clean_cut_reproduces_the_recorded_outcome);
     RUN_TEST(test_replay_with_a_range_reads_it_and_keeps_the_outcome);
     RUN_TEST(test_replay_refuses_an_empty_unbuffered_or_out_of_device_byte_range);
+    RUN_TEST(test_replay_byte_range_ending_at_the_device_end_is_accepted);
+    RUN_TEST(test_replay_byte_range_one_byte_past_the_device_end_is_refused);
     RUN_TEST(test_replay_reports_a_sequence_that_runs_out);
     RUN_TEST(test_replay_refuses_invalid_arguments);
     RUN_TEST(test_replay_refuses_null_arguments_and_an_unsupported_geometry);
