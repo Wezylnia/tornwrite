@@ -112,16 +112,31 @@ findings of the library.
 `easyflash_scan_target` (`src/scan_target.c`, declared in `include/easyflash_kv/scan_target.h`) runs
 the store for `scan`. It takes the one layout of `easyflash_kv_supports_geometry` and sets
 `static_binding`, because the adapter holds one live instance per process. It has no `suspend` and no
-`resume`: the binding is held until the instance is destroyed. A fresh target is formatted by the start
-of its create, and `format_and_mount` and `mount` both restart the library on the bound device, which the
-store's `reopen` does. The store is the adapter's store, so its keys are the hexadecimal names of the
-adapter.
+`resume`: the binding is held until the instance is destroyed.
+
+The start of `create` formats a blank device, so a fresh target is formatted when it is created.
+`format_and_mount` does not format: like `mount`, it restarts the library on the bound device, which
+the store's `reopen` does, and it leaves the image as it is. The scan calls `format_and_mount` once per
+case, right after `create`, on the image that `create` has just formatted
+(`scan_case_mount_empty` in `harness/scan/src/case.c`).
+
+The library's start reports no flash error: `ef_load_env` returns `EF_NO_ERR` whatever its walks find
+(`ef_env.c:1746`), and the result of the default format is dropped (`ef_env.c:1759`). A clean cut that
+stops a start on a blank or on a formatted image makes `mount` and `format_and_mount` return `OK`, with
+the device interrupted, and the scan's recovery reads that interruption from the device. So the
+`DEVICE_ERROR` of `mount` and `format_and_mount` is reached by no cut.
+
+The store is the adapter's store, so its keys are the hexadecimal names of the adapter.
 
 ## Tests
 
-`tests/adapters/easyflash/test_easyflash_scan.c` has the tests of the scan target: its name, the single
-layout it takes, a format, put and get round trip through the target, the refusal of a second instance
-while the first is alive, and a value that survives a remount over the same device.
+`tests/adapters/easyflash/test_easyflash_scan.c` has the tests of the scan target. They cover its name;
+the single layout it takes, with the refusal of each field that differs from it and of a NULL geometry;
+its static binding and the absent `suspend` and `resume`; a format, put and get round trip through the
+target; the refusal of a second instance while the first is alive, and the state after that refusal; the
+`DEVICE_ERROR` of `create` for a refused geometry, and the free binding after it; the start stopped by a
+clean cut, on a blank and on a formatted image; the image and the value that `format_and_mount` keeps; and
+a value that survives a remount over the same device.
 
 `tests/adapters/easyflash/test_easyflash_preload.c` has the preload of the scan campaign on the one
 layout: the erase plan and the collection plan both fall at 1167 filler puts, and the uncut update
