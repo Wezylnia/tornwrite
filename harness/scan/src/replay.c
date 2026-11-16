@@ -70,10 +70,46 @@ static enum scan_status scan_arm_replay_fault(struct scan_case *scan_case,
     return armed == FSIM_STATUS_OK ? SCAN_STATUS_OK : SCAN_STATUS_DEVICE_ERROR;
 }
 
-/* Replays a clean cut, a torn program or a torn erase. */
+/* Returns true when `range` names a non-empty byte range with a buffer, inside the device of
+ * `config`, for a fault that cuts an update. The device size is computed without overflow. */
+static bool scan_replay_range_fits(const struct scan_config *config,
+                                   enum scan_fault_model fault_model,
+                                   const struct scan_replay_byte_range *range)
+{
+    const uint64_t sector_size = config->flash_geometry.sector_size_bytes;
+    const uint64_t sector_count = config->flash_geometry.sector_count;
+    if (fault_model == SCAN_FAULT_WEAK_SECTOR || range->bytes_out == NULL ||
+        range->length_bytes == 0U || sector_size == 0U || sector_count > UINT64_MAX / sector_size) {
+        return false;
+    }
+    const uint64_t device_bytes = sector_size * sector_count;
+    return range->address_bytes < device_bytes &&
+           range->length_bytes <= device_bytes - range->address_bytes;
+}
+
+/* Copies the stored value of each byte of `range` from the device of `scan_case`. The device is
+ * only queried, so the state that recovery finds is the state that the cut left. */
+static enum scan_status scan_capture_byte_range(const struct scan_case *scan_case,
+                                                struct scan_replay_byte_range *range)
+{
+    for (uint64_t offset = 0U; offset < range->length_bytes; ++offset) {
+        struct fsim_byte_state state = {0};
+        if (fsim_device_get_byte_state(scan_case->device, (size_t)(range->address_bytes + offset),
+                                       &state) != FSIM_STATUS_OK) {
+            return SCAN_STATUS_DEVICE_ERROR;
+        }
+        range->bytes_out[offset] = state.stored_value;
+    }
+    range->captured = true;
+    return SCAN_STATUS_OK;
+}
+
+/* Replays a clean cut, a torn program or a torn erase. When `range` is not NULL, its bytes are read
+ * after the update and before recovery. */
 static enum scan_status scan_replay_cut(const struct scan_campaign *campaign, uint64_t seed,
                                         enum scan_fault_model fault_model,
                                         uint64_t cut_operation_index, struct choice_driver *driver,
+                                        struct scan_replay_byte_range *range,
                                         struct scan_replay_result *result_out)
 {
     size_t sector = 0U;
@@ -91,7 +127,13 @@ static enum scan_status scan_replay_cut(const struct scan_campaign *campaign, ui
     }
     if (status == SCAN_STATUS_OK) {
         struct scan_fault_outcome outcome = {false, NULL, NULL};
-        status = scan_evaluate_fault(&scan_case, driver, cut_operation_index, &outcome);
+        status = scan_apply_update(&scan_case);
+        if (status == SCAN_STATUS_OK && range != NULL) {
+            status = scan_capture_byte_range(&scan_case, range);
+        }
+        if (status == SCAN_STATUS_OK) {
+            status = scan_evaluate_applied_fault(&scan_case, driver, cut_operation_index, &outcome);
+        }
         if (status == SCAN_STATUS_OK) {
             result_out->cut_triggered = outcome.triggered;
             result_out->violation_rule = outcome.rule;
@@ -131,12 +173,26 @@ scan_replay_case(const struct scan_target *target, const struct scan_config *con
                  const uint32_t *choices, size_t choice_count,
                  struct scan_replay_result *result_out)
 {
+    return scan_replay_case_with_range(target, config, fault_model, cut_operation_index, choices,
+                                       choice_count, NULL, result_out);
+}
+
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_replay_case_with_range(const struct scan_target *target, const struct scan_config *config,
+                            enum scan_fault_model fault_model, uint64_t cut_operation_index,
+                            const uint32_t *choices, size_t choice_count,
+                            struct scan_replay_byte_range *range,
+                            struct scan_replay_result *result_out)
+{
     if (target == NULL || config == NULL || result_out == NULL || cut_operation_index == 0U ||
         (choice_count > 0U && choices == NULL)) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
     if (!scan_replay_supports(config, fault_model) ||
         !target->supports_geometry(&config->flash_geometry)) {
+        return SCAN_STATUS_INVALID_ARGUMENT;
+    }
+    if (range != NULL && !scan_replay_range_fits(config, fault_model, range)) {
         return SCAN_STATUS_INVALID_ARGUMENT;
     }
     *result_out = (struct scan_replay_result){0};
@@ -166,7 +222,7 @@ scan_replay_case(const struct scan_target *target, const struct scan_config *con
             ? scan_replay_weak_sector(&campaign, config->workload_seed, cut_operation_index, driver,
                                       result_out)
             : scan_replay_cut(&campaign, config->workload_seed, fault_model, cut_operation_index,
-                              driver, result_out);
+                              driver, range, result_out);
     result_out->choices_exhausted = choice_replay_exhausted(driver);
     result_out->choice_rejected = choice_replay_rejected(driver);
     choice_driver_destroy(driver);

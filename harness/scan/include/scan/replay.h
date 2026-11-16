@@ -26,6 +26,17 @@ struct scan_replay_result {
     bool choice_rejected;
 };
 
+/* A byte range that a replay reads from the device of its case right after the update, before the
+ * recovery mount. `bytes_out` is a buffer of `length_bytes` bytes that the caller owns, and the
+ * read writes the stored value of each byte from `address_bytes` on. `captured` is set once the
+ * read has run. */
+struct scan_replay_byte_range {
+    uint64_t address_bytes;
+    uint64_t length_bytes;
+    uint8_t *bytes_out;
+    bool captured;
+};
+
 /* Runs one campaign case alone: the update of `config->workload_seed` under `fault_model`, at the
  * one-based operation `cut_operation_index` of the flash. `choices` is the choice sequence of a
  * scan record in call order; the case consumes it exactly as the campaign did. A clean cut, a torn
@@ -42,6 +53,19 @@ scan_replay_case(const struct scan_target *target, const struct scan_config *con
                  enum scan_fault_model fault_model, uint64_t cut_operation_index,
                  const uint32_t *choices, size_t choice_count,
                  struct scan_replay_result *result_out);
+
+/* Runs the case of scan_replay_case and, when `range` is not NULL, reads the stored bytes of
+ * `range` from the device right after the update, before recovery mounts. The read only queries the
+ * device, so the outcome is the one scan_replay_case reports. Returns INVALID_ARGUMENT for the
+ * refusals of scan_replay_case, for a range that is empty, has no buffer, or reaches past the end
+ * of the device, and for a weak-sector case with a range, which has no update to read after;
+ * DEVICE_ERROR when the device refuses a read. */
+SCAN_WARN_UNUSED_RESULT enum scan_status
+scan_replay_case_with_range(const struct scan_target *target, const struct scan_config *config,
+                            enum scan_fault_model fault_model, uint64_t cut_operation_index,
+                            const uint32_t *choices, size_t choice_count,
+                            struct scan_replay_byte_range *range,
+                            struct scan_replay_result *result_out);
 
 /* Runs the torn-program case at the program operation `cut_operation_index` of the update, with the
  * choices of `choices`, which the caller creates. The case consumes them as the eager campaign's

@@ -591,6 +591,13 @@ sector, or the device refuses an operation; its diagnostic names the number of t
 
 ## Shortening a choice sequence
 
+The word pair `bytes <address> <length>` makes `replay_scan` print the stored value of each byte of the
+range, in hexadecimal, as the device stands right after the update of the replayed case, before the
+recovery mount. That update is the one the cut interrupts, or the whole update when the cut is never
+reached. The line is `bytes_at_cut address_bytes=<address> length_bytes=<length> hex=<digits>`, and it
+comes before the result line. The word refuses a length of zero, a range that reaches past the end of
+the device, and a weak-sector case, which has no update to read after.
+
 The `shrink_choices` executable takes the arguments of `replay_scan`, without the word `trace`, for a
 case that violates a rule. Its optional words are `retry`, `preload` and `pre-programming-nor`:
 
