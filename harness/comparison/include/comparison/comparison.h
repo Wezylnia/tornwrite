@@ -263,7 +263,7 @@ enum comparison_cut_kind { COMPARISON_CUT_CLEAN = 0, COMPARISON_CUT_TORN = 1 };
 
 /* The check of the store after the final recovery of a progress measure, with the atomicity rule of
  * oracle_check_cut_atomicity. `checked` is false when the final mount failed and nothing was read.
- * Otherwise `rule` is the rule that the check found broken, or ORACLE_RULE_NONE. `execution_failed`
+ * Otherwise `rule` is the rule that the check found broken, or ORACLE_RULE_NONE. `store_error`
  * is set when a store read failed during the check; then `rule` is ORACLE_RULE_NONE and
  * `store_status` is the status of the read that the check judged first. `store_status` is the
  * status that the oracle reports with the rule otherwise. `keys_checked` is the number of workload
@@ -271,7 +271,7 @@ enum comparison_cut_kind { COMPARISON_CUT_CLEAN = 0, COMPARISON_CUT_TORN = 1 };
 struct comparison_progress_oracle {
     bool checked;
     enum oracle_rule rule;
-    bool execution_failed;
+    bool store_error;
     enum kv_status store_status;
     uint32_t keys_checked;
 };

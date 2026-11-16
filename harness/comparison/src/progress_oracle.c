@@ -98,7 +98,7 @@ static enum comparison_status comparison_build_models(const struct comparison_co
 }
 
 /* Runs the atomicity check of the cut key on the session's store and copies its outcome. A store
- * read that fails is an outcome: the call returns OK and sets `execution_failed`. */
+ * read that fails is an outcome: the call returns OK and sets `store_error`. */
 static enum comparison_status comparison_run_oracle(const struct comparison_session *session,
                                                     const struct ref_model *before,
                                                     const struct ref_model *after,
@@ -118,7 +118,7 @@ static enum comparison_status comparison_run_oracle(const struct comparison_sess
         return COMPARISON_STATUS_INVALID_ARGUMENT;
     }
     oracle_out->rule = result.rule;
-    oracle_out->execution_failed = status == ORACLE_STATUS_STORE_ERROR;
+    oracle_out->store_error = status == ORACLE_STATUS_STORE_ERROR;
     oracle_out->store_status = result.store_status;
     return COMPARISON_STATUS_OK;
 }

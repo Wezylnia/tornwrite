@@ -187,7 +187,7 @@ void test_failed_final_mount_leaves_the_check_unchecked(void)
  * is an outcome of the check. The check runs to its end and records the failure, with the status of
  * the read that it judged first, and the measure goes on: the final recovery's mount and probe are
  * unchanged. Every key is read, so all of them count as read. */
-void test_failed_read_after_the_final_mount_is_recorded_as_an_execution_failure(void)
+void test_failed_read_after_the_final_mount_is_recorded_as_a_store_error(void)
 {
     const uint32_t final_mount_call = count_mounts_of_one_interrupted_measure();
 
@@ -198,7 +198,7 @@ void test_failed_read_after_the_final_mount_is_recorded_as_an_execution_failure(
     TEST_ASSERT_TRUE(progress.probed);
     TEST_ASSERT_EQUAL(KV_STATUS_OK, progress.probe_status);
     TEST_ASSERT_TRUE(progress.oracle.checked);
-    TEST_ASSERT_TRUE(progress.oracle.execution_failed);
+    TEST_ASSERT_TRUE(progress.oracle.store_error);
     TEST_ASSERT_EQUAL(ORACLE_RULE_NONE, progress.oracle.rule);
     TEST_ASSERT_EQUAL(KV_STATUS_IO_ERROR, progress.oracle.store_status);
     TEST_ASSERT_EQUAL_UINT32(TEST_KEY_COUNT, progress.oracle.keys_checked);
@@ -269,7 +269,7 @@ int main(void)
     RUN_TEST(test_in_place_put_cut_at_position_ten_violates_the_atomicity_rule);
     RUN_TEST(test_staged_put_cut_at_the_same_position_passes_the_atomicity_check);
     RUN_TEST(test_failed_final_mount_leaves_the_check_unchecked);
-    RUN_TEST(test_failed_read_after_the_final_mount_is_recorded_as_an_execution_failure);
+    RUN_TEST(test_failed_read_after_the_final_mount_is_recorded_as_a_store_error);
     RUN_TEST(test_final_state_check_rejects_null_and_out_of_range_arguments_with_invalid_argument);
     RUN_TEST(test_put_to_an_untracked_key_fails_the_check_with_device_error);
     return UNITY_END();
