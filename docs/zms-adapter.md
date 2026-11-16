@@ -192,3 +192,22 @@ gives it:
 `tests/regressions/zms/test_zms_torn_entry_offset.c` pins the ATE bytes and the failing get on a
 formatted store, the get of each of the eight values of byte 10, and the replay of the cut with the
 mount that accepts the entry and with the mount that skips it.
+
+### A torn close entry that passes the CRC
+
+The close ATE of a sector has the same gap (`zms_close_ate_valid`, `zms.c:493`). The 127th put of a
+16-byte value on sector 0 of a formatted `16x4096-prog1` store does not fit the sector and closes it
+with the close ATE `74 01 00 00 FF FF FF FF F0 07 00 00 FF FF FF FF` at offset 4064. When the
+program of that ATE is torn after 9 bytes, byte 9, which is meant to hold `0x07`, reads as one of 32
+values. For `0x57` the CRC-8 of the bytes that are read is `0x74` again, so the entry reads
+`74 01 00 00 FF FF FF FF F0 57 FF FF FF FF FF FF` and its offset is `0xFFFF57F0`. The mount accepts
+it, because the low byte of the offset keeps the distance from the sector end a multiple of 16.
+
+A walk over the entries that leaves the sector adds that offset to the sector start
+(`zms_compute_prev_addr`, `zms.c:664-699`). The flash driver refuses the read off the device with
+`-EINVAL`, and the get returns `IO_ERROR`, for each stored key and for a key that the store does not
+hold. Each of the other 31 values of byte 9 leaves the gets working.
+
+`tests/regressions/zms/test_zms_torn_close_entry_offset.c` pins the bytes of the close entry after
+the 126th and the 127th put, the `IO_ERROR` of the gets on the store with the torn entry, and the
+outcome of the get for each of the 32 values of byte 9.
