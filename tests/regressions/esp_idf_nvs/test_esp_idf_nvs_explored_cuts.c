@@ -11,7 +11,7 @@
 
 /* Replays of the ESP-IDF NVS cases that the lazy exploration finds with seed 0x20261018 and the
  * preload on the 16x4096-prog1 flash, each beside the sequence that differs from it in its last
- * choice and reports no violation. The cases run in resolution at first read with the completed
+ * choice and reports no violation. The cases run in resolution at first access with the completed
  * units chosen: the first choice is the number of units that the interrupted program completes, the
  * next is the state of its interrupted byte at the first access (2 unstable), and each later choice
  * is the value, 0 or 1, of one read of the unstable bits. In each case the first instance reads the

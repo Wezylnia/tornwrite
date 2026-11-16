@@ -12,7 +12,7 @@
  * a time, so each byte can be made weak on its own. A torn program of 0xA5 over an erased byte has
  * the eligible bits 0xFF & ~0xA5 = 0x5A, which are bits 1, 3, 4 and 6. In the default mode, the
  * draws {0, 2, 2, 2, 2} complete no unit and make the four bits unstable, so the byte holds 0xFF
- * with the unstable mask 0x5A. In resolution at first read, the draw {0} defers the bits, and the
+ * with the unstable mask 0x5A. In resolution at first access, the draw {0} defers the bits, and the
  * first access draws their state: 2 is unstable.
  *
  * A completed program takes effect as old AND requested. With the switch on, it then removes the
@@ -42,7 +42,7 @@ static struct fsim_device *create_device_from(const struct fsim_profile *profile
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_create(&byte_sectors, profile, &device));
     if (resolves) {
-        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 1U));
+        TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 1U));
     }
     return device;
 }
@@ -102,7 +102,7 @@ static void make_unstable_byte(struct fsim_device *device, size_t address)
     tear_program(device, address, &torn_value, 1U, all_bits_unstable, 5U);
 }
 
-/* Leaves the bits 0x5A of the byte at `address` deferred, in resolution at first read. */
+/* Leaves the bits 0x5A of the byte at `address` deferred, in resolution at first access. */
 static void defer_byte(struct fsim_device *device, size_t address)
 {
     tear_program(device, address, &torn_value, 1U, no_unit_completed, 1U);
@@ -457,7 +457,7 @@ static void test_completed_unit_in_a_weak_sector_draws_when_the_switch_is_off(vo
     fsim_device_destroy(device);
 }
 
-/* Resolution at first read. Byte 2 is deferred with the bits 0x5A, and a program of `requested`
+/* Resolution at first access. Byte 2 is deferred with the bits 0x5A, and a program of `requested`
  * draws their state first, 2 unstable, which is the one draw it makes. */
 static void check_program_over_deferred_byte(bool settles, uint8_t requested,
                                              uint8_t expected_stored, uint8_t expected_unstable)
@@ -544,8 +544,8 @@ static void test_program_keeps_the_last_read_value_and_the_marks_when_the_switch
     fsim_device_destroy(device);
 }
 
-/* In resolution at first read, a torn erase of sector 0 with every bit unchanged makes it weak, and
- * the program of 0xA5 with the switch on and no driver is a normal program. */
+/* In resolution at first access, a torn erase of sector 0 with every bit unchanged makes it weak,
+ * and the program of 0xA5 with the switch on and no driver is a normal program. */
 static void test_resolving_program_into_a_weak_sector_needs_no_driver_when_the_switch_is_on(void)
 {
     struct fsim_device *device = create_device(true, true);

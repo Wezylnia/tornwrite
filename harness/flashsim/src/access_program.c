@@ -191,7 +191,7 @@ fsim_stage_interrupted_program_unit(const struct fsim_device *device, size_t add
         const size_t byte_index = unit_offset + index;
         /* In resolution mode, a byte outside a weak sector keeps its stored value, and its
          * eligible bits are deferred once the request commits. */
-        if (device->resolve_at_first_read &&
+        if (device->resolve_at_first_access &&
             !fsim_address_in_weak_sector(device, address_bytes + byte_index)) {
             continue;
         }
@@ -269,7 +269,7 @@ static enum fsim_status fsim_apply_torn_program(struct fsim_device *device, size
         free(planned_bytes);
         return status;
     }
-    if (device->resolve_at_first_read) {
+    if (device->resolve_at_first_access) {
         fsim_defer_interrupted_unit(device, address_bytes, interrupted_offset_bytes, unit_size,
                                     desired_bytes);
     }
@@ -319,7 +319,7 @@ fsim_apply_program_request_resolving(struct fsim_device *device, size_t address_
                                      const uint8_t *buffer, size_t length_bytes,
                                      struct choice_driver *choices, enum fsim_access_mode mode)
 {
-    if (!device->resolve_at_first_read) {
+    if (!device->resolve_at_first_access) {
         return fsim_apply_program_request(device, address_bytes, buffer, length_bytes, choices,
                                           mode);
     }

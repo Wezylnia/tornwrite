@@ -256,7 +256,7 @@ static void test_first_per_bit_sample_has_the_eager_violation(void)
 }
 
 /* The per-bit model tears the bits of each program at the cut, as the eager campaign does. The
- * per-byte model with no value change resolves each deferred byte at its first read, with the
+ * per-byte model with no value change resolves each deferred byte at its first access, with the
  * settle switch on and one mixed byte allowed. At FlashDB cut 156 with seed 0x20261018, both models
  * draw sample 0 from the same seed. The per-bit sample reaches the eager violation and the per-byte
  * sample does not, so the two models differ at this cut. The sampling result holds no flash image,

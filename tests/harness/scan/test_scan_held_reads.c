@@ -98,7 +98,7 @@ static void test_a_new_library_instance_releases_the_held_reads_of_a_case(void)
                                                         .program_unit_bytes = 16U}};
     struct scan_case scan_case = {0};
 
-    scan_case.resolve_at_first_read = true;
+    scan_case.resolve_at_first_access = true;
     scan_case.max_value_changes = 1U;
     scan_case.hold_reads_until_released = true;
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,

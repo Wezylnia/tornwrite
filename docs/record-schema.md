@@ -155,7 +155,7 @@ a single cut.
 | `resident_keys` | boolean | Whether the preloaded case puts resident keys, which its update never rewrites. The record type does not name this flag. |
 | `preload_collection` | boolean | Whether the filler puts follow the collection plan rather than the erase plan. The record type does not name this flag. |
 | `program_settles_unstable_bits` | boolean | Whether a completed program settles the unstable bits it reaches, as the device profile of [the fault model](fault-model.md) does. |
-| `max_mixed_bytes` | unsigned 32-bit integer | Deferred bytes that may take a mixed outcome in resolution at first read, or `0` for none. |
+| `max_mixed_bytes` | unsigned 32-bit integer | Deferred bytes that may take a mixed outcome in resolution at first access, or `0` for none. |
 | `max_erase_deviations` | unsigned 32-bit integer | Deviations from their base that the bytes of an interrupted erase may take in resolution at first access. `0` allows no deviation: the bytes take their base. |
 | `hold_reads_until_released` | boolean | Whether a read of an unstable byte keeps its last value until a library instance mounts. |
 | `run_count` | unsigned 64-bit integer | Runs made for the case. |

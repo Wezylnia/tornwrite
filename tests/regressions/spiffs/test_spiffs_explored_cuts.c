@@ -12,10 +12,10 @@
 /* Replays of the SPIFFS cases that the lazy exploration finds with seed 0x20261018 on the
  * 16x4096-prog1 flash, each beside a sequence of the same cut that reports no violation: the
  * interrupted byte left unchanged, or every read of the unstable byte giving 0. The cases run in
- * resolution at first read with the completed units chosen: the first choice is the number of units
- * that the interrupted program completes, the next is the state of its interrupted byte at the
- * first access (0 unchanged, 1 programmed, 2 unstable), and each later choice is the value, 0 or 1,
- * of one read of the unstable bits.
+ * resolution at first access with the completed units chosen: the first choice is the number of
+ * units that the interrupted program completes, the next is the state of its interrupted byte at
+ * the first access (0 unchanged, 1 programmed, 2 unstable), and each later choice is the value, 0
+ * or 1, of one read of the unstable bits.
  *
  * Cut 248 is the program of the whole 256-byte object index header page of a fresh slot file. It
  * writes the file's size at bytes 8 to 11 and its span-0 data page entry, 04 00, at bytes 53 and

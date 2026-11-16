@@ -88,13 +88,13 @@ SCAN_WARN_UNUSED_RESULT enum scan_status scan_list_erase_targets(const struct sc
                                                                  size_t *count_out);
 
 /* Runs the torn-program case at the program operation `cut_operation_index` on a device that
- * resolves interrupted programs at first read with `max_value_changes`. The device is set up before
- * the library formats it. Reads and deferred bits draw from `choices`, and the torn completion
- * choice comes from a random driver seeded with the workload seed plus the operation's offset, as
- * in the eager campaign. `checkpoint` may be NULL. The preload plan of `config` is found first, as
- * scan_plan_preload gives it. Returns INVALID_ARGUMENT for NULL arguments, for an index that is not
- * a program operation of the update, and for a preload whose plan is not reached; NO_MEMORY or
- * DEVICE_ERROR when the run itself fails. */
+ * resolves interrupted programs at first access with `max_value_changes`. The device is set up
+ * before the library formats it. Reads and deferred bits draw from `choices`, and the torn
+ * completion choice comes from a random driver seeded with the workload seed plus the operation's
+ * offset, as in the eager campaign. `checkpoint` may be NULL. The preload plan of `config` is found
+ * first, as scan_plan_preload gives it. Returns INVALID_ARGUMENT for NULL arguments, for an index
+ * that is not a program operation of the update, and for a preload whose plan is not reached;
+ * NO_MEMORY or DEVICE_ERROR when the run itself fails. */
 SCAN_WARN_UNUSED_RESULT enum scan_status
 scan_run_deferred_case(const struct scan_target *target, const struct scan_config *config,
                        uint64_t cut_operation_index, uint32_t max_value_changes,
@@ -122,7 +122,7 @@ SCAN_WARN_UNUSED_RESULT enum scan_status scan_run_deferred_case_watched(
     const struct scan_operation_watch *watch, struct scan_deferred_result *result_out);
 
 /* Runs the torn-erase case at the erase operation `cut_operation_index` of the update, on a device
- * that resolves interrupted programs at first read with `max_value_changes`, and resolves
+ * that resolves interrupted programs at first access with `max_value_changes`, and resolves
  * interrupted erases at first access with the bound `config->max_erase_deviations`. A bound of 0
  * allows: the base only, with no draw. The torn erase draws the base of its sector and each outcome
  * from `choices`, so the walk of an exploration covers them. The case records no completed units.

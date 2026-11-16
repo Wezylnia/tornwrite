@@ -371,7 +371,7 @@ static enum scan_status scan_run_deferred_cut_watched(
     struct choice_driver *torn_choices =
         erase || config->choose_completed_units ? choices : seeded_choices;
     struct scan_case scan_case = {0};
-    scan_case.resolve_at_first_read = true;
+    scan_case.resolve_at_first_access = true;
     scan_case.resolve_erases_at_first_access = erase;
     scan_case.max_value_changes = max_value_changes;
     scan_set_deferred_switches(config, &scan_case);
@@ -493,7 +493,7 @@ enum scan_status scan_deferred_cut_create(const struct scan_target *target,
     cut->cut_operation_index = cut_operation_index;
     cut->workload_seed = config->workload_seed;
     cut->choose_completed_units = config->choose_completed_units;
-    cut->scan_case.resolve_at_first_read = true;
+    cut->scan_case.resolve_at_first_access = true;
     cut->scan_case.max_value_changes = max_value_changes;
     scan_set_deferred_switches(config, &cut->scan_case);
     if (choice_create_prefix(NULL, 0U, &cut->capture_choices) != CHOICE_STATUS_OK) {

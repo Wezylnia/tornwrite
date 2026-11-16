@@ -110,22 +110,22 @@ static void defer_first_byte(struct fsim_device *device, uint8_t requested)
     defer_byte_at(device, 0U, requested);
 }
 
-static void test_resolve_at_first_read_accepts_a_fresh_device(void)
+static void test_resolve_at_first_access_accepts_a_fresh_device(void)
 {
     struct fsim_device *device = NULL;
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 3U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 3U));
     fsim_device_destroy(device);
 }
 
-static void test_resolve_at_first_read_refuses_a_null_device(void)
+static void test_resolve_at_first_access_refuses_a_null_device(void)
 {
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT,
-                          fsim_device_resolve_at_first_read(NULL, 0U));
+                          fsim_device_resolve_at_first_access(NULL, 0U));
 }
 
-static void test_resolve_at_first_read_refuses_a_device_that_ran_an_operation(void)
+static void test_resolve_at_first_access_refuses_a_device_that_ran_an_operation(void)
 {
     const uint8_t value = 0xA5U;
     struct fsim_device *device = NULL;
@@ -133,7 +133,7 @@ static void test_resolve_at_first_read_refuses_a_device_that_ran_an_operation(vo
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &device));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(device, 0U, &value, 1U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT,
-                          fsim_device_resolve_at_first_read(device, 0U));
+                          fsim_device_resolve_at_first_access(device, 0U));
     fsim_device_destroy(device);
 }
 
@@ -146,7 +146,7 @@ static void test_torn_program_defers_eligible_bits_until_first_read(void)
     struct fsim_device *device = NULL;
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 0U));
     defer_first_byte(device, 0x00U);
 
     read_choices = create_replay(read_states, 1U);
@@ -166,7 +166,7 @@ static void test_deferred_byte_takes_the_programmed_state_on_first_read(void)
     struct fsim_device *device = NULL;
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 0U));
     defer_first_byte(device, 0x00U);
 
     read_choices = create_replay(read_states, 1U);
@@ -187,7 +187,7 @@ static void test_deferred_byte_with_unstable_state_draws_state_then_one_shared_v
     struct fsim_device *device = NULL;
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 2U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 2U));
     defer_first_byte(device, 0x00U);
 
     read_choices = create_replay(read_states, 3U);
@@ -213,7 +213,7 @@ static void test_each_deferred_byte_draws_one_state_in_address_order(void)
     struct fsim_device *device = NULL;
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&four_byte_unit_geometry, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 0U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_arm_torn_program(device, 1U, torn_choices));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_POWER_CUT, fsim_program(device, 0U, requested, 4U));
     choice_driver_destroy(torn_choices);
@@ -238,7 +238,7 @@ static uint8_t program_over_deferred_byte(uint32_t state)
     struct fsim_device *device = NULL;
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 0U));
     defer_first_byte(device, 0x00U);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           program_with_driver(device, 0U, program_value, 1U, program_choices));
@@ -269,7 +269,7 @@ static void test_read_of_deferred_byte_without_driver_changes_nothing(void)
     struct fsim_device *device = NULL;
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 0U));
     defer_first_byte(device, 0x00U);
     digest_before = state_digest(device);
 
@@ -294,7 +294,7 @@ static void test_zero_change_bound_keeps_the_first_read_value(void)
     struct fsim_device *device = NULL;
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 0U));
     defer_first_byte(device, 0x00U);
 
     read_choices = create_replay(read_states, 2U);
@@ -317,7 +317,7 @@ static void test_value_changes_stop_at_the_bound(void)
     struct fsim_device *device = NULL;
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 1U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 1U));
     defer_first_byte(device, 0x00U);
 
     read_choices = create_replay(read_states, 4U);
@@ -344,7 +344,7 @@ static void test_value_change_budget_is_shared_by_every_byte_of_the_device(void)
     struct fsim_device *device = NULL;
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 1U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 1U));
     defer_byte_at(device, 0U, 0x00U);
     defer_byte_at(device, 1U, 0x00U);
 
@@ -368,7 +368,7 @@ static void test_complete_erase_clears_deferred_bits_without_a_draw(void)
     struct fsim_device *device = NULL;
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 0U));
     defer_first_byte(device, 0x00U);
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_erase_sector(device, 0U));
@@ -391,7 +391,7 @@ static void test_torn_erase_resolves_deferred_bytes_of_its_sector_first(void)
         erase_states[bit_index] = 1U;
     }
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 0U));
     defer_first_byte(device, 0x00U);
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_choice_driver(device, state_choices));
@@ -430,7 +430,7 @@ static void test_completed_torn_erase_clears_last_read_values(void)
     }
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &read_device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(read_device, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(read_device, 0U));
     defer_first_byte(read_device, 0x00U);
     read_choices = create_replay(read_states, 2U);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
@@ -446,7 +446,7 @@ static void test_completed_torn_erase_clears_last_read_values(void)
     fsim_device_destroy(read_device);
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &erase_device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(erase_device, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(erase_device, 0U));
     defer_first_byte(erase_device, 0x00U);
     state_choices = create_replay(state_values, 1U);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
@@ -475,17 +475,17 @@ static void test_digest_separates_pending_outcomes_and_ignores_counters(void)
     struct fsim_device *later = NULL;
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &first));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(first, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(first, 0U));
     defer_first_byte(first, 0x00U);
     first_digest = state_digest(first);
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &other));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(other, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(other, 0U));
     defer_first_byte(other, 0x0FU);
     other_pending_digest = state_digest(other);
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &later));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(later, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(later, 0U));
     defer_first_byte(later, 0x00U);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_read(later, 1U, buffer, 1U));
     later_digest = state_digest(later);
@@ -513,7 +513,7 @@ static void test_save_image_refuses_a_device_in_resolution_mode(void)
 
     remove_image_file();
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 0U));
     defer_first_byte(device, 0x00U);
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT, fsim_device_save_image(device, image_path));
@@ -553,7 +553,7 @@ static void test_torn_program_in_a_weak_sector_draws_each_bit_in_resolution_mode
     struct fsim_device *device = NULL;
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 0U));
     mark_sector_zero_weak(device);
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_arm_torn_program(device, 2U, torn_choices));
@@ -574,7 +574,7 @@ static void test_program_over_deferred_byte_without_a_driver_changes_nothing(voi
     struct fsim_device *device = NULL;
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 0U));
     defer_first_byte(device, 0x00U);
     digest_before = state_digest(device);
 
@@ -594,7 +594,7 @@ static void test_torn_erase_without_a_driver_restores_deferred_bytes(void)
         erase_states[bit_index] = 1U;
     }
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 0U));
     defer_first_byte(device, 0x00U);
     digest_before = state_digest(device);
 
@@ -623,7 +623,7 @@ static void test_value_change_count_survives_a_reopen(void)
     struct fsim_device *device = NULL;
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&byte_geometry, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 1U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 1U));
     defer_first_byte(device, 0x00U);
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, read_with_driver(device, 0U, buffer, 1U, read_choices));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, read_with_driver(device, 0U, buffer, 1U, read_choices));
@@ -659,7 +659,7 @@ static void test_read_that_fails_after_resolving_a_byte_restores_the_range(void)
     struct fsim_device *device = NULL;
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_device(&four_byte_unit_geometry, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 0U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_arm_torn_program(device, 1U, torn_choices));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_POWER_CUT, fsim_program(device, 0U, requested, 4U));
     choice_driver_destroy(torn_choices);
@@ -679,9 +679,9 @@ static void test_read_that_fails_after_resolving_a_byte_restores_the_range(void)
 int main(void)
 {
     UNITY_BEGIN();
-    RUN_TEST(test_resolve_at_first_read_accepts_a_fresh_device);
-    RUN_TEST(test_resolve_at_first_read_refuses_a_null_device);
-    RUN_TEST(test_resolve_at_first_read_refuses_a_device_that_ran_an_operation);
+    RUN_TEST(test_resolve_at_first_access_accepts_a_fresh_device);
+    RUN_TEST(test_resolve_at_first_access_refuses_a_null_device);
+    RUN_TEST(test_resolve_at_first_access_refuses_a_device_that_ran_an_operation);
     RUN_TEST(test_torn_program_defers_eligible_bits_until_first_read);
     RUN_TEST(test_deferred_byte_takes_the_programmed_state_on_first_read);
     RUN_TEST(test_deferred_byte_with_unstable_state_draws_state_then_one_shared_value);

@@ -98,18 +98,18 @@ struct scan_case {
     uint8_t probe_key[WL_KEY_BYTES];
     uint8_t probe_value[WL_VALUE_BYTES];
     uint64_t base_operation_count;
-    /* Inputs of scan_case_create. When `resolve_at_first_read` is set, the device resolves
+    /* Inputs of scan_case_create. When `resolve_at_first_access` is set, the device resolves
      * interrupted programs at first read with `max_value_changes`, before the library formats
      * it. */
-    bool resolve_at_first_read;
+    bool resolve_at_first_access;
     uint32_t max_value_changes;
-    /* Set with `resolve_at_first_read`: the device holds the values of its reads until a new
+    /* Set with `resolve_at_first_access`: the device holds the values of its reads until a new
      * library instance binds to it. */
     bool hold_reads_until_released;
-    /* Inputs of scan_case_create with `resolve_at_first_read`: the device settles the unstable bits
-     * of a completed program, takes up to `max_mixed_bytes` mixed bytes, and resolves interrupted
-     * erases at first access with `max_erase_deviations` deviations, when that bound is not zero or
-     * when `resolve_erases_at_first_access` is set, as an erase case sets it.
+    /* Inputs of scan_case_create with `resolve_at_first_access`: the device settles the unstable
+     * bits of a completed program, takes up to `max_mixed_bytes` mixed bytes, and resolves
+     * interrupted erases at first access with `max_erase_deviations` deviations, when that bound is
+     * not zero or when `resolve_erases_at_first_access` is set, as an erase case sets it.
      */
     bool program_settles_unstable_bits;
     uint32_t max_mixed_bytes;

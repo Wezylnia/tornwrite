@@ -8,14 +8,14 @@
 
 #include "flashsim_internal.h"
 
-enum fsim_status fsim_device_resolve_at_first_read(struct fsim_device *device,
-                                                   uint32_t max_value_changes)
+enum fsim_status fsim_device_resolve_at_first_access(struct fsim_device *device,
+                                                     uint32_t max_value_changes)
 {
     if (device == NULL || device->stats.operation_count != 0U) {
         return FSIM_STATUS_INVALID_ARGUMENT;
     }
 
-    device->resolve_at_first_read = true;
+    device->resolve_at_first_access = true;
     device->max_value_changes = max_value_changes;
     device->value_change_count = 0U;
     return FSIM_STATUS_OK;
@@ -25,7 +25,7 @@ enum fsim_status fsim_device_set_max_mixed_bytes(struct fsim_device *device,
                                                  uint32_t max_mixed_bytes)
 {
     if (device == NULL || device->stats.operation_count != 0U ||
-        (max_mixed_bytes != 0U && !device->resolve_at_first_read)) {
+        (max_mixed_bytes != 0U && !device->resolve_at_first_access)) {
         return FSIM_STATUS_INVALID_ARGUMENT;
     }
 
@@ -36,7 +36,7 @@ enum fsim_status fsim_device_set_max_mixed_bytes(struct fsim_device *device,
 enum fsim_status fsim_device_resolve_erases_at_first_access(struct fsim_device *device,
                                                             uint32_t max_erase_deviations)
 {
-    if (device == NULL || device->stats.operation_count != 0U || !device->resolve_at_first_read) {
+    if (device == NULL || device->stats.operation_count != 0U || !device->resolve_at_first_access) {
         return FSIM_STATUS_INVALID_ARGUMENT;
     }
     if (device->profile.erase_starts_with_pre_program) {
@@ -50,7 +50,7 @@ enum fsim_status fsim_device_resolve_erases_at_first_access(struct fsim_device *
 
 enum fsim_status fsim_device_hold_reads_until_released(struct fsim_device *device)
 {
-    if (device == NULL || device->stats.operation_count != 0U || !device->resolve_at_first_read) {
+    if (device == NULL || device->stats.operation_count != 0U || !device->resolve_at_first_access) {
         return FSIM_STATUS_INVALID_ARGUMENT;
     }
 

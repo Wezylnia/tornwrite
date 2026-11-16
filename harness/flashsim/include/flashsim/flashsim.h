@@ -237,7 +237,7 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_reopen(struct fsim_device *
  * INVALID_ARGUMENT, UNSUPPORTED_PROFILE, INVALID_GEOMETRY, COUNTER_OVERFLOW, NO_MEMORY, or IO_ERROR
  * when saving fails. UNSUPPORTED_PROFILE also refuses a profile with a program page, an endurance,
  * a pre-program erase, or a program that settles unstable bits, which the image does not hold. A
- * device in resolution at first read is
+ * device in resolution at first access is
  * refused with INVALID_ARGUMENT, because the image does not hold its deferred state. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_save_image(const struct fsim_device *device,
                                                                 const char *path);
@@ -247,24 +247,25 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_save_image(const struct fsi
 FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_load_image(const char *path,
                                                                 struct fsim_device **device_out);
 
-/* Switches `device` to resolution at first read. An interrupted program's deferred bits take their
- * outcome from the attached driver when their byte is first accessed, and a read of an unstable
- * byte draws one value shared by its bits. A value may change at most `max_value_changes` times
- * over the life of the device. Returns INVALID_ARGUMENT for a NULL device and for a device that has
- * run an operation. */
+/* Switches `device` to resolution at first access. An interrupted program's deferred bits take
+ * their outcome from the attached driver when their byte is first accessed, and a read of an
+ * unstable byte draws one value shared by its bits. A value may change at most `max_value_changes`
+ * times over the life of the device. Returns INVALID_ARGUMENT for a NULL device and for a device
+ * that has run an operation. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status
-fsim_device_resolve_at_first_read(struct fsim_device *device, uint32_t max_value_changes);
+fsim_device_resolve_at_first_access(struct fsim_device *device, uint32_t max_value_changes);
 
-/* Sets how many bytes of interrupted programs may take a mixed outcome in resolution at first read.
- * While the device has taken fewer mixed bytes than `max_mixed_bytes`, the state draw of a deferred
- * byte with at least two deferred bits has a fourth outcome, 3, mixed. A mixed byte then draws one
- * more value: which of its deferred bits are programmed, one of the 2^n - 2 subsets of its n
- * deferred bits except none and all. The draw v selects the subset numbered v + 1, where bit i of
- * the number stands for the i-th lowest deferred bit. The programmed bits are cleared, the other
- * deferred bits keep their value, and no bit of a mixed byte is unstable. A byte with one deferred
- * bit has no mixed outcome. With the bound 0, which is the default, the draw is the one of
- * fsim_device_resolve_at_first_read. Returns INVALID_ARGUMENT for a NULL device, for a device that
- * has run an operation, and for a bound above 0 on a device that does not resolve at first read. */
+/* Sets how many bytes of interrupted programs may take a mixed outcome in resolution at first
+ * access. While the device has taken fewer mixed bytes than `max_mixed_bytes`, the state draw of a
+ * deferred byte with at least two deferred bits has a fourth outcome, 3, mixed. A mixed byte then
+ * draws one more value: which of its deferred bits are programmed, one of the 2^n - 2 subsets of
+ * its n deferred bits except none and all. The draw v selects the subset numbered v + 1, where bit
+ * i of the number stands for the i-th lowest deferred bit. The programmed bits are cleared, the
+ * other deferred bits keep their value, and no bit of a mixed byte is unstable. A byte with one
+ * deferred bit has no mixed outcome. With the bound 0, which is the default, the draw is the one of
+ * fsim_device_resolve_at_first_access. Returns INVALID_ARGUMENT for a NULL device, for a device
+ * that has run an operation, and for a bound above 0 on a device that does not resolve at first
+ * access. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_set_max_mixed_bytes(struct fsim_device *device,
                                                                          uint32_t max_mixed_bytes);
 
@@ -276,20 +277,20 @@ enum fsim_erase_base {
     FSIM_ERASE_BASE_UNCHANGED = 2
 };
 
-/* Makes a torn erase resolve at first access, in resolution at first read. The torn erase draws its
- * base from its own driver with the bound 2: 0 erased, 1 unchanged. Each byte of the sector whose
- * stored value is not the erased value keeps that value, becomes deferred in the bits that differ
- * from the erased value, and keeps the base; every other byte takes the base at once, so the erased
- * base clears its unstable marks. The sector is weak until a complete erase. The first access of a
- * deferred byte (a read, a program, or an erase of its sector) draws one outcome from the attached
- * driver with the bound 3 while the device has taken fewer than `max_erase_deviations` deviations:
- * 0 the base, 1 the other result, 2 unstable. The erased result sets the deferred bits and clears
- * the unstable marks of the byte, the unchanged result keeps the byte, and the unstable outcome
- * marks the deferred bits unstable, so that each read draws one value for them. Each outcome other
- * than 0 is one deviation. At the bound the byte takes the base with no draw. A failed erase keeps
- * the per-bit states of its row. Returns INVALID_ARGUMENT for a NULL device, for a device that has
- * run an operation and for a device that does not resolve at first read, and UNSUPPORTED_PROFILE
- * for a profile whose erase starts with a pre-program step. */
+/* Makes a torn erase resolve at first access, in resolution at first access. The torn erase draws
+ * its base from its own driver with the bound 2: 0 erased, 1 unchanged. Each byte of the sector
+ * whose stored value is not the erased value keeps that value, becomes deferred in the bits that
+ * differ from the erased value, and keeps the base; every other byte takes the base at once, so the
+ * erased base clears its unstable marks. The sector is weak until a complete erase. The first
+ * access of a deferred byte (a read, a program, or an erase of its sector) draws one outcome from
+ * the attached driver with the bound 3 while the device has taken fewer than `max_erase_deviations`
+ * deviations: 0 the base, 1 the other result, 2 unstable. The erased result sets the deferred bits
+ * and clears the unstable marks of the byte, the unchanged result keeps the byte, and the unstable
+ * outcome marks the deferred bits unstable, so that each read draws one value for them. Each
+ * outcome other than 0 is one deviation. At the bound the byte takes the base with no draw. A
+ * failed erase keeps the per-bit states of its row. Returns INVALID_ARGUMENT for a NULL device, for
+ * a device that has run an operation and for a device that does not resolve at first access, and
+ * UNSUPPORTED_PROFILE for a profile whose erase starts with a pre-program step. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status
 fsim_device_resolve_erases_at_first_access(struct fsim_device *device,
                                            uint32_t max_erase_deviations);
@@ -304,10 +305,10 @@ fsim_device_get_erase_base(const struct fsim_device *device, size_t address_byte
                            enum fsim_erase_base *base_out);
 
 /* Makes a read of an unstable byte keep the value that an earlier read of the byte drew, in
- * resolution at first read: a byte that has a last read value returns it with no draw, until
+ * resolution at first access: a byte that has a last read value returns it with no draw, until
  * fsim_device_release_held_reads. A byte that no read has covered draws as usual. Returns
  * INVALID_ARGUMENT for a NULL device, for a device that has run an operation and for a device that
- * does not resolve at first read. */
+ * does not resolve at first access. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status
 fsim_device_hold_reads_until_released(struct fsim_device *device);
 
@@ -319,7 +320,7 @@ fsim_device_hold_reads_until_released(struct fsim_device *device);
  * that does not hold reads. Returns INVALID_ARGUMENT for a NULL device. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status fsim_device_release_held_reads(struct fsim_device *device);
 
-/* The value that the reads of a byte last drew for its unstable bits in resolution at first read:
+/* The value that the reads of a byte last drew for its unstable bits in resolution at first access:
  * none since the byte was last erased, all zeros, or all ones. */
 enum fsim_last_read { FSIM_LAST_READ_NONE = 0, FSIM_LAST_READ_ZERO = 1, FSIM_LAST_READ_ONE = 2 };
 
@@ -330,7 +331,7 @@ struct fsim_byte_state {
     /* The bits for which each read draws a value. */
     uint8_t unstable_mask;
     /* The bits of an interrupted program whose state the first access of the byte draws, in
-     * resolution at first read. */
+     * resolution at first access. */
     uint8_t deferred_mask;
     enum fsim_last_read last_read;
 };
@@ -344,13 +345,13 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status
 fsim_device_get_byte_state(const struct fsim_device *device, size_t address_bytes,
                            struct fsim_byte_state *state_out);
 
-/* Settles each byte that has unstable bits and a last read value, in resolution at first read: its
- * unstable bits take the value opposite to the one that its last read drew, stop being unstable,
- * and the byte's last read value is cleared, so every later read of the byte returns the settled
- * value without a draw. A byte whose unstable bits no read has covered, a byte without unstable
- * bits, and the deferred bits of a settled byte keep their state. On a device that does not
- * resolve at first read no byte has a last read value, so none is settled. Stores the number of
- * settled bytes in `*settled_count_out`. The call is not an operation: no counter, clock, armed
+/* Settles each byte that has unstable bits and a last read value, in resolution at first access:
+ * its unstable bits take the value opposite to the one that its last read drew, stop being
+ * unstable, and the byte's last read value is cleared, so every later read of the byte returns the
+ * settled value without a draw. A byte whose unstable bits no read has covered, a byte without
+ * unstable bits, and the deferred bits of a settled byte keep their state. On a device that does
+ * not resolve at first access no byte has a last read value, so none is settled. Stores the number
+ * of settled bytes in `*settled_count_out`. The call is not an operation: no counter, clock, armed
  * fault or observer sees it, it draws no choice, and it leaves the value-change count as it is. It
  * is allowed in any device state, an interrupted one included. Returns INVALID_ARGUMENT for NULL
  * inputs, and `*settled_count_out` is unchanged on failure. */

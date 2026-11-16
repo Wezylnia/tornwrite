@@ -8,16 +8,16 @@
 
 #include "unity.h"
 
-/* Held reads. The devices resolve at first read, with a bound of value changes. With the option of
- * fsim_device_hold_reads_until_released, a byte that has a last read value keeps it, with no draw,
- * until fsim_device_release_held_reads; after a release its next read draws again, and the
+/* Held reads. The devices resolve at first access, with a bound of value changes. With the option
+ * of fsim_device_hold_reads_until_released, a byte that has a last read value keeps it, with no
+ * draw, until fsim_device_release_held_reads; after a release its next read draws again, and the
  * value-change bound still applies. A byte that no read has covered draws as usual. The byte in
  * most tests is byte 3 of a device with two sectors of 16 bytes: a torn program of 0x00 over 0xFF
  * with no completed unit defers all eight bits, and the first read draws the state 2, unstable,
  * then a value. The byte then holds 0xFF with the unstable mask 0xFF, and the value 0 reads 0x00
  * and the value 1 reads 0xFF.
  * fsim_device_hold_reads_until_released returns INVALID_ARGUMENT for a NULL device, a device that
- * has run an operation and a device that does not resolve at first read;
+ * has run an operation and a device that does not resolve at first access;
  * fsim_device_release_held_reads returns INVALID_ARGUMENT for a NULL device. Neither has another
  * status. */
 
@@ -39,7 +39,7 @@ static struct fsim_device *create_device(uint32_t max_value_changes, bool hold)
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_device_create(&two_sectors, &fsim_profile_generic_nor, &device));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                          fsim_device_resolve_at_first_read(device, max_value_changes));
+                          fsim_device_resolve_at_first_access(device, max_value_changes));
     if (hold) {
         TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_hold_reads_until_released(device));
     }
@@ -239,7 +239,7 @@ static void test_the_option_refuses_a_null_device(void)
                           fsim_device_hold_reads_until_released(NULL));
 }
 
-static void test_the_option_refuses_a_device_that_does_not_resolve_at_first_read(void)
+static void test_the_option_refuses_a_device_that_does_not_resolve_at_first_access(void)
 {
     struct fsim_device *device = NULL;
 
@@ -449,7 +449,7 @@ int main(void)
     RUN_TEST(test_a_release_without_the_option_changes_nothing);
     RUN_TEST(test_a_release_refuses_a_null_device);
     RUN_TEST(test_the_option_refuses_a_null_device);
-    RUN_TEST(test_the_option_refuses_a_device_that_does_not_resolve_at_first_read);
+    RUN_TEST(test_the_option_refuses_a_device_that_does_not_resolve_at_first_access);
     RUN_TEST(test_the_option_refuses_a_used_device_and_keeps_reads_unheld);
     RUN_TEST(test_a_refused_read_gives_back_the_holds_it_set);
     RUN_TEST(test_a_program_capture_restores_the_holds);

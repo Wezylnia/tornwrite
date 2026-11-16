@@ -132,7 +132,7 @@ fsim_read_with_driver(struct fsim_device *device, size_t address_bytes, uint8_t 
         return FSIM_STATUS_POWER_CUT;
     }
     const enum fsim_status read_status =
-        device->resolve_at_first_read
+        device->resolve_at_first_access
             ? fsim_materialize_resolving_read(device, address_bytes, buffer, length_bytes, choices)
             : fsim_materialize_read(device, address_bytes, buffer, length_bytes, choices);
     if (read_status != FSIM_STATUS_OK) {

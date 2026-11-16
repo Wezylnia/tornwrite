@@ -29,7 +29,7 @@ struct explore_limits {
     /* True when a completed program settles the unstable bits it reaches, as the device's profile
      * does (docs/fault-model.md). */
     bool program_settles_unstable_bits;
-    /* The number of deferred bytes that may take a mixed outcome in resolution at first read. */
+    /* The number of deferred bytes that may take a mixed outcome in resolution at first access. */
     uint32_t max_mixed_bytes;
     /* The number of interrupted erases that may deviate from their base value. */
     uint32_t max_erase_deviations;

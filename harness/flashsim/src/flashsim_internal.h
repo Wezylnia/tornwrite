@@ -38,7 +38,7 @@ enum fsim_access_mode { FSIM_ACCESS_NORMAL = 0, FSIM_ACCESS_TORN = 1, FSIM_ACCES
 #define FSIM_PROGRAM_BIT_PROGRAMMED  1U
 #define FSIM_PROGRAM_BIT_UNSTABLE    2U
 #define FSIM_PROGRAM_BIT_STATE_COUNT 3U
-/* The state draw of a deferred byte in resolution at first read has a fourth state, mixed, while
+/* The state draw of a deferred byte in resolution at first access has a fourth state, mixed, while
  * the device can still take a mixed byte. A byte needs at least two deferred bits to be mixed, and
  * a mixed byte draws one of the 2^n - 2 subsets of its n deferred bits: not none, not all. */
 #define FSIM_PROGRAM_BIT_MIXED                  3U
@@ -98,8 +98,8 @@ struct fsim_device {
     /* Observer attached by fsim_device_set_operation_observer; NULL when none is attached. */
     fsim_operation_observer operation_observer;
     void *operation_observer_context;
-    /* Resolution at first read; see fsim_device_resolve_at_first_read. */
-    bool resolve_at_first_read;
+    /* Resolution at first access; see fsim_device_resolve_at_first_access. */
+    bool resolve_at_first_access;
     uint32_t max_value_changes;
     uint32_t value_change_count;
     /* The bound on mixed bytes, and the number of bytes that took a mixed outcome. */

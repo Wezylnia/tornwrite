@@ -17,7 +17,7 @@
 #include "input_generator.h"
 
 /* The double-read checker on a device of 2 sectors of 16 bytes, read and programmed one byte at a
- * time, that resolves at first read with a bound of 64 value changes. A torn program of 0xA5 over
+ * time, that resolves at first access with a bound of 64 value changes. A torn program of 0xA5 over
  * the erased 0xFF defers the bits 0x5A of its interrupted byte. The first access of that byte
  * draws their state, 0 unchanged, 1 programmed or 2 unstable, and each read of a byte with
  * unstable bits draws one value for them, 0 or 1. The operations of a run go to the checker as
@@ -84,7 +84,7 @@ static void start_run(uint64_t cut)
 {
     TEST_ASSERT_EQUAL_INT(
         FSIM_STATUS_OK, fsim_device_create(&byte_geometry, &fsim_profile_generic_nor, &run.device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(run.device, 64U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(run.device, 64U));
     TEST_ASSERT_EQUAL_INT(DOUBLE_READ_STATUS_OK,
                           double_read_checker_create(cut, keep_event, &run, &run.checker));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,

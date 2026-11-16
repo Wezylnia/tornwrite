@@ -232,7 +232,7 @@ static enum fsim_status fsim_apply_torn_erase_resolving(struct fsim_device *devi
                                                         struct choice_driver *partial_choices,
                                                         bool failed)
 {
-    if (!device->resolve_at_first_read) {
+    if (!device->resolve_at_first_access) {
         return fsim_apply_torn_erase(device, sector_index, partial_choices, failed);
     }
 

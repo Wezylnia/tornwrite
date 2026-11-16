@@ -8,8 +8,8 @@
 
 #include "unity.h"
 
-/* An interrupted erase that is resolved at first access. The devices resolve at first read, with a
- * bound of one value change, and resolve erases with a bound of deviations. Sector 0 of 16 bytes
+/* An interrupted erase that is resolved at first access. The devices resolve at first access, with
+ * a bound of one value change, and resolve erases with a bound of deviations. Sector 0 of 16 bytes
  * holds the pattern 0x00, 0xA5, 0xFF, 0x0F in bytes 0 to 3 and 0xFF elsewhere. A torn erase of
  * sector 0 draws its base from the torn driver: 0 erased, 1 unchanged. Each byte whose stored value
  * is not 0xFF becomes deferred: its old value stays, its deferred mask holds the bits that differ
@@ -20,7 +20,7 @@
  * the byte takes the base with no draw. The unstable bits are those of the deferred mask: a read
  * draws one value for them, 0 keeps them as stored and 1 sets them.
  * fsim_device_resolve_erases_at_first_access returns INVALID_ARGUMENT for a NULL device, a device
- * that has run an operation and a device that does not resolve at first read, and
+ * that has run an operation and a device that does not resolve at first access, and
  * UNSUPPORTED_PROFILE for a profile whose erase starts with a pre-program step; it has no other
  * status. fsim_device_get_erase_base returns INVALID_ARGUMENT for NULL inputs and OUT_OF_RANGE for
  * an address past the device; it has no other status. */
@@ -45,7 +45,7 @@ static struct fsim_device *create_device(uint32_t max_value_changes, uint32_t ma
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_device_create(&two_sectors, &fsim_profile_generic_nor, &device));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
-                          fsim_device_resolve_at_first_read(device, max_value_changes));
+                          fsim_device_resolve_at_first_access(device, max_value_changes));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_device_resolve_erases_at_first_access(device, max_erase_deviations));
     return device;
@@ -805,7 +805,7 @@ static void test_a_profile_with_a_pre_program_erase_refuses_the_resolution(void)
     TEST_ASSERT_EQUAL_INT(
         FSIM_STATUS_OK,
         fsim_device_create(&two_sectors, &fsim_profile_pre_programming_nor, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 1U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 1U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_UNSUPPORTED_PROFILE,
                           fsim_device_resolve_erases_at_first_access(device, 1U));
     fsim_device_destroy(device);
@@ -817,9 +817,9 @@ static void test_the_setter_refuses_a_null_device(void)
                           fsim_device_resolve_erases_at_first_access(NULL, 1U));
 }
 
-/* A device that does not resolve at first read refuses the resolution of erases, whatever the
+/* A device that does not resolve at first access refuses the resolution of erases, whatever the
  * bound. */
-static void test_the_setter_refuses_a_device_that_does_not_resolve_at_first_read(void)
+static void test_the_setter_refuses_a_device_that_does_not_resolve_at_first_access(void)
 {
     struct fsim_device *device = NULL;
 
@@ -846,7 +846,7 @@ static void test_the_setter_refuses_a_used_device_and_keeps_the_per_bit_erase(vo
     }
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_device_create(&two_sectors, &fsim_profile_generic_nor, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 1U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 1U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(device, 0U, pattern, sizeof(pattern)));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_INVALID_ARGUMENT,
                           fsim_device_resolve_erases_at_first_access(device, 1U));
@@ -884,7 +884,7 @@ static void test_the_setter_accepts_zero_one_and_the_largest_bound_and_keeps_the
     fsim_device_destroy(device);
 }
 
-/* The image save refuses the device, as it refuses every device that resolves at first read. */
+/* The image save refuses the device, as it refuses every device that resolves at first access. */
 static void test_the_image_save_refuses_a_device_that_resolves_erases(void)
 {
     struct fsim_device *device = create_device(1U, 1U);
@@ -930,7 +930,7 @@ static void test_failed_erase_keeps_the_per_bit_states_when_erases_are_resolved(
         failed_then_unchanged_bits[index] = 1U;
     }
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_create(&two_sectors, &worn_profile, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 1U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 1U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_erases_at_first_access(device, 1U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_erase_sector(device, 0U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, program_bytes(device, 0U, pattern, sizeof(pattern),
@@ -983,7 +983,7 @@ int main(void)
     RUN_TEST(test_state_digest_covers_the_deviation_count);
     RUN_TEST(test_a_profile_with_a_pre_program_erase_refuses_the_resolution);
     RUN_TEST(test_the_setter_refuses_a_null_device);
-    RUN_TEST(test_the_setter_refuses_a_device_that_does_not_resolve_at_first_read);
+    RUN_TEST(test_the_setter_refuses_a_device_that_does_not_resolve_at_first_access);
     RUN_TEST(test_the_setter_refuses_a_used_device_and_keeps_the_per_bit_erase);
     RUN_TEST(test_the_setter_accepts_zero_one_and_the_largest_bound_and_keeps_the_last);
     RUN_TEST(test_the_image_save_refuses_a_device_that_resolves_erases);

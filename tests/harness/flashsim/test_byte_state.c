@@ -9,7 +9,7 @@
 #include "unity.h"
 
 /* The byte-state query. The device has 2 sectors of 16 bytes, read and programmed one byte at a
- * time, and resolves at first read with a bound of one value change. A torn one-byte program of
+ * time, and resolves at first access with a bound of one value change. A torn one-byte program of
  * 0xA5 over the erased 0xFF leaves the bits 0xFF & ~0xA5 = 0x5A, which the program would clear,
  * deferred. The first access of the byte draws their state: 0 unchanged, 1 programmed, 2 unstable.
  * A read of a byte with unstable bits then draws one value for them: 0 or 1. */
@@ -31,7 +31,7 @@ static struct fsim_device *create_resolving_device(void)
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_device_create(&byte_geometry, &fsim_profile_generic_nor, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 1U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 1U));
     return device;
 }
 

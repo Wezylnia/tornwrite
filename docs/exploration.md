@@ -3,7 +3,7 @@
 The lazy discovery driver explores the outcomes of an interrupted program without drawing them at
 random. Each torn-program case of the one-key update is explored as a tree of choices: a choice is
 drawn when a byte of the interrupted program unit is first accessed, and an unstable byte draws its
-value on each read. The rules are in [the fault model](fault-model.md#resolution-at-first-read).
+value on each read. The rules are in [the fault model](fault-model.md#resolution-at-first-access).
 
 ## Running an exploration
 
@@ -113,7 +113,7 @@ and is off when absent. The record of each case holds its values in the four swi
 | Word | Argument | What it sets | Record field |
 |---|---|---|---|
 | `settle` | none | A completed program settles the unstable bits it reaches, as the device profile `program_settles_unstable_bits` does ([fault model](fault-model.md)). | `program_settles_unstable_bits` |
-| `mixed-bytes <n>` | a positive integer `n` | Up to `n` deferred bytes may take a mixed outcome in resolution at first read. | `max_mixed_bytes` |
+| `mixed-bytes <n>` | a positive integer `n` | Up to `n` deferred bytes may take a mixed outcome in resolution at first access. | `max_mixed_bytes` |
 | `erase-deviations <n>` | a positive integer `n` | Interrupted erases resolve at first access, and up to `n` of their bytes may deviate from their base. | `max_erase_deviations` |
 | `hold-reads` | none | A read of an unstable byte keeps its last value until a library instance mounts, which releases the holds. | `hold_reads_until_released` |
 
@@ -295,7 +295,7 @@ Both tests assert that the walk with pruning off and the walk with pruning on ar
 `test_first_values_in_state_key.c`, which runs the case after a preload twice, once as it is and once with the
 filler value of the first instance changed by one bit: equal flash digests and equal workload values, different
 keys. The digest's fields are tested by `test_digest_separates_pending_outcomes_and_ignores_counters`
-(`test_first_read_resolution.c`), `test_state_digest_covers_the_count_of_mixed_bytes` (`test_mixed_byte.c`),
+(`test_first_access_resolution.c`), `test_state_digest_covers_the_count_of_mixed_bytes` (`test_mixed_byte.c`),
 `test_state_digest_covers_the_base`, `test_state_digest_covers_an_old_value` and
 `test_state_digest_covers_the_deviation_count` (`test_erase_resolution.c`) and `test_the_state_digest_covers_the_holds`
 (`test_held_reads.c`), all under `tests/harness/flashsim/`. The shared cut state is tested by the
@@ -323,8 +323,10 @@ Conditions and proof steps:
 3. **The settling switch runs as configured on both sides.** The deferred case sets it
    (`scan_set_deferred_switches` in `harness/scan/src/deferred_case.c`), and the eager per-bit case takes it
    from the configuration (`scan_run_torn_program_case` and `scan_sample_cut`).
-4. **The rest of the case is the same.** The library, the workload, the oracle and the completed-unit count
-   do not depend on the mode.
+4. **The rest of the case is the same.** The library, the workload and the oracle do not depend on the mode.
+   The completed-unit count comes from the seeded driver, or from the first choice with `units`, in the walk, and
+   from the first choice of the draw in the eager mode, from 0 up to the number of units of the request. That range
+   holds every count that the walk takes, so the eager run with the walk's count exists.
 
 Tests. `tests/harness/explore/test_walk_against_per_bit_draw_at_flashdb_cut.c` pins one instance at cut 156 of
 the FlashDB update (workload seed `0x20261018`, settling program, one mixed byte). The walk with `b = 1` has a

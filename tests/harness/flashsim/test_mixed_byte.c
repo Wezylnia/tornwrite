@@ -8,8 +8,8 @@
 
 #include "unity.h"
 
-/* The mixed byte. The devices resolve at first read with a bound of one value change, and read and
- * program one byte at a time. A torn program of `requested` over a byte that holds `old` defers
+/* The mixed byte. The devices resolve at first access with a bound of one value change, and read
+ * and program one byte at a time. A torn program of `requested` over a byte that holds `old` defers
  * the bits old & ~requested; a torn program of 0x00 over the erased 0xFF defers all eight. The
  * first access of the byte draws its state: 0 unchanged, 1 programmed, 2 unstable, and, while the
  * device has taken fewer mixed bytes than its bound and the byte has at least two deferred bits,
@@ -39,7 +39,7 @@ static struct fsim_device *create_device(const struct fsim_geometry *geometry,
 
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_device_create(geometry, &fsim_profile_generic_nor, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 1U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 1U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_set_max_mixed_bytes(device, max_mixed_bytes));
     return device;
 }
@@ -564,7 +564,8 @@ static void test_setting_the_bound_after_an_operation_is_refused_and_keeps_the_b
     fsim_device_destroy(device);
 }
 
-/* A device that does not resolve at first read refuses a bound above 0 and accepts the bound 0. */
+/* A device that does not resolve at first access refuses a bound above 0 and accepts the bound 0.
+ */
 static void test_setting_a_bound_above_zero_is_refused_on_a_device_that_does_not_resolve(void)
 {
     struct fsim_device *device = NULL;

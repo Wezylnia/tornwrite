@@ -251,7 +251,7 @@ comparison_measure_recovery(const struct comparison_config *config,
                             struct comparison_recovery *recovery_out);
 
 /* The kind of the cut of a progress measure: a clean power cut, or a torn program whose unstable
- * bytes are resolved at their first read. A zeroed outcome is a clean cut. */
+ * bytes are resolved at their first access. A zeroed outcome is a clean cut. */
 enum comparison_cut_kind { COMPARISON_CUT_CLEAN = 0, COMPARISON_CUT_TORN = 1 };
 
 /* The largest count of interrupted recoveries that comparison_measure_recovery_progress accepts. */

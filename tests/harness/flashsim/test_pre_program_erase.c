@@ -230,11 +230,11 @@ static void test_pre_program_erase_applies_bits_in_byte_order(void)
     fsim_device_destroy(device);
 }
 
-/* In resolution at first read, the deferred byte of the sector resolves before the phase. The byte
- * holds 0xFF, and the draw of its deferred state is 0, unchanged, so it stays 0xFF. The pre-program
- * draws are 1, 0, 0, 0, 0, 0, 0, 0: bit 0 is programmed, the others keep 1, which leaves 0xFE. If
- * the resolution were skipped, the deferred bits would remain, and the read without a driver would
- * return CHOICE_ERROR. */
+/* In resolution at first access, the deferred byte of the sector resolves before the phase. The
+ * byte holds 0xFF, and the draw of its deferred state is 0, unchanged, so it stays 0xFF. The
+ * pre-program draws are 1, 0, 0, 0, 0, 0, 0, 0: bit 0 is programmed, the others keep 1, which
+ * leaves 0xFE. If the resolution were skipped, the deferred bits would remain, and the read without
+ * a driver would return CHOICE_ERROR. */
 static void test_pre_program_erase_resolves_deferred_bytes_before_its_phase(void)
 {
     const uint32_t state_values[1] = {0U};
@@ -252,7 +252,7 @@ static void test_pre_program_erase_resolves_deferred_bytes_before_its_phase(void
     TEST_ASSERT_EQUAL_INT(
         FSIM_STATUS_OK,
         fsim_device_create(&one_byte_geometry, &fsim_profile_pre_programming_nor, &device));
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(device, 0U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(device, 0U));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK,
                           fsim_device_arm_torn_program(device, 1U, torn_program_choices));
     TEST_ASSERT_EQUAL_INT(FSIM_STATUS_POWER_CUT, fsim_program(device, 0U, request, 1U));

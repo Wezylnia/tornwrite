@@ -8,7 +8,7 @@
 #include "end_of_life_fixture.h"
 
 /* The end-of-life choice beside the other faults: a torn operation and a clean cut that fall on a
- * worn sector, a cut armed for a later operation, and a device that resolves at first read.
+ * worn sector, a cut armed for a later operation, and a device that resolves at first access.
  *
  * Statuses that no test returns: NO_MEMORY and COUNTER_OVERFLOW, which these paths share with the
  * operations whose tests (flashsim.core, flashsim.torn_ops) reach them.
@@ -196,7 +196,7 @@ static void test_cut_armed_for_a_later_operation_survives_a_failed_erase(void)
 static void create_resolving_device(void)
 {
     eol_create(&fixture, 1U);
-    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_read(fixture.device, 2U));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_resolve_at_first_access(fixture.device, 2U));
     eol_erase_times(&fixture, 0U, 1U);
 }
 

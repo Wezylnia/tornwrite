@@ -63,13 +63,13 @@ const struct fsim_profile *scan_campaign_profile(const struct scan_campaign *cam
                                                    : &fsim_profile_generic_nor;
 }
 
-/* Sets the resolution of the device of `scan_case`: resolution at first read with its bound, then
+/* Sets the resolution of the device of `scan_case`: resolution at first access with its bound, then
  * the mixed bytes, the erase deviations and the held reads, each only when its bound or switch is
  * set. */
 static enum scan_status scan_apply_resolution(struct scan_case *scan_case)
 {
-    if (scan_case->resolve_at_first_read &&
-        fsim_device_resolve_at_first_read(scan_case->device, scan_case->max_value_changes) !=
+    if (scan_case->resolve_at_first_access &&
+        fsim_device_resolve_at_first_access(scan_case->device, scan_case->max_value_changes) !=
             FSIM_STATUS_OK) {
         return SCAN_STATUS_DEVICE_ERROR;
     }
