@@ -169,7 +169,7 @@ a single cut.
 | `choice_sequence` | array of unsigned 32-bit integers | Choices of the first violating run, in call order; empty when no run violated a rule. |
 
 Every field is required. The replay and sampling tools read schema version 2 only: a record of version 1
-has none of the workload and switch fields, and they refuse it. A campaign writes one record for each program operation of the update, in the order of those operations. The record holds no times.
+has none of the workload and switch fields, and they refuse it. A campaign writes one record for each operation of the update of the record's `cut_kind` (each program operation, or each erase operation with the `erase` word), in the order of those operations. The record holds no times.
 
 A run with the retry writes the same fields, in the same order, with `record_type` `explore_retry_result`.
 Its cases put the interrupted update again after recovery, as [`scan-campaign.md`](scan-campaign.md#retrying-the-interrupted-update) describes.
