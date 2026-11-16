@@ -277,6 +277,19 @@ struct scan_cli_exploration_request {
 bool scan_cli_parse_exploration_request(char **arguments,
                                         struct scan_cli_exploration_request *request_out);
 
+/* The case that a preload plan search runs: the scan target, and the configuration of the case with
+ * the workload seed and the flags that the exploration words select. */
+struct scan_cli_plan_request {
+    const struct scan_target *target;
+    struct scan_config config;
+};
+
+/* Reads a preload plan search from `argv`, whose element 0 is the program name and is skipped: the
+ * library (1), the geometry (2), the workload seed (3) and the exploration words from index 4 to
+ * `argc` - 1, as scan_cli_parse_exploration_words reads them. Sets `request_out` only on success;
+ * on failure a diagnostic is written to standard error and `request_out` is unchanged. */
+bool scan_cli_parse_plan_request(int argc, char **argv, struct scan_cli_plan_request *request_out);
+
 /* Writes a diagnostic to standard error. When the text cannot be written, the failure is reported
  * with perror. The caller's exit status is unaffected either way. */
 void scan_cli_diagnose(const char *format, ...);

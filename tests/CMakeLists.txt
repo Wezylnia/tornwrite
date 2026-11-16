@@ -259,6 +259,8 @@ flash_durability_add_test(scan_cli.exploration_request
     SOURCE tools/scan_cli/test_exploration_request.c LIBRARIES scan_cli)
 flash_durability_add_test(scan_cli.plan_word
     SOURCE tools/scan_cli/test_plan_word.c LIBRARIES scan_cli)
+flash_durability_add_test(scan_cli.plan_request
+    SOURCE tools/scan_cli/test_plan_request.c LIBRARIES scan_cli)
 flash_durability_add_test(scan_cli.trace
     SOURCE tools/scan_cli/test_trace.c LIBRARIES scan_cli flashsim choice)
 target_include_directories(test_trace PRIVATE ${PROJECT_SOURCE_DIR}/tests)

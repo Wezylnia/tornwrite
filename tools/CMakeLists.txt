@@ -22,6 +22,10 @@ add_executable(run_exploration run_exploration.c)
 target_link_libraries(run_exploration PRIVATE scan_cli explore)
 flash_durability_enable_warnings(run_exploration)
 
+add_executable(find_preload_plan find_preload_plan.c)
+target_link_libraries(find_preload_plan PRIVATE scan_cli)
+flash_durability_enable_warnings(find_preload_plan)
+
 add_executable(replay_exploration replay_exploration.c)
 target_link_libraries(replay_exploration PRIVATE scan_cli explore)
 flash_durability_enable_warnings(replay_exploration)

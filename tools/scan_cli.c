@@ -882,6 +882,35 @@ bool scan_cli_parse_exploration_request(char **arguments,
     return true;
 }
 
+bool scan_cli_parse_plan_request(int argc, char **argv, struct scan_cli_plan_request *request_out)
+{
+    const struct scan_target *target = scan_cli_find_target(argv[1]);
+    const struct fsim_geometry *geometry = scan_cli_find_geometry(argv[2]);
+    if (target == NULL || geometry == NULL) {
+        scan_cli_diagnose("Unknown library or geometry: %s %s\n", argv[1], argv[2]);
+        return false;
+    }
+    struct scan_config config = {.flash_geometry = *geometry};
+    if (!scan_cli_parse_uint64(argv[3], &config.workload_seed)) {
+        scan_cli_diagnose("Invalid seed: %s\n", argv[3]);
+        return false;
+    }
+    struct scan_cli_exploration_words words = {0};
+    if (!scan_cli_parse_exploration_words(4, argc, argv, &words)) {
+        scan_cli_diagnose(
+            "Invalid optional word: expected retry, preload, units, resident-keys, collection "
+            "(which needs preload; collection refuses resident-keys), settle, hold-reads, erase, "
+            "mixed-bytes <n> (n positive) or erase-deviations <n> (n positive, or zero with "
+            "erase), "
+            "each at most once\n");
+        return false;
+    }
+    scan_cli_apply_exploration_words(&words, &config);
+    request_out->target = target;
+    request_out->config = config;
+    return true;
+}
+
 bool scan_cli_parse_replay_request(char **arguments, struct scan_cli_replay_request *request_out)
 {
     request_out->choices = NULL;
