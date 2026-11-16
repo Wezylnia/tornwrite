@@ -1089,18 +1089,86 @@ static void test_replay_resident_word_reads_with_the_preload_and_the_trace_pair(
     TEST_ASSERT_EQUAL_STRING("trace.txt", trace_path);
 }
 
-/* The replay word units sets the units output and clears the others. */
+/* The replay word units sets the units output and clears the others. Every other output starts
+ * true, so a parser that leaves one of them unwritten fails here. The outputs are compared in the
+ * order retry, preload, pre-programming-nor, resident-keys, units, collection. */
 static void test_replay_units_word_sets_the_units_output_alone(void)
 {
     char *words[] = {"tool", "a", "b", "c", "d", "units"};
-    struct scan_cli_campaign_words parsed = {.preload = true, .collection = true};
+    struct scan_cli_campaign_words parsed = {.retry = true,
+                                             .preload = true,
+                                             .pre_programming = true,
+                                             .resident = true,
+                                             .collection = true};
     const char *trace_path = "unset";
 
     TEST_ASSERT_TRUE(scan_cli_parse_replay_campaign_options(5, 6, words, &parsed, &trace_path));
-    TEST_ASSERT_TRUE(parsed.units);
-    TEST_ASSERT_FALSE(parsed.preload);
-    TEST_ASSERT_FALSE(parsed.collection);
+    const bool outputs[] = {parsed.retry,    parsed.preload, parsed.pre_programming,
+                            parsed.resident, parsed.units,   parsed.collection};
+    const bool expected[] = {false, false, false, false, true, false};
+    TEST_ASSERT_EQUAL_MEMORY(expected, outputs, sizeof(expected));
     TEST_ASSERT_NULL(trace_path);
+}
+
+/* The replay word retry sets the retry output alone. Every output starts false, so a parser that
+ * does not write the retry output fails here. */
+static void test_replay_retry_word_sets_the_retry_output_alone(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "retry"};
+    struct scan_cli_campaign_words parsed = {0};
+    const char *trace_path = NULL;
+
+    TEST_ASSERT_TRUE(scan_cli_parse_replay_campaign_options(5, 6, words, &parsed, &trace_path));
+    const bool outputs[] = {parsed.retry,    parsed.preload, parsed.pre_programming,
+                            parsed.resident, parsed.units,   parsed.collection};
+    const bool expected[] = {true, false, false, false, false, false};
+    TEST_ASSERT_EQUAL_MEMORY(expected, outputs, sizeof(expected));
+    TEST_ASSERT_NULL(trace_path);
+}
+
+/* The replay word pre-programming-nor sets the pre-programming output alone. Every output starts
+ * false, so a parser that does not write the pre-programming output fails here. */
+static void test_replay_pre_programming_word_sets_the_pre_programming_output_alone(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "pre-programming-nor"};
+    struct scan_cli_campaign_words parsed = {0};
+    const char *trace_path = NULL;
+
+    TEST_ASSERT_TRUE(scan_cli_parse_replay_campaign_options(5, 6, words, &parsed, &trace_path));
+    const bool outputs[] = {parsed.retry,    parsed.preload, parsed.pre_programming,
+                            parsed.resident, parsed.units,   parsed.collection};
+    const bool expected[] = {false, false, true, false, false, false};
+    TEST_ASSERT_EQUAL_MEMORY(expected, outputs, sizeof(expected));
+    TEST_ASSERT_NULL(trace_path);
+}
+
+/* The replay parser refuses a trace word without a path, and its outputs keep the values they had.
+ */
+static void test_replay_trace_word_without_a_path_is_refused_and_leaves_the_outputs(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "trace"};
+    struct scan_cli_campaign_words parsed = {.preload = true, .units = true};
+    const char *trace_path = "unset";
+
+    TEST_ASSERT_FALSE(scan_cli_parse_replay_campaign_options(5, 6, words, &parsed, &trace_path));
+    TEST_ASSERT_TRUE(parsed.preload);
+    TEST_ASSERT_TRUE(parsed.units);
+    TEST_ASSERT_FALSE(parsed.retry);
+    TEST_ASSERT_EQUAL_STRING("unset", trace_path);
+}
+
+/* The replay parser refuses a repeated trace word, and its outputs keep the values they had. */
+static void test_replay_repeated_trace_word_is_refused_and_leaves_the_outputs(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "trace", "first.txt", "trace", "second.txt"};
+    struct scan_cli_campaign_words parsed = {.preload = true, .units = true};
+    const char *trace_path = "unset";
+
+    TEST_ASSERT_FALSE(scan_cli_parse_replay_campaign_options(5, 9, words, &parsed, &trace_path));
+    TEST_ASSERT_TRUE(parsed.preload);
+    TEST_ASSERT_TRUE(parsed.units);
+    TEST_ASSERT_FALSE(parsed.retry);
+    TEST_ASSERT_EQUAL_STRING("unset", trace_path);
 }
 
 /* The replay word collection sets the collection output, with the preload word it needs. */
@@ -1212,6 +1280,122 @@ static void test_scan_campaign_refuses_the_bytes_word(void)
     struct scan_cli_campaign_words parsed = {0};
 
     TEST_ASSERT_FALSE(scan_cli_parse_scan_campaign_options(5, 8, words, &parsed));
+}
+
+/* Checks that a refused word left the replay outputs as the test set them: preload and units true,
+ * the byte range not given, and the trace path unchanged. */
+static void assert_replay_outputs_are_the_sentinels(const struct scan_cli_campaign_words *parsed,
+                                                    const char *trace_path)
+{
+    const bool outputs[] = {parsed->retry,           parsed->preload, parsed->pre_programming,
+                            parsed->resident,        parsed->units,   parsed->collection,
+                            parsed->byte_range.given};
+    const bool expected[] = {false, true, false, false, true, false, false};
+    TEST_ASSERT_EQUAL_MEMORY(expected, outputs, sizeof(expected));
+    TEST_ASSERT_EQUAL_STRING("unset", trace_path);
+}
+
+/* The replay word bytes is refused when its address is not a number, and the outputs keep their
+ * values. */
+static void test_replay_bytes_word_with_a_non_number_address_is_refused_and_leaves_the_outputs(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "bytes", "x", "16"};
+    struct scan_cli_campaign_words parsed = {.preload = true, .units = true};
+    const char *trace_path = "unset";
+
+    TEST_ASSERT_FALSE(scan_cli_parse_replay_campaign_options(5, 8, words, &parsed, &trace_path));
+    assert_replay_outputs_are_the_sentinels(&parsed, trace_path);
+}
+
+/* The replay word bytes is refused when its length is not a number, and the outputs keep their
+ * values. */
+static void test_replay_bytes_word_with_a_non_number_length_is_refused_and_leaves_the_outputs(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "bytes", "65520", "x"};
+    struct scan_cli_campaign_words parsed = {.preload = true, .units = true};
+    const char *trace_path = "unset";
+
+    TEST_ASSERT_FALSE(scan_cli_parse_replay_campaign_options(5, 8, words, &parsed, &trace_path));
+    assert_replay_outputs_are_the_sentinels(&parsed, trace_path);
+}
+
+/* The replay word bytes is refused when its address is 2^64, and the outputs keep their values. */
+static void
+test_replay_bytes_word_with_an_address_past_64_bits_is_refused_and_leaves_the_outputs(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "bytes", "18446744073709551616", "16"};
+    struct scan_cli_campaign_words parsed = {.preload = true, .units = true};
+    const char *trace_path = "unset";
+
+    TEST_ASSERT_FALSE(scan_cli_parse_replay_campaign_options(5, 8, words, &parsed, &trace_path));
+    assert_replay_outputs_are_the_sentinels(&parsed, trace_path);
+}
+
+/* The replay word bytes is refused when its length is 2^64, and the outputs keep their values. */
+static void
+test_replay_bytes_word_with_a_length_past_64_bits_is_refused_and_leaves_the_outputs(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "bytes", "65520", "18446744073709551616"};
+    struct scan_cli_campaign_words parsed = {.preload = true, .units = true};
+    const char *trace_path = "unset";
+
+    TEST_ASSERT_FALSE(scan_cli_parse_replay_campaign_options(5, 8, words, &parsed, &trace_path));
+    assert_replay_outputs_are_the_sentinels(&parsed, trace_path);
+}
+
+/* The replay word bytes accepts the largest 64-bit address and length, and no other value changes.
+ */
+static void test_replay_bytes_word_accepts_the_largest_64_bit_numbers(void)
+{
+    char *words[] = {
+        "tool", "a", "b", "c", "d", "bytes", "18446744073709551615", "18446744073709551615"};
+    struct scan_cli_campaign_words parsed = {0};
+    const char *trace_path = NULL;
+
+    TEST_ASSERT_TRUE(scan_cli_parse_replay_campaign_options(5, 8, words, &parsed, &trace_path));
+    TEST_ASSERT_EQUAL_UINT64(18446744073709551615ULL, parsed.byte_range.address_bytes);
+    TEST_ASSERT_EQUAL_UINT64(18446744073709551615ULL, parsed.byte_range.length_bytes);
+}
+
+/* The replay word bytes accepts a length of one. */
+static void test_replay_bytes_word_accepts_a_length_of_one(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "bytes", "65520", "1"};
+    struct scan_cli_campaign_words parsed = {0};
+    const char *trace_path = NULL;
+
+    TEST_ASSERT_TRUE(scan_cli_parse_replay_campaign_options(5, 8, words, &parsed, &trace_path));
+    TEST_ASSERT_EQUAL_UINT64(65520U, parsed.byte_range.address_bytes);
+    TEST_ASSERT_EQUAL_UINT64(1U, parsed.byte_range.length_bytes);
+}
+
+/* The exploration words refuse the bytes word, which only the replay reads, and keep their outputs.
+ */
+static void test_exploration_words_refuse_the_bytes_word(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "bytes", "65520", "16"};
+    struct scan_cli_exploration_words parsed = {.retry = true};
+
+    TEST_ASSERT_FALSE(scan_cli_parse_exploration_words(5, 8, words, &parsed));
+    TEST_ASSERT_TRUE(parsed.retry);
+}
+
+/* The traced campaign words refuse the bytes word, which only the replay reads, and keep their
+ * outputs. */
+static void test_traced_campaign_words_refuse_the_bytes_word(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "bytes", "65520", "16"};
+    bool retry = true;
+    bool preload = true;
+    bool pre_programming = true;
+    const char *trace_path = "unset";
+
+    TEST_ASSERT_FALSE(scan_cli_parse_traced_campaign_options(5, 8, words, &retry, &preload,
+                                                             &trace_path, &pre_programming));
+    TEST_ASSERT_TRUE(retry);
+    TEST_ASSERT_TRUE(preload);
+    TEST_ASSERT_TRUE(pre_programming);
+    TEST_ASSERT_EQUAL_STRING("unset", trace_path);
 }
 
 /* The traced campaign words read the trace pair and the pre-programming word together. */
@@ -1805,6 +1989,10 @@ static void run_replay_word_tests(void)
     RUN_TEST(test_replay_campaign_words_read_the_trace_pair_with_units_and_collection);
     RUN_TEST(test_replay_resident_word_reads_with_the_preload_and_the_trace_pair);
     RUN_TEST(test_replay_units_word_sets_the_units_output_alone);
+    RUN_TEST(test_replay_retry_word_sets_the_retry_output_alone);
+    RUN_TEST(test_replay_pre_programming_word_sets_the_pre_programming_output_alone);
+    RUN_TEST(test_replay_trace_word_without_a_path_is_refused_and_leaves_the_outputs);
+    RUN_TEST(test_replay_repeated_trace_word_is_refused_and_leaves_the_outputs);
     RUN_TEST(test_replay_collection_word_with_the_preload_sets_the_collection_output);
     RUN_TEST(test_replay_collection_word_alone_is_refused);
     RUN_TEST(test_replay_collection_word_is_refused_with_resident_keys);
@@ -1857,11 +2045,24 @@ static void run_campaign_word_tests(void)
     RUN_TEST(test_result_line_config_takes_the_switches);
     RUN_TEST(test_campaign_tools_refuse_the_exploration_switch_words);
     RUN_TEST(test_traced_campaign_word_reads_the_trace_pair_and_the_word);
+}
+
+/* Runs the tests of the replay bytes word and of the tools that refuse it. */
+static void run_byte_range_word_tests(void)
+{
     RUN_TEST(test_replay_bytes_word_takes_the_address_and_the_length);
     RUN_TEST(test_replay_bytes_word_without_its_length_is_refused);
     RUN_TEST(test_replay_bytes_word_with_zero_length_is_refused);
     RUN_TEST(test_replay_repeated_bytes_word_is_refused);
     RUN_TEST(test_scan_campaign_refuses_the_bytes_word);
+    RUN_TEST(test_replay_bytes_word_with_a_non_number_address_is_refused_and_leaves_the_outputs);
+    RUN_TEST(test_replay_bytes_word_with_a_non_number_length_is_refused_and_leaves_the_outputs);
+    RUN_TEST(test_replay_bytes_word_with_an_address_past_64_bits_is_refused_and_leaves_the_outputs);
+    RUN_TEST(test_replay_bytes_word_with_a_length_past_64_bits_is_refused_and_leaves_the_outputs);
+    RUN_TEST(test_replay_bytes_word_accepts_the_largest_64_bit_numbers);
+    RUN_TEST(test_replay_bytes_word_accepts_a_length_of_one);
+    RUN_TEST(test_exploration_words_refuse_the_bytes_word);
+    RUN_TEST(test_traced_campaign_words_refuse_the_bytes_word);
 }
 
 /* Runs the tests of the geometry, board and device names. */
@@ -1910,6 +2111,7 @@ int main(void)
     RUN_TEST(test_parse_uint32_accepts_zero);
     RUN_TEST(test_choice_argument_reads_one_value_and_the_largest_value);
     run_campaign_word_tests();
+    run_byte_range_word_tests();
     run_replay_word_tests();
     RUN_TEST(test_choice_argument_refuses_a_sign_and_leading_white_space);
     RUN_TEST(test_choice_argument_refuses_an_at_sign_without_a_path);
