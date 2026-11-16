@@ -25,13 +25,22 @@ completed unit and the byte unchanged, which is the single clean cut. In the oth
 program come from a seeded driver (harness/scan/src/deferred_case.c, when choose_completed_units is false), so torn-stable
 there is not a superset of the clean cut, and the pair is not checked.
 
+A record that names oracle_execution_failed names a store error during a check, a result of the library, and
+counts as a violation, like store_error_during_check. The harnesses write store_error_during_check for a store
+status during a check and oracle_check_not_run for the oracle's own failures.
+
+A record that names oracle_check_not_run has no verdict: the oracle could not run its check, which says
+nothing about the store, so the record is not a violation. A group with no violation and such a record has
+the verdict not_measured. A store status during a check is the rule store_error_during_check, a violation.
+
 A rung is one model of the ladder. Its verdict covers the ten study families of STUDY_FAMILIES: a rung for
-which one of them has no verdict has the verdict not_measured, and no grade is given above it.
+which one of them has no verdict, or the verdict not_measured, has the verdict not_measured, and no grade is
+given above it.
 
 Run as a script, the module reads the records of the given files or directories, prints the verdict
 matrix, the verdict of each rung of each store and the grade of each store. It exits with status 1, and
 lists the cells, when a violation under a less hostile model meets a no-violation verdict under a more
-hostile one.
+hostile one, and when a cell is not_measured because a record names oracle_check_not_run.
 """
 
 import sys
@@ -71,6 +80,7 @@ VERDICT_VIOLATION = "violation"
 VERDICT_NO_VIOLATION = "no_violation"
 VERDICT_INCOMPLETE = "incomplete"
 VERDICT_NOT_MEASURED = "not_measured"
+ORACLE_FAILURE_RULE = "oracle_check_not_run"
 UNCUT_RECORD_TYPE = "scan_uncut_result"
 CASE_RECORD_TYPES = (
     "scan_result",
@@ -126,8 +136,17 @@ def has_completed_units(family):
     return family[FAMILY_FIELDS.index("choose_completed_units")]
 
 
+def oracle_failed(record):
+    """Returns true when the record names oracle_check_not_run: the oracle could not run its check, so the
+    record has no verdict."""
+    return record.get("violation_rule") == ORACLE_FAILURE_RULE
+
+
 def violates(record):
-    """Returns true when the record names an oracle rule or counts a violating run."""
+    """Returns true when the record names a rule of the library or counts a violating run. A record that names
+    oracle_check_not_run does not violate."""
+    if oracle_failed(record):
+        return False
     return record.get("violation_rule") is not None or record.get("violating_run_count", 0) > 0
 
 
@@ -212,10 +231,13 @@ def case_record_family(record):
 
 def unbounded_verdict(records, closed=True):
     """Returns the verdict of a group of records of a model without study bounds: violation when a record of
-    the group names a rule. Otherwise no_violation when the group is closed, and incomplete when one of its
-    files has no closing record that matches its counts."""
+    the group names a rule of the library. Otherwise not_measured when a record names oracle_check_not_run,
+    then no_violation when the group is closed, and incomplete when one of its files has no closing record
+    that matches its counts."""
     if any(violates(record) for record in records):
         return VERDICT_VIOLATION
+    if any(oracle_failed(record) for record in records):
+        return VERDICT_NOT_MEASURED
     if not closed:
         return VERDICT_INCOMPLETE
     return VERDICT_NO_VIOLATION
@@ -232,11 +254,14 @@ def group_verdict(records, model, closed=True):
 def case_verdict(records, model):
     """Returns the verdict of a group of records of one model.
 
-    violation when a record of the group violates a rule, whatever its bounds. Otherwise the records that
-    reach the study's bounds decide: no_violation when they exist, all are complete, and, for an unstable
-    model, they include the value-change bounds 1 and 2. incomplete in every other case."""
+    violation when a record of the group violates a rule, whatever its bounds. not_measured when no record
+    violates and a record names oracle_check_not_run. Otherwise the records that reach the study's bounds
+    decide: no_violation when they exist, all are complete, and, for an unstable model, they include the
+    value-change bounds 1 and 2. incomplete in every other case."""
     if any(violates(record) for record in records):
         return VERDICT_VIOLATION
+    if any(oracle_failed(record) for record in records):
+        return VERDICT_NOT_MEASURED
     counted = [record for record in records if reaches_study_bounds(record)]
     if not counted or any(record.get("complete") is not True for record in counted):
         return VERDICT_INCOMPLETE
@@ -351,10 +376,10 @@ def monotonicity_errors(matrix):
 
 def rung_verdict(matrix, store, model):
     """Returns the verdict of the rung of the model for the store over the ten study families: not_measured
-    while one of them has no verdict for the model, violation when one violates, incomplete when one is
-    incomplete, and no_violation when every family has no_violation."""
+    while one of them has no verdict for the model or has the verdict not_measured, violation when one
+    violates, incomplete when one is incomplete, and no_violation when every family has no_violation."""
     verdicts_of_rung = [matrix.get((store, family, model)) for family in STUDY_FAMILIES]
-    if any(verdict is None for verdict in verdicts_of_rung):
+    if any(verdict in (None, VERDICT_NOT_MEASURED) for verdict in verdicts_of_rung):
         return VERDICT_NOT_MEASURED
     if VERDICT_VIOLATION in verdicts_of_rung:
         return VERDICT_VIOLATION
@@ -373,6 +398,12 @@ def grade_of_store(matrix, store):
             break
         grade = model
     return grade
+
+
+def not_measured_cells(matrix):
+    """Returns the cells (store, workload family, model) of the matrix whose verdict is not_measured, in
+    order."""
+    return sorted(key for key, verdict in matrix.items() if verdict == VERDICT_NOT_MEASURED)
 
 
 def rung_lines(matrix):
@@ -423,7 +454,10 @@ def main(argv):
             f"monotonicity_error\t{store}\t{format_family(family)}\t{lower}\t{upper}",
             file=sys.stderr,
         )
-    return 1 if errors else 0
+    failed = not_measured_cells(matrix)
+    for store, family, model in failed:
+        print(f"{ORACLE_FAILURE_RULE}\t{store}\t{format_family(family)}\t{model}", file=sys.stderr)
+    return 1 if errors or failed else 0
 
 
 if __name__ == "__main__":

@@ -2,8 +2,12 @@
 group under the study's bounds, the workload family that keeps groups apart, the monotonicity check and
 the rungs and the grade of a store."""
 
+import contextlib
+import io
+import json
 import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -638,6 +642,162 @@ class NestedRecoveryCaseTest(unittest.TestCase):
         ]
         self.assertEqual(set(), verdicts.nested_record_indices(campaign))
         self.assertEqual({}, verdicts.nested_verdicts([campaign]))
+
+
+class OracleFailureTest(unittest.TestCase):
+    """A record that names oracle_check_not_run has no verdict on its cell: the oracle did not run,
+    so the cell is not measured. A record that names store_error_during_check is a rule of the library and
+    a violation, and so is a record that names oracle_execution_failed, which covers a store error and a
+    failure of the oracle alike."""
+
+    PLAIN = (False, False, False, False, False)
+    STORE = "zephyr_nvs"
+    FAILURE = "oracle_check_not_run"
+    UNDIVIDED = "oracle_execution_failed"
+
+    def test_a_record_that_names_the_failure_of_the_oracle_is_not_a_violation(self):
+        self.assertFalse(verdicts.violates(explore_record(0, True, violation_rule=self.FAILURE)))
+        self.assertFalse(verdicts.violates(uncut_record(violation_rule=self.FAILURE)))
+        self.assertFalse(verdicts.violates(case_record(violation_rule=self.FAILURE)))
+
+    def test_a_record_that_names_store_error_during_check_is_a_violation(self):
+        self.assertTrue(verdicts.violates(explore_record(0, True, violation_rule="store_error_during_check")))
+        self.assertTrue(verdicts.violates(uncut_record(violation_rule="store_error_during_check")))
+        self.assertTrue(verdicts.violates(case_record(violation_rule="store_error_during_check")))
+
+    def test_a_record_of_the_undivided_name_oracle_execution_failed_is_a_violation(self):
+        self.assertTrue(verdicts.violates(explore_record(0, True, violation_rule=self.UNDIVIDED)))
+        self.assertTrue(verdicts.violates(uncut_record(violation_rule=self.UNDIVIDED)))
+        self.assertTrue(verdicts.violates(case_record(violation_rule=self.UNDIVIDED)))
+
+    def test_case_verdict_of_a_record_of_the_undivided_name_is_violation(self):
+        group = [explore_record(0, True, violation_rule=self.UNDIVIDED)]
+        self.assertEqual("violation", verdicts.case_verdict(group, "torn-stable"))
+
+    def test_one_old_one_new_and_one_not_run_record_give_violation_violation_and_not_measured(self):
+        rules = [self.UNDIVIDED, "store_error_during_check", self.FAILURE] + [None] * 7
+        matrix = {}
+        for family, rule in zip(verdicts.STUDY_FAMILIES, rules):
+            flags = dict(zip(verdicts.FAMILY_FIELDS, family))
+            campaign = [
+                {**uncut_record(), **flags},
+                case_record(violation_rule=rule),
+                campaign_end_record(1, 0 if rule is None else 1),
+            ]
+            matrix.update(verdicts.verdict_matrix([campaign])[0])
+        clean_cut = [matrix[(self.STORE, family, "clean-cut")] for family in verdicts.STUDY_FAMILIES]
+        self.assertEqual(["violation", "violation", "not_measured"] + ["no_violation"] * 7, clean_cut)
+        self.assertEqual("not_measured", verdicts.rung_verdict(matrix, self.STORE, "clean-cut"))
+        del matrix[(self.STORE, verdicts.STUDY_FAMILIES[2], "clean-cut")]
+        self.assertEqual("not_measured", verdicts.rung_verdict(matrix, self.STORE, "clean-cut"))
+        matrix[(self.STORE, verdicts.STUDY_FAMILIES[2], "clean-cut")] = "no_violation"
+        self.assertEqual("violation", verdicts.rung_verdict(matrix, self.STORE, "clean-cut"))
+
+    def test_case_verdict_is_not_measured_when_a_record_names_the_failure_of_the_oracle(self):
+        group = [explore_record(0, True, violation_rule=self.FAILURE)]
+        self.assertEqual("not_measured", verdicts.case_verdict(group, "torn-stable"))
+
+    def test_case_verdict_is_not_measured_although_other_records_reach_the_study_bounds(self):
+        group = [
+            explore_record(1, True),
+            explore_record(2, True),
+            explore_record(1, True, violation_rule=self.FAILURE),
+        ]
+        self.assertEqual("not_measured", verdicts.case_verdict(group, "unstable-read"))
+
+    def test_case_verdict_is_violation_when_a_rule_of_the_library_meets_a_failure_of_the_oracle(self):
+        group = [
+            explore_record(0, True, violation_rule=self.FAILURE),
+            explore_record(0, True, violation_rule="store_error_during_check"),
+        ]
+        self.assertEqual("violation", verdicts.case_verdict(group, "torn-stable"))
+
+    def test_fault_free_verdict_is_not_measured_when_the_uncut_record_names_the_failure(self):
+        matrix, _, _ = verdicts.verdict_matrix([[uncut_record(violation_rule=self.FAILURE)]])
+        self.assertEqual("not_measured", matrix[(self.STORE, self.PLAIN, "fault-free")])
+
+    def test_clean_cut_verdict_is_not_measured_when_a_closed_campaign_names_the_failure(self):
+        campaign = [
+            uncut_record(),
+            case_record(),
+            case_record(violation_rule=self.FAILURE),
+            campaign_end_record(2, 1),
+        ]
+        matrix, _, _ = verdicts.verdict_matrix([campaign])
+        self.assertEqual("not_measured", matrix[(self.STORE, self.PLAIN, "clean-cut")])
+
+    def test_clean_cut_verdict_is_violation_when_a_library_rule_meets_the_failure(self):
+        campaign = [
+            uncut_record(),
+            case_record(violation_rule=self.FAILURE),
+            case_record(violation_rule="store_error_during_check"),
+            campaign_end_record(2, 2),
+        ]
+        matrix, _, _ = verdicts.verdict_matrix([campaign])
+        self.assertEqual("violation", matrix[(self.STORE, self.PLAIN, "clean-cut")])
+
+    def test_nested_verdict_is_not_measured_when_the_nested_case_names_the_failure(self):
+        campaign = [
+            uncut_record(),
+            case_record(),
+            case_record(fault_model="weak_sector"),
+            case_record(violation_rule=self.FAILURE),
+            campaign_end_record(3, 1),
+        ]
+        self.assertEqual({(self.STORE, self.PLAIN): ("not_measured", 1)}, verdicts.nested_verdicts([campaign]))
+
+    def test_rung_is_not_measured_when_one_study_family_is_not_measured(self):
+        matrix = {(self.STORE, family, "fault-free"): "no_violation" for family in verdicts.STUDY_FAMILIES}
+        matrix[(self.STORE, verdicts.STUDY_FAMILIES[4], "fault-free")] = "not_measured"
+        self.assertEqual("not_measured", verdicts.rung_verdict(matrix, self.STORE, "fault-free"))
+        matrix[(self.STORE, verdicts.STUDY_FAMILIES[7], "fault-free")] = "violation"
+        self.assertEqual("not_measured", verdicts.rung_verdict(matrix, self.STORE, "fault-free"))
+
+    def test_grade_stops_at_the_rung_before_one_with_a_not_measured_family(self):
+        matrix = {}
+        for model in verdicts.LADDER:
+            for family in verdicts.STUDY_FAMILIES:
+                matrix[(self.STORE, family, model)] = "no_violation"
+        matrix[(self.STORE, verdicts.STUDY_FAMILIES[3], "torn-stable")] = "not_measured"
+        self.assertEqual("clean-cut", verdicts.grade_of_store(matrix, self.STORE))
+
+    def test_not_measured_cells_lists_the_cells_with_that_verdict_in_order(self):
+        matrix = {
+            ("zephyr_nvs", verdicts.STUDY_FAMILIES[1], "torn-stable"): "not_measured",
+            ("zephyr_nvs", verdicts.STUDY_FAMILIES[0], "clean-cut"): "no_violation",
+            ("flashkv", verdicts.STUDY_FAMILIES[0], "fault-free"): "not_measured",
+        }
+        self.assertEqual(
+            [
+                ("flashkv", verdicts.STUDY_FAMILIES[0], "fault-free"),
+                ("zephyr_nvs", verdicts.STUDY_FAMILIES[1], "torn-stable"),
+            ],
+            verdicts.not_measured_cells(matrix),
+        )
+
+    def run_main(self, records):
+        """Runs main on a file of the records and returns its status, its standard output and its standard
+        error."""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "records.jsonl"
+            path.write_text("".join(json.dumps(record) + "\n" for record in records), encoding="utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                status = verdicts.main(["verdicts.py", str(path)])
+        return status, out.getvalue(), err.getvalue()
+
+    def test_main_reports_a_not_measured_cell_as_an_error_with_status_one(self):
+        records = [uncut_record(), case_record(violation_rule=self.FAILURE), campaign_end_record(1, 1)]
+        status, out, err = self.run_main(records)
+        self.assertEqual(1, status)
+        self.assertIn("zephyr_nvs\tplain\tclean-cut\tnot_measured\toutside_bounds=0\n", out)
+        self.assertEqual("oracle_check_not_run\tzephyr_nvs\tplain\tclean-cut\n", err)
+
+    def test_main_returns_zero_for_cells_with_a_verdict(self):
+        status, out, err = self.run_main([uncut_record(), case_record(), campaign_end_record(1, 0)])
+        self.assertEqual(0, status)
+        self.assertEqual("", err)
+        self.assertIn("zephyr_nvs\tplain\tclean-cut\tno_violation\toutside_bounds=0\n", out)
 
 
 if __name__ == "__main__":
