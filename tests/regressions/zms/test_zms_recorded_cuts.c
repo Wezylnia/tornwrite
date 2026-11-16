@@ -59,6 +59,16 @@ static const struct scan_config retry_preload_config = {
     .preload_before_update = true,
 };
 
+static const struct scan_config preload_collection_config = {
+    .flash_geometry = {.sector_size_bytes = 4096U,
+                       .sector_count = 16U,
+                       .read_unit_bytes = 1U,
+                       .program_unit_bytes = 1U},
+    .workload_seed = UINT64_C(0x20261018),
+    .preload_before_update = true,
+    .preload_collection = true,
+};
+
 #define NOT_WRITABLE_DETAILS "store could not write, read back and remove the probe key"
 #define RECOVERED_DETAILS    "recovered state matches a complete update state"
 #define RETRIED_DETAILS      "retried update committed; state matches the new state"
@@ -191,6 +201,36 @@ static void test_clean_cuts_outside_the_sector_change_pass(void)
     expect_pass(&preload_config, SCAN_FAULT_CLEAN_CUT, 827U, after, 1U, RECOVERED_DETAILS);
 }
 
+/* The range of a replay is read at the cut, before recovery mounts (replay.h). At the clean cut
+ * 6300 with choice 1 the close ATE of sector 14 is complete, and sector 15 is erased: it was erased
+ * at operation 5915, and no program reaches its first 16 bytes before the cut. The read therefore
+ * gives erased bytes. A read after the recovery would give the AND of the probe value and the
+ * record that the reopen copies to that address, as the probe's read-back shows. The violation of
+ * the cut is unchanged. */
+static void test_range_bytes_are_read_before_recovery_writes_them(void)
+{
+    static const uint32_t choices[] = {1U};
+    static const uint8_t erased[16] = {0xffU, 0xffU, 0xffU, 0xffU, 0xffU, 0xffU, 0xffU, 0xffU,
+                                       0xffU, 0xffU, 0xffU, 0xffU, 0xffU, 0xffU, 0xffU, 0xffU};
+    uint8_t stored[16] = {0U};
+    struct scan_replay_byte_range range = {.address_bytes = UINT64_C(61440),
+                                           .length_bytes = 16U,
+                                           .bytes_out = stored,
+                                           .captured = false};
+    struct scan_replay_result result = {0};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_replay_case_with_range(zms_scan_target(), &preload_collection_config,
+                                                      SCAN_FAULT_CLEAN_CUT, 6300U, choices, 1U,
+                                                      &range, &result));
+    TEST_ASSERT_TRUE(range.captured);
+    TEST_ASSERT_EQUAL_MEMORY(erased, stored, sizeof(erased));
+    TEST_ASSERT_TRUE(result.cut_triggered);
+    TEST_ASSERT_FALSE(result.choices_exhausted);
+    TEST_ASSERT_EQUAL_STRING("recovery_not_writable", result.violation_rule);
+    TEST_ASSERT_EQUAL_STRING(NOT_WRITABLE_DETAILS, result.details);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -202,5 +242,6 @@ int main(void)
     RUN_TEST(test_unstable_data_bit_read_as_programmed_by_every_read_passes);
     RUN_TEST(test_clean_cut_after_the_close_ate_fails_the_write_probe);
     RUN_TEST(test_clean_cuts_outside_the_sector_change_pass);
+    RUN_TEST(test_range_bytes_are_read_before_recovery_writes_them);
     return UNITY_END();
 }
