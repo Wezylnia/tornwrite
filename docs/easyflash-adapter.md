@@ -123,6 +123,12 @@ adapter.
 layout it takes, a format, put and get round trip through the target, the refusal of a second instance
 while the first is alive, and a value that survives a remount over the same device.
 
+`tests/adapters/easyflash/test_easyflash_preload.c` has the preload of the scan campaign on the one
+layout: the erase plan and the collection plan both fall at 1167 filler puts, and the uncut update
+after 1166 filler puts erases nothing. Each record of the workload takes 52 bytes, and the update's
+put is the last record slot of the fifteen sectors in use at 1167 filler puts. That put marks the
+sector full, and the library collects the fifteen sectors, each holding obsolete filler records.
+
 `tests/adapters/easyflash/test_easyflash_kv.c` has 17 tests. They run in one process as one ordinary
 CTest entry, `easyflash.kv`, and the state check is the separate entry `easyflash.state_sections`.
 They cover:
@@ -149,4 +155,4 @@ They cover:
   address. Without the reset the start does not recover, and the test fails at that count.
 
 The tests check exact literal values, and the seeded runs check the classes they reach. Not yet
-covered: the `NO_SPACE` status, and the scan target.
+covered: the `NO_SPACE` status.

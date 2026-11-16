@@ -330,6 +330,10 @@ flash_durability_set_test_directory(easyflash.state_sections)
 flash_durability_add_test(easyflash.scan
     SOURCE adapters/easyflash/test_easyflash_scan.c
     LIBRARIES easyflash_scan_target scan flashsim kvapi)
+flash_durability_add_test(easyflash.preload
+    SOURCE adapters/easyflash/test_easyflash_preload.c
+    LIBRARIES easyflash_scan_target scan flashsim kvapi)
+target_include_directories(test_easyflash_preload PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
 flash_durability_add_test(regressions.flashdb.recorded_cuts
     SOURCE regressions/flashdb/test_flashdb_recorded_cuts.c
     LIBRARIES scan flashdb_scan_target)
