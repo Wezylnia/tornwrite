@@ -440,6 +440,20 @@ static void test_slot_shorter_than_a_record_header_is_empty_only_when_erased(voi
     TEST_ASSERT_EQUAL(FKV_SLOT_TORN, fkv_record_parse(bytes, sizeof(bytes), &record));
 }
 
+/* With no bytes available the slot is empty, whatever its bytes hold: the erased check
+ * compares none of them. The documented range of available_bytes starts at 1 (format.h), so
+ * zero lies outside it, and the test pins the result that the code gives. */
+static void test_slot_with_no_bytes_available_is_empty(void)
+{
+    uint8_t bytes[FKV_RECORD_HEADER_BYTES];
+    struct fkv_record record;
+
+    memset(bytes, 0x00U, sizeof(bytes));
+    TEST_ASSERT_EQUAL(FKV_SLOT_EMPTY, fkv_record_parse(bytes, 0U, &record));
+    memset(bytes, 0xFFU, sizeof(bytes));
+    TEST_ASSERT_EQUAL(FKV_SLOT_EMPTY, fkv_record_parse(bytes, 0U, &record));
+}
+
 /* The record codes of version 2 are not defined in version 3, so a record that carries one is torn.
  */
 static void test_undefined_record_type_is_torn(void)
@@ -744,6 +758,7 @@ int main(void)
     RUN_TEST(test_commit_record_parses_back_to_its_count);
     RUN_TEST(test_slot_is_empty_only_when_its_first_twelve_bytes_are_erased);
     RUN_TEST(test_slot_shorter_than_a_record_header_is_empty_only_when_erased);
+    RUN_TEST(test_slot_with_no_bytes_available_is_empty);
     RUN_TEST(test_undefined_record_type_is_torn);
     RUN_TEST(test_record_lengths_outside_their_type_limits_are_torn);
     RUN_TEST(test_record_lengths_at_their_type_limits_are_valid);
