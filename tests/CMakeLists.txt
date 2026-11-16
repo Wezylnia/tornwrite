@@ -395,6 +395,11 @@ if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE MATCHES "^zephyr-at-(1c128d59|c200ff1e)$"
         SOURCE regressions/zephyr_nvs/test_zephyr_nvs_collection_preload_probe.c
         LIBRARIES scan zephyr_nvs_scan_target choice)
 endif()
+if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE STREQUAL "zephyr-at-004296ca")
+    flash_durability_add_test(regressions.zephyr_nvs.collection_program_cut_probe
+        SOURCE regressions/zephyr_nvs/test_zephyr_nvs_collection_program_cut_probe.c
+        LIBRARIES scan zephyr_nvs_scan_target choice)
+endif()
 flash_durability_add_test(regressions.zephyr_settings.torn_length_mount
     SOURCE regressions/zephyr_settings/test_zephyr_settings_torn_length_mount.c
     LIBRARIES scan zephyr_settings_scan_target choice)
