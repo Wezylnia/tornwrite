@@ -234,6 +234,9 @@ flash_durability_add_test(explore.erase_case
     SOURCE harness/explore/test_explore_erase_case.c LIBRARIES explore littlefs_scan_target)
 flash_durability_add_test(explore.resolution_against_eager_draws
     SOURCE harness/explore/test_resolution_against_eager_draws.c LIBRARIES explore scan choice)
+flash_durability_add_test(explore.walk_against_per_bit_draw_at_flashdb_cut
+    SOURCE harness/explore/test_walk_against_per_bit_draw_at_flashdb_cut.c
+    LIBRARIES explore scan choice flashdb_scan_target)
 flash_durability_add_test(explore.model_boundaries
     SOURCE harness/explore/test_explore_model_boundaries.c LIBRARIES explore)
 flash_durability_add_test(explore.boundary_store_records

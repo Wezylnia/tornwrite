@@ -160,9 +160,9 @@ replay or a sample is made with the same switches as the exploration it reads.
   reaches its run limit leaves its largest counts unexplored.
 - A case that reaches its run limit is incomplete. Its record says so, and its violations are the
   ones found before the limit.
-- The state digest covers the flash state, the deferred and unstable markers, the last read values
-  and the value-change count. It does not cover the library's own memory, which is rebuilt by each
-  mount.
+- The state digest does not cover the library's own memory, which each mount rebuilds. The fields that
+  it does cover are listed in condition 3 of
+  [the argument for pruning](#claim-2-stopping-at-a-checkpoint-state-is-sound).
 - Pruning compares states by a key of the state digest, the digest of the values that the first
   instance returned for every key of the case (the workload key and, after a preload, the filler
   key), and the workload key's value. The second cold mount is compared with all of those values,
@@ -239,29 +239,16 @@ that trade places between counts. Condition 6 is tested by the `test_successor_*
 `tests/harness/explore/test_explore_sequence.c`. Conditions 1, 3 and 4 are argued from the code, and the
 equality of the outcome sets exercises them.
 
-### Value changes above 0
-
-With `b >= 1`, the walk lets the reads of an unstable byte differ, with at most `b` changes counted over
-all unstable bytes of the device (`fsim_draw_unstable_value`: a byte with a last value keeps it without a draw once
-the count reaches the bound). The eager per-bit draw takes no bound: each read of an unstable bit draws its
-value. No eager draw is bounded by `b`, so the section claims neither that the walk with `b = 1` or `b = 2`
-equals a set of eager runs nor that it differs from one, and no test compares them.
-
-The eager per-bit draw is a model of its own. Its reads change value as often as the draws fall, so it
-contains runs with more changes than `b = 2` allows, and it is more hostile than the cell with two changes. It
-does not equal the cell with `b = 0` either. At cut 156 of the FlashDB update (workload seed `0x20261018`,
-settling program, one mixed byte), its first sample violates `cut_partial_value` with the choices
-`{0,2,0,1,1}`, and the sample of the `b = 0` per-byte draw does not
-(`test_per_byte_zero_value_changes_sample_misses_the_per_bit_violation` in
-`tests/harness/scan/test_scan_sample.c`).
-
 ### Claim 2: stopping at a checkpoint state is sound
 
 A run that reaches the checkpoint in a state that an earlier run reached, and does not continue that state,
-is stopped. Stopping loses no outcome of the case: every outcome of the stopped run's remaining part is an
-outcome of the earlier run's remaining part, which the depth-first walk ran first. The existence of a
-violation, its rule and details, and the first violating run in depth-first order are therefore the same with
-pruning on and off.
+is stopped. For a case whose walk with pruning off is complete, stopping loses no outcome: every outcome of
+the stopped run's remaining part is an outcome of the earlier run's remaining part, which the depth-first
+walk ran first. The existence of a violation, its rule and details, and the first violating run in
+depth-first order are therefore the same with pruning on and off. The pruned walk makes no more runs than
+the unpruned one, so it is complete too. Under a run limit, the walk with pruning off can stop before the
+first violation that the pruned walk reaches, so a case that reaches the limit with pruning off is outside
+the claim.
 
 Conditions and proof steps:
 
@@ -302,7 +289,8 @@ Conditions and proof steps:
 Tests. `test_pruning_keeps_the_first_violation_on_the_marker_first_store` and
 `test_pruning_keeps_the_clean_outcome_on_the_repair_store`, for each fixed seed, walk the case with pruning off
 and on in `tests/harness/explore/test_resolution_against_eager_draws.c`: both walks are complete and agree on the
-first violation, its rule and its choices (the repair store has none), and the pruned-run counts are pinned per seed. The key's parts are tested by
+first violation, its rule and its choices (the repair store has none), and the pruned-run counts are pinned per seed.
+Both tests assert that the walk with pruning off and the walk with pruning on are complete. The key's parts are tested by
 `test_state_key_depends_on_each_part_of_the_state` (`test_explore_state_set.c`) and by
 `test_first_values_in_state_key.c`, which runs the case after a preload twice, once as it is and once with the
 filler value of the first instance changed by one bit: equal flash digests and equal workload values, different
@@ -316,28 +304,69 @@ case is tested with pruning on and off by
 `test_erase_case_with_bound_one_reaches_the_same_states_with_and_without_pruning`
 (`tests/harness/explore/test_explore_erase_case.c`).
 
+### Claim 3: the walk is contained in the eager per-bit draw
+
+For a program case, every outcome of `W(b, s, m)`, for any `b` and `m`, is an outcome of the eager per-bit
+draw of the same case with the same switch `s`. The eager per-bit draw takes no value-change bound: each read
+of an unstable bit draws its value. It therefore contains every run of a cell with `b = 2` and runs with more
+changes than `b = 2` allows.
+
+Conditions and proof steps:
+
+1. **Each state of a deferred byte is a per-bit pattern.** Unchanged, programmed and mixed set each eligible
+   bit to unchanged or to programmed, as the eager per-bit draw sets each bit. Unstable marks every eligible
+   bit unstable, which is the per-bit pattern in which every bit is unstable.
+2. **A byte-wide read sequence is a per-bit read sequence.** The walk draws one value for each read of an
+   unstable byte, and every unstable bit of the byte takes it. A sequence of such values with at most `b`
+   changes is one of the sequences of the per-bit draw, in which each unstable bit draws its value at each
+   read. The library issues the reads in the same order in both modes.
+3. **The settling switch runs as configured on both sides.** The deferred case sets it
+   (`scan_set_deferred_switches` in `harness/scan/src/deferred_case.c`), and the eager per-bit case takes it
+   from the configuration (`scan_run_torn_program_case` and `scan_sample_cut`).
+4. **The rest of the case is the same.** The library, the workload, the oracle and the completed-unit count
+   do not depend on the mode.
+
+Tests. `tests/harness/explore/test_walk_against_per_bit_draw_at_flashdb_cut.c` pins one instance at cut 156 of
+the FlashDB update (workload seed `0x20261018`, settling program, one mixed byte). The walk with `b = 1` has a
+violating run with the choices `{2,0,0,1}` (the byte unstable, reads 0, 0, 1), and the per-bit draw replayed
+with the choices `{0,2,0,0,1}` (completed units 0, then the same draws) gives the same rule and details
+(`test_per_bit_replay_of_the_walk_violation_gives_the_same_rule_and_details`). The containment is otherwise
+argued from the conditions above.
+
+What Claim 3 does not say. It does not say that the walk equals the per-bit draw. For `b >= 1` no eager draw is
+bounded by value changes, so the walk is not compared with an eager set, and its equality with one is neither
+claimed nor refuted. The per-bit draw has runs that no cell contains: reads with more changes than the bound,
+and unstable bits of one byte that read different values. For `b = 0` the per-bit draw has outcomes that the
+walk lacks: at the cut above, the walk with `b = 0` is complete with 4 runs, 3 states and no violating run
+(`test_walk_without_value_changes_finds_no_violation_at_the_cut`), while the first per-bit sample violates
+`cut_partial_value` with the choices `{0,2,0,1,1}`
+(`test_per_byte_zero_value_changes_sample_misses_the_per_bit_violation` in `tests/harness/scan/test_scan_sample.c`).
+The walk with `b = 1` reaches that violation
+(`test_walk_with_one_value_change_reaches_the_violation_at_the_cut`). The eager per-bit draw is a model of its
+own, and Claim 1 is the only equality of this section.
+
 ### The limits of the claims
 
 | Limit of an exploration | What it does to the claims | Exercised by the differential tests |
 |---|---|---|
-| One power cut per run | The claims cover one interruption. A second cut during recovery is outside them, and the nested recovery case stays in the eager campaign. | no |
-| Value changes 0, 1 and 2 | Claim 1 holds for `b = 0`. For `b = 1` and `b = 2` no equivalence is claimed (see "Value changes above 0"). The eager per-bit draw has no such bound, and it is a model of its own. | `b = 0` only |
+| One power cut per run | The claims cover one interruption. A second cut during recovery is outside them: the nested recovery case stays in the eager campaign, and its verdict is reported apart from the clean-cut rung. | no |
+| Value changes 0, 1 and 2 | Claim 1 holds for `b = 0`. For `b = 1` and `b = 2` no equivalence is claimed (see Claim 3). The eager per-bit draw has no such bound, and it is a model of its own. | `b = 0` only |
 | Mixed bytes: 1 (0 keeps the walk without a mixed outcome) | Claim 1 covers all patterns of a unit of one byte. A unit of several bytes with more than one mixed byte is outside it. | `m = 1` and a one-byte unit |
 | Erase deviations: 1, and 2 for the cases that are complete at 1 | Claim 1 is about program cases. An interrupted erase is covered by its base and at most `d` deviating bytes, and it is not compared with the eager torn erase. | no (no erase case in the comparison) |
-| Runs per case: 4,096, and 65,536 for a case that stops at the first limit | A case that reaches the limit is `incomplete`, and its walk supports no claim that a violation is absent. | the comparison sets the limit to 65,536 |
+| Runs per case: the argument `max_runs_per_case` of the tool; a driver passes its own values (`scripts/graded-matrix-run.sh` takes the limit of its first attempt as an argument and runs a cell that stops there again at ten times that limit) | A case that reaches the limit is `incomplete`, and its walk supports no claim that a violation is absent. | the comparison sets the limit to 65,536 |
 | A settling program (`settle`), on or off for a cell | The claims are relative to the program rule of the walk. Condition 5 of Claim 1 needs `s = on`; with `s = off`, a program over an unstable bit leaves it unstable, and Claim 1 is not claimed. | `s = on` only |
 | Unstable bits of one byte share their value | The eager draw reads each unstable bit separately (row "Unstable read" of [the fault model](fault-model.md)). The walk covers only the runs in which the bits of a byte agree. For a byte with one deferred bit the limit does not apply. | no |
 | A mixed byte has no unstable bit | The eager draw lets one bit be programmed and another unstable. The walk does not reach that pattern. | no |
 | A byte of an interrupted erase has no mixed pattern | An eager torn erase draws each bit. The walk's outcome for an erased byte is one of two end states, or unstable for the whole byte. | no |
 | The library's memory is not part of a checkpoint state | Claim 2, condition 2: the first instance is destroyed before the checkpoint, and the second is built from flash. | through the pruning tests |
-| The state key is a 64-bit hash | Two different states with one key would stop a run that is not a duplicate. If the key behaves as a random function, the chance of any collision among `n` states of a case is at most `n(n - 1) / 2^65`: about `4.5e-13` for 4,096 states and `1.2e-10` for 65,536. The assumption is not verified. | no |
+| The state key is a 64-bit hash | Two different states with one key would stop a run that is not a duplicate. If the key behaves as a random function, the chance of any collision among `n` states of a case is at most `n(n - 1) / 2^65`: about `4.5e-13` for 4,096 states, `1.2e-10` for 65,536 and `2.7e-8` for 1,000,000. The assumption is not verified. | no |
 
-What a result says. The walk covers a subset of the eager model: for the class of Claim 1 it covers every eager
-run, and it covers no run outside the limits above. A `no_violation` result says that no run of that class
-violates, and it says nothing about the eager runs outside it (a byte whose unstable bits read different values,
-a mixed byte with an unstable bit, a read that changes value more often than the bound allows). A violation of
-the walk is a behaviour that the eager model also has when the unstable bits of the byte agree, and for a byte
-with one deferred bit it is an eager behaviour whatever the class.
+What a result says. For a program case, the outcomes of the walk are outcomes of the eager per-bit draw
+(Claim 3), so a violation of the walk is a behaviour that the eager model also has. A `no_violation` result says
+that no run of the walk's class violates, and it says nothing about the eager runs outside it (a byte whose
+unstable bits read different values, a mixed byte with an unstable bit, a read that changes value more often than
+the bound allows). The walk of an interrupted erase is not compared with the eager torn erase, so no containment
+is claimed for an erase case.
 
 ## Sampling the cuts of an exploration
 
