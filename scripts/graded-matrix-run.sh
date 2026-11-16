@@ -4,20 +4,24 @@
 # scripts/graded-matrix-units.sh. Each unit runs in two copies, which must be identical. An erase cell that
 # completes at the first erase bound also runs at the larger bound. A cell that stops at the run limit with no
 # violating run runs once more at ten times the limit. No cell has a time limit: a cell runs as long as its
-# explorer runs, and scripts/graded-matrix-watch.sh reports a unit whose output stops growing.
+# explorer runs, and scripts/graded-matrix-watch.sh reports a unit whose output stops growing. The times in the
+# cost table are therefore floors for the stores whose cells timed out.
+#
+# The output directory holds provenance.txt, written at the first start: the commit of the tree, the SHA-256 of the
+# explorer, the run limit, the SHA-256 of the unit list, the stores word and the job count. A later start refuses
+# the directory unless its provenance is the same, so a resume needs the same arguments and the same explorer. The
+# explorer is copied to tool/run_exploration beside it, and the runs use that copy. A directory is never shared by
+# two runs, and one driver runs in it at a time (driver.lock).
 #
 # A unit is written to units/<index>/ and marked done last. A unit is skipped only when its done marker and its
 # unit-line.txt both match the current list line, so a changed line runs the unit again. Units start longest first;
-# the merge puts them back in index order. A store that the stores word does not name waits for a later run, and
-# its units keep their indexes.
+# the merge puts them back in index order. A store that the stores word does not name waits for a later run, and its
+# units keep their indexes.
 #
-# The output directory holds provenance.txt: the commit of the tree, the SHA-256 of the explorer and the run limit.
-# A directory whose provenance differs from the current run is refused, so one directory never mixes builds or
-# limits. The commit is read from tree-commit.txt at the root of the tree, or from the git HEAD of the tree when
-# that file is absent. Start the driver from a private tree (the files of one commit, with tree-commit.txt), never
-# from a checkout that other work changes: bash reads this file while it runs. One driver runs in an output
-# directory at a time (driver.lock). Before a resume, stop any run_exploration process that an earlier driver left
-# running.
+# The commit is read from tree-commit.txt at the root of the tree, or from the git HEAD of the tree when that file
+# is absent. Start the driver from a private tree (the files of one commit, with tree-commit.txt), never from a
+# checkout that other work changes: bash reads this file while it runs. Before a resume, stop any run_exploration
+# process that an earlier driver left running.
 #
 # Usage: scripts/graded-matrix-run.sh <build directory> <output directory> <run limit> <jobs> <unit list> <stores>
 #   <build directory>  a CMake build directory that holds tools/run_exploration
@@ -26,11 +30,12 @@
 #   <unit list>        lines of "index seconds seed library family cut cell" from graded-matrix-units.sh
 #   <stores>           store names separated by commas, each one of STUDY_STORES in scripts/study-cells.sh
 #
-# Output: selected-units.tsv, provenance.txt, driver.lock and, per unit, in units/<index>/: copy-a and copy-b (the
-# records of each copy), unit-line.txt, logs/ (per run: a tab-separated line, its errors, and whether its record is
-# complete), unit.tsv, unit.errors, identity.log (empty when the copies are identical), sha256.txt (the SHA-256 of
-# each record of copy a), and done, written last. scripts/graded-matrix-merge.sh merges the units.
-# The job count is an argument: the jobs times the peak memory of one explorer must fit in the machine's memory.
+# Output: provenance.txt, tool/run_exploration, driver.lock, selected-units.tsv and, per unit, in units/<index>/:
+# copy-a and copy-b (the records of each copy), unit-line.txt, logs/ (per run: a tab-separated line, its errors and
+# whether its record is complete), unit.tsv, unit.errors, identity.log (empty when the copies are identical),
+# sha256.txt (the SHA-256 of each record of copy a) and done, written last. scripts/graded-matrix-merge.sh merges
+# the units. The job count is an argument: the jobs times the peak memory of one explorer must fit in the machine's
+# memory.
 set -u
 export LC_ALL=C
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -46,7 +51,7 @@ RUN_LIMIT=$3
 JOBS=$4
 LIST=$(cd "$(dirname "$5")" && pwd)/$(basename "$5")
 STORES=$6
-TOOL="$BUILD/tools/run_exploration"
+TOOL_BUILD="$BUILD/tools/run_exploration"
 
 case "$RUN_LIMIT" in
     ''|*[!0-9]*|0)
@@ -64,8 +69,8 @@ if ! study_store_word_is_valid "$STORES"; then
     echo "stores must be study store names separated by commas, not '$STORES'" >&2
     exit 2
 fi
-if [ ! -x "$TOOL" ]; then
-    echo "no explorer at $TOOL" >&2
+if [ ! -x "$TOOL_BUILD" ]; then
+    echo "no explorer at $TOOL_BUILD" >&2
     exit 2
 fi
 if [ -f "$ROOT/tree-commit.txt" ]; then
@@ -77,19 +82,30 @@ if ! [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
     echo "the commit of the tree is not known; write it to tree-commit.txt" >&2
     exit 2
 fi
-TOOL_SHA=$(sha256sum "$TOOL" | cut -d ' ' -f 1)
+TOOL_SHA=$(sha256sum "$TOOL_BUILD" | cut -d ' ' -f 1)
+LIST_SHA=$(sha256sum "$LIST" | cut -d ' ' -f 1)
 
 exec 9> "$OUT/driver.lock"
 if ! flock -n 9; then
     echo "another driver runs in $OUT" >&2
     exit 2
 fi
-PROVENANCE=$(printf 'commit=%s\ntool_sha256=%s\nrun_limit=%s' "$COMMIT" "$TOOL_SHA" "$RUN_LIMIT")
-if [ -e "$OUT/provenance.txt" ] && [ "$(cat "$OUT/provenance.txt")" != "$PROVENANCE" ]; then
-    echo "$OUT belongs to another run; see its provenance.txt" >&2
+PROVENANCE=$(printf 'commit=%s\ntool_sha256=%s\nrun_limit=%s\nunit_list_sha256=%s\nstores=%s\njobs=%s' \
+    "$COMMIT" "$TOOL_SHA" "$RUN_LIMIT" "$LIST_SHA" "$STORES" "$JOBS")
+if [ -e "$OUT/provenance.txt" ]; then
+    if [ "$(cat "$OUT/provenance.txt")" != "$PROVENANCE" ]; then
+        echo "$OUT belongs to another run; see its provenance.txt" >&2
+        exit 2
+    fi
+else
+    mkdir -p "$OUT/tool" && cp "$TOOL_BUILD" "$OUT/tool/run_exploration" || exit 2
+    printf '%s\n' "$PROVENANCE" > "$OUT/provenance.txt"
+fi
+TOOL="$OUT/tool/run_exploration"
+if [ "$(sha256sum "$TOOL" | cut -d ' ' -f 1)" != "$TOOL_SHA" ]; then
+    echo "the explorer copy in $OUT differs from the build" >&2
     exit 2
 fi
-printf '%s\n' "$PROVENANCE" > "$OUT/provenance.txt"
 
 awk -v stores=",$STORES," 'index(stores, "," $4 ",") > 0' "$LIST" > "$OUT/selected-units.tsv"
 if [ ! -s "$OUT/selected-units.tsv" ]; then

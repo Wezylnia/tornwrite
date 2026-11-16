@@ -23,6 +23,21 @@ check() {
     fi
 }
 
+# expect_status <exit status> <name> <command...>: runs the command with its output in last.log and checks its status.
+expect_status() {
+    local want="$1" name="$2" status
+    shift 2
+    "$@" > "$T/last.log" 2>&1
+    status=$?
+    [ "$status" -eq "$want" ]
+    check "$name" $?
+}
+
+# done_units <root>: prints the indexes of the units with a done marker, in index order.
+done_units() {
+    find "$1/units" -name done | sed 's#.*/units/##; s#/done##' | sort | paste -sd' ' -
+}
+
 mkdir -p "$T/tree/scripts" "$T/tree/analysis" "$T/build/tools"
 cp "$REPO/scripts/study-cells.sh" "$REPO/scripts/graded-matrix-run.sh" "$REPO/scripts/graded-matrix-merge.sh" \
     "$REPO/scripts/graded-matrix-units.sh" "$REPO/scripts/graded-matrix-watch.sh" "$T/tree/scripts/"
@@ -103,70 +118,87 @@ done
 [ "$accepted" -eq "${#STUDY_STORES[@]}" ]
 check "the explorer accepts each of the study stores" $?
 
+# The run list: every fortieth unit, six of littlefs (indexes 1 to 201) and six of flashdb (indexes 241 to 441).
+# The other list holds eleven of those units, so its checksum differs.
 awk 'NR % 40 == 1' "$T/units-full.tsv" > "$T/units-subset.tsv"
-awk 'NR % 2 == 1' "$T/units-subset.tsv" > "$T/list-a.tsv"
-awk 'NR % 2 == 0' "$T/units-subset.tsv" > "$T/list-b.tsv"
-head -n 1 "$T/list-a.tsv" > "$T/one-first.tsv"
+[ "$(wc -l < "$T/units-subset.tsv")" -eq 12 ]
+check "the run list has twelve units" $?
+head -n 11 "$T/units-subset.tsv" > "$T/units-other.tsv"
+head -n 1 "$T/units-subset.tsv" > "$T/one-first.tsv"
 
 # Refusals of the arguments.
 for word in 'littlefs flashdb' 'littlefs,' 'littlefs,nosuchstore'; do
-    bash "$DRIVER" "$T/build" "$T/root-word" 1 1 "$T/units-subset.tsv" "$word" > /dev/null 2>&1
-    status=$?
-    [ "$status" -eq 2 ]
-    check "the driver refuses the stores word '$word'" $?
+    expect_status 2 "the driver refuses the stores word '$word'" \
+        bash "$DRIVER" "$T/build" "$T/root-word" 1 1 "$T/units-subset.tsv" "$word"
 done
-bash "$MERGE" "$T/units-subset.tsv" "$T/out-word" 'littlefs flashdb' "$T/root-word" > /dev/null 2>&1
-status=$?
-[ "$status" -eq 2 ]
-check "the merge refuses a stores word with a space" $?
+expect_status 2 "the merge refuses a stores word with a space" \
+    bash "$MERGE" "$T/units-subset.tsv" "$T/out-word" 'littlefs flashdb' "$T/root-word"
 for jobs in 0 abc; do
-    bash "$DRIVER" "$T/build" "$T/root-jobs" 1 "$jobs" "$T/list-a.tsv" "$STORES" > /dev/null 2>&1
-    status=$?
-    [ "$status" -eq 2 ]
-    check "the driver refuses the job count '$jobs'" $?
+    expect_status 2 "the driver refuses the job count '$jobs'" \
+        bash "$DRIVER" "$T/build" "$T/root-jobs" 1 "$jobs" "$T/units-subset.tsv" "$STORES"
 done
 cp -r "$T/tree" "$T/bare"
 rm -f "$T/bare/tree-commit.txt"
-bash "$T/bare/scripts/graded-matrix-run.sh" "$T/build" "$T/root-bare" 1 1 "$T/list-a.tsv" "$STORES" > /dev/null 2>&1
-status=$?
-[ "$status" -eq 2 ]
-check "the driver refuses a tree whose commit is not known" $?
+expect_status 2 "the driver refuses a tree whose commit is not known" \
+    bash "$T/bare/scripts/graded-matrix-run.sh" "$T/build" "$T/root-bare" 1 1 "$T/units-subset.tsv" "$STORES"
 
 # A second driver in the same directory is refused while the first holds the lock.
 mkdir -p "$T/root-lock"
 exec 8> "$T/root-lock/driver.lock"
 flock -n 8
-bash "$DRIVER" "$T/build" "$T/root-lock" 1 1 "$T/list-a.tsv" "$STORES" > "$T/lock.log" 2>&1
-status=$?
+expect_status 2 "a second driver in the same directory exits 2 while the first holds the lock" \
+    bash "$DRIVER" "$T/build" "$T/root-lock" 1 1 "$T/units-subset.tsv" "$STORES"
+grep -q 'another driver' "$T/last.log"
+check "the second driver names the lock it found taken" $?
 flock -u 8
 exec 8>&-
-[ "$status" -eq 2 ] && grep -q 'another driver' "$T/lock.log"
-check "a second driver in the same directory exits 2 while the first holds the lock" $?
 
-# The runs of both lists, the provenance, and the resume.
-bash "$DRIVER" "$T/build" "$T/root-a" 1 2 "$T/list-a.tsv" "$STORES" > "$T/run-a.log" 2>&1
-check "the driver runs list a" $?
-bash "$DRIVER" "$T/build" "$T/root-b" 1 2 "$T/list-b.tsv" "$STORES" > "$T/run-b.log" 2>&1
-check "the driver runs list b" $?
-grep -qx "commit=$COMMIT" "$T/root-a/provenance.txt"
-check "the provenance names the commit of the tree" $?
-missing=0
-while read -r index _; do
-    [ -f "$T/root-a/units/$(printf '%07d' "$index")/done" ] || missing=$((missing + 1))
-done < "$T/list-a.tsv"
-[ "$missing" -eq 0 ]
-check "every unit of list a has its done marker" $?
-bash "$DRIVER" "$T/build" "$T/root-a" 2 1 "$T/list-a.tsv" "$STORES" > /dev/null 2>&1
-status=$?
-[ "$status" -eq 2 ]
-check "a directory of another run limit is refused" $?
+# The runs: littlefs in root a and flashdb in root b, both from the run list.
+bash "$DRIVER" "$T/build" "$T/root-a" 1 2 "$T/units-subset.tsv" littlefs > "$T/run-a.log" 2>&1
+check "the driver runs the littlefs units" $?
+bash "$DRIVER" "$T/build" "$T/root-b" 1 2 "$T/units-subset.tsv" flashdb > "$T/run-b.log" 2>&1
+check "the driver runs the flashdb units" $?
+PROV="$T/root-a/provenance.txt"
+grep -qx "commit=$COMMIT" "$PROV" \
+    && grep -qx "tool_sha256=$(sha256sum "$T/build/tools/run_exploration" | cut -d ' ' -f 1)" "$PROV" \
+    && grep -qx 'run_limit=1' "$PROV" \
+    && grep -qx "unit_list_sha256=$(sha256sum "$T/units-subset.tsv" | cut -d ' ' -f 1)" "$PROV" \
+    && grep -qx 'stores=littlefs' "$PROV" && grep -qx 'jobs=2' "$PROV"
+check "the provenance names the commit, the explorer, the run limit, the unit list, the stores and the job count" $?
+cmp -s "$T/root-a/tool/run_exploration" "$T/build/tools/run_exploration"
+check "the driver copies the explorer beside the output" $?
+[ "$(done_units "$T/root-a")" = "0000001 0000041 0000081 0000121 0000161 0000201" ]
+check "root a holds the done markers of the six littlefs units" $?
+[ "$(done_units "$T/root-b")" = "0000241 0000281 0000321 0000361 0000401 0000441" ]
+check "root b holds the done markers of the six flashdb units" $?
 
-first=$(head -n 1 "$T/list-a.tsv" | cut -d ' ' -f 1)
+# A resume with another run limit, job count, store word, unit list or explorer is refused, and writes nothing.
+mkdir -p "$T/build2/tools"
+cp "$T/build/tools/run_exploration" "$T/build2/tools/run_exploration"
+echo '# another build' >> "$T/build2/tools/run_exploration"
+expect_status 2 "a directory of another run limit is refused" \
+    bash "$DRIVER" "$T/build" "$T/root-a" 2 2 "$T/units-subset.tsv" littlefs
+expect_status 2 "a directory of another job count is refused" \
+    bash "$DRIVER" "$T/build" "$T/root-a" 1 3 "$T/units-subset.tsv" littlefs
+expect_status 2 "a directory of another store word is refused" \
+    bash "$DRIVER" "$T/build" "$T/root-a" 1 2 "$T/units-subset.tsv" flashdb
+expect_status 2 "a directory of another unit list is refused" \
+    bash "$DRIVER" "$T/build" "$T/root-a" 1 2 "$T/units-other.tsv" littlefs
+expect_status 2 "a directory of another explorer build is refused" \
+    bash "$DRIVER" "$T/build2" "$T/root-a" 1 2 "$T/units-subset.tsv" littlefs
+rm -rf "$T/root-tc"
+cp -r "$T/root-a" "$T/root-tc"
+echo '# changed copy' >> "$T/root-tc/tool/run_exploration"
+expect_status 2 "a directory whose explorer copy differs from its provenance is refused" \
+    bash "$DRIVER" "$T/build" "$T/root-tc" 1 2 "$T/units-subset.tsv" littlefs
+
+# The resume: a unit without its done marker runs again, drops its partial file, and the done units do not run.
+first=1
 unit="$T/root-a/units/$(printf '%07d' "$first")"
 rm -f "$unit/done"
 echo junk > "$unit/copy-a/stale.jsonl.tmp"
 : > "$STUB_LOG"
-bash "$DRIVER" "$T/build" "$T/root-a" 1 2 "$T/list-a.tsv" "$STORES" > "$T/resume.log" 2>&1
+bash "$DRIVER" "$T/build" "$T/root-a" 1 2 "$T/units-subset.tsv" littlefs > "$T/resume.log" 2>&1
 check "the resumed run exits 0" $?
 [ "$(wc -l < "$STUB_LOG")" -eq 2 ]
 check "the resumed run calls the explorer once per copy for the unit only" $?
@@ -175,14 +207,15 @@ check "the resumed unit drops its partial file" $?
 [ -f "$unit/done" ]
 check "the resumed unit is done again" $?
 
-second=$(sed -n 2p "$T/list-a.tsv" | cut -d ' ' -f 1)
+# A unit whose recorded line differs from its list line runs again alone, and records the list line.
+second=41
 u2="$T/root-a/units/$(printf '%07d' "$second")"
 echo 'an old line' > "$u2/unit-line.txt"
 : > "$STUB_LOG"
-bash "$DRIVER" "$T/build" "$T/root-a" 1 2 "$T/list-a.tsv" "$STORES" > /dev/null 2>&1
+bash "$DRIVER" "$T/build" "$T/root-a" 1 2 "$T/units-subset.tsv" littlefs > /dev/null 2>&1
 [ "$(wc -l < "$STUB_LOG")" -eq 2 ]
 check "a unit whose recorded line differs runs again alone" $?
-[ "$(cat "$u2/unit-line.txt")" = "$(sed -n 2p "$T/list-a.tsv" | awk '{print $1, $3, $4, $5, $6, $7}')" ]
+[ "$(cat "$u2/unit-line.txt")" = "$(awk '$1 == 41 {print $1, $3, $4, $5, $6, $7}' "$T/units-subset.tsv")" ]
 check "a rerun unit records the line of the list" $?
 
 # The erase cells: the second bound runs only after a complete first bound.
@@ -226,8 +259,7 @@ STUB_FAIL=flashdb bash "$DRIVER" "$T/build" "$T/root-f" 1 1 "$T/units-subset.tsv
 status=$?
 [ "$status" -eq 1 ]
 check "a failing explorer makes the driver exit 1" $?
-littlefs_units=$(awk '$4 == "littlefs"' "$T/units-subset.tsv" | wc -l)
-[ "$(find "$T/root-f/units" -name done | wc -l)" -eq "$littlefs_units" ]
+[ "$(done_units "$T/root-f")" = "0000001 0000041 0000081 0000121 0000161 0000201" ]
 check "only the units of the healthy store get a done marker" $?
 
 # Identity: a unit whose copies differ gets no done marker, and the run exits 1.
@@ -259,7 +291,7 @@ check "the merge of the named store holds no other store's runs" $?
 rm -rf "$T/root-c"
 : > "$STUB_ORDER"
 bash "$DRIVER" "$T/build" "$T/root-c" 1 1 "$T/units-subset.tsv" "$STORES" > "$T/run-c.log" 2>&1
-check "the driver runs the whole subset with one job" $?
+check "the driver runs the whole run list with one job" $?
 order=$(grep -o 'units/[0-9]\{7\}' "$STUB_ORDER" | sed 's#units/##' | uniq | paste -sd' ' -)
 [ "$order" = "0000241 0000321 0000401 0000281 0000361 0000441 0000001 0000041 0000081 0000121 0000161 0000201" ]
 check "the units run longest first, and in index order among equal costs" $?
@@ -267,7 +299,7 @@ check "the units run longest first, and in index order among equal costs" $?
 # Job count: one job and three jobs give the same record hashes and the same runs, apart from seconds.
 rm -rf "$T/root-d"
 bash "$DRIVER" "$T/build" "$T/root-d" 1 3 "$T/units-subset.tsv" "$STORES" > /dev/null 2>&1
-check "the driver runs the whole subset with three jobs" $?
+check "the driver runs the whole run list with three jobs" $?
 rm -rf "$T/out-j1" "$T/out-j3"
 bash "$MERGE" "$T/units-subset.tsv" "$T/out-j1" "$STORES" "$T/root-c" > "$T/merge-j1.log" 2>&1
 bash "$MERGE" "$T/units-subset.tsv" "$T/out-j3" "$STORES" "$T/root-d" > "$T/merge-j3.log" 2>&1
@@ -278,10 +310,10 @@ cut -f1-9,11-13 "$T/out-j3/manifest-runs.tsv" > "$T/runs-j3.txt"
 cmp -s "$T/runs-j1.txt" "$T/runs-j3.txt"
 check "one job and three jobs give the same runs, apart from seconds" $?
 
-# Merge: both lists cover the subset, and the output holds the records of copy a, none partial.
+# Merge: both roots cover the run list, and the output holds the records of copy a, none partial.
 rm -rf "$T/out"
 bash "$MERGE" "$T/units-subset.tsv" "$T/out" "$STORES" "$T/root-a" "$T/root-b" > "$T/merge.log" 2>&1
-check "the merge of both lists exits 0" $?
+check "the merge of both roots exits 0" $?
 mkdir -p "$T/extract"
 tar -C "$T/extract" -xzf "$T/out/copy-a.tar.gz"
 records=$(cd "$T/extract/copy-a" && find . -name '*.jsonl' | wc -l)
@@ -290,72 +322,85 @@ check "the manifest has one line per record" $?
 [ -z "$(find "$T/extract" -name '*.tmp')" ]
 check "the merged copy a holds no partial file" $?
 
-bash "$MERGE" "$T/units-subset.tsv" "$T/out-gap" "$STORES" "$T/root-a" > "$T/merge-gap.log" 2>&1
-gap=$?
-[ "$gap" -eq 1 ] && grep -q gap "$T/merge-gap.log"
-check "the merge refuses a gap in the coverage" $?
-bash "$MERGE" "$T/units-subset.tsv" "$T/out-overlap" "$STORES" "$T/root-a" "$T/root-a" "$T/root-b" \
-    > "$T/merge-overlap.log" 2>&1
-overlap=$?
-[ "$overlap" -eq 1 ] && grep -q overlap "$T/merge-overlap.log"
-check "the merge refuses an overlap in the coverage" $?
+# Coverage: a root alone leaves a gap, and a root given twice is an overlap.
+expect_status 1 "the merge refuses a gap in the coverage" \
+    bash "$MERGE" "$T/units-subset.tsv" "$T/out-gap" "$STORES" "$T/root-a"
+grep -q gap "$T/last.log"
+check "the gap is named" $?
+expect_status 1 "the merge refuses an overlap in the coverage" \
+    bash "$MERGE" "$T/units-subset.tsv" "$T/out-overlap" "$STORES" "$T/root-a" "$T/root-a" "$T/root-b"
+grep -q overlap "$T/last.log"
+check "the overlap is named" $?
 
 # A done unit outside the selection is an extra, even with a provenance that matches.
 rm -rf "$T/root-x"
-mkdir -p "$T/root-x/units/0000002"
+mkdir -p "$T/root-x/units/0000002" "$T/root-x/tool"
 cp "$T/root-a/provenance.txt" "$T/root-x/provenance.txt"
+cp "$T/build/tools/run_exploration" "$T/root-x/tool/run_exploration"
 echo '2 0x20261018 littlefs base program torn-stable-vc0' > "$T/root-x/units/0000002/unit-line.txt"
 : > "$T/root-x/units/0000002/identity.log"
 touch "$T/root-x/units/0000002/done"
-bash "$MERGE" "$T/units-subset.tsv" "$T/out-extra" "$STORES" "$T/root-a" "$T/root-b" "$T/root-x" \
-    > "$T/merge-extra.log" 2>&1
-extra=$?
-[ "$extra" -eq 1 ] && grep -q 'extra: units 2' "$T/merge-extra.log"
-check "the merge refuses a unit that is not selected" $?
+expect_status 1 "the merge refuses a unit that is not selected" \
+    bash "$MERGE" "$T/units-subset.tsv" "$T/out-extra" "$STORES" "$T/root-a" "$T/root-b" "$T/root-x"
+grep -q 'extra: units 2' "$T/last.log"
+check "the extra unit is named" $?
 
-# Merge refusals of a unit with differing copies, of another commit, of another unit line, of a changed record.
+# Merge refusals: copies that differ, roots of another commit, another unit line, another unit list, another
+# explorer copy, and records that changed.
 rm -rf "$T/root-f2"
 cp -r "$T/root-a" "$T/root-f2"
 echo differs > "$T/root-f2/units/0000001/identity.log"
-bash "$MERGE" "$T/units-subset.tsv" "$T/out-id" "$STORES" "$T/root-f2" "$T/root-b" > "$T/merge-id.log" 2>&1
-id=$?
-[ "$id" -eq 1 ]
-check "the merge refuses a unit whose copies differ" $?
+expect_status 1 "the merge refuses a unit whose copies differ" \
+    bash "$MERGE" "$T/units-subset.tsv" "$T/out-id" "$STORES" "$T/root-f2" "$T/root-b"
 
 rm -rf "$T/root-p"
 cp -r "$T/root-b" "$T/root-p"
 sed -i 's/^commit=.*/commit=2222222222222222222222222222222222222222/' "$T/root-p/provenance.txt"
-bash "$MERGE" "$T/units-subset.tsv" "$T/out-p" "$STORES" "$T/root-a" "$T/root-p" > "$T/merge-p.log" 2>&1
-p=$?
-[ "$p" -eq 1 ] && grep -q provenance "$T/merge-p.log"
-check "the merge refuses roots of another commit" $?
+expect_status 1 "the merge refuses roots of another commit" \
+    bash "$MERGE" "$T/units-subset.tsv" "$T/out-p" "$STORES" "$T/root-a" "$T/root-p"
+grep -q provenance "$T/last.log"
+check "the provenance difference is named" $?
 
 rm -rf "$T/root-y"
-cp -r "$T/root-b" "$T/root-y"
+cp -r "$T/root-a" "$T/root-y"
 echo 'some other line' > "$T/root-y/units/0000041/unit-line.txt"
-bash "$MERGE" "$T/units-subset.tsv" "$T/out-y" "$STORES" "$T/root-a" "$T/root-y" > "$T/merge-y.log" 2>&1
-y=$?
-[ "$y" -eq 1 ] && grep -q 'not the unit of this list' "$T/merge-y.log"
-check "the merge refuses a unit whose recorded line is not the list line" $?
+expect_status 1 "the merge refuses a unit whose recorded line is not the list line" \
+    bash "$MERGE" "$T/units-subset.tsv" "$T/out-y" "$STORES" "$T/root-y" "$T/root-b"
+grep -q 'not the unit of this list' "$T/last.log"
+check "the unit line difference is named" $?
+
+rm -rf "$T/root-z"
+expect_status 0 "the driver runs a list of another length for flashdb" \
+    bash "$DRIVER" "$T/build" "$T/root-z" 1 2 "$T/units-other.tsv" flashdb
+expect_status 1 "the merge refuses a root built from another unit list" \
+    bash "$MERGE" "$T/units-subset.tsv" "$T/out-z" "$STORES" "$T/root-a" "$T/root-z"
+grep -q 'not the list of this merge' "$T/last.log"
+check "the unit list difference is named" $?
+
+rm -rf "$T/root-tm"
+cp -r "$T/root-b" "$T/root-tm"
+echo '# changed copy' >> "$T/root-tm/tool/run_exploration"
+expect_status 1 "the merge refuses a root whose explorer copy differs from its provenance" \
+    bash "$MERGE" "$T/units-subset.tsv" "$T/out-tm" "$STORES" "$T/root-a" "$T/root-tm"
+grep -q 'explorer copy' "$T/last.log"
+check "the explorer copy difference is named" $?
 
 rm -rf "$T/root-q"
 cp -r "$T/root-a" "$T/root-q"
 rec=$(find "$T/root-q/units/0000001/copy-a" -name '*.jsonl' | head -n 1)
 printf 'x' >> "$rec"
-bash "$MERGE" "$T/units-subset.tsv" "$T/out-q" "$STORES" "$T/root-q" "$T/root-b" > "$T/merge-q.log" 2>&1
-q=$?
-[ "$q" -eq 1 ]
-check "the merge refuses a record that changed in one copy" $?
+expect_status 1 "the merge refuses a record that changed in one copy" \
+    bash "$MERGE" "$T/units-subset.tsv" "$T/out-q" "$STORES" "$T/root-q" "$T/root-b"
 
 rm -rf "$T/root-q2"
 cp -r "$T/root-a" "$T/root-q2"
 rec=$(find "$T/root-q2/units/0000001/copy-a" -name '*.jsonl' | head -n 1)
 printf 'x' >> "$rec"
 printf 'x' >> "${rec/copy-a/copy-b}"
-bash "$MERGE" "$T/units-subset.tsv" "$T/out-q2" "$STORES" "$T/root-q2" "$T/root-b" > "$T/merge-q2.log" 2>&1
-q2=$?
-[ "$q2" -eq 1 ] && grep -q 'record hashes' "$T/merge-q2.log"
-check "the merge refuses records that differ from the hashes of their runs" $?
+expect_status 1 "the merge refuses records that differ from the hashes of their runs" \
+    bash "$MERGE" "$T/units-subset.tsv" "$T/out-q2" "$STORES" "$T/root-q2" "$T/root-b"
+grep -q 'record hashes' "$T/last.log"
+check "the record hash difference is named" $?
 
 # The watcher: a unit that has just started is logged and not reported; a unit whose bytes have not changed for the
 # stall time is reported and keeps its files; a unit whose bytes changed starts its clock again; a done unit is not

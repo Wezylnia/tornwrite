@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Merges the units of the graded matrix for the stores that the stores word names. The unit roots given must cover
 # the selected units exactly once: a selected unit in no root is a gap, a unit in two roots is an overlap, and a unit
-# in a root that is not selected is an extra. Every root must hold the provenance of the same run (commit, explorer
-# and run limit). Each selected unit must be the unit of the list (its unit-line.txt), its copies must be identical,
+# in a root that is not selected is an extra. Every root must hold the provenance of the same run (commit, explorer,
+# run limit, unit list), and its explorer copy must match it. Each selected unit must be the unit of the list (its unit-line.txt), its copies must be identical,
 # and the merged records must have the hashes that their runs recorded. Any failure refuses the merge and writes no
 # output. The verdict analysis runs on the merged records. Its status is recorded; verdicts.py exits 1 for a
 # monotonicity failure or a cell that is not measured, which are results, and a status above 1 fails the merge.
@@ -35,19 +35,31 @@ if [ ! -s "$LIST" ]; then
     exit 2
 fi
 
+LIST_SHA=$(sha256sum "$FULL_LIST" | cut -d ' ' -f 1)
 status=0
-first_provenance=""
+first=1
+first_identity=""
 for root in "$@"; do
     if [ ! -f "$root/provenance.txt" ]; then
         echo "no provenance.txt in $root" >&2
         status=1
         continue
     fi
-    current=$(cat "$root/provenance.txt")
-    if [ -z "$first_provenance" ]; then
-        first_provenance=$current
-    elif [ "$current" != "$first_provenance" ]; then
+    identity=$(grep -E '^(commit|tool_sha256|run_limit|unit_list_sha256)=' "$root/provenance.txt")
+    if [ "$first" -eq 1 ]; then
+        first_identity=$identity
+        first=0
+    elif [ "$identity" != "$first_identity" ]; then
         echo "provenance of $root differs from the first root" >&2
+        status=1
+    fi
+    if [ "$(sed -n 's/^unit_list_sha256=//p' "$root/provenance.txt")" != "$LIST_SHA" ]; then
+        echo "the unit list of $root is not the list of this merge" >&2
+        status=1
+    fi
+    tool_sha=$(sha256sum "$root/tool/run_exploration" 2>/dev/null | cut -d ' ' -f 1)
+    if [ -z "$tool_sha" ] || [ "$tool_sha" != "$(sed -n 's/^tool_sha256=//p' "$root/provenance.txt")" ]; then
+        echo "the explorer copy of $root differs from its provenance" >&2
         status=1
     fi
 done
