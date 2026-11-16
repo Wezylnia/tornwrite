@@ -2,7 +2,9 @@
 # Checks the tree of the next commit on the WSL file system. The tree is the tree of HEAD of the
 # repository, with the listed working-tree files laid over it, and the repository's third-party
 # sources, except the trees pinned at earlier commits (third_party/*-at-*), which only the builds
-# that name them use. The full project check runs there, and its log is copied to
+# that name them use. The check reads the pinned trees from the repository through
+# ZEPHYR_TREE_ROOT, which this script sets to the repository's third_party/ unless the caller sets
+# it. The full project check runs there, and its log is copied to
 # build/check-<label>.log in the repository. Each label keeps one tree, which is updated in place,
 # so that the build of a later check rebuilds only what changed. Files that the previous check of
 # the label had and the new tree does not are removed.
@@ -49,6 +51,8 @@ if [ $# -gt 0 ]; then
     tar -C "$src" --exclude='*/.git' -cf - "$@" | tar -C "$dst" -xf -
 fi
 
+# The pinned trees are not copied, so the zephyr_prefix_trees step reads them from the repository.
+export ZEPHYR_TREE_ROOT="${ZEPHYR_TREE_ROOT:-$(cd "$src" && pwd)/third_party}"
 cd "$dst" || exit 2
 start=$(date +%s)
 bash scripts/check.sh > "check-$label.log" 2>&1
