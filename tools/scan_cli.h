@@ -184,6 +184,20 @@ struct scan_cli_exploration_words {
 bool scan_cli_parse_exploration_words(int first, int argc, char **argv,
                                       struct scan_cli_exploration_words *words_out);
 
+/* The preload plan that an exploration takes from its command line: the word plan=<filler put
+ * count> gives a reached plan with that count, and the word plan=none gives a plan that is not
+ * reached. */
+struct scan_cli_plan_word {
+    bool reached;
+    uint32_t filler_put_count;
+};
+
+/* Parses one word that gives an exploration's preload plan, as struct scan_cli_plan_word describes.
+ * Returns false, leaving `*word_out` unchanged, for text without the prefix plan=, an empty value,
+ * a value that is neither none nor a decimal count, and a count above SCAN_PRELOAD_MAX_FILLER_PUTS.
+ */
+bool scan_cli_parse_plan_word(const char *text, struct scan_cli_plan_word *word_out);
+
 /* Sets the four switches and bounds of `limits` that the words select, and leaves the other bounds
  * of `limits` as they are. */
 void scan_cli_apply_exploration_limits(const struct scan_cli_exploration_words *words,

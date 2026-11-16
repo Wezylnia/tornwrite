@@ -680,6 +680,35 @@ bool scan_cli_parse_exploration_words(int first, int argc, char **argv,
     return true;
 }
 
+bool scan_cli_parse_plan_word(const char *text, struct scan_cli_plan_word *word_out)
+{
+    static const char prefix[] = "plan=";
+    const size_t prefix_length = sizeof(prefix) - 1U;
+    if (strncmp(text, prefix, prefix_length) != 0) {
+        return false;
+    }
+    const char *value = text + prefix_length;
+    if (strcmp(value, "none") == 0) {
+        *word_out = (struct scan_cli_plan_word){.reached = false, .filler_put_count = 0U};
+        return true;
+    }
+    if (*value == '\0') {
+        return false;
+    }
+    uint32_t count = 0U;
+    for (const char *digit = value; *digit != '\0'; ++digit) {
+        if (*digit < '0' || *digit > '9') {
+            return false;
+        }
+        count = count * 10U + (uint32_t)(*digit - '0');
+        if (count > SCAN_PRELOAD_MAX_FILLER_PUTS) {
+            return false;
+        }
+    }
+    *word_out = (struct scan_cli_plan_word){.reached = true, .filler_put_count = count};
+    return true;
+}
+
 void scan_cli_apply_exploration_words(const struct scan_cli_exploration_words *words,
                                       struct scan_config *config)
 {
