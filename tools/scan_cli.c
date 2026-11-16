@@ -709,6 +709,61 @@ bool scan_cli_parse_plan_word(const char *text, struct scan_cli_plan_word *word_
     return true;
 }
 
+/* Returns true when `argument` is a plan word, which starts with plan=. */
+static bool scan_cli_is_plan_argument(const char *argument)
+{
+    return strncmp(argument, "plan=", 5U) == 0;
+}
+
+/* Reads the plan word among argv[first] to argv[argc - 1] into `given_out` and `plan_out`. Returns
+ * false, and writes nothing, when a second plan word or a malformed one is found. */
+static bool scan_cli_read_plan_word(int first, int argc, char **argv, bool *given_out,
+                                    struct scan_cli_plan_word *plan_out)
+{
+    bool given = false;
+    struct scan_cli_plan_word plan = {false, 0U};
+    for (int index = first; index < argc; ++index) {
+        if (!scan_cli_is_plan_argument(argv[index])) {
+            continue;
+        }
+        if (given || !scan_cli_parse_plan_word(argv[index], &plan)) {
+            return false;
+        }
+        given = true;
+    }
+    *given_out = given;
+    *plan_out = plan;
+    return true;
+}
+
+/* Keeps the arguments among argv[first] to argv[argc - 1] that are not plan words, in their order,
+ * and returns the new argument count. */
+static int scan_cli_remove_plan_words(int first, int argc, char **argv)
+{
+    int kept = first;
+    for (int index = first; index < argc; ++index) {
+        if (!scan_cli_is_plan_argument(argv[index])) {
+            argv[kept] = argv[index];
+            ++kept;
+        }
+    }
+    return kept;
+}
+
+bool scan_cli_take_plan_word(int first, int *argc_inout, char **argv, bool *given_out,
+                             struct scan_cli_plan_word *plan_out)
+{
+    bool given = false;
+    struct scan_cli_plan_word plan = {false, 0U};
+    if (!scan_cli_read_plan_word(first, *argc_inout, argv, &given, &plan)) {
+        return false;
+    }
+    *argc_inout = scan_cli_remove_plan_words(first, *argc_inout, argv);
+    *given_out = given;
+    *plan_out = plan;
+    return true;
+}
+
 void scan_cli_apply_exploration_words(const struct scan_cli_exploration_words *words,
                                       struct scan_config *config)
 {

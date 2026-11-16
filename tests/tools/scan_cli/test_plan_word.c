@@ -112,9 +112,128 @@ static void test_plan_word_refuses_text_without_the_prefix(void)
     expect_word_unchanged(&word);
 }
 
+/* The arguments of an exploration that holds a plan word after its eight positional arguments. The
+ * word of the first positional argument, a plan word, is not read: only the words from index 8 on
+ * are. */
+static char *exploration_arguments[] = {"run_exploration", "flashdb", "16x4096-prog1", "out.jsonl",
+                                        "0x20261018",      "2",       "4096",          "on",
+                                        "plan=7",          "preload", "settle"};
+
+/* Copies the exploration arguments into `arguments`, which holds them, and returns their count. */
+static int copy_exploration_arguments(char **arguments)
+{
+    const size_t count = sizeof(exploration_arguments) / sizeof(exploration_arguments[0]);
+    for (size_t index = 0; index < count; ++index) {
+        arguments[index] = exploration_arguments[index];
+    }
+    return (int)count;
+}
+
+/* The plan word is taken out, the words around it keep their order, and the count drops by one. */
+static void test_take_plan_word_removes_the_word_and_keeps_the_other_words(void)
+{
+    char *arguments[11];
+    int argument_count = copy_exploration_arguments(arguments);
+    bool given = false;
+    struct scan_cli_plan_word plan = {false, 0U};
+
+    TEST_ASSERT_TRUE(scan_cli_take_plan_word(8, &argument_count, arguments, &given, &plan));
+    TEST_ASSERT_TRUE(given);
+    TEST_ASSERT_TRUE(plan.reached);
+    TEST_ASSERT_EQUAL_UINT32(7U, plan.filler_put_count);
+    TEST_ASSERT_EQUAL_INT(10, argument_count);
+    TEST_ASSERT_EQUAL_STRING("preload", arguments[8]);
+    TEST_ASSERT_EQUAL_STRING("settle", arguments[9]);
+}
+
+/* The word plan=none is taken out as an unreached plan. */
+static void test_take_plan_word_takes_none_as_an_unreached_plan(void)
+{
+    char *arguments[11];
+    int argument_count = copy_exploration_arguments(arguments);
+    arguments[8] = "plan=none";
+    bool given = false;
+    struct scan_cli_plan_word plan = {true, 9U};
+
+    TEST_ASSERT_TRUE(scan_cli_take_plan_word(8, &argument_count, arguments, &given, &plan));
+    TEST_ASSERT_TRUE(given);
+    TEST_ASSERT_FALSE(plan.reached);
+    TEST_ASSERT_EQUAL_UINT32(0U, plan.filler_put_count);
+    TEST_ASSERT_EQUAL_INT(10, argument_count);
+}
+
+/* Without a plan word the arguments are left as they are, and no plan is given. */
+static void test_take_plan_word_without_the_word_leaves_the_arguments(void)
+{
+    char *arguments[11];
+    int argument_count = copy_exploration_arguments(arguments);
+    arguments[8] = "retry";
+    bool given = true;
+    struct scan_cli_plan_word plan = {false, 0U};
+
+    TEST_ASSERT_TRUE(scan_cli_take_plan_word(8, &argument_count, arguments, &given, &plan));
+    TEST_ASSERT_FALSE(given);
+    TEST_ASSERT_EQUAL_INT(11, argument_count);
+    TEST_ASSERT_EQUAL_STRING("retry", arguments[8]);
+    TEST_ASSERT_EQUAL_STRING("settle", arguments[10]);
+}
+
+/* A plan word before index `first` is a positional argument, so it is not taken. */
+static void test_take_plan_word_reads_only_the_words_from_the_first_index(void)
+{
+    char *arguments[11];
+    int argument_count = copy_exploration_arguments(arguments);
+    arguments[3] = "plan=7";
+    arguments[8] = "retry";
+    bool given = true;
+    struct scan_cli_plan_word plan = {false, 0U};
+
+    TEST_ASSERT_TRUE(scan_cli_take_plan_word(8, &argument_count, arguments, &given, &plan));
+    TEST_ASSERT_FALSE(given);
+    TEST_ASSERT_EQUAL_INT(11, argument_count);
+    TEST_ASSERT_EQUAL_STRING("plan=7", arguments[3]);
+}
+
+/* A second plan word is refused, and the arguments are left as they were. */
+static void test_take_plan_word_refuses_a_second_plan_word(void)
+{
+    char *arguments[11];
+    int argument_count = copy_exploration_arguments(arguments);
+    arguments[10] = "plan=none";
+    bool given = false;
+    struct scan_cli_plan_word plan = {false, 0U};
+
+    TEST_ASSERT_FALSE(scan_cli_take_plan_word(8, &argument_count, arguments, &given, &plan));
+    TEST_ASSERT_EQUAL_INT(11, argument_count);
+    TEST_ASSERT_EQUAL_STRING("plan=7", arguments[8]);
+    TEST_ASSERT_EQUAL_STRING("plan=none", arguments[10]);
+    TEST_ASSERT_FALSE(given);
+}
+
+/* A malformed plan word is refused, and the arguments are left as they were. */
+static void test_take_plan_word_refuses_a_malformed_word(void)
+{
+    char *arguments[11];
+    int argument_count = copy_exploration_arguments(arguments);
+    arguments[8] = "plan=x";
+    bool given = false;
+    struct scan_cli_plan_word plan = {false, 0U};
+
+    TEST_ASSERT_FALSE(scan_cli_take_plan_word(8, &argument_count, arguments, &given, &plan));
+    TEST_ASSERT_EQUAL_INT(11, argument_count);
+    TEST_ASSERT_EQUAL_STRING("plan=x", arguments[8]);
+    TEST_ASSERT_FALSE(given);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_take_plan_word_removes_the_word_and_keeps_the_other_words);
+    RUN_TEST(test_take_plan_word_takes_none_as_an_unreached_plan);
+    RUN_TEST(test_take_plan_word_without_the_word_leaves_the_arguments);
+    RUN_TEST(test_take_plan_word_reads_only_the_words_from_the_first_index);
+    RUN_TEST(test_take_plan_word_refuses_a_second_plan_word);
+    RUN_TEST(test_take_plan_word_refuses_a_malformed_word);
     RUN_TEST(test_plan_word_takes_a_filler_count);
     RUN_TEST(test_plan_word_takes_none_as_an_unreached_plan);
     RUN_TEST(test_plan_word_takes_the_largest_filler_count);

@@ -198,6 +198,16 @@ struct scan_cli_plan_word {
  */
 bool scan_cli_parse_plan_word(const char *text, struct scan_cli_plan_word *word_out);
 
+/* Takes the optional plan word out of the arguments of an exploration tool: every argument from
+ * index `first` on that starts with plan=. At most one such word is given. `*argc_inout` gets the
+ * count of the arguments without the word, and the other arguments keep their order at the front of
+ * `argv`.
+ * `*given_out` tells whether the word was given, and `*plan_out` holds its plan when it was.
+ * Returns false, leaving the outputs and `argv` unchanged, for a second plan word and for a
+ * malformed one. */
+bool scan_cli_take_plan_word(int first, int *argc_inout, char **argv, bool *given_out,
+                             struct scan_cli_plan_word *plan_out);
+
 /* Sets the four switches and bounds of `limits` that the words select, and leaves the other bounds
  * of `limits` as they are. */
 void scan_cli_apply_exploration_limits(const struct scan_cli_exploration_words *words,

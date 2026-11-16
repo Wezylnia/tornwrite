@@ -36,6 +36,13 @@ It exits with status zero only when no run violated an oracle rule and the outpu
 closed without error. A case that stops at the run limit has `complete` set to `false` in its
 record; the exit status does not depend on it.
 
+The optional word `plan=<n>` gives the preload plan of the cases: the number of filler puts that the
+update reaches, which is at most the largest count of [`scan.h`](../harness/scan/include/scan/scan.h).
+The word `plan=none` gives a plan that is not reached. The cases then run under the given plan, and the
+tool does not search for it. Given the plan that the search finds for the same store and seed, the
+records are the same. The word needs `preload`, comes at most once, and is a usage error when its
+count is malformed or above the largest count.
+
 Replay one violating record with `replay_exploration`. Its arguments are the library, the geometry, the
 exploration output and the number of the record in it, counted from 1. The record gives the seed, the
 cut index, the value-change bound, the choice sequence, and the workload and switches of its
