@@ -110,6 +110,12 @@ the name lookup. With the NVS option the adapter links the store of the named tr
 and the option refuses that store. The value `zephyr` names the pinned tree itself, so that a
 regression built with the option runs on the pinned store as well.
 
+The step `zephyr_prefix_trees` of `scripts/check.sh` builds the regression targets of the three trees that
+have them, each with the option and the NVS store. It reads the trees from `FLASH_DURABILITY_ZEPHYR_TREE_ROOT`,
+which defaults to `third_party/`; the environment variable `ZEPHYR_TREE_ROOT` sets that root for the step, so a
+check tree can read the trees of the checked-out repository without copying them. The step is local only: see
+[porting guide](porting-guide.md).
+
 ### zephyr-at-50ed105d
 
 - Repository: [zephyrproject-rtos/zephyr](https://github.com/zephyrproject-rtos/zephyr)

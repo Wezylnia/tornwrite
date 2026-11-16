@@ -220,6 +220,8 @@ set(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE "" CACHE STRING
     "Folder under third_party/ of the zephyr-at-<commit> tree to compile a store from; empty for none")
 set(FLASH_DURABILITY_ZEPHYR_PREFIX_STORE "" CACHE STRING
     "Store to compile from that tree: nvs or zms")
+set(FLASH_DURABILITY_ZEPHYR_TREE_ROOT "${PROJECT_SOURCE_DIR}/third_party" CACHE PATH
+    "Folder that holds the zephyr-at-<commit> trees that FLASH_DURABILITY_ZEPHYR_PREFIX_TREE names")
 
 if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE)
     if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE STREQUAL "zephyr-at-f1c83bca")
@@ -256,7 +258,7 @@ if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE)
                             "${FLASH_DURABILITY_ZEPHYR_PREFIX_STORE}")
     endif()
 
-    set(prefix_tree ${PROJECT_SOURCE_DIR}/third_party/${FLASH_DURABILITY_ZEPHYR_PREFIX_TREE})
+    set(prefix_tree ${FLASH_DURABILITY_ZEPHYR_TREE_ROOT}/${FLASH_DURABILITY_ZEPHYR_PREFIX_TREE})
     if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE STREQUAL "zephyr")
         set(prefix_store_dir kvss)
     else()

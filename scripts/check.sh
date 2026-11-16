@@ -39,6 +39,10 @@
 #             (emulation/espressif-qemu/run-power-cut.sh).
 #             It needs the Espressif toolchain and QEMU on PATH. This step is local only: the CI workflow
 #             does not name it, and docs/porting-guide.md gives the reason.
+#   zephyr_prefix_trees  the regression targets that replay a store of a pinned Zephyr tree pass, each
+#             built with that tree and its NVS store (step_zephyr_prefix_trees). The trees are read from
+#             ZEPHYR_TREE_ROOT, which defaults to third_party/ of the checked tree. This step is local only:
+#             the CI workflow does not name it, and docs/porting-guide.md gives the reason.
 #
 # The quick mode (`check.sh quick`) lists the files that differ from HEAD and the new files with
 # scripts/quick-changed-files.sh, and prints their number and their names. It then runs format,
@@ -55,7 +59,7 @@ set -uo pipefail
 readonly SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.."
 
-readonly ALL_STEPS=(format build tidy cppcheck misra assertions coverage footprint library_footprint qemu renode zephyr powercut espressif_qemu flashdb32)
+readonly ALL_STEPS=(format build tidy cppcheck misra assertions coverage footprint library_footprint qemu renode zephyr powercut espressif_qemu zephyr_prefix_trees flashdb32)
 readonly QUICK_STEPS=(format tidy cppcheck assertions)
 readonly BUILD_PRESETS=(gcc clang gcc-optimized gcc-sanitizers clang-sanitizers)
 readonly ANALYSIS_PRESET=clang
@@ -444,6 +448,39 @@ step_espressif_qemu() {
         bash emulation/espressif-qemu/run-power-cut.sh 61 12
 }
 
+# The regression targets that replay a store of a pinned Zephyr tree, one row each: the tree, the target
+# built for it and the ctest name of its test. Each row is built in its own build tree with the NVS store
+# of that tree, and the tree is read from ZEPHYR_TREE_ROOT. The trees without a row have no regression target.
+readonly ZEPHYR_PREFIX_REGRESSIONS=(
+    "zephyr-at-50ed105d:test_zephyr_nvs_preloaded_torn_erase:regressions.zephyr_nvs.preloaded_torn_erase"
+    "zephyr-at-c387a0dd:test_zephyr_nvs_resident_torn_erase:regressions.zephyr_nvs.resident_torn_erase"
+    "zephyr-at-c200ff1e:test_zephyr_nvs_collection_preload_probe:regressions.zephyr_nvs.collection_preload_probe"
+)
+
+# Builds and runs the regression targets of each pinned Zephyr tree with the option that compiles its store.
+# It records a failure of one tree and goes on with the others.
+step_zephyr_prefix_trees() {
+    local root=${ZEPHYR_TREE_ROOT:-$(pwd)/third_party}
+    local status=0
+    local row tree target test build
+    for row in "${ZEPHYR_PREFIX_REGRESSIONS[@]}"; do
+        IFS=: read -r tree target test <<< "${row}"
+        build="build/prefix-nvs-${tree}"
+        echo "--- tree ${tree}, store nvs: ${test}"
+        if ! cmake --preset gcc -B "${build}" -DFLASH_DURABILITY_ZEPHYR_TREE_ROOT="${root}" \
+            -DFLASH_DURABILITY_ZEPHYR_PREFIX_TREE="${tree}" -DFLASH_DURABILITY_ZEPHYR_PREFIX_STORE=nvs >/dev/null; then
+            status=1
+            continue
+        fi
+        cmake --build "${build}" --target "${target}" || {
+            status=1
+            continue
+        }
+        ctest --test-dir "${build}" -R "^${test}\$" --output-on-failure || status=1
+    done
+    return "${status}"
+}
+
 # Runs one step, with its duration, and records a failure without stopping the other steps.
 run_step() {
     local step=$1
@@ -476,7 +513,7 @@ main() {
     local step
     for step in "${steps[@]}"; do
         case "${step}" in
-        format | build | tidy | cppcheck | misra | assertions | coverage | footprint | library_footprint | qemu | renode | zephyr | powercut | espressif_qemu | flashdb32) ;;
+        format | build | tidy | cppcheck | misra | assertions | coverage | footprint | library_footprint | qemu | renode | zephyr | powercut | espressif_qemu | zephyr_prefix_trees | flashdb32) ;;
         *)
             echo "unknown step: ${step} (expected one of: ${ALL_STEPS[*]} or quick)" >&2
             exit 2
