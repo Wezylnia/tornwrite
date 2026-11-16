@@ -81,8 +81,10 @@ static void test_campaign_finds_only_a_failed_write_probe(void)
         scan_run_campaign(spiffs_scan_target(), &config, output, &summary);
     const unsigned long partial_value =
         stream_count_lines_with_field(output, "violation_rule", "\"cut_partial_value\"");
-    const unsigned long execution_failed =
-        stream_count_lines_with_field(output, "violation_rule", "\"oracle_execution_failed\"");
+    const unsigned long check_not_run =
+        stream_count_lines_with_field(output, "violation_rule", "\"oracle_check_not_run\"");
+    const unsigned long read_failed =
+        stream_count_lines_with_field(output, "violation_rule", "\"store_error_during_check\"");
     const unsigned long not_writable =
         stream_count_lines_with_field(output, "violation_rule", "\"recovery_not_writable\"");
     // cppcheck-suppress nullPointerOutOfResources
@@ -91,7 +93,8 @@ static void test_campaign_finds_only_a_failed_write_probe(void)
     TEST_ASSERT_EQUAL_UINT64(154U, summary.record_count);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
     TEST_ASSERT_EQUAL_UINT(0U, partial_value);
-    TEST_ASSERT_EQUAL_UINT(0U, execution_failed);
+    TEST_ASSERT_EQUAL_UINT(0U, check_not_run);
+    TEST_ASSERT_EQUAL_UINT(0U, read_failed);
     TEST_ASSERT_EQUAL_UINT(1U, not_writable);
 }
 

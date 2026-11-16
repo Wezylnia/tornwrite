@@ -128,6 +128,12 @@ static size_t count_occurrences(const char *text, const char *needle)
     return count;
 }
 
+/* The rule and the details of the weak-sector record: a read of the weak sector fails, so the
+ * oracle cannot compare the result, and the failed read is the rule store_error_during_check. */
+#define WEAK_SECTOR_RULE_AND_DETAILS                                                               \
+    "\"violation_rule\":\"store_error_during_check\","                                             \
+    "\"details\":\"oracle could not compare weak-sector result\""
+
 /* Runs the plain campaign of the target on `geometry` and checks its summary against the literals
  * of the caller, and the records against the violations of the caller. The update is the
  * replacement of the workload key: 9 flash operations (two reads and one write of the free-sector
@@ -157,6 +163,7 @@ static void run_plain_campaign(const struct fsim_geometry *geometry, uint64_t ex
     TEST_ASSERT_EQUAL_UINT64(26U - expected_violations,
                              count_occurrences(text, "\"violation_rule\":null"));
     TEST_ASSERT_EQUAL_UINT64(1U, count_occurrences(text, expected_violation_text));
+    TEST_ASSERT_EQUAL_UINT64(1U, count_occurrences(text, WEAK_SECTOR_RULE_AND_DETAILS));
     if (second_violation_text != NULL) {
         TEST_ASSERT_EQUAL_UINT64(1U, count_occurrences(text, second_violation_text));
     }

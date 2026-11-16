@@ -37,7 +37,7 @@ static enum scan_status scan_copy_instance_value(const struct scan_case *scan_ca
         return SCAN_STATUS_OK;
     }
     if (get_status != KV_STATUS_OK) {
-        *rule_out = "oracle_execution_failed";
+        *rule_out = oracle_failure_rule_name(ORACLE_STATUS_STORE_ERROR);
         *details_out = "oracle could not copy the value of the first mount";
         return SCAN_STATUS_OK;
     }
@@ -91,7 +91,7 @@ static enum scan_status scan_compare_second_mount(struct scan_case *scan_case,
         *rule_out = oracle_rule_name(oracle_result.rule);
         *details_out = "second cold mount differs from the first";
     } else if (oracle_status != ORACLE_STATUS_OK) {
-        *rule_out = "oracle_execution_failed";
+        *rule_out = oracle_failure_rule_name(oracle_status);
         *details_out = "oracle could not compare the two mounts";
     }
     return SCAN_STATUS_OK;
@@ -306,7 +306,7 @@ static void scan_check_write_probe(const struct scan_case *scan_case, const char
                            ? "never-written probe key has a value after recovery"
                            : "store could not write, read back and remove the probe key";
     } else if (oracle_status != ORACLE_STATUS_OK) {
-        *rule_out = "oracle_execution_failed";
+        *rule_out = oracle_failure_rule_name(oracle_status);
         *details_out = "oracle could not run the write probe";
     }
 }
@@ -324,7 +324,7 @@ void scan_check_state_alone(const struct scan_case *scan_case, enum scan_state_r
         *rule_out = oracle_rule_name(oracle_result.rule);
         *details_out = details->violation;
     } else if (oracle_status != ORACLE_STATUS_OK) {
-        *rule_out = "oracle_execution_failed";
+        *rule_out = oracle_failure_rule_name(oracle_status);
         *details_out = details->oracle_failure;
     }
 }

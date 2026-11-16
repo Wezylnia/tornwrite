@@ -144,7 +144,7 @@ four writes of mapping words. It has 18 clean cuts, 6 torn programs, 1 weak-sect
 nested-recovery case, 26 records (`tests/adapters/levelx/test_levelx_scan.c`).
 
 The weak-sector case is a stress case of its own. On every layout its record is
-`oracle_execution_failed` ("oracle could not compare weak-sector result"), the one violation of
+`store_error_during_check` ("oracle could not compare weak-sector result"), the one violation of
 the campaign on byte-programmed flash. It is not counted as a defect of the library. On 4-byte
 program units the campaign has a second violation: the torn program of the last operation,
 the write that clears the valid bit of the old mapping word, leaves unstable bits in a word, and the

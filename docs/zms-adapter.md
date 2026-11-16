@@ -94,7 +94,7 @@ reserved id `0xFFFFFFFF` sets the limits:
   at its first put.
 - A key id of `0xFFFFFFFE` has the reserved id as its probe key. The check that the probe key is
   absent is refused with `INVALID_ARGUMENT`, a store error, so the cases that reach the write probe
-  report `oracle_execution_failed`.
+  report `store_error_during_check`.
 - A key id of `0xFFFFFFFD` has the reserved id as its filler key, so the preloaded campaign stops
   with `IO_ERROR` at its first filler put.
 

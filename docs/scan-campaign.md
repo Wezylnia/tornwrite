@@ -152,8 +152,9 @@ adapter stores each key under its hexadecimal name, so the probe key is always a
 the workload key, and the deleted-key rule is not applied for the reason above.
 
 A first mount that fails records `recovery_mount_failed` (`recovery_retry_mount_failed` for the
-second recovery mount of the nested case) and runs no check. A store error during a check is
-recorded as `oracle_execution_failed`.
+second recovery mount of the nested case) and runs no check. A call of the store that
+returns an error status during a check is recorded as `store_error_during_check`; a check that the
+oracle cannot run is recorded as `oracle_check_not_run`.
 
 The scan is exhaustive over clean-cut indices and phases for this update. Torn-program and torn-erase
 outcomes use one deterministic choice sequence per applicable target, and the weak-sector case one
@@ -543,7 +544,8 @@ The rules that the sampled runs apply, each shown reported by a test in
 | `mount_divergence` | The second cold mount differs from the first or fails |
 | `recovery_not_writable` | The probe key cannot be written, read back and removed |
 | `recovery_mount_failed` | The first mount after the cut fails |
-| `oracle_execution_failed` | The harness cannot read the recovered store; a failure of the harness, not a rule of the library |
+| `store_error_during_check` | A call of the store returns an error status during a check, which answers none of the oracle's questions: a value, absent, too long for the buffer |
+| `oracle_check_not_run` | The oracle cannot run its check, because of its arguments or its memory; a failure of the harness, not a rule of the library. `analysis/verdicts.py` leaves the cell of such a record not measured |
 
 The uninterrupted run applies `confirmed_write_missing` and `ghost_value` to every state, and its
 own rules `collect_changed_content`, `snapshot_mismatch` and `aborted_transaction_visible`.

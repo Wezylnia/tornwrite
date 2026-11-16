@@ -53,13 +53,15 @@ static struct scan_config littlefs_config(void)
     return config;
 }
 
-/* A library wrapper that counts store puts and mounts. It can fail one put or one mount, and it can
- * hide every value from the instance of one mount, without touching the flash. The counters are per
- * test and reset by reset_wrapped_faults; number 0 selects nothing. */
+/* A library wrapper that counts store puts and mounts. It can fail one put or one mount, it can
+ * hide every value from the instance of one mount, it can fail one get of the instance of one
+ * mount, and it can hide the remove callback of its store, without touching the flash. The counters
+ * are per test and reset by reset_wrapped_faults; number 0 selects nothing. */
 struct wrapped_adapter {
     const struct scan_target *inner;
     void *inner_adapter;
     unsigned mount_number;
+    unsigned get_count;
 };
 
 static unsigned wrapped_put_count;
@@ -68,6 +70,9 @@ static unsigned wrapped_mount_count;
 static unsigned wrapped_fail_mount_number;
 static unsigned wrapped_empty_mount_number;
 static unsigned wrapped_skip_put_number;
+static unsigned wrapped_fail_get_mount_number;
+static unsigned wrapped_fail_get_number;
+static bool wrapped_store_has_no_remove;
 
 static void reset_wrapped_faults(unsigned fail_put_number, unsigned fail_mount_number,
                                  unsigned empty_mount_number)
@@ -78,6 +83,9 @@ static void reset_wrapped_faults(unsigned fail_put_number, unsigned fail_mount_n
     wrapped_fail_mount_number = fail_mount_number;
     wrapped_empty_mount_number = empty_mount_number;
     wrapped_skip_put_number = 0U;
+    wrapped_fail_get_mount_number = 0U;
+    wrapped_fail_get_number = 0U;
+    wrapped_store_has_no_remove = false;
 }
 
 static bool wrapped_supports_geometry(const struct fsim_geometry *geometry)
@@ -148,6 +156,11 @@ static enum kv_status wrapped_get(void *context, const uint8_t *key, size_t key_
                                   size_t *value_length_out)
 {
     struct wrapped_adapter *adapter = context;
+    ++adapter->get_count;
+    if (adapter->mount_number != 0U && adapter->mount_number == wrapped_fail_get_mount_number &&
+        adapter->get_count == wrapped_fail_get_number) {
+        return KV_STATUS_IO_ERROR;
+    }
     if (adapter->mount_number != 0U && adapter->mount_number == wrapped_empty_mount_number) {
         return KV_STATUS_NOT_FOUND;
     }
@@ -182,7 +195,7 @@ static struct kv_store wrapped_as_store(void *adapter_pointer)
     const struct kv_store store = {.context = adapter_pointer,
                                    .put = wrapped_put,
                                    .get = wrapped_get,
-                                   .remove = wrapped_remove,
+                                   .remove = wrapped_store_has_no_remove ? NULL : wrapped_remove,
                                    .sync = wrapped_sync,
                                    .reopen = wrapped_reopen};
     return store;
@@ -501,14 +514,12 @@ static void test_campaign_details_do_not_name_the_library(void)
 
 /* Runs the wrapped LittleFS campaign with the given faults and checks that it records exactly one
  * violation, and that the output holds `expected_line`, the violating record with its newline. */
-static void assert_single_violation_with(unsigned fail_put_number, unsigned fail_mount_number,
-                                         unsigned empty_mount_number, const char *expected_line)
+static void assert_armed_campaign_records_single_violation(const char *expected_line)
 {
     const struct scan_config config = littlefs_config();
     struct scan_summary summary = {0};
     FILE *output = tmpfile();
     TEST_ASSERT_NOT_NULL(output);
-    reset_wrapped_faults(fail_put_number, fail_mount_number, empty_mount_number);
     const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
     const unsigned long expected_lines = stream_count_lines_equal(output, expected_line);
     // cppcheck-suppress nullPointerOutOfResources
@@ -516,6 +527,24 @@ static void assert_single_violation_with(unsigned fail_put_number, unsigned fail
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
     TEST_ASSERT_EQUAL_UINT64(1U, summary.violation_count);
     TEST_ASSERT_EQUAL_UINT64(1U, expected_lines);
+}
+
+static void assert_single_violation_with(unsigned fail_put_number, unsigned fail_mount_number,
+                                         unsigned empty_mount_number, const char *expected_line)
+{
+    reset_wrapped_faults(fail_put_number, fail_mount_number, empty_mount_number);
+    assert_armed_campaign_records_single_violation(expected_line);
+}
+
+/* Runs the wrapped campaign with get number `get_number` of the instance of mount `mount_number`
+ * failing with IO_ERROR, and checks as assert_single_violation_with does. */
+static void assert_single_violation_with_failed_get(unsigned mount_number, unsigned get_number,
+                                                    const char *expected_line)
+{
+    reset_wrapped_faults(0U, 0U, 0U);
+    wrapped_fail_get_mount_number = mount_number;
+    wrapped_fail_get_number = get_number;
+    assert_armed_campaign_records_single_violation(expected_line);
 }
 
 /* Mount 1 is the recovery mount of the first cut case and mount 2 its second cold mount. A second
@@ -547,6 +576,79 @@ static void test_campaign_reports_a_rejected_write_probe(void)
                                  WRAPPED_FIRST_CUT_RECORD
                                  "\"violation_rule\":\"recovery_not_writable\",\"details\":\"store "
                                  "could not write, read back and remove the probe key\"}\n");
+}
+
+/* A get that fails with IO_ERROR is a result of the recovered store, so every check that reads
+ * the store names it as the rule store_error_during_check, not as a failure of the oracle. The
+ * tracked keys of the campaign are the workload key alone, so each check reads it once per
+ * instance. Mount 1 is the recovery mount of the first cut case: its get 1 is the state check, and
+ * its get 2 is the copy of the first mount's values. Mount 2 is the second cold mount: its get 1 is
+ * the comparison with the copy, and its get 2 is the probe's check that the probe key is absent. */
+static void
+test_campaign_records_a_failed_get_of_the_state_check_as_a_store_error_during_check(void)
+{
+    assert_single_violation_with_failed_get(
+        1U, 1U,
+        WRAPPED_FIRST_CUT_RECORD "\"violation_rule\":\"store_error_during_check\","
+                                 "\"details\":\"oracle could not compare recovered state\"}\n");
+}
+
+static void
+test_campaign_records_a_failed_get_of_the_first_mount_copy_as_a_store_error_during_check(void)
+{
+    assert_single_violation_with_failed_get(
+        1U, 2U,
+        WRAPPED_FIRST_CUT_RECORD
+        "\"violation_rule\":\"store_error_during_check\","
+        "\"details\":\"oracle could not copy the value of the first mount\"}\n");
+}
+
+static void
+test_campaign_records_a_failed_get_of_the_second_mount_as_a_store_error_during_check(void)
+{
+    assert_single_violation_with_failed_get(
+        2U, 1U,
+        WRAPPED_FIRST_CUT_RECORD "\"violation_rule\":\"store_error_during_check\","
+                                 "\"details\":\"oracle could not compare the two mounts\"}\n");
+}
+
+static void
+test_campaign_records_a_failed_get_of_the_write_probe_as_a_store_error_during_check(void)
+{
+    assert_single_violation_with_failed_get(
+        2U, 2U,
+        WRAPPED_FIRST_CUT_RECORD "\"violation_rule\":\"store_error_during_check\","
+                                 "\"details\":\"oracle could not run the write probe\"}\n");
+}
+
+/* A store without a remove function cannot run the write probe: the oracle refuses the call with
+ * INVALID_ARGUMENT, a check that did not run, so the record names oracle_check_not_run and not the
+ * store. */
+static void test_campaign_records_a_write_probe_that_cannot_run_as_oracle_check_not_run(void)
+{
+    const struct scan_config config = littlefs_config();
+    struct scan_summary summary = {0};
+    FILE *output = tmpfile();
+    TEST_ASSERT_NOT_NULL(output);
+    reset_wrapped_faults(0U, 0U, 0U);
+    wrapped_store_has_no_remove = true;
+    const enum scan_status status = scan_run_campaign(&wrapped_target, &config, output, &summary);
+    const unsigned long not_run_lines =
+        stream_count_lines_with_field(output, "violation_rule", "\"oracle_check_not_run\"");
+    const unsigned long probe_details_lines = stream_count_lines_with_field(
+        output, "details", "\"oracle could not run the write probe\"");
+    const unsigned long store_error_lines =
+        stream_count_lines_with_field(output, "violation_rule", "\"store_error_during_check\"");
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(output));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, status);
+    /* The campaign writes 382 records, as test_campaign_writes_deterministic_jsonl counts, and each
+     * record's check ends with the write probe, which the store without remove refuses. */
+    TEST_ASSERT_EQUAL_UINT64(382U, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(382U, summary.violation_count);
+    TEST_ASSERT_EQUAL_UINT64(382U, not_run_lines);
+    TEST_ASSERT_EQUAL_UINT64(382U, probe_details_lines);
+    TEST_ASSERT_EQUAL_UINT64(0U, store_error_lines);
 }
 
 /* The start of every record of a retry campaign, up to the library name. */
@@ -680,5 +782,11 @@ int main(void)
     RUN_TEST(test_campaign_reports_a_failed_second_mount_as_mount_divergence);
     RUN_TEST(test_campaign_reports_a_second_mount_that_loses_the_value);
     RUN_TEST(test_campaign_reports_a_rejected_write_probe);
+    RUN_TEST(test_campaign_records_a_failed_get_of_the_state_check_as_a_store_error_during_check);
+    RUN_TEST(
+        test_campaign_records_a_failed_get_of_the_first_mount_copy_as_a_store_error_during_check);
+    RUN_TEST(test_campaign_records_a_failed_get_of_the_second_mount_as_a_store_error_during_check);
+    RUN_TEST(test_campaign_records_a_failed_get_of_the_write_probe_as_a_store_error_during_check);
+    RUN_TEST(test_campaign_records_a_write_probe_that_cannot_run_as_oracle_check_not_run);
     return UNITY_END();
 }
