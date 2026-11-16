@@ -69,6 +69,16 @@ static const struct scan_config preload_collection_config = {
     .preload_collection = true,
 };
 
+static const struct scan_config preload_resident_config = {
+    .flash_geometry = {.sector_size_bytes = 4096U,
+                       .sector_count = 16U,
+                       .read_unit_bytes = 1U,
+                       .program_unit_bytes = 1U},
+    .workload_seed = UINT64_C(0x20261018),
+    .preload_before_update = true,
+    .resident_keys = true,
+};
+
 #define NOT_WRITABLE_DETAILS "store could not write, read back and remove the probe key"
 #define RECOVERED_DETAILS    "recovered state matches a complete update state"
 #define RETRIED_DETAILS      "retried update committed; state matches the new state"
@@ -231,6 +241,35 @@ static void test_range_bytes_are_read_before_recovery_writes_them(void)
     TEST_ASSERT_EQUAL_STRING(NOT_WRITABLE_DETAILS, result.details);
 }
 
+/* The clean cut after the data program of operation 11065 (choice 1) leaves 16 programmed bytes at
+ * 61472 with no ATE for them. Recovery sets the write address to 61472, the end of the newest ATE's
+ * data (zms.c:641, 651-653), and the write probe programs over the unrecorded bytes (zms.c:195-232,
+ * 265-276). The range read before recovery shows the programmed bytes, and the probe reads back a
+ * value that is not its own. */
+static void test_unrecorded_data_program_fails_the_next_write(void)
+{
+    static const uint32_t choices[] = {1U};
+    static const uint8_t programmed[16] = {0x57U, 0x4cU, 0x56U, 0x31U, 0x18U, 0x10U, 0x26U, 0x20U,
+                                           0x02U, 0x00U, 0x00U, 0x00U, 0xe5U, 0xefU, 0xd9U, 0xdfU};
+    uint8_t stored[16] = {0U};
+    struct scan_replay_byte_range range = {.address_bytes = UINT64_C(61472),
+                                           .length_bytes = 16U,
+                                           .bytes_out = stored,
+                                           .captured = false};
+    struct scan_replay_result result = {0};
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_replay_case_with_range(zms_scan_target(), &preload_resident_config,
+                                                      SCAN_FAULT_CLEAN_CUT, 11065U, choices, 1U,
+                                                      &range, &result));
+    TEST_ASSERT_TRUE(range.captured);
+    TEST_ASSERT_EQUAL_MEMORY(programmed, stored, sizeof(programmed));
+    TEST_ASSERT_TRUE(result.cut_triggered);
+    TEST_ASSERT_FALSE(result.choices_exhausted);
+    TEST_ASSERT_EQUAL_STRING("recovery_not_writable", result.violation_rule);
+    TEST_ASSERT_EQUAL_STRING(NOT_WRITABLE_DETAILS, result.details);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -243,5 +282,6 @@ int main(void)
     RUN_TEST(test_clean_cut_after_the_close_ate_fails_the_write_probe);
     RUN_TEST(test_clean_cuts_outside_the_sector_change_pass);
     RUN_TEST(test_range_bytes_are_read_before_recovery_writes_them);
+    RUN_TEST(test_unrecorded_data_program_fails_the_next_write);
     return UNITY_END();
 }
