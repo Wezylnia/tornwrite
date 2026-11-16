@@ -608,6 +608,37 @@ class NestedRecoveryCaseTest(unittest.TestCase):
             ["nested\tzephyr_nvs\tplain\tviolation\tcases=1"], verdicts.nested_lines(nested)
         )
 
+    def test_nested_verdicts_leave_out_a_campaign_without_an_uncut_record(self):
+        campaign = [
+            case_record(fault_model="weak_sector"),
+            case_record(),
+            campaign_end_record(2, 0),
+        ]
+        _, _, unclassified = verdicts.verdict_matrix([campaign])
+        self.assertEqual({}, verdicts.nested_verdicts([campaign]))
+        self.assertEqual(1, unclassified)
+
+    def test_nested_record_needs_a_clean_cut_record_after_the_weak_sector_record(self):
+        campaign = [
+            uncut_record(),
+            case_record(),
+            case_record(fault_model="weak_sector"),
+            campaign_end_record(2, 0),
+        ]
+        self.assertEqual(set(), verdicts.nested_record_indices(campaign))
+        self.assertEqual({}, verdicts.nested_verdicts([campaign]))
+
+    def test_nested_record_needs_a_clean_cut_record_not_another_weak_sector_record(self):
+        campaign = [
+            uncut_record(),
+            case_record(),
+            case_record(fault_model="weak_sector"),
+            case_record(fault_model="weak_sector"),
+            campaign_end_record(3, 0),
+        ]
+        self.assertEqual(set(), verdicts.nested_record_indices(campaign))
+        self.assertEqual({}, verdicts.nested_verdicts([campaign]))
+
 
 if __name__ == "__main__":
     unittest.main()
