@@ -37,6 +37,7 @@
 | `flashdb_kv` | `adapters/flashdb` | FlashDB key-value database in FAL mode on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, `flashdb_vendor` |
 | `flashdb_scan_target` | `adapters/flashdb` (`src/scan_target.c`) | Scan target that runs FlashDB for `scan` | `flashdb_kv`, `scan` |
 | `easyflash_kv` | `adapters/easyflash` | EasyFlash environment store on flashsim, exposed through `kvapi`; one live store per process, and a start zeroes the library's state | `flashsim`, `kvapi`, `easyflash_vendor` |
+| `easyflash_scan_target` | `adapters/easyflash` (`src/scan_target.c`) | Scan target that runs the EasyFlash environment store for `scan`; one instance is live at a time, so the scanner holds one per process | `easyflash_kv`, `scan` |
 | `spiffs_kv` | `adapters/spiffs` | SPIFFS file system used as a key-value store on flashsim, exposed through `kvapi` | `flashsim`, `kvapi`, `spiffs_vendor` |
 | `flashkv_kv` | `adapters/flashkv` | Binds a flashsim device that reads single bytes to the engine's flash port (`flashkv_port_from_device`) and exposes the engine through `kvapi` | `flashsim`, `kvapi`, `flashkv` |
 | `flashkv_scan_target` | `adapters/flashkv` (`src/scan_target.c`) | Scan target that runs the flashkv engine for `scan` | `flashkv_kv`, `scan` |

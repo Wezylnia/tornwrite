@@ -55,6 +55,7 @@ run with `SCAN_STATUS_DEVICE_ERROR` (status -3).
 | `littlefs_cross_pair` | accepted | accepted | accepted | accepted | accepted | the `littlefs` geometries with at least four sectors |
 | `littlefs_in_place` | accepted | accepted | accepted | accepted | accepted | none refused |
 | `spiffs` | accepted | refused | refused | accepted | accepted | one-byte program unit (`spiffs_kv_supports_geometry`) |
+| `easyflash` | accepted | refused | refused | refused | refused | one layout: 16 sectors of 4096 bytes, read and programmed one byte at a time (`easyflash_kv_supports_geometry`) |
 | `zephyr_nvs` | accepted | accepted | fails | accepted | refused | NVS keeps a sector at 64 KiB at most; `8x256-prog16` is accepted by `zephyr_nvs_scan_supports_geometry` and its run stops with `DEVICE_ERROR` (the cause is not read here) |
 | `zephyr_settings` | accepted | refused | refused | refused | refused | one layout with one-byte units (`zephyr_settings_scan_supports_geometry`) |
 | `zms` | accepted | accepted | refused | accepted | accepted | one-byte reads only (`ZMS_SCAN_READ_UNIT_BYTES`); `8x256-prog16` reads 16 bytes |

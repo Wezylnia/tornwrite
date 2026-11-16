@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include <ctype.h>
+#include <easyflash_kv/scan_target.h>
 #include <esp_idf_nvs_kv/scan_target.h>
 #include <flashdb_kv/scan_target.h>
 #include <flashkv_kv/scan_target.h>
@@ -92,6 +93,9 @@ const struct scan_target *scan_cli_find_target(const char *library_name)
     }
     if (strcmp(library_name, "levelx") == 0) {
         return levelx_scan_target();
+    }
+    if (strcmp(library_name, "easyflash") == 0) {
+        return easyflash_scan_target();
     }
     return NULL;
 }

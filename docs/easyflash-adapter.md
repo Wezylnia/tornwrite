@@ -107,7 +107,21 @@ findings of the library.
   (`(buf[i + 3] << 24)`). UndefinedBehaviorSanitizer reports 255 shifted by 24 places. Its
   shift-base check is off for the library's objects, so the runs do not print the report.
 
+## Scan target
+
+`easyflash_scan_target` (`src/scan_target.c`, declared in `include/easyflash_kv/scan_target.h`) runs
+the store for `scan`. It takes the one layout of `easyflash_kv_supports_geometry` and sets
+`static_binding`, because the adapter holds one live instance per process. It has no `suspend` and no
+`resume`: the binding is held until the instance is destroyed. A fresh target is formatted by the start
+of its create, and `format_and_mount` and `mount` both restart the library on the bound device, which the
+store's `reopen` does. The store is the adapter's store, so its keys are the hexadecimal names of the
+adapter.
+
 ## Tests
+
+`tests/adapters/easyflash/test_easyflash_scan.c` has the tests of the scan target: its name, the single
+layout it takes, a format, put and get round trip through the target, the refusal of a second instance
+while the first is alive, and a value that survives a remount over the same device.
 
 `tests/adapters/easyflash/test_easyflash_kv.c` has 17 tests. They run in one process as one ordinary
 CTest entry, `easyflash.kv`, and the state check is the separate entry `easyflash.state_sections`.

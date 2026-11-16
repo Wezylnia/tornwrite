@@ -327,6 +327,9 @@ target_include_directories(test_easyflash_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests
 add_test(NAME easyflash.state_sections
     COMMAND bash ${PROJECT_SOURCE_DIR}/scripts/check-easyflash-state.sh $<TARGET_FILE:easyflash_vendor>)
 flash_durability_set_test_directory(easyflash.state_sections)
+flash_durability_add_test(easyflash.scan
+    SOURCE adapters/easyflash/test_easyflash_scan.c
+    LIBRARIES easyflash_scan_target scan flashsim kvapi)
 flash_durability_add_test(regressions.flashdb.recorded_cuts
     SOURCE regressions/flashdb/test_flashdb_recorded_cuts.c
     LIBRARIES scan flashdb_scan_target)
