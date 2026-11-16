@@ -39,9 +39,10 @@ record; the exit status does not depend on it.
 The optional word `plan=<n>` gives the preload plan of the cases: the number of filler puts that the
 update reaches, which is at most the largest count of [`scan.h`](../harness/scan/include/scan/scan.h).
 The word `plan=none` gives a plan that is not reached. The cases then run under the given plan, and the
-tool does not search for it. Given the plan that the search finds for the same store and seed, the
-records are the same. The word needs `preload`, comes at most once, and is a usage error when its
-count is malformed or above the largest count. `find_preload_plan <library> <geometry> <seed> [words]`
+tool does not search for it. Given the plan that the search finds for the same library, geometry
+and seed and the words preload, resident-keys and collection, the records are the same. The word
+needs `preload`, comes at most once, and is a usage error when its count is malformed or above the
+largest count. `find_preload_plan <library> <geometry> <seed> [words]`
 prints the plan that the search finds for the same words, as the line `reached=<0|1> filler_put_count=<n>`.
 
 Replay one violating record with `replay_exploration`. Its arguments are the library, the geometry, the

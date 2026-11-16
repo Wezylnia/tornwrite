@@ -680,11 +680,13 @@ bool scan_cli_parse_exploration_words(int first, int argc, char **argv,
     return true;
 }
 
+/* The prefix of a plan word. The text after it is the value of the word. */
+static const char plan_word_prefix[] = "plan=";
+
 bool scan_cli_parse_plan_word(const char *text, struct scan_cli_plan_word *word_out)
 {
-    static const char prefix[] = "plan=";
-    const size_t prefix_length = sizeof(prefix) - 1U;
-    if (strncmp(text, prefix, prefix_length) != 0) {
+    const size_t prefix_length = sizeof(plan_word_prefix) - 1U;
+    if (strncmp(text, plan_word_prefix, prefix_length) != 0) {
         return false;
     }
     const char *value = text + prefix_length;
@@ -712,7 +714,7 @@ bool scan_cli_parse_plan_word(const char *text, struct scan_cli_plan_word *word_
 /* Returns true when `argument` is a plan word, which starts with plan=. */
 static bool scan_cli_is_plan_argument(const char *argument)
 {
-    return strncmp(argument, "plan=", 5U) == 0;
+    return strncmp(argument, plan_word_prefix, sizeof(plan_word_prefix) - 1U) == 0;
 }
 
 /* Reads the plan word among argv[first] to argv[argc - 1] into `given_out` and `plan_out`. Returns

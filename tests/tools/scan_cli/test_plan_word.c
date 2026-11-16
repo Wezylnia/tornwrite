@@ -112,9 +112,8 @@ static void test_plan_word_refuses_text_without_the_prefix(void)
     expect_word_unchanged(&word);
 }
 
-/* The arguments of an exploration that holds a plan word after its eight positional arguments. The
- * word of the first positional argument, a plan word, is not read: only the words from index 8 on
- * are. */
+/* The arguments of an exploration: its eight positional arguments, then the words from index 8 on,
+ * which hold the plan word plan=7. A test that needs a plan word before index 8 sets its own. */
 static char *exploration_arguments[] = {"run_exploration", "flashdb", "16x4096-prog1", "out.jsonl",
                                         "0x20261018",      "2",       "4096",          "on",
                                         "plan=7",          "preload", "settle"};
@@ -200,14 +199,16 @@ static void test_take_plan_word_refuses_a_second_plan_word(void)
     char *arguments[11];
     int argument_count = copy_exploration_arguments(arguments);
     arguments[10] = "plan=none";
-    bool given = false;
-    struct scan_cli_plan_word plan = {false, 0U};
+    bool given = true;
+    struct scan_cli_plan_word plan = {true, 9U};
 
     TEST_ASSERT_FALSE(scan_cli_take_plan_word(8, &argument_count, arguments, &given, &plan));
     TEST_ASSERT_EQUAL_INT(11, argument_count);
     TEST_ASSERT_EQUAL_STRING("plan=7", arguments[8]);
     TEST_ASSERT_EQUAL_STRING("plan=none", arguments[10]);
-    TEST_ASSERT_FALSE(given);
+    TEST_ASSERT_TRUE(given);
+    TEST_ASSERT_TRUE(plan.reached);
+    TEST_ASSERT_EQUAL_UINT32(9U, plan.filler_put_count);
 }
 
 /* A malformed plan word is refused, and the arguments are left as they were. */
@@ -216,13 +217,15 @@ static void test_take_plan_word_refuses_a_malformed_word(void)
     char *arguments[11];
     int argument_count = copy_exploration_arguments(arguments);
     arguments[8] = "plan=x";
-    bool given = false;
-    struct scan_cli_plan_word plan = {false, 0U};
+    bool given = true;
+    struct scan_cli_plan_word plan = {true, 9U};
 
     TEST_ASSERT_FALSE(scan_cli_take_plan_word(8, &argument_count, arguments, &given, &plan));
     TEST_ASSERT_EQUAL_INT(11, argument_count);
     TEST_ASSERT_EQUAL_STRING("plan=x", arguments[8]);
-    TEST_ASSERT_FALSE(given);
+    TEST_ASSERT_TRUE(given);
+    TEST_ASSERT_TRUE(plan.reached);
+    TEST_ASSERT_EQUAL_UINT32(9U, plan.filler_put_count);
 }
 
 int main(void)
