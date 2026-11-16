@@ -168,6 +168,177 @@ replay or a sample is made with the same switches as the exploration it reads.
   key), and the workload key's value. The second cold mount is compared with all of those values,
   so two states that differ in one of them are different states.
 
+## Resolution at first access against the eager draws
+
+The eager mode draws every bit of the interrupted unit of a torn program at the cut. An exploration
+draws the state of each byte of that unit when the byte is first accessed, and the value of an
+unstable byte at each read. This section states what the walk keeps of the eager model, under which
+conditions, which code guarantees each condition and which test exercises it. It then states why a
+run that reaches a checkpoint state that an earlier run reached can stop without losing an outcome,
+and it lists the limits of the claims.
+
+Notation. A case is one program operation of the workload, and `c` is its completed-unit count (the
+first choice with `units`). `W(b, s, m)` is the walk of a case with the value-change bound `b`, the
+settling program `s` (`on` or `off`) and the mixed-byte bound `m`. An eager pattern of a unit of one
+byte with `n` eligible bits sets each eligible bit to programmed or to unchanged, which gives `2^n`
+patterns; `E` is the eager torn program at count `c` with one of them. The outcome of a run is its
+rule and details, or `none` for a clean run.
+
+### Claim 1: one byte, no value changes, a settling program
+
+For a case whose interrupted unit is one byte with `n` eligible bits, and for each count `c`, the
+distinct outcomes of `W(0, on, m)` with `m >= 1` equal the distinct outcomes of `E` over the `2^n`
+patterns.
+
+Conditions and proof steps:
+
+1. **A deferred byte is invisible until its first access.** `fsim_defer_interrupted_unit`
+   (`harness/flashsim/src/resolution.c`) leaves the stored bits of the unit at `1` and records the
+   eligible bits in the deferred mask. The store reaches a byte through three paths, and each
+   resolves the byte before it uses it: a read (`fsim_materialize_resolving_read` calls
+   `fsim_observe_range`), a program (`fsim_resolve_deferred_range`, called in `access_program.c`) and an
+   interrupted erase of the sector (the same call in `access_erase.c`). A complete erase clears the
+   deferred bits of its sector without a draw (`fsim_clear_resolution_range`). So no decision of the
+   store depends on a deferred byte before its draw. The state digest covers the deferred masks, so a
+   device with a pending draw differs from one without it.
+2. **The draw offers each eager pattern once.** `fsim_resolve_program_deferred_byte` draws unchanged,
+   programmed, unstable and, while `mixed_byte_count < max_mixed_bytes` and at least two bits are
+   deferred (`fsim_deferred_state_count`), mixed. A mixed byte draws one of the `2^n - 2` proper
+   non-empty subsets of its deferred bits (`fsim_resolve_mixed_byte`). Unchanged is the empty subset
+   and programmed is the full one, so the draw covers all `2^n` patterns once each. For `n = 1` there
+   is no mixed state, and the two patterns are the two states.
+3. **The outcome of a byte does not depend on the order of the draws.** The outcomes of a byte depend
+   on its deferred mask and on the bounds. With `m` at least the number of interrupted bytes (one),
+   the mixed bound does not couple bytes. The eager mode draws the bits in address order at the cut,
+   and the walk draws them in access order, and both give the same set of assignments.
+4. **A byte that nothing accesses cannot change an outcome.** Every check of the oracle reads through
+   the store, so it reaches flash only through the paths of condition 1. A byte that no run accesses
+   stays deferred and enters the digest as pending.
+5. **An unstable byte with `b = 0` answers like a programmed or an unchanged byte.** With `b = 0`,
+   `fsim_draw_unstable_value` draws the value at the first read of the byte and keeps it for every
+   later read, since the value-change count equals the bound from the start. With `s = on`, a program
+   that requests `0` for an unstable bit stores `0` and clears the mark, and a request of `1` leaves
+   the mark. In each case the byte reads `0` or `1` as a programmed or an unchanged byte reads, so an
+   unstable run repeats an outcome of the other states.
+6. **The walk is complete.** `explore_next_sequence` (`harness/explore/src/sequence.c`) raises the
+   last value that is below its bound and drops the values after it, and `explore_walk_sequences`
+   (`harness/explore/src/case.c`) runs sequences until none can grow, and sets `complete` only then. Every
+   sequence of choices that the recorded bounds admit is a run, so no branch is skipped before the run
+   limit.
+
+Tests. The four tests `test_two_program_store_walk_matches_eager_patterns_at_both_programs`,
+`test_marker_first_store_walk_matches_eager_patterns_at_its_record`,
+`test_double_read_store_walk_matches_eager_patterns_at_body_and_marker` and
+`test_repair_store_walk_matches_eager_patterns_at_body_and_marker` of
+`tests/harness/explore/test_resolution_against_eager_draws.c` compare, for each count `c`, the outcome sets of
+the walk (unstable runs included) with those of the eager patterns. They run on four stores and the
+seeds `0x20261018`, `0x20261101` and `0x20260314`, with `b = 0`, a settling program, `m = 1` and the run
+limit 65,536; where the walk draws the byte, they also compare its programmed, unchanged and mixed runs one
+for one with the patterns. The comparison is per count, because a comparison of whole multisets hides outcomes
+that trade places between counts. Condition 6 is tested by the `test_successor_*` tests of
+`tests/harness/explore/test_explore_sequence.c`. Conditions 1, 3 and 4 are argued from the code, and the
+equality of the outcome sets exercises them.
+
+### Value changes above 0
+
+With `b >= 1`, the walk lets the reads of an unstable byte differ, with at most `b` changes counted over
+all unstable bytes of the device (`fsim_draw_unstable_value`: a byte with a last value keeps it without a draw once
+the count reaches the bound). The eager per-bit draw takes no bound: each read of an unstable bit draws its
+value. No eager draw is bounded by `b`, so the section claims neither that the walk with `b = 1` or `b = 2`
+equals a set of eager runs nor that it differs from one, and no test compares them.
+
+The eager per-bit draw is a model of its own. Its reads change value as often as the draws fall, so it
+contains runs with more changes than `b = 2` allows, and it is more hostile than the cell with two changes. It
+does not equal the cell with `b = 0` either. At cut 156 of the FlashDB update (workload seed `0x20261018`,
+settling program, one mixed byte), its first sample violates `cut_partial_value` with the choices
+`{0,2,0,1,1}`, and the sample of the `b = 0` per-byte draw does not
+(`test_per_byte_zero_value_changes_sample_misses_the_per_bit_violation` in
+`tests/harness/scan/test_scan_sample.c`).
+
+### Claim 2: stopping at a checkpoint state is sound
+
+A run that reaches the checkpoint in a state that an earlier run reached, and does not continue that state,
+is stopped. Stopping loses no outcome of the case: every outcome of the stopped run's remaining part is an
+outcome of the earlier run's remaining part, which the depth-first walk ran first. The existence of a
+violation, its rule and details, and the first violating run in depth-first order are therefore the same with
+pruning on and off.
+
+Conditions and proof steps:
+
+1. **A run is a function of its choice sequence.** The library under test, the workload, the oracle's
+   reference and the device are deterministic, and every nondeterministic decision goes through the choice
+   driver. Two runs with equal choices before the checkpoint reach equal states.
+2. **The future after the checkpoint is a function of the flash state, the first instance's values and
+   the remaining choices.** `scan_continue_after_copy` (`harness/scan/src/case_checks.c`) destroys the first
+   instance with `scan_destroy_adapter` before it calls the checkpoint, so no library memory crosses the
+   checkpoint. The second cold mount builds a new instance from flash only (`scan_compare_second_mount`), and
+   the oracle's reference is fixed by the case. The draw bounds that the remaining choices meet depend only on
+   the device state, so one state gives one tree.
+3. **The digest covers every device field that a later access can read.** `fsim_device_get_state_digest`
+   (`harness/flashsim/src/state_digest.c`) covers the storage, the unstable masks, the deferred masks, the last
+   read values, the weak sectors, the value-change count, the mixed-byte count when it is not zero, the erase
+   bases and the deviation count on a device that resolves erases, the read holds on a device that holds reads,
+   and the interrupted flag. It leaves out the erase counters, the statistics and the time. The erase counters
+   change a later access only for a profile with an endurance (`endurance_erases`), and the two profiles
+   that a case uses (`fsim_profile_generic_nor`, `fsim_profile_pre_programming_nor`) have none. The capture that a
+   shared cut state restores covers the same fields (`fsim_device_restore_program_capture`), so a run from the
+   captured cut equals a run from the start.
+4. **The state key adds the first instance's values.** `scan_call_checkpoint` passes the flash digest, the
+   digest of the values that the first instance returned for every key of the case's models (the workload key
+   and, after a preload, the filler key: `scan_first_values_digest`) and the value and presence of the workload
+   key. `explore_state_key` (`harness/explore/src/state_set.c`) hashes them together. The second cold mount is
+   compared with all of those values, so two states that differ in one of them have different keys.
+5. **A continuation is not stopped.** `explore_checkpoint` keeps the choices before the checkpoint of the run
+   that first reached a state, and `explore_revisit_state` stops a later run only when its choices before the
+   checkpoint differ from the kept ones (`harness/explore/src/case.c`). The runs that share one prefix are
+   contiguous in depth-first order and reach the same state, so the kept choices are not replaced while that
+   subtree runs, and the tail of the earlier run's subtree is walked in full.
+6. **The rest follows.** A violation before the checkpoint is raised before the checkpoint call and is not
+   affected. A violation after it is a function of the state, the first values and the tail choices (conditions
+   2 to 4). The stopped run's tail has a twin in the earlier run's tail, walked earlier in depth-first order, so
+   the first violating run is never inside a stopped subtree. The counts of runs and of violating runs can
+   differ with pruning on and off, since a stopped run counts as one run and as no violating run.
+
+Tests. `test_pruning_keeps_the_first_violation_on_the_marker_first_store` and
+`test_pruning_keeps_the_clean_outcome_on_the_repair_store`, for each fixed seed, walk the case with pruning off
+and on in `tests/harness/explore/test_resolution_against_eager_draws.c`: both walks are complete and agree on the
+first violation, its rule and its choices (the repair store has none), and the pruned-run counts are pinned per seed. The key's parts are tested by
+`test_state_key_depends_on_each_part_of_the_state` (`test_explore_state_set.c`) and by
+`test_first_values_in_state_key.c`, which runs the case after a preload twice, once as it is and once with the
+filler value of the first instance changed by one bit: equal flash digests and equal workload values, different
+keys. The digest's fields are tested by `test_digest_separates_pending_outcomes_and_ignores_counters`
+(`test_first_read_resolution.c`), `test_state_digest_covers_the_count_of_mixed_bytes` (`test_mixed_byte.c`),
+`test_state_digest_covers_the_base`, `test_state_digest_covers_an_old_value` and
+`test_state_digest_covers_the_deviation_count` (`test_erase_resolution.c`) and `test_the_state_digest_covers_the_holds`
+(`test_held_reads.c`), all under `tests/harness/flashsim/`. The shared cut state is tested by the
+`test_cut_run_gives_the_outcome_of_the_per_run_path_*` tests of `tests/harness/scan/test_deferred_cut.c`. An erase
+case is tested with pruning on and off by
+`test_erase_case_with_bound_one_reaches_the_same_states_with_and_without_pruning`
+(`tests/harness/explore/test_explore_erase_case.c`).
+
+### The limits of the claims
+
+| Limit of an exploration | What it does to the claims | Exercised by the differential tests |
+|---|---|---|
+| One power cut per run | The claims cover one interruption. A second cut during recovery is outside them, and the nested recovery case stays in the eager campaign. | no |
+| Value changes 0, 1 and 2 | Claim 1 holds for `b = 0`. For `b = 1` and `b = 2` no equivalence is claimed (see "Value changes above 0"). The eager per-bit draw has no such bound, and it is a model of its own. | `b = 0` only |
+| Mixed bytes: 1 (0 keeps the walk without a mixed outcome) | Claim 1 covers all patterns of a unit of one byte. A unit of several bytes with more than one mixed byte is outside it. | `m = 1` and a one-byte unit |
+| Erase deviations: 1, and 2 for the cases that are complete at 1 | Claim 1 is about program cases. An interrupted erase is covered by its base and at most `d` deviating bytes, and it is not compared with the eager torn erase. | no (no erase case in the comparison) |
+| Runs per case: 4,096, and 65,536 for a case that stops at the first limit | A case that reaches the limit is `incomplete`, and its walk supports no claim that a violation is absent. | the comparison sets the limit to 65,536 |
+| A settling program (`settle`), on or off for a cell | The claims are relative to the program rule of the walk. Condition 5 of Claim 1 needs `s = on`; with `s = off`, a program over an unstable bit leaves it unstable, and Claim 1 is not claimed. | `s = on` only |
+| Unstable bits of one byte share their value | The eager draw reads each unstable bit separately (row "Unstable read" of [the fault model](fault-model.md)). The walk covers only the runs in which the bits of a byte agree. For a byte with one deferred bit the limit does not apply. | no |
+| A mixed byte has no unstable bit | The eager draw lets one bit be programmed and another unstable. The walk does not reach that pattern. | no |
+| A byte of an interrupted erase has no mixed pattern | An eager torn erase draws each bit. The walk's outcome for an erased byte is one of two end states, or unstable for the whole byte. | no |
+| The library's memory is not part of a checkpoint state | Claim 2, condition 2: the first instance is destroyed before the checkpoint, and the second is built from flash. | through the pruning tests |
+| The state key is a 64-bit hash | Two different states with one key would stop a run that is not a duplicate. If the key behaves as a random function, the chance of any collision among `n` states of a case is at most `n(n - 1) / 2^65`: about `4.5e-13` for 4,096 states and `1.2e-10` for 65,536. The assumption is not verified. | no |
+
+What a result says. The walk covers a subset of the eager model: for the class of Claim 1 it covers every eager
+run, and it covers no run outside the limits above. A `no_violation` result says that no run of that class
+violates, and it says nothing about the eager runs outside it (a byte whose unstable bits read different values,
+a mixed byte with an unstable bit, a read that changes value more often than the bound allows). A violation of
+the walk is a behaviour that the eager model also has when the unstable bits of the byte agree, and for a byte
+with one deferred bit it is an eager behaviour whatever the class.
+
 ## Sampling the cuts of an exploration
 
 `sample_cuts` draws a budget-matched baseline for the cuts of an exploration. It reads the output of
