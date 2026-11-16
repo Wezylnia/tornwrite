@@ -903,9 +903,39 @@ static void test_none_and_an_unknown_value_have_no_rule_name(void)
     TEST_ASSERT_NULL(oracle_rule_name((enum oracle_rule)(ORACLE_RULE_TRANSACTION_PARTIAL + 1)));
 }
 
+/* A read of the store that fails is a result of the library, named as a rule of its own. */
+static void test_a_store_error_names_the_rule_store_error_during_check(void)
+{
+    TEST_ASSERT_EQUAL_STRING("store_error_during_check",
+                             oracle_failure_rule_name(ORACLE_STATUS_STORE_ERROR));
+}
+
+/* A check that cannot run, because of its arguments or its memory, is a failure of the oracle. */
+static void test_the_failures_of_the_oracle_name_oracle_check_not_run(void)
+{
+    TEST_ASSERT_EQUAL_STRING("oracle_check_not_run",
+                             oracle_failure_rule_name(ORACLE_STATUS_INVALID_ARGUMENT));
+    TEST_ASSERT_EQUAL_STRING("oracle_check_not_run",
+                             oracle_failure_rule_name(ORACLE_STATUS_NO_MEMORY));
+}
+
+/* A check that finished has no failure rule, and neither has a value that is no status. */
+static void test_a_finished_check_and_an_unknown_status_have_no_failure_rule_name(void)
+{
+    TEST_ASSERT_NULL(oracle_failure_rule_name(ORACLE_STATUS_OK));
+    TEST_ASSERT_NULL(oracle_failure_rule_name(ORACLE_STATUS_VIOLATION));
+    /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) */
+    TEST_ASSERT_NULL(oracle_failure_rule_name((enum oracle_status)(ORACLE_STATUS_VIOLATION + 1)));
+    /* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) */
+    TEST_ASSERT_NULL(oracle_failure_rule_name((enum oracle_status)(ORACLE_STATUS_STORE_ERROR - 1)));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_a_store_error_names_the_rule_store_error_during_check);
+    RUN_TEST(test_the_failures_of_the_oracle_name_oracle_check_not_run);
+    RUN_TEST(test_a_finished_check_and_an_unknown_status_have_no_failure_rule_name);
     RUN_TEST(test_rule_names_are_the_lower_case_names_that_records_write);
     RUN_TEST(test_none_and_an_unknown_value_have_no_rule_name);
     RUN_TEST(test_confirmed_write_loss_is_reported);

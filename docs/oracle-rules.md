@@ -17,6 +17,12 @@ whether the store violates a rule, returns an operational error, or satisfies th
 `ghost_value`, `cut_partial_value`, `deleted_key_resurrected`, `recovery_not_writable`,
 `mount_divergence` and `transaction_partial`.
 
+A check that ends without a verdict returns a status other than OK and VIOLATION, and the records
+name it with `oracle_failure_rule_name`. A call of the store that fails during a check, which is a STORE_ERROR, is
+the rule `store_error_during_check`: it is a result of the store. A check that cannot run, which is an
+INVALID_ARGUMENT or a NO_MEMORY, is `oracle_check_not_run`: it says nothing about the store, so the
+analysis leaves its cell not measured.
+
 The reference model owns key and value bytes and preserves absent keys as tracked entries. This lets
 the ghost-value and deleted-key checks distinguish an unknown key from a previously removed key.
 The cut-atomicity check first verifies that the before and after models differ only at the target

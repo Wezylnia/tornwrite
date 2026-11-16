@@ -28,6 +28,21 @@ const char *oracle_rule_name(enum oracle_rule rule)
     }
 }
 
+const char *oracle_failure_rule_name(enum oracle_status status)
+{
+    switch (status) {
+    case ORACLE_STATUS_STORE_ERROR:
+        return "store_error_during_check";
+    case ORACLE_STATUS_INVALID_ARGUMENT:
+    case ORACLE_STATUS_NO_MEMORY:
+        return "oracle_check_not_run";
+    case ORACLE_STATUS_OK:
+    case ORACLE_STATUS_VIOLATION:
+    default:
+        return NULL;
+    }
+}
+
 void oracle_set_result(struct oracle_result *result, enum oracle_rule rule,
                        enum kv_status store_status)
 {

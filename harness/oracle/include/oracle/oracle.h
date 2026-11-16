@@ -41,6 +41,13 @@ struct oracle_result {
  * string. Returns NULL for NONE and for a value that names no rule. */
 const char *oracle_rule_name(enum oracle_rule rule);
 
+/* Returns the name that a record writes for a check that ended with `status` and no verdict, a
+ * static string: "store_error_during_check" for STORE_ERROR, a call of the store that failed during
+ * the check, a result of the library; "oracle_check_not_run" for INVALID_ARGUMENT and NO_MEMORY, a
+ * check that could not run, which says nothing about the store. Returns NULL for OK, VIOLATION and
+ * a value that is no status. */
+const char *oracle_failure_rule_name(enum oracle_status status);
+
 /* Compares every tracked key with the expected model. A present expected value must match exactly;
  * a stored value longer than the model's largest value is a mismatch. Tracked absent keys must
  * remain absent. Returns VIOLATION with the failed rule, STORE_ERROR, NO_MEMORY, or
