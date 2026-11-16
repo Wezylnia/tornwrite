@@ -160,4 +160,23 @@ explore_run_erase_campaign(const struct scan_target *target, const struct scan_c
                            const struct explore_limits *limits, FILE *stream,
                            struct explore_summary *summary_out);
 
+/* Explores every program operation of the update, as explore_run_campaign does, under the preload
+ * plan `plan` of `config` in place of the plan that scan_plan_preload searches for. A caller that
+ * explores several campaigns of one family finds the plan once and passes it to each. A plan that
+ * is not reached writes no records and sets `preload_not_reached`. Returns INVALID_ARGUMENT for
+ * NULL arguments, and the errors of explore_run_campaign otherwise. */
+EXPLORE_WARN_UNUSED_RESULT enum scan_status
+explore_run_campaign_with_plan(const struct scan_target *target, const struct scan_config *config,
+                               const struct scan_preload_plan *plan,
+                               const struct explore_limits *limits, FILE *stream,
+                               struct explore_summary *summary_out);
+
+/* Explores every erase operation of the update under the plan `plan`, as
+ * explore_run_campaign_with_plan explores the program operations. Returns the statuses of
+ * explore_run_campaign_with_plan. */
+EXPLORE_WARN_UNUSED_RESULT enum scan_status explore_run_erase_campaign_with_plan(
+    const struct scan_target *target, const struct scan_config *config,
+    const struct scan_preload_plan *plan, const struct explore_limits *limits, FILE *stream,
+    struct explore_summary *summary_out);
+
 #endif

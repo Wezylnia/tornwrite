@@ -2,6 +2,7 @@
  * scan_list_program_targets and explore_case when a layer below fails, as the case tests describe,
  * and COUNTER_OVERFLOW from the record writer, a 64-bit counter overflow that no record reaches. */
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -196,9 +197,188 @@ static void test_campaign_records_state_the_switches_of_its_limits(void)
     TEST_ASSERT_EQUAL_INT(0, fclose(stream));
 }
 
+static const struct scan_config preload_campaign_config = {
+    .flash_geometry = {.sector_size_bytes = 256U,
+                       .sector_count = 8U,
+                       .read_unit_bytes = 16U,
+                       .program_unit_bytes = 16U},
+    .workload_seed = UINT64_C(0x20261018),
+    .preload_before_update = true,
+};
+
+/* Returns true when the two streams hold the same bytes, reading both from their start. */
+static bool streams_hold_the_same_bytes(FILE *first, FILE *second)
+{
+    char *first_text = stream_copy(first);
+    char *second_text = stream_copy(second);
+    const bool same = strcmp(first_text, second_text) == 0;
+    free(first_text);
+    free(second_text);
+    return same;
+}
+
+/* A campaign given the plan that scan_plan_preload finds writes the same bytes as the campaign that
+ * searches it, for the program cuts and for the erase cuts. Both campaigns write records, so the
+ * comparison is not of two empty streams. */
+static void test_campaign_with_the_searched_plan_writes_the_same_records(void)
+{
+    const struct scan_target *target = littlefs_scan_target();
+    const struct explore_limits limits = {0U, 1U, true, false, 0U, 0U, false};
+    struct scan_preload_plan plan = {false, 0U};
+    struct explore_summary searched = {0};
+    struct explore_summary given = {0};
+    FILE *searched_stream = tmpfile();
+    FILE *given_stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(searched_stream);
+    TEST_ASSERT_NOT_NULL(given_stream);
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_plan_preload(target, &preload_campaign_config, &plan));
+    TEST_ASSERT_TRUE(plan.reached);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          explore_run_campaign(target, &preload_campaign_config, &limits,
+                                               searched_stream, &searched));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          explore_run_campaign_with_plan(target, &preload_campaign_config, &plan,
+                                                         &limits, given_stream, &given));
+    /* The update after the plan has three program operations, and the campaign writes one record
+     * for each of them, as explore_run_cuts does for the list of scan_list_program_targets_planned.
+     */
+    TEST_ASSERT_EQUAL_UINT64(3U, searched.record_count);
+    TEST_ASSERT_EQUAL_UINT64(searched.record_count, given.record_count);
+    TEST_ASSERT_TRUE(streams_hold_the_same_bytes(searched_stream, given_stream));
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(searched_stream));
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(given_stream));
+}
+
+/* The erase campaign given the searched plan writes the same bytes as the one that searches it. */
+static void test_erase_campaign_with_the_searched_plan_writes_the_same_records(void)
+{
+    const struct scan_target *target = littlefs_scan_target();
+    const struct explore_limits limits = {0U, 1U, true, false, 0U, 0U, false};
+    struct scan_preload_plan plan = {false, 0U};
+    struct explore_summary searched = {0};
+    struct explore_summary given = {0};
+    FILE *searched_stream = tmpfile();
+    FILE *given_stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(searched_stream);
+    TEST_ASSERT_NOT_NULL(given_stream);
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_plan_preload(target, &preload_campaign_config, &plan));
+    TEST_ASSERT_TRUE(plan.reached);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          explore_run_erase_campaign(target, &preload_campaign_config, &limits,
+                                                     searched_stream, &searched));
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK, explore_run_erase_campaign_with_plan(target, &preload_campaign_config,
+                                                             &plan, &limits, given_stream, &given));
+    /* The update after the plan erases one sector, and the erase campaign writes one record for
+     * that erase, as explore_run_cuts does for the list of scan_list_erase_targets. */
+    TEST_ASSERT_EQUAL_UINT64(1U, searched.record_count);
+    TEST_ASSERT_EQUAL_UINT64(searched.record_count, given.record_count);
+    TEST_ASSERT_TRUE(streams_hold_the_same_bytes(searched_stream, given_stream));
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(searched_stream));
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(given_stream));
+}
+
+/* A plan with another filler count changes the preload, so the campaign writes other records: the
+ * plan given to a campaign decides its cuts. */
+static void test_campaign_with_another_filler_count_writes_other_records(void)
+{
+    const struct scan_target *target = littlefs_scan_target();
+    const struct explore_limits limits = {0U, 1U, true, false, 0U, 0U, false};
+    struct scan_preload_plan plan = {false, 0U};
+    struct explore_summary searched = {0};
+    struct explore_summary other = {0};
+    FILE *searched_stream = tmpfile();
+    FILE *other_stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(searched_stream);
+    TEST_ASSERT_NOT_NULL(other_stream);
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          scan_plan_preload(target, &preload_campaign_config, &plan));
+    TEST_ASSERT_TRUE(plan.reached);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          explore_run_campaign(target, &preload_campaign_config, &limits,
+                                               searched_stream, &searched));
+    plan.filler_put_count += 1U;
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          explore_run_campaign_with_plan(target, &preload_campaign_config, &plan,
+                                                         &limits, other_stream, &other));
+    TEST_ASSERT_FALSE(streams_hold_the_same_bytes(searched_stream, other_stream));
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(searched_stream));
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(other_stream));
+}
+
+/* A plan that is not reached writes no records for either cut kind and sets the summary flag. */
+static void test_campaign_with_an_unreached_plan_writes_no_records(void)
+{
+    const struct scan_target *target = littlefs_scan_target();
+    const struct explore_limits limits = {0U, 1U, true, false, 0U, 0U, false};
+    const struct scan_preload_plan unreached = {false, 0U};
+    struct explore_summary summary = {0};
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK,
+                          explore_run_campaign_with_plan(target, &preload_campaign_config,
+                                                         &unreached, &limits, stream, &summary));
+    TEST_ASSERT_TRUE(summary.preload_not_reached);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.record_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.run_count);
+    expect_stream_text(stream, "");
+    memset(&summary, 0, sizeof(summary));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, explore_run_erase_campaign_with_plan(
+                                              target, &preload_campaign_config, &unreached, &limits,
+                                              stream, &summary));
+    TEST_ASSERT_TRUE(summary.preload_not_reached);
+    TEST_ASSERT_EQUAL_UINT64(0U, summary.record_count);
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
+/* The plan-taking campaigns refuse a NULL plan, and the other NULL arguments as the searching ones
+ * do. */
+static void test_campaign_with_plan_rejects_null_arguments(void)
+{
+    const struct scan_target *target = littlefs_scan_target();
+    const struct explore_limits limits = {0U, 1U, true, false, 0U, 0U, false};
+    const struct scan_preload_plan plan = {true, 0U};
+    struct explore_summary summary = {0};
+    FILE *stream = tmpfile();
+    TEST_ASSERT_NOT_NULL(stream);
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          explore_run_campaign_with_plan(target, &preload_campaign_config, NULL,
+                                                         &limits, stream, &summary));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          explore_run_erase_campaign_with_plan(target, &preload_campaign_config,
+                                                               NULL, &limits, stream, &summary));
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_INVALID_ARGUMENT,
+        explore_run_campaign_with_plan(target, NULL, &plan, &limits, stream, &summary));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_INVALID_ARGUMENT,
+                          explore_run_campaign_with_plan(target, &preload_campaign_config, &plan,
+                                                         &limits, NULL, &summary));
+    // cppcheck-suppress nullPointerOutOfResources
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_campaign_with_the_searched_plan_writes_the_same_records);
+    RUN_TEST(test_erase_campaign_with_the_searched_plan_writes_the_same_records);
+    RUN_TEST(test_campaign_with_another_filler_count_writes_other_records);
+    RUN_TEST(test_campaign_with_an_unreached_plan_writes_no_records);
+    RUN_TEST(test_campaign_with_plan_rejects_null_arguments);
     RUN_TEST(test_campaign_records_state_the_switches_of_its_limits);
     RUN_TEST(test_campaign_writes_one_record_per_program_target);
     RUN_TEST(test_campaign_rejects_null_arguments);
