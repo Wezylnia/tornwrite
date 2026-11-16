@@ -86,7 +86,8 @@ enum defect {
     DEFECT_PROBE_KEY_REFUSED_BY_A_LIMITED_STORE,
     DEFECT_PROBE_REFUSED_FROM_LIVE_COUNT,
     DEFECT_READS_TOUCH_FLASH,
-    DEFECT_MOUNT_LOSES_EVERY_KEY
+    DEFECT_MOUNT_LOSES_EVERY_KEY,
+    DEFECT_STORE_HAS_NO_REMOVE_AFTER_MOUNT
 };
 
 static enum defect test_defect;
@@ -504,7 +505,9 @@ static struct kv_store wrapped_as_store(void *adapter)
     struct kv_store store = real_store(adapter);
     store.put = wrapped_put;
     store.get = wrapped_get;
-    store.remove = wrapped_remove;
+    store.remove = test_defect == DEFECT_STORE_HAS_NO_REMOVE_AFTER_MOUNT && mount_count >= 1U
+                       ? NULL
+                       : wrapped_remove;
     store.maintenance =
         test_defect == DEFECT_READS_TOUCH_FLASH ? &reading_maintenance : &wrapped_maintenance;
     return store;
@@ -1150,32 +1153,49 @@ static void test_a_probe_key_that_holds_a_value_after_recovery_is_a_ghost_value(
     expect_defect_cut(DEFECT_MOUNT_ADDS_THE_PROBE_KEY, &config, &expected);
 }
 
-/* A store whose reads fail after the restart cannot be compared with the oracle. */
-static void test_a_store_whose_reads_fail_after_the_cut_is_an_oracle_failure(void)
+/* A store whose reads fail after the restart cannot be compared with the oracle: the failed read is
+ * the rule store_error_during_check. */
+static void test_a_store_whose_reads_fail_after_the_cut_is_a_store_error_during_the_check(void)
 {
     const struct maintenance_config config = small_config();
     const struct expected_outcome expected = {8U,
                                               MAINTENANCE_FAULT_CLEAN_CUT,
                                               9U,
                                               WL_OPERATION_TRANSACTION_COMMIT,
-                                              "oracle_execution_failed",
+                                              "store_error_during_check",
                                               "oracle could not compare the recovered state"};
 
     expect_defect_cut(DEFECT_GET_FAILS_AFTER_MOUNT, &config, &expected);
+}
+
+/* A store that has no remove function after the restart cannot run the write probe: the oracle
+ * refuses the call, a check that did not run, and the record names oracle_check_not_run. The state
+ * check, the copy of the first mount and the comparison of the two mounts read only. */
+static void test_a_write_probe_that_cannot_run_is_a_check_that_was_not_run(void)
+{
+    const struct maintenance_config config = small_config();
+    const struct expected_outcome expected = {8U,
+                                              MAINTENANCE_FAULT_CLEAN_CUT,
+                                              9U,
+                                              WL_OPERATION_TRANSACTION_COMMIT,
+                                              "oracle_check_not_run",
+                                              "oracle could not run the write probe"};
+
+    expect_defect_cut(DEFECT_STORE_HAS_NO_REMOVE_AFTER_MOUNT, &config, &expected);
 }
 
 /* The store serves 3 reads in each check of the cut at operation 8 of the small stream, one for
  * each of its 3 keys: reads 1 to 3 are the state check, 4 to 6 the copy of the first mount's
  * values, 7 to 9 the comparison of the two mounts, and read 10 is the first read of the write
  * probe. A read that fails from read 1, 4, 7 or 10 on fails the check that serves it. */
-static void test_a_read_that_fails_in_a_later_check_is_an_oracle_failure_of_that_check(void)
+static void test_a_read_that_fails_in_a_later_check_is_a_store_error_during_that_check(void)
 {
     const struct maintenance_config config = small_config();
     struct expected_outcome expected = {8U,
                                         MAINTENANCE_FAULT_CLEAN_CUT,
                                         9U,
                                         WL_OPERATION_TRANSACTION_COMMIT,
-                                        "oracle_execution_failed",
+                                        "store_error_during_check",
                                         "oracle could not copy the value of the first mount"};
 
     failing_read = 4U;
@@ -1720,8 +1740,9 @@ int main(void)
     RUN_TEST(test_a_probe_refusal_is_a_violation_when_the_library_never_refused_a_key);
     RUN_TEST(test_a_second_mount_that_fails_is_a_divergence);
     RUN_TEST(test_a_probe_key_that_holds_a_value_after_recovery_is_a_ghost_value);
-    RUN_TEST(test_a_store_whose_reads_fail_after_the_cut_is_an_oracle_failure);
-    RUN_TEST(test_a_read_that_fails_in_a_later_check_is_an_oracle_failure_of_that_check);
+    RUN_TEST(test_a_store_whose_reads_fail_after_the_cut_is_a_store_error_during_the_check);
+    RUN_TEST(test_a_read_that_fails_in_a_later_check_is_a_store_error_during_that_check);
+    RUN_TEST(test_a_write_probe_that_cannot_run_is_a_check_that_was_not_run);
     RUN_TEST(test_a_full_store_may_refuse_the_probe_key);
     RUN_TEST(test_a_probe_refused_at_the_declared_key_limit_is_excused_without_a_refused_put);
     RUN_TEST(test_a_probe_refused_below_the_declared_key_limit_is_a_violation);

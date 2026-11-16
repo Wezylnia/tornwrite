@@ -375,7 +375,7 @@ static void expect_copy_failure(const struct maintenance_sample_outcome *outcome
 {
     expect_recorded_cut(outcome);
     TEST_ASSERT_FALSE(ran_out);
-    TEST_ASSERT_EQUAL_STRING("oracle_execution_failed", outcome->rule);
+    TEST_ASSERT_EQUAL_STRING("store_error_during_check", outcome->rule);
     TEST_ASSERT_EQUAL_STRING(COPY_FAILED_DETAILS, outcome->details);
     TEST_ASSERT_EQUAL_UINT(choice_count, outcome->choice_count);
     TEST_ASSERT_EQUAL_UINT32_ARRAY(choices, outcome->choices, choice_count);

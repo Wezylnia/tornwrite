@@ -166,8 +166,8 @@ byte, and the two cases that stay right.
 
 ### A torn put entry that passes the CRC
 
-A maintenance run reports `oracle_execution_failed` (the oracle could not copy the value of the
-first mount) on ZMS after a power cut that tears the program of a put's ATE. `subsys/kvss/zms/zms.c`
+A maintenance run reports `store_error_during_check` (a get of the store failed while the oracle
+copied the value of the first mount) on ZMS after a power cut that tears the program of a put's ATE. `subsys/kvss/zms/zms.c`
 gives it:
 
 - **The CRC is checked, the offset is not.** The CRC byte is the first byte of the 16-byte ATE, so

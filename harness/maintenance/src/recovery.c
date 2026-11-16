@@ -6,7 +6,6 @@
 
 #include "sample_internal.h"
 
-#define RECOVERY_ORACLE_FAILURE "oracle_execution_failed"
 #define RECOVERY_PASS_DETAILS                                                                      \
     "recovered store passes the state check, mount determinism and the probe"
 
@@ -42,7 +41,7 @@ static void recovery_check_state(const struct maintenance_executor *executor,
             check->override_rule != NULL ? check->override_rule : oracle_rule_name(result.rule);
         *details_out = check->violation_details;
     } else if (status != ORACLE_STATUS_OK) {
-        *rule_out = RECOVERY_ORACLE_FAILURE;
+        *rule_out = oracle_failure_rule_name(status);
         *details_out = "oracle could not compare the recovered state";
     }
 }
@@ -65,7 +64,7 @@ static enum maintenance_status recovery_copy_value(const struct maintenance_exec
                    : MAINTENANCE_STATUS_DEVICE_ERROR;
     }
     if (status != KV_STATUS_NOT_FOUND) {
-        *rule_out = RECOVERY_ORACLE_FAILURE;
+        *rule_out = oracle_failure_rule_name(ORACLE_STATUS_STORE_ERROR);
         *details_out = "oracle could not copy the value of the first mount";
     }
     return MAINTENANCE_STATUS_OK;
@@ -122,7 +121,7 @@ recovery_compare_second_mount(struct maintenance_executor *executor, struct choi
         *rule_out = oracle_rule_name(result.rule);
         *details_out = "second cold mount differs from the first";
     } else if (status != ORACLE_STATUS_OK) {
-        *rule_out = RECOVERY_ORACLE_FAILURE;
+        *rule_out = oracle_failure_rule_name(status);
         *details_out = "oracle could not compare the two mounts";
     }
     return MAINTENANCE_STATUS_OK;
@@ -183,7 +182,7 @@ static enum maintenance_status recovery_check_probe(const struct maintenance_exe
                            ? "never-written probe key has a value after recovery"
                            : "store could not write, read back and remove the probe key";
     } else if (status != ORACLE_STATUS_OK) {
-        *rule_out = RECOVERY_ORACLE_FAILURE;
+        *rule_out = oracle_failure_rule_name(status);
         *details_out = "oracle could not run the write probe";
     }
     return MAINTENANCE_STATUS_OK;
