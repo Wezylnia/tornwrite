@@ -226,9 +226,9 @@ set(FLASH_DURABILITY_ZEPHYR_TREE_ROOT "${PROJECT_SOURCE_DIR}/third_party" CACHE 
 if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE)
     if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE STREQUAL "zephyr-at-f1c83bca")
         set(prefix_crc8_source lib/crc/crc8_sw.c)
-    elseif(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE STREQUAL "zephyr-at-c200ff1e")
+    elseif(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE MATCHES "^zephyr-at-(1c128d59|c200ff1e)$")
         set(prefix_crc8_source subsys/crc/crc8_sw.c)
-    elseif(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE MATCHES "^zephyr-at-(50ed105d|c387a0dd)$")
+    elseif(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE MATCHES "^zephyr-at-(004296ca|50ed105d|c387a0dd)$")
         set(prefix_crc8_source lib/os/crc8_sw.c)
     elseif(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE STREQUAL "zephyr")
         # The pinned tree itself: the option builds its store, so the regressions run on it as well.
@@ -239,7 +239,7 @@ if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE)
     endif()
     set(prefix_attach "")
     if(FLASH_DURABILITY_ZEPHYR_PREFIX_STORE STREQUAL "nvs")
-        if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE MATCHES "^zephyr-at-(50ed105d|c387a0dd)$")
+        if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE MATCHES "^zephyr-at-(004296ca|50ed105d|c387a0dd)$")
             # These trees predate nvs_mount: they name the API fs/nvs.h and attach the device by name.
             set(prefix_compat ${PROJECT_SOURCE_DIR}/adapters/zephyr_nvs/compat-unprefixed
                 ${PROJECT_SOURCE_DIR}/adapters/zephyr_nvs/compat)

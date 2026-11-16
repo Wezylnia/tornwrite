@@ -92,17 +92,17 @@
   Zephyr's `scripts/requirements-base.txt` that the build imports: `pyelftools` 0.32, `PyYAML` 6.0.2,
   `pykwalify` 1.8.0, `jsonschema` 4.19.2 and `packaging` 25.0, from Debian trixie in WSL and in CI.
 
-## Zephyr trees of four parent commits
+## Zephyr trees of the parent commits
 
 Each tree below is the parent commit of the upstream merge that fixes one Zephyr defect. Each is a
 shallow Git submodule of the Zephyr repository, named by its commit. `.gitmodules` sets
 `update = none` for each, so `git submodule update`, also with `--recursive`, leaves them alone; the
-default build and `scripts/check.sh` do not fetch them. The licence of all four is Apache License 2.0.
+default build and `scripts/check.sh` do not fetch them. The licence of all six is Apache License 2.0.
 The option `FLASH_DURABILITY_ZEPHYR_PREFIX_TREE` with `FLASH_DURABILITY_ZEPHYR_PREFIX_STORE`
 (`cmake/third-party.cmake`) compiles one store from one of them into the target
 `zephyr_prefix_store_vendor`; both options are empty by default. The NVS and the ZMS store of
-`zephyr-at-f1c83bca` and the NVS and the ZMS store of `zephyr-at-c200ff1e` compile from their own
-files. The NVS store of `zephyr-at-50ed105d` and of `zephyr-at-c387a0dd` predates `nvs_mount`: it names
+`zephyr-at-f1c83bca` and the NVS and the ZMS store of `zephyr-at-c200ff1e`, and the NVS store of `zephyr-at-1c128d59`, compile from their own
+files. The NVS store of `zephyr-at-004296ca`, of `zephyr-at-50ed105d` and of `zephyr-at-c387a0dd` predates `nvs_mount`: it names
 its headers without the `zephyr/` prefix and attaches its device by name in `nvs_init`. Its headers come
 from `adapters/zephyr_nvs/compat-unprefixed`, and `adapters/zephyr_nvs/src/prefix_tree_attach.c` answers
 the name lookup. With the NVS option the adapter links the store of the named tree (the target
@@ -128,7 +128,7 @@ check tree can read the trees of the checked-out repository without copying them
   - `subsys/fs/nvs/nvs.c`: `2627bbdf1b02f66f42e63b20c1b2cf3396506dea06f8afa3c0fd2b8fe34bf8a1`
   - `tests/subsys/fs/nvs/src/main.c`: `69b354cb0e05d170ee42815df72682edf1db3c782099bbda730016302af18c99`
 - Local modifications: none
-- Use: the Zephyr NVS store at this commit, without the change of pull request 26408
+- Use: the Zephyr NVS store at this commit, with the change of pull request 26408 and without the change of pull request 34957. The store has no GC-done ATE, so the torn erase that ends a collection reproduces the mechanism of zephyr#34722
 
 ### zephyr-at-c387a0dd
 
@@ -169,6 +169,38 @@ check tree can read the trees of the checked-out repository without copying them
   - `subsys/fs/zms/zms.c`: `e8583f2608e4f6aa95c1149930b1c2a72c0d9c1b9d307aac33d539a13f89e543`
 - Local modifications: none
 - Use: the Zephyr ZMS store at this commit, without the change of pull request 87834
+
+### zephyr-at-004296ca
+
+- Repository: [zephyrproject-rtos/zephyr](https://github.com/zephyrproject-rtos/zephyr)
+- Commit: `004296ca56c973c20533c33edf9963aa7984ceb5`, the parent of `50ed105d`, the code commit of
+  [pull request 26408](https://github.com/zephyrproject-rtos/zephyr/pull/26408), which fixes
+  [zephyr#26407](https://github.com/zephyrproject-rtos/zephyr/issues/26407) (NVS)
+- License: Apache License 2.0, in `LICENSE` at the tree root (SHA-256
+  `2e54cd84a645bea25943c75dd8ae67cb291e66a47a11578333c9b4b3b6b86c85`) and in the SPDX line of each file below
+- Location: `third_party/zephyr-at-004296ca`, Git submodule, `shallow = true`, `update = none`
+- Files of the change, with the SHA-256 of each in this tree:
+  - `subsys/fs/nvs/nvs.c`: `dbedca1fccd180f7d319e2c925c49b7a71c9bb78dd7f21a14017432d6f75c3d3`
+  - `tests/subsys/fs/nvs/src/main.c`: `ecc95bce6fc08a1aafc2e01d79f44693de67a1dfe3986fd9e270a3b7d02b5e54`
+- Local modifications: none
+- Use: the Zephyr NVS store at this commit, without the change of pull request 26408. Its headers are the
+  ones of `fs/nvs.h`, and its device is attached by name, as at `zephyr-at-50ed105d`
+
+### zephyr-at-1c128d59
+
+- Repository: [zephyrproject-rtos/zephyr](https://github.com/zephyrproject-rtos/zephyr)
+- Commit: `1c128d59b5e1561dafdc1c7b246b8eb1d9857a97`, the parent of `c200ff1e`, the code commit of
+  [pull request 103028](https://github.com/zephyrproject-rtos/zephyr/pull/103028), which fixes
+  [zephyr#103029](https://github.com/zephyrproject-rtos/zephyr/issues/103029) (NVS)
+- License: Apache License 2.0, in `LICENSE` at the tree root (SHA-256
+  `2e54cd84a645bea25943c75dd8ae67cb291e66a47a11578333c9b4b3b6b86c85`) and in the SPDX line of each file below
+- Location: `third_party/zephyr-at-1c128d59`, Git submodule, `shallow = true`, `update = none`
+- Files of the change, with the SHA-256 of each in this tree:
+  - `subsys/fs/nvs/nvs.c`: `36430eb5f73955c55ab18a3770e791224d29208c168034a018f581f90d88bea7`
+  - `tests/subsys/fs/nvs/src/main.c`: `5eef55e0a4a941c16049a4ffbf20eecedd5672a0d3a236d8900a6f7564f38d71`
+- Local modifications: none
+- Use: the Zephyr NVS store at this commit, without the change of pull request 103028. The tree already holds
+  the changes of pull requests 26408 and 34957
 
 ## ESP-IDF
 

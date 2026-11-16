@@ -50,3 +50,13 @@
 	path = third_party/levelx
 	url = https://github.com/eclipse-threadx/levelx.git
 	shallow = true
+[submodule "third_party/zephyr-at-004296ca"]
+	path = third_party/zephyr-at-004296ca
+	url = https://github.com/zephyrproject-rtos/zephyr
+	shallow = true
+	update = none
+[submodule "third_party/zephyr-at-1c128d59"]
+	path = third_party/zephyr-at-1c128d59
+	url = https://github.com/zephyrproject-rtos/zephyr
+	shallow = true
+	update = none
