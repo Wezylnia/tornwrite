@@ -28,7 +28,7 @@ their adapters fix: `spiffs_kv_supports_geometry` in `adapters/spiffs/src/spiffs
 (status -1) and exits with code 1.
 
 `8x256-prog16` (sectors of 256 bytes, with 16-byte program units) is taken by `littlefs`,
-`littlefs_in_place`, `littlefs_cross_pair`, `zms` and `zephyr_nvs`. The other targets refuse it through their program units, which
+`littlefs_in_place` and `littlefs_cross_pair`. `zephyr_nvs` accepts it, but its run stops with `DEVICE_ERROR`, and `zms` refuses it through its one-byte read unit (the matrix below). The other targets refuse it through their program units, which
 are one byte or four bytes (`flashkv`) or, for FlashDB, the unit of its build, and FlashDB also refuses the
 256-byte sectors. `levelx` refuses it through its sector size: a LevelX block needs three logical sectors of
 512 bytes, and `levelx_scan_supports_geometry` accepts only `16x4096-prog1`, `16x4096-prog4`,
@@ -38,15 +38,26 @@ are one byte or four bytes (`flashkv`) or, for FlashDB, the unit of its build, a
 the other volumes through `supports_geometry`. The three LittleFS targets complete their campaigns on
 `16x4096-prog1`, `16x4096-prog4`, `8x256-prog16`, `4x16384-prog1` and `7x131072-prog1`.
 
-The table gives what `zephyr_nvs_scan_supports_geometry` and `zms_scan_supports_geometry` accept:
+The matrix gives, for each scan target and each campaign geometry, whether the target accepts it. It was
+checked on 2026-11-16 with `run_scan` built in `build/gcc` and in `build/gcc-wg32` (the 32-bit FlashDB build).
+A refused geometry exits at once with `SCAN_STATUS_INVALID_ARGUMENT`; an accepted one is still running
+after the 5-second limit of the check. `fails` marks a geometry that is accepted and then stops on its first
+run with `SCAN_STATUS_DEVICE_ERROR` (status -3).
 
-| Geometry | `zephyr_nvs` | `zms` |
-|---|---|---|
-| `16x4096-prog1` | accepted | accepted |
-| `16x4096-prog4` | accepted | accepted |
-| `8x256-prog16` | accepted | accepted |
-| `4x16384-prog1` | accepted | accepted |
-| `7x131072-prog1` | refused: NVS keeps a sector at 64 KiB at most | accepted |
+| Target | `16x4096-prog1` | `16x4096-prog4` | `8x256-prog16` | `4x16384-prog1` | `7x131072-prog1` | Refusal rule |
+|---|---|---|---|---|---|---|
+| `esp_idf_nvs` | accepted | refused | refused | refused | refused | one layout, fixed by `esp_idf_nvs_scan_supports_geometry` |
+| `flashdb`, default build | accepted | refused | refused | accepted | accepted | the one-byte program unit of the build and the three layouts of `flashdb_layout_is_supported`; 256-byte sectors are refused |
+| `flashdb`, `FLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS=32` | refused | accepted | refused | refused | refused | the four-byte program unit of that build; the one-byte geometries are refused |
+| `flashkv` | accepted | accepted | refused | refused | accepted | the 16x4096 layout takes one-byte or four-byte units; the 7x131072 layout takes one-byte units |
+| `levelx` | accepted | accepted | refused | accepted | accepted | its layouts in `levelx_scan_layouts`; a LevelX block needs 512-byte logical sectors |
+| `littlefs` | accepted | accepted | accepted | accepted | accepted | a sector size that is a multiple of the read and program units, and at least two sectors |
+| `littlefs_cross_pair` | accepted | accepted | accepted | accepted | accepted | the `littlefs` geometries with at least four sectors |
+| `littlefs_in_place` | accepted | accepted | accepted | accepted | accepted | none refused |
+| `spiffs` | accepted | refused | refused | accepted | accepted | one-byte program unit (`spiffs_kv_supports_geometry`) |
+| `zephyr_nvs` | accepted | accepted | fails | accepted | refused | NVS keeps a sector at 64 KiB at most; `8x256-prog16` is accepted by `zephyr_nvs_scan_supports_geometry` and its run stops with `DEVICE_ERROR` (the cause is not read here) |
+| `zephyr_settings` | accepted | refused | refused | refused | refused | one layout with one-byte units (`zephyr_settings_scan_supports_geometry`) |
+| `zms` | accepted | accepted | refused | accepted | accepted | one-byte reads only (`ZMS_SCAN_READ_UNIT_BYTES`); `8x256-prog16` reads 16 bytes |
 
 The output path is opened in binary write mode and is replaced if it already exists. The seed accepts
 C integer syntax, including decimal and `0x` hexadecimal. The process exits successfully only when
