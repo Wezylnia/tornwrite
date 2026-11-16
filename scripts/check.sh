@@ -455,6 +455,8 @@ readonly ZEPHYR_PREFIX_REGRESSIONS=(
     "zephyr-at-50ed105d:test_zephyr_nvs_preloaded_torn_erase:regressions.zephyr_nvs.preloaded_torn_erase"
     "zephyr-at-c387a0dd:test_zephyr_nvs_resident_torn_erase:regressions.zephyr_nvs.resident_torn_erase"
     "zephyr-at-c200ff1e:test_zephyr_nvs_collection_preload_probe:regressions.zephyr_nvs.collection_preload_probe"
+    "zephyr-at-1c128d59:test_zephyr_nvs_collection_preload_probe:regressions.zephyr_nvs.collection_preload_probe"
+    "zephyr-at-004296ca:test_zephyr_nvs_collection_program_cut_probe:regressions.zephyr_nvs.collection_program_cut_probe"
 )
 
 # Builds and runs the regression targets of each pinned Zephyr tree with the option that compiles its store.
