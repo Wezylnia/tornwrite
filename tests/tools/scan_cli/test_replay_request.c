@@ -5,6 +5,7 @@
 #include <stdlib.h>
 
 #include <scan/record.h>
+#include <scan/replay.h>
 #include <scan/scan.h>
 #include <unity.h>
 
@@ -127,6 +128,30 @@ static void test_request_refuses_each_word_that_cannot_be_read(void)
     }
 }
 
+/* The range line of a replay is one line: the word bytes_at_cut, the address and the length in
+ * decimal, and the stored values in lowercase hexadecimal. The 16 bytes are the superblock of the
+ * LittleFS device, as test_scan_replay.c pins them. */
+static void test_range_bytes_line_is_written_as_one_literal_line(void)
+{
+    uint8_t stored[16] = {0x01U, 0x00U, 0x00U, 0x00U, 0xf0U, 0x0fU, 0xffU, 0xf7U,
+                          0x6cU, 0x69U, 0x74U, 0x74U, 0x6cU, 0x65U, 0x66U, 0x73U};
+    struct scan_replay_byte_range range = {
+        .address_bytes = 0U, .length_bytes = 16U, .bytes_out = stored, .captured = true};
+    const char expected[] =
+        "bytes_at_cut address_bytes=0 length_bytes=16 hex=01000000f00ffff76c6974746c656673\n";
+    const size_t expected_length = sizeof(expected) - 1U;
+    char line[sizeof(expected)] = {0};
+    FILE *stream = tmpfile();
+
+    TEST_ASSERT_NOT_NULL(stream);
+    TEST_ASSERT_TRUE(scan_cli_write_range_bytes(stream, &range));
+    TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0L, SEEK_SET));
+    TEST_ASSERT_EQUAL_UINT(expected_length, fread(line, 1U, expected_length, stream));
+    TEST_ASSERT_EQUAL_MEMORY(expected, line, expected_length);
+    TEST_ASSERT_EQUAL_INT(EOF, fgetc(stream));
+    TEST_ASSERT_EQUAL_INT(0, fclose(stream));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -134,5 +159,6 @@ int main(void)
     RUN_TEST(test_request_reads_each_fault_model_word);
     RUN_TEST(test_request_reads_the_empty_sequence_and_a_choice_file);
     RUN_TEST(test_request_refuses_each_word_that_cannot_be_read);
+    RUN_TEST(test_range_bytes_line_is_written_as_one_literal_line);
     return UNITY_END();
 }

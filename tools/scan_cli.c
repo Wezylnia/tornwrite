@@ -831,6 +831,20 @@ bool scan_cli_parse_replay_request(char **arguments, struct scan_cli_replay_requ
     return true;
 }
 
+bool scan_cli_write_range_bytes(FILE *output, const struct scan_replay_byte_range *range)
+{
+    if (fprintf(output, "bytes_at_cut address_bytes=%" PRIu64 " length_bytes=%" PRIu64 " hex=",
+                range->address_bytes, range->length_bytes) < 0) {
+        return false;
+    }
+    for (uint64_t index = 0U; index < range->length_bytes; ++index) {
+        if (fprintf(output, "%02x", range->bytes_out[index]) < 0) {
+            return false;
+        }
+    }
+    return fprintf(output, "\n") >= 0;
+}
+
 void scan_cli_diagnose(const char *format, ...)
 {
     va_list arguments;

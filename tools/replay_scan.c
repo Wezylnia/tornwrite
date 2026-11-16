@@ -1,4 +1,3 @@
-#include <inttypes.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -28,22 +27,6 @@ static bool write_trace_file(const struct scan_cli_trace *trace, const char *pat
         return false;
     }
     return true;
-}
-
-/* Prints the bytes that a replay read at its cut, on one line: the address, the length and the
- * stored values in hexadecimal. Returns false when the output fails. */
-static bool print_range_bytes(const struct scan_replay_byte_range *range)
-{
-    if (printf("bytes_at_cut address_bytes=%" PRIu64 " length_bytes=%" PRIu64 " hex=",
-               range->address_bytes, range->length_bytes) < 0) {
-        return false;
-    }
-    for (uint64_t index = 0U; index < range->length_bytes; ++index) {
-        if (printf("%02x", range->bytes_out[index]) < 0) {
-            return false;
-        }
-    }
-    return printf("\n") >= 0;
 }
 
 /* Replays the case of `request`. With a trace path, the replay runs on the traced target, and the
@@ -90,7 +73,7 @@ static bool prepare_range(const struct scan_cli_byte_range *byte_range,
 static bool print_replay_output(const struct scan_replay_result *result,
                                 const struct scan_replay_byte_range *range)
 {
-    if (range != NULL && !print_range_bytes(range)) {
+    if (range != NULL && !scan_cli_write_range_bytes(stdout, range)) {
         return false;
     }
     const int printed =

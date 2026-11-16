@@ -4,11 +4,13 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include <explore/explore.h>
 #include <explore/record.h>
 #include <flashsim/flashsim.h>
 #include <scan/record.h>
+#include <scan/replay.h>
 #include <scan/scan.h>
 #include <scan/target.h>
 
@@ -226,6 +228,11 @@ struct scan_cli_replay_request {
  * written to standard error and `request_out->choices` is NULL. On success `request_out->choices`
  * is NULL for the empty sequence and otherwise owned by the caller, who frees it. */
 bool scan_cli_parse_replay_request(char **arguments, struct scan_cli_replay_request *request_out);
+
+/* Writes the bytes of a replayed range to `output` on one line: the word bytes_at_cut, the address
+ * and the length in decimal, and the stored values in lowercase hexadecimal, then a newline.
+ * Returns false when a write fails. */
+bool scan_cli_write_range_bytes(FILE *output, const struct scan_replay_byte_range *range);
 
 /* The words of an exploration: the scan target, the flash and workload of the cases, the limits of
  * the exploration and the path of the output file. */
