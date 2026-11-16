@@ -148,12 +148,29 @@ static void test_format_then_put_and_get_round_trip_through_the_target(void)
     TEST_ASSERT_EQUAL_UINT8_ARRAY(test_value, value, sizeof(test_value));
 }
 
-static void test_second_instance_is_refused_while_the_first_is_alive(void)
+/* Writes the test key and value through `store`, reads them back, and asserts both steps. */
+static void assert_test_value_round_trips(const struct kv_store *store)
+{
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store->put(store->context, test_key, sizeof(test_key),
+                                                   test_value, sizeof(test_value)));
+    uint8_t value[8] = {0U};
+    size_t value_length = 0U;
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store->get(store->context, test_key, sizeof(test_key),
+                                                   value, sizeof(value), &value_length));
+    TEST_ASSERT_EQUAL_UINT(sizeof(test_value), value_length);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(test_value, value, sizeof(test_value));
+}
+
+static void test_target_declares_a_static_binding_and_no_suspend_or_resume(void)
 {
     TEST_ASSERT_TRUE(test_target->static_binding);
     TEST_ASSERT_NULL(test_target->suspend);
     TEST_ASSERT_NULL(test_target->resume);
+}
 
+/* A refused create leaves the first instance usable, and a fresh start succeeds once it is gone. */
+static void test_second_instance_is_refused_while_the_first_is_alive(void)
+{
     create_test_device(&test_device);
     create_test_device(&second_device);
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, test_target->create(test_device, &test_instance));
@@ -163,6 +180,45 @@ static void test_second_instance_is_refused_while_the_first_is_alive(void)
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_DEVICE_ERROR,
                           test_target->create(second_device, &second_instance));
     TEST_ASSERT_NULL(second_instance);
+
+    const struct kv_store first_store = test_target->as_store(test_instance);
+    assert_test_value_round_trips(&first_store);
+    test_target->destroy(test_instance);
+    test_instance = NULL;
+
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, test_target->create(second_device, &test_instance));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, test_target->format_and_mount(test_instance));
+}
+
+/* A device whose geometry the layout refuses makes create fail with DEVICE_ERROR and no adapter. */
+static void test_create_refuses_an_unsupported_geometry_with_device_error(void)
+{
+    struct fsim_geometry word_program = test_geometry();
+    word_program.program_unit_bytes = 4U;
+    TEST_ASSERT_EQUAL_INT(
+        FSIM_STATUS_OK,
+        fsim_device_create(&word_program, &fsim_profile_generic_nor, &second_device));
+
+    void *instance = NULL;
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_DEVICE_ERROR, test_target->create(second_device, &instance));
+    TEST_ASSERT_NULL(instance);
+}
+
+/* A refused create takes no binding, so the next create on the supported layout succeeds. */
+static void test_failed_create_leaves_the_binding_free(void)
+{
+    struct fsim_geometry word_program = test_geometry();
+    word_program.program_unit_bytes = 4U;
+    TEST_ASSERT_EQUAL_INT(
+        FSIM_STATUS_OK,
+        fsim_device_create(&word_program, &fsim_profile_generic_nor, &second_device));
+    void *refused_instance = NULL;
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_DEVICE_ERROR,
+                          test_target->create(second_device, &refused_instance));
+
+    create_test_device(&test_device);
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, test_target->create(test_device, &test_instance));
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, test_target->format_and_mount(test_instance));
 }
 
 static void test_value_survives_a_remount_over_the_same_device(void)
@@ -196,7 +252,10 @@ int main(void)
     RUN_TEST(test_supports_refuses_each_single_field_change_of_the_layout);
     RUN_TEST(test_supports_refuses_a_null_geometry);
     RUN_TEST(test_format_then_put_and_get_round_trip_through_the_target);
+    RUN_TEST(test_target_declares_a_static_binding_and_no_suspend_or_resume);
     RUN_TEST(test_second_instance_is_refused_while_the_first_is_alive);
+    RUN_TEST(test_create_refuses_an_unsupported_geometry_with_device_error);
+    RUN_TEST(test_failed_create_leaves_the_binding_free);
     RUN_TEST(test_value_survives_a_remount_over_the_same_device);
     return UNITY_END();
 }
