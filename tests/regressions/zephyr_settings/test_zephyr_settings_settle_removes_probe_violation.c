@@ -19,9 +19,13 @@
  * recovery_not_writable (test_zephyr_settings_probe_write_over_unsettled_byte). With the switch on,
  * the store recovers a complete update state.
  *
- * The checkpoint does not settle the read unstable bytes. The frontier byte at address 38 is read
- * for the first time after the checkpoint, and its state at that read is recorded. The literals are
- * the values of this configuration, measured on the flash and the workload above. */
+ * The checkpoint does not settle the read unstable bytes, so the literals of the frontier byte are
+ * its state at its first read after the checkpoint, at address 38. Operation 51 is the one-byte
+ * program of address 38: the device counts 50 operations before it, and its torn index is 51. That
+ * program leaves bits 0, 1, 5, 6 and 7 unstable, which is the mask 0xE3 at the read, and the choice
+ * sequence 2,1 gives the byte this state. The stored value stays 0xFF until the next program of the
+ * byte, operation 151, which leaves 0x1C. Settling the byte at the checkpoint would hide the settle
+ * switch: with the checkpoint settling, the test passes even when the switch is forced off. */
 
 #define CUT_OPERATION_INDEX    51U
 #define FRONTIER_ADDRESS_BYTES 38U
