@@ -11,7 +11,7 @@ import summary
 
 RULES = ("confirmed_write_missing", "ghost_value", "cut_partial_value", "deleted_key_resurrected",
          "recovery_not_writable", "mount_divergence", "recovery_mount_failed", "recovery_retry_mount_failed",
-         "oracle_execution_failed")
+         "store_error_during_check", "oracle_check_not_run", "oracle_execution_failed")
 WEAK_MODEL = "weak_sector"
 SCAN_HEADERS = ["library", "cases", *RULES, "weak sector violating cases"]
 EXPLORE_HEADERS = ["library", "cases", "violating runs", "violating cases", *RULES]
