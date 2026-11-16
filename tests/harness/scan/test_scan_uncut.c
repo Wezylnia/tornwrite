@@ -90,7 +90,7 @@ static const struct family_flags_row family_flags_rows[] = {
          "\"preload_collection\":false}\n"},
 };
 
-static void test_uncut_record_writes_each_family_flag_as_its_campaign_sets_it(void)
+static void test_uncut_record_writes_retry_preload_and_units_flags_alone(void)
 {
     for (size_t index = 0U; index < sizeof(family_flags_rows) / sizeof(family_flags_rows[0]);
          ++index) {
@@ -116,6 +116,6 @@ int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_uncut_record_of_the_plain_campaign_is_one_line_with_no_violation);
-    RUN_TEST(test_uncut_record_writes_each_family_flag_as_its_campaign_sets_it);
+    RUN_TEST(test_uncut_record_writes_retry_preload_and_units_flags_alone);
     return UNITY_END();
 }
