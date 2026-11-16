@@ -16,14 +16,14 @@
  * program units, after the preload of seed 0x20261018 (104 filler puts, the erase plan), with a
  * settling program, one mixed byte and one erase deviation.
  *
- * The update's only erase is operation 1163, the reclaim of block 1 at byte 0x1000. The reclaim
- * first programs the block's first word to 0, the erase-started marker
- * (lx_nor_flash_block_reclaim.c:476-477), so the four bytes of that word are 0x00 when the erase is
- * interrupted. Each of them becomes deferred, and so does every other byte of the block that is not
- * 0xFF. The torn erase draws its base, 0 erased or 1 unchanged, and the first access of each
- * deferred byte draws its outcome: 0 the base, 1 the other result, 2 unstable
- * (docs/fault-model.md, row Interrupted erase). With one deviation allowed, the first byte that
- * does not take its base takes the deviation and every later byte takes the base with no draw.
+ * The update's only erase is operation 1163, the reclaim of block 1 at byte 0x1000, a block whose 7
+ * sectors are all obsolete. The reclaim first programs the block's first word to 0, the
+ * erase-started marker (lx_nor_flash_block_reclaim.c:120-125), so the four bytes of that word are
+ * 0x00 when the erase (:139) is interrupted. Each of them becomes deferred, and so does every other
+ * byte of the block that is not 0xFF. The torn erase draws its base, 0 erased or 1 unchanged, and
+ * the first access of each deferred byte draws its outcome: 0 the base, 1 the other result, 2
+ * unstable (docs/fault-model.md, row Interrupted erase). With one deviation allowed, the first byte
+ * that does not take its base takes the deviation and every later byte takes the base with no draw.
  *
  * The open of the store reads the first word of every block (lx_nor_flash_open_extended.c:220),
  * which is operation 1165 for block 1 and takes draws 1 to 4, one for each byte of the word in
