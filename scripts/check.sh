@@ -476,7 +476,7 @@ step_zephyr_prefix_trees() {
             status=1
             continue
         }
-        ctest --test-dir "${build}" -R "^${test}\$" --output-on-failure || status=1
+        ctest --test-dir "${build}" -R "^${test}\$" --no-tests=error --output-on-failure || status=1
     done
     return "${status}"
 }
