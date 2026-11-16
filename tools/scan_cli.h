@@ -101,9 +101,18 @@ bool scan_cli_parse_traced_options(int first, int argc, char **argv, bool *retry
 bool scan_cli_parse_campaign_options(int first, int argc, char **argv, bool *retry_out,
                                      bool *preload_out, bool *pre_programming_out);
 
+/* A byte range given by the word bytes of a replay: its address and its length, in bytes. `given`
+ * is false when the word is absent. */
+struct scan_cli_byte_range {
+    bool given;
+    uint64_t address_bytes;
+    uint64_t length_bytes;
+};
+
 /* The optional words of a tool that runs a scan campaign: the words of
  * scan_cli_parse_resident_campaign_options, and the words units and collection. The word collection
  * needs the word preload, and it refuses the word resident-keys. Each word is given at most once.
+ * The replay parser also reads the word bytes into byte_range; the other parsers refuse it.
  */
 struct scan_cli_campaign_words {
     bool retry;
@@ -112,6 +121,7 @@ struct scan_cli_campaign_words {
     bool resident;
     bool units;
     bool collection;
+    struct scan_cli_byte_range byte_range;
 };
 
 /* Parses the optional words of a scan campaign tool, from index `first` to `argc` - 1, as
@@ -189,10 +199,11 @@ void scan_cli_apply_exploration_words(const struct scan_cli_exploration_words *w
                                       struct scan_config *config);
 
 /* Parses the optional words of a tool that replays a scan case and writes a trace: the words of
- * struct scan_cli_campaign_words, as scan_cli_parse_scan_campaign_options reads them, and the pair
- * "trace <path>". Sets the outputs only on success, and returns false, leaving them unchanged, for
- * the refusals of scan_cli_parse_scan_campaign_options, for a trace word without a path, and for a
- * repeated trace word. */
+ * struct scan_cli_campaign_words, as scan_cli_parse_scan_campaign_options reads them, the pair
+ * "trace <path>", and the word "bytes" with its address and its length, which sets byte_range. A
+ * length of zero is refused. Sets the outputs only on success, and returns false, leaving them
+ * unchanged, for the refusals of scan_cli_parse_scan_campaign_options, for a trace word without a
+ * path, for a repeated trace or bytes word, and for a bytes word without its two numbers. */
 bool scan_cli_parse_replay_campaign_options(int first, int argc, char **argv,
                                             struct scan_cli_campaign_words *words_out,
                                             const char **trace_path_out);

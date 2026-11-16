@@ -1161,6 +1161,59 @@ static void test_replay_units_and_collection_words_set_the_config_flags(void)
     TEST_ASSERT_TRUE(config.preload_before_update);
 }
 
+/* The replay word bytes takes the address and the length of the range that the replay reads. */
+static void test_replay_bytes_word_takes_the_address_and_the_length(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "bytes", "65520", "16"};
+    struct scan_cli_campaign_words parsed = {0};
+    const char *trace_path = NULL;
+
+    TEST_ASSERT_TRUE(scan_cli_parse_replay_campaign_options(5, 8, words, &parsed, &trace_path));
+    TEST_ASSERT_TRUE(parsed.byte_range.given);
+    TEST_ASSERT_EQUAL_UINT64(65520U, parsed.byte_range.address_bytes);
+    TEST_ASSERT_EQUAL_UINT64(16U, parsed.byte_range.length_bytes);
+    TEST_ASSERT_NULL(trace_path);
+}
+
+/* The replay word bytes is refused without its length. */
+static void test_replay_bytes_word_without_its_length_is_refused(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "bytes", "65520"};
+    struct scan_cli_campaign_words parsed = {0};
+    const char *trace_path = NULL;
+
+    TEST_ASSERT_FALSE(scan_cli_parse_replay_campaign_options(5, 7, words, &parsed, &trace_path));
+}
+
+/* The replay word bytes is refused with a length of zero. */
+static void test_replay_bytes_word_with_zero_length_is_refused(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "bytes", "65520", "0"};
+    struct scan_cli_campaign_words parsed = {0};
+    const char *trace_path = NULL;
+
+    TEST_ASSERT_FALSE(scan_cli_parse_replay_campaign_options(5, 8, words, &parsed, &trace_path));
+}
+
+/* The replay word bytes is refused when it is given twice. */
+static void test_replay_repeated_bytes_word_is_refused(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "bytes", "65520", "16", "bytes", "0", "16"};
+    struct scan_cli_campaign_words parsed = {0};
+    const char *trace_path = NULL;
+
+    TEST_ASSERT_FALSE(scan_cli_parse_replay_campaign_options(5, 11, words, &parsed, &trace_path));
+}
+
+/* The scan campaign words refuse the word bytes, which only the replay reads. */
+static void test_scan_campaign_refuses_the_bytes_word(void)
+{
+    char *words[] = {"tool", "a", "b", "c", "d", "bytes", "65520", "16"};
+    struct scan_cli_campaign_words parsed = {0};
+
+    TEST_ASSERT_FALSE(scan_cli_parse_scan_campaign_options(5, 8, words, &parsed));
+}
+
 /* The traced campaign words read the trace pair and the pre-programming word together. */
 static void test_traced_campaign_word_reads_the_trace_pair_and_the_word(void)
 {
@@ -1804,6 +1857,11 @@ static void run_campaign_word_tests(void)
     RUN_TEST(test_result_line_config_takes_the_switches);
     RUN_TEST(test_campaign_tools_refuse_the_exploration_switch_words);
     RUN_TEST(test_traced_campaign_word_reads_the_trace_pair_and_the_word);
+    RUN_TEST(test_replay_bytes_word_takes_the_address_and_the_length);
+    RUN_TEST(test_replay_bytes_word_without_its_length_is_refused);
+    RUN_TEST(test_replay_bytes_word_with_zero_length_is_refused);
+    RUN_TEST(test_replay_repeated_bytes_word_is_refused);
+    RUN_TEST(test_scan_campaign_refuses_the_bytes_word);
 }
 
 /* Runs the tests of the geometry, board and device names. */

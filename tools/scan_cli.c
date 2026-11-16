@@ -335,6 +335,7 @@ struct scan_cli_words {
     uint32_t erase_deviations;
     bool erase_deviations_given;
     bool erase_cut;
+    struct scan_cli_byte_range byte_range;
 };
 
 /* The words that a parser reads beyond retry and preload. `switches` admits the words of an
@@ -348,6 +349,7 @@ struct scan_cli_word_set {
     bool collection;
     bool switches;
     bool erase_cut;
+    bool byte_range;
 };
 
 /* Takes the word at `*index_inout` when it is the word trace followed by a path, and moves the
@@ -481,6 +483,29 @@ static bool scan_cli_take_switch_word(int argc, char **argv, int *index_inout,
     return scan_cli_take_bound_word(argc, argv, index_inout, words);
 }
 
+/* Takes the word `bytes` at `*index_inout` with its address and its length, when `allowed` admits
+ * the byte range and the word has not been given yet. A length of zero is refused. Returns false,
+ * leaving the index and the words unchanged, otherwise. */
+static bool scan_cli_take_byte_range_word(int argc, char **argv, int *index_inout,
+                                          const struct scan_cli_word_set *allowed,
+                                          struct scan_cli_words *words)
+{
+    const int address_index = *index_inout + 1;
+    const int length_index = *index_inout + 2;
+    uint64_t address_bytes = 0U;
+    uint64_t length_bytes = 0U;
+    if (!allowed->byte_range || words->byte_range.given ||
+        strcmp(argv[*index_inout], "bytes") != 0 || length_index >= argc ||
+        !scan_cli_parse_uint64(argv[address_index], &address_bytes) ||
+        !scan_cli_parse_uint64(argv[length_index], &length_bytes) || length_bytes == 0U) {
+        return false;
+    }
+    words->byte_range = (struct scan_cli_byte_range){
+        .given = true, .address_bytes = address_bytes, .length_bytes = length_bytes};
+    *index_inout = length_index;
+    return true;
+}
+
 /* Reads the words from index `first` to `argc` - 1. A word beyond retry and preload is read only
  * when `allowed` admits it. Each word, and the trace pair, is given at most once, and each bound
  * word takes the number after it. Stores the words in `words_out` only on success. */
@@ -492,7 +517,8 @@ static bool scan_cli_read_words(int first, int argc, char **argv,
     for (int index = first; index < argc; ++index) {
         const bool taken = scan_cli_take_flag_word(argv[index], allowed, &words) ||
                            scan_cli_take_trace_word(argc, argv, &index, allowed, &words) ||
-                           scan_cli_take_switch_word(argc, argv, &index, allowed, &words);
+                           scan_cli_take_switch_word(argc, argv, &index, allowed, &words) ||
+                           scan_cli_take_byte_range_word(argc, argv, &index, allowed, &words);
         if (!taken) {
             return false;
         }
@@ -672,7 +698,8 @@ bool scan_cli_parse_replay_campaign_options(int first, int argc, char **argv,
                                               .pre_programming = true,
                                               .resident = true,
                                               .units = true,
-                                              .collection = true};
+                                              .collection = true,
+                                              .byte_range = true};
     struct scan_cli_words words = {0};
     if (!scan_cli_read_words(first, argc, argv, &allowed, &words)) {
         return false;
@@ -683,6 +710,7 @@ bool scan_cli_parse_replay_campaign_options(int first, int argc, char **argv,
     words_out->resident = words.resident;
     words_out->units = words.units;
     words_out->collection = words.collection;
+    words_out->byte_range = words.byte_range;
     *trace_path_out = words.trace_path;
     return true;
 }
