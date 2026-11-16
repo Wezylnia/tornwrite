@@ -377,6 +377,11 @@ target_include_directories(test_zephyr_nvs_resident_torn_erase PRIVATE ${PROJECT
 if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE STREQUAL "zephyr-at-c387a0dd")
     target_compile_definitions(test_zephyr_nvs_resident_torn_erase PRIVATE ZEPHYR_NVS_PRE_FIX_TREE)
 endif()
+if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE STREQUAL "zephyr-at-c200ff1e")
+    flash_durability_add_test(regressions.zephyr_nvs.collection_preload_probe
+        SOURCE regressions/zephyr_nvs/test_zephyr_nvs_collection_preload_probe.c
+        LIBRARIES scan zephyr_nvs_scan_target choice)
+endif()
 flash_durability_add_test(regressions.zms.recovery_state
     SOURCE regressions/zms/test_zms_recovery_state.c
     LIBRARIES zms_kv workload choice flashsim)
