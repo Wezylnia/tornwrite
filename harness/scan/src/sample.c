@@ -110,6 +110,7 @@ static enum scan_status scan_prepare_request(struct sample_request *request)
         .retry_interrupted_update = request->config->retry_interrupted_update,
         .filler_put_count = request->plan.filler_put_count,
         .preload_before_update = request->config->preload_before_update,
+        .resident_keys = request->config->resident_keys,
     };
     if (request->model == SCAN_SAMPLE_PER_BYTE) {
         status = scan_deferred_cut_create(request->target, request->config, &request->plan,

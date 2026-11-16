@@ -11,6 +11,7 @@
 #include <littlefs_kv/scan_target.h>
 #include <scan/deferred_case.h>
 #include <scan/replay.h>
+#include <scan/sample.h>
 #include <scan/scan.h>
 #include <scan/target.h>
 #include <unity.h>
@@ -205,6 +206,22 @@ static const struct scan_config pre_erase_littlefs_config = {
     .erase_starts_with_pre_program = true,
     .workload_seed = UINT64_C(0x20261018),
 };
+
+/* A sample of a torn program of a resident configuration runs in the campaign that places the
+ * resident keys. Operation 6300 is a program of the update of the resident case, as the watch test
+ * above states, so the per-bit sample accepts the cut and its one sample is run. Without the copy
+ * of the resident-keys switch the cut is not a program of the measured update and is refused. */
+static void test_sample_of_a_resident_torn_program_runs_in_the_resident_campaign(void)
+{
+    struct scan_config config = preloaded_16x4096_config;
+    struct scan_sample_result result = {0};
+
+    config.resident_keys = true;
+    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_sample_cut(zms_scan_target(), &config, 6300U,
+                                                          SCAN_SAMPLE_PER_BIT, 0U, 1U, &result));
+    TEST_ASSERT_EQUAL_UINT64(1U, result.sample_count);
+    scan_sample_result_destroy(&result);
+}
 
 /* A deferred erase run of a pre-programming configuration is refused with DEVICE_ERROR. The
  * pre-programming profile makes the flash refuse the erase resolution at first access, which the
@@ -729,5 +746,6 @@ int main(void)
     RUN_TEST(test_resident_case_observer_receives_every_operation_of_the_case);
     RUN_TEST(test_watch_of_a_resident_case_sees_every_operation_up_to_the_cut);
     RUN_TEST(test_deferred_erase_of_a_pre_programming_configuration_is_refused_as_a_device_error);
+    RUN_TEST(test_sample_of_a_resident_torn_program_runs_in_the_resident_campaign);
     return UNITY_END();
 }
