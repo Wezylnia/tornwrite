@@ -829,6 +829,8 @@ add_test(NAME maintenance.run_expected_values
 add_test(NAME check.quick_changed_files
     COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_quick_changed_files.py)
+add_test(NAME graded_matrix.driver
+    COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_graded_matrix.sh)
 flash_durability_add_test(demo.sample_iot
     SOURCE demo/sample_iot/test_sample_iot.c
     LIBRARIES sample_iot flashkv_kv flashsim)

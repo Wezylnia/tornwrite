@@ -72,6 +72,19 @@ study_build_exploration_args() {
     STUDY_EXPLORATION_ARGS+=(mixed-bytes "$STUDY_MIXED_BYTES" erase-deviations "$erase_bound")
 }
 
+# study_store_word_is_valid <stores>
+# Succeeds when the word is study store names separated by single commas, each one of STUDY_STORES.
+study_store_word_is_valid() {
+    local name
+    [[ "$1" =~ ^[a-z_]+(,[a-z_]+)*$ ]] || return 1
+    for name in ${1//,/ }; do
+        case " ${STUDY_STORES[*]} " in
+            *" ${name} "*) ;;
+            *) return 1 ;;
+        esac
+    done
+}
+
 # study_cut_applies <family index> <cut kind>
 # Succeeds when the cut kind reaches operations of the update in the family. An erase cut needs the
 # preload, because the base update of every store has no erase operation.

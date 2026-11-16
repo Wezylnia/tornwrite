@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Merges the units of the graded matrix for the stores that the stores word names. The unit roots given must
-# cover the selected units exactly once: a selected unit in no root is a gap, and a unit in two roots is an
-# overlap, and either refuses the merge. A unit in a root that is not selected is an extra. Each unit must have
-# identical copies. The merge then assembles copy a in index order, writes the SHA-256 manifest, the run
-# manifest, the verdicts and one compressed copy. The verdict status is recorded and does not fail the merge:
-# verdicts.py exits 1 when monotonicity fails or when a cell is not measured.
+# Merges the units of the graded matrix for the stores that the stores word names. The unit roots given must cover
+# the selected units exactly once: a selected unit in no root is a gap, a unit in two roots is an overlap, and a unit
+# in a root that is not selected is an extra. Every root must hold the provenance of the same run (commit, explorer
+# and run limit). Each selected unit must be the unit of the list (its unit-line.txt), its copies must be identical,
+# and the merged records must have the hashes that their runs recorded. Any failure refuses the merge and writes no
+# output. The verdict analysis runs on the merged records. Its status is recorded; verdicts.py exits 1 for a
+# monotonicity failure or a cell that is not measured, which are results, and a status above 1 fails the merge.
 #
 # Usage: scripts/graded-matrix-merge.sh <unit list> <output directory> <stores> <unit root>...
 #   <stores>     store names separated by commas, each one of STUDY_STORES in scripts/study-cells.sh
-#   <unit root>  a directory that holds units/, as graded-matrix-run.sh writes it
+#   <unit root>  a directory that holds units/ and provenance.txt, as graded-matrix-run.sh writes them
 # Output: copy-a.tar.gz, manifest-sha256.txt, manifest-runs.tsv, verdicts.txt, verdict-status.txt, logs/
 set -u
 export LC_ALL=C
@@ -20,18 +21,13 @@ if [ $# -lt 4 ]; then
     exit 2
 fi
 FULL_LIST=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
-mkdir -p "$2/logs" && OUT=$(cd "$2" && pwd)
+mkdir -p "$2/logs" && OUT=$(cd "$2" && pwd) || exit 2
 STORES=$3
 shift 3
-for store in ${STORES//,/ }; do
-    case " ${STUDY_STORES[*]} " in
-        *" $store "*) ;;
-        *)
-            echo "unknown store '$store'" >&2
-            exit 2
-            ;;
-    esac
-done
+if ! study_store_word_is_valid "$STORES"; then
+    echo "stores must be study store names separated by commas, not '$STORES'" >&2
+    exit 2
+fi
 awk -v stores=",$STORES," 'index(stores, "," $4 ",") > 0' "$FULL_LIST" > "$OUT/logs/selected-units.tsv"
 LIST="$OUT/logs/selected-units.tsv"
 if [ ! -s "$LIST" ]; then
@@ -40,6 +36,22 @@ if [ ! -s "$LIST" ]; then
 fi
 
 status=0
+first_provenance=""
+for root in "$@"; do
+    if [ ! -f "$root/provenance.txt" ]; then
+        echo "no provenance.txt in $root" >&2
+        status=1
+        continue
+    fi
+    current=$(cat "$root/provenance.txt")
+    if [ -z "$first_provenance" ]; then
+        first_provenance=$current
+    elif [ "$current" != "$first_provenance" ]; then
+        echo "provenance of $root differs from the first root" >&2
+        status=1
+    fi
+done
+
 declare -A owner=()
 for root in "$@"; do
     for unit in "$root"/units/*/; do
@@ -65,11 +77,17 @@ if [ -n "$extras" ]; then
     echo "extra: units $extras are not selected" >&2
     status=1
 fi
-while read -r index _; do
+
+while read -r index _ seed library family cut cell; do
     dir=${owner[$index]:-}
     [ -n "$dir" ] || continue
-    if [ -s "$dir/identity.log" ]; then
-        echo "copies differ in unit $index; see $dir/identity.log" >&2
+    expected=$(printf '%s %s %s %s %s %s' "$index" "$seed" "$library" "$family" "$cut" "$cell")
+    if [ "$(cat "$dir/unit-line.txt" 2>/dev/null)" != "$expected" ]; then
+        echo "unit $index in $dir is not the unit of this list" >&2
+        status=1
+    fi
+    if [ -s "$dir/identity.log" ] || ! diff -r "$dir/copy-a" "$dir/copy-b" > /dev/null 2>&1; then
+        echo "copies differ in unit $index; see $dir" >&2
         status=1
     fi
 done < "$LIST"
@@ -78,27 +96,50 @@ if [ "$status" -ne 0 ]; then
     exit 1
 fi
 
-rm -rf "$OUT/copy-a" "$OUT/copy-a.tar.gz"
-mkdir -p "$OUT/copy-a"
+rm -rf "$OUT/copy-a" "$OUT/copy-a.tar.gz" "$OUT/manifest-runs.tsv" "$OUT/manifest-sha256.txt"
+mkdir -p "$OUT/copy-a" || exit 1
 printf 'copy\tlibrary\tfamily\tcut\tcell\tseed\tbound\tattempt\tlimit\tseconds\tbytes\tsummary\tcomplete\n' \
     > "$OUT/manifest-runs.tsv"
 : > "$OUT/logs/errors.log"
-: > "$OUT/sha256-unsorted.txt"
+: > "$OUT/logs/expected-sha256.txt"
 while read -r index _; do
     dir=${owner[$index]}
-    (cd "$dir/copy-a" && find . -type f -name '*.jsonl') | while read -r record; do
-        mkdir -p "$OUT/copy-a/$(dirname "$record")"
-        cp "$dir/copy-a/$record" "$OUT/copy-a/$record"
-    done
-    cat "$dir/unit.tsv" >> "$OUT/manifest-runs.tsv"
-    cat "$dir/unit.errors" >> "$OUT/logs/errors.log"
-    cat "$dir/sha256.txt" >> "$OUT/sha256-unsorted.txt"
+    while read -r record; do
+        mkdir -p "$OUT/copy-a/$(dirname "$record")" && cp "$dir/copy-a/$record" "$OUT/copy-a/$record" || status=1
+    done < <(cd "$dir/copy-a" && find . -type f -name '*.jsonl')
+    cat "$dir/unit.tsv" >> "$OUT/manifest-runs.tsv" || status=1
+    cat "$dir/unit.errors" >> "$OUT/logs/errors.log" || status=1
+    cat "$dir/sha256.txt" >> "$OUT/logs/expected-sha256.txt" || status=1
 done < "$LIST"
-sort -k2,2 "$OUT/sha256-unsorted.txt" > "$OUT/manifest-sha256.txt"
-rm -f "$OUT/sha256-unsorted.txt"
+if [ "$status" -ne 0 ]; then
+    echo "copying the units failed; no output was kept" >&2
+    rm -rf "$OUT/copy-a"
+    exit 1
+fi
 
-python3 "$ROOT/analysis/verdicts.py" "$OUT/copy-a" > "$OUT/verdicts.txt" \
-    2> "$OUT/logs/verdicts-errors.log"
-echo $? > "$OUT/verdict-status.txt"
-tar -C "$OUT" -czf "$OUT/copy-a.tar.gz" copy-a && rm -rf "$OUT/copy-a"
-echo "GRADED_MATRIX_MERGED units=$(wc -l < "$LIST") verdict_status=$(cat "$OUT/verdict-status.txt")"
+# The manifest is computed from the merged files and compared with the hashes that the runs recorded, so a record
+# changed in a transfer fails here.
+LC_ALL=C sort "$OUT/logs/expected-sha256.txt" > "$OUT/logs/expected-sha256-sorted.txt"
+(cd "$OUT/copy-a" && find . -type f -name '*.jsonl' | LC_ALL=C sort | xargs -r sha256sum) \
+    | LC_ALL=C sort > "$OUT/manifest-sha256.txt"
+if ! cmp -s "$OUT/logs/expected-sha256-sorted.txt" "$OUT/manifest-sha256.txt"; then
+    echo "the merged records differ from the record hashes of their runs" >&2
+    rm -rf "$OUT/copy-a"
+    exit 1
+fi
+
+python3 "$ROOT/analysis/verdicts.py" "$OUT/copy-a" > "$OUT/verdicts.txt" 2> "$OUT/logs/verdicts-errors.log"
+verdict=$?
+echo "$verdict" > "$OUT/verdict-status.txt"
+if [ "$verdict" -gt 1 ]; then
+    echo "the verdict analysis failed with status $verdict" >&2
+    rm -rf "$OUT/copy-a"
+    exit 1
+fi
+
+if ! tar -C "$OUT" -czf "$OUT/copy-a.tar.gz" copy-a; then
+    echo "archiving the merged records failed" >&2
+    exit 1
+fi
+rm -rf "$OUT/copy-a"
+echo "GRADED_MATRIX_MERGED units=$(wc -l < "$LIST") verdict_status=$verdict"
