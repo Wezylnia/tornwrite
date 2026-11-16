@@ -191,8 +191,11 @@ flash_durability_add_test(scan.preload
     zms_scan_target zephyr_nvs_scan_target)
 target_include_directories(test_scan_preload PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
 flash_durability_add_test(scan.uncut
-    SOURCE harness/scan/test_scan_uncut.c LIBRARIES scan littlefs_scan_target zephyr_nvs_scan_target)
+    SOURCE harness/scan/test_scan_uncut.c LIBRARIES scan littlefs_scan_target)
 target_include_directories(test_scan_uncut PRIVATE ${PROJECT_SOURCE_DIR}/tests/harness/scan)
+flash_durability_add_test(scan.uncut_plans
+    SOURCE harness/scan/test_scan_uncut_plans.c LIBRARIES scan zephyr_nvs_scan_target)
+target_include_directories(test_scan_uncut_plans PRIVATE ${PROJECT_SOURCE_DIR}/tests/harness/scan)
 flash_durability_add_test(scan.campaign_end
     SOURCE harness/scan/test_campaign_end_record.c LIBRARIES scan)
 target_include_directories(test_campaign_end_record PRIVATE ${PROJECT_SOURCE_DIR}/tests/harness/scan)
@@ -324,6 +327,9 @@ target_include_directories(test_easyflash_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests
 add_test(NAME easyflash.state_sections
     COMMAND bash ${PROJECT_SOURCE_DIR}/scripts/check-easyflash-state.sh $<TARGET_FILE:easyflash_vendor>)
 flash_durability_set_test_directory(easyflash.state_sections)
+flash_durability_add_test(easyflash.scan
+    SOURCE adapters/easyflash/test_easyflash_scan.c
+    LIBRARIES easyflash_scan_target scan flashsim kvapi)
 flash_durability_add_test(regressions.flashdb.recorded_cuts
     SOURCE regressions/flashdb/test_flashdb_recorded_cuts.c
     LIBRARIES scan flashdb_scan_target)
