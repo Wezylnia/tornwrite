@@ -125,11 +125,12 @@ Three behaviours of `subsys/kvss/zms/zms.c` give the violations outside the weak
   `tests/regressions/zms/test_zms_recorded_cuts.c`, test `test_clean_cut_before_the_update_ate_fails_the_write_probe`.
 - **An open sector without an empty ATE: a library defect.** A put that closes a sector writes the close ATE,
   then erases the next sector and writes its empty ATE (`zms_sector_close`, `zms_gc`). A cut between the
-  two leaves a closed sector followed by a sector with no valid empty ATE. This is the window between
-  the close ATE and the empty ATE of the next sector, and the mount does not repair it. The mount takes that
-  sector as the open one and its cycle counter from the invalid empty ATE (`zms_init`), while a
-  lookup checks each ATE against cycle 0, which `zms_get_sector_cycle` gives a sector without an empty
-  ATE. No entry written after the mount is found: the write probe fails, and a retried update is lost.
+  two leaves a closed sector followed by a sector with no valid empty ATE. The mount does not repair this
+  window. The mount takes that sector as the open one and its cycle counter from the invalid empty ATE
+  (`zms_init`), while a lookup checks each ATE against cycle 0, which `zms_get_sector_cycle` gives a sector
+  without an empty ATE. No entry written after the mount is found: the write probe fails, and a retried
+  update is lost. The clean cut after the close ATE of sector 0 is pinned by
+  `tests/regressions/zms/test_zms_recorded_cuts.c`, test `test_clean_cut_after_the_close_ate_fails_the_write_probe`.
 - **A torn erase of the next sector.** When the torn erase leaves unstable bits in every ATE slot of
   that sector, the mount's search for an erased ATE slot reaches the data write address, and
   `zms_init` returns `-ESPIPE`. `zms_mount` does not erase the sector again, so the mount fails
