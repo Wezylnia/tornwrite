@@ -547,6 +547,9 @@ The rules that the sampled runs apply, each shown reported by a test in
 | `store_error_during_check` | A call of the store returns an error status during a check, which answers none of the oracle's questions: a value, absent, too long for the buffer |
 | `oracle_check_not_run` | The oracle cannot run its check, because of its arguments or its memory; a failure of the harness, not a rule of the library. `analysis/verdicts.py` leaves the cell of such a record not measured |
 
+A record written before commit `a733d73` can name `oracle_execution_failed`, which covers a store error and a
+failure of the oracle alike. `analysis/verdicts.py` counts it as a violation. No later record carries it.
+
 The uninterrupted run applies `confirmed_write_missing` and `ghost_value` to every state, and its
 own rules `collect_changed_content`, `snapshot_mismatch` and `aborted_transaction_visible`.
 These rules are not applied in a run, with the reason:
