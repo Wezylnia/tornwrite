@@ -87,6 +87,50 @@ static void test_supports_only_sixteen_sectors_of_4096_bytes_read_and_programmed
     TEST_ASSERT_FALSE(test_target->supports_geometry(&large_sectors));
 }
 
+/* Asserts that the target refuses `geometry`. */
+static void assert_refused(const struct fsim_geometry *geometry)
+{
+    TEST_ASSERT_FALSE(test_target->supports_geometry(geometry));
+}
+
+/* Each refused geometry differs from the layout in one field only, so each conjunct of
+ * easyflash_kv_supports_geometry is the only reason for its refusal. */
+static void test_supports_refuses_each_single_field_change_of_the_layout(void)
+{
+    const struct fsim_geometry taken = test_geometry();
+    struct fsim_geometry read_unit_two = taken;
+    struct fsim_geometry program_unit_four = taken;
+    struct fsim_geometry sector_count_fifteen = taken;
+    struct fsim_geometry sector_count_seventeen = taken;
+    struct fsim_geometry sector_size_below = taken;
+    struct fsim_geometry sector_size_above = taken;
+    struct fsim_geometry sector_size_half = taken;
+    struct fsim_geometry sector_size_double = taken;
+    read_unit_two.read_unit_bytes = 2U;
+    program_unit_four.program_unit_bytes = 4U;
+    sector_count_fifteen.sector_count = 15U;
+    sector_count_seventeen.sector_count = 17U;
+    sector_size_below.sector_size_bytes = 4095U;
+    sector_size_above.sector_size_bytes = 4097U;
+    sector_size_half.sector_size_bytes = 2048U;
+    sector_size_double.sector_size_bytes = 8192U;
+
+    TEST_ASSERT_TRUE(test_target->supports_geometry(&taken));
+    assert_refused(&read_unit_two);
+    assert_refused(&program_unit_four);
+    assert_refused(&sector_count_fifteen);
+    assert_refused(&sector_count_seventeen);
+    assert_refused(&sector_size_below);
+    assert_refused(&sector_size_above);
+    assert_refused(&sector_size_half);
+    assert_refused(&sector_size_double);
+}
+
+static void test_supports_refuses_a_null_geometry(void)
+{
+    TEST_ASSERT_FALSE(test_target->supports_geometry(NULL));
+}
+
 static void test_format_then_put_and_get_round_trip_through_the_target(void)
 {
     create_test_device(&test_device);
@@ -149,6 +193,8 @@ int main(void)
     UNITY_BEGIN();
     RUN_TEST(test_scan_target_is_named_easyflash);
     RUN_TEST(test_supports_only_sixteen_sectors_of_4096_bytes_read_and_programmed_one_byte);
+    RUN_TEST(test_supports_refuses_each_single_field_change_of_the_layout);
+    RUN_TEST(test_supports_refuses_a_null_geometry);
     RUN_TEST(test_format_then_put_and_get_round_trip_through_the_target);
     RUN_TEST(test_second_instance_is_refused_while_the_first_is_alive);
     RUN_TEST(test_value_survives_a_remount_over_the_same_device);
