@@ -28,8 +28,10 @@ their adapters fix: `spiffs_kv_supports_geometry` in `adapters/spiffs/src/spiffs
 (status -1) and exits with code 1.
 
 `8x256-prog16` (sectors of 256 bytes, with 16-byte program units) is taken by `littlefs`,
-`littlefs_in_place` and `littlefs_cross_pair`. `zephyr_nvs` accepts it, but its run stops with `DEVICE_ERROR`, and `zms` refuses it through its one-byte read unit (the matrix below). The other targets refuse it through their program units, which
-are one byte or four bytes (`flashkv`) or, for FlashDB, the unit of its build, and FlashDB also refuses the
+`littlefs_in_place` and `littlefs_cross_pair`. `zephyr_nvs` accepts it, but its run stops with
+`DEVICE_ERROR`, and `zms` refuses it through its one-byte read unit (the matrix below). The other
+targets refuse it through their program units, which are one byte or four bytes (`flashkv`) or, for
+FlashDB, the unit of its build, and FlashDB also refuses the
 256-byte sectors. `levelx` refuses it through its sector size: a LevelX block needs three logical sectors of
 512 bytes, and `levelx_scan_supports_geometry` accepts only `16x4096-prog1`, `16x4096-prog4`,
 `4x16384-prog1` and `7x131072-prog1` ([the LevelX adapter](levelx-adapter.md#scan-target)).
@@ -38,11 +40,21 @@ are one byte or four bytes (`flashkv`) or, for FlashDB, the unit of its build, a
 the other volumes through `supports_geometry`. The three LittleFS targets complete their campaigns on
 `16x4096-prog1`, `16x4096-prog4`, `8x256-prog16`, `4x16384-prog1` and `7x131072-prog1`.
 
-The matrix gives, for each scan target and each campaign geometry, whether the target accepts it. It was
-checked on 2026-11-16 with `run_scan` built in `build/gcc` and in `build/gcc-wg32` (the 32-bit FlashDB build).
-A refused geometry exits at once with `SCAN_STATUS_INVALID_ARGUMENT`; an accepted one is still running
-after the 5-second limit of the check. `fails` marks a geometry that is accepted and then stops on its first
-run with `SCAN_STATUS_DEVICE_ERROR` (status -3).
+The matrix gives, for each scan target and each campaign geometry, whether the target accepts it. Each cell
+is one run of the tool from the flash-durability root, with seed `0x20261018` and a 5-second limit:
+
+```
+timeout 5 build/gcc/tools/run_scan <target> <geometry> <output.jsonl> 0x20261018
+```
+
+The cells use the `run_scan` binaries of `build/gcc` and, for the FlashDB row built with 32-bit write
+granularity, `build/gcc-wg32`. A refused geometry exits with code 1 at once, and its error output reads
+`Scan failed (status=-1, ...)` (`SCAN_STATUS_INVALID_ARGUMENT`). An accepted geometry runs its campaign and
+writes a `scan_campaign_end` record: it exits with code 0 when the campaign has no oracle violations, and
+with code 1 when it has some. So an accepted cell can still exit with code 1; the matrix records
+acceptance only. An accepted cell still running when the limit ends exits with code 124, which only
+`zephyr_settings` on `16x4096-prog1` does. `fails` marks a geometry that is accepted and then stops on its
+first run with `SCAN_STATUS_DEVICE_ERROR` (status -3).
 
 | Target | `16x4096-prog1` | `16x4096-prog4` | `8x256-prog16` | `4x16384-prog1` | `7x131072-prog1` | Refusal rule |
 |---|---|---|---|---|---|---|
