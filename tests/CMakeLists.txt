@@ -413,6 +413,9 @@ flash_durability_add_test(regressions.levelx.unstable_mapping_words
 flash_durability_add_test(regressions.levelx.half_erased_block_header
     SOURCE regressions/levelx/test_levelx_half_erased_block_header.c
     LIBRARIES scan levelx_scan_target choice)
+flash_durability_add_test(regressions.levelx.erased_block_first_word
+    SOURCE regressions/levelx/test_levelx_erased_block_first_word.c
+    LIBRARIES explore scan levelx_scan_target flashsim choice)
 flash_durability_add_test(regressions.littlefs.rename_across_pairs_cut
     SOURCE regressions/littlefs/test_littlefs_rename_across_pairs_cut.c
     LIBRARIES littlefs_vendor flashsim choice)
