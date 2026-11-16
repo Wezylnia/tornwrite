@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
-# Runs the units of the graded matrix that a unit list names. A unit is one model cell of
-# one store, seed, workload family and cut kind; scripts/graded-matrix-units.sh writes the unit lists. Each
-# unit runs in two copies, which must be identical, and an erase cell that completes at the first deviation
-# bound also runs at the larger one. A unit is written to units/<index>/ and marked done by its last step,
-# so a run that stops loses only its running units, and a run skips every unit that is done. Units start
-# longest first; scripts/graded-matrix-merge.sh puts them back in index order.
+# Runs the units of the graded matrix that a unit list names, for the stores that the stores
+# word names. A unit is one model cell of one store, seed, workload family and cut kind;
+# scripts/graded-matrix-units.sh writes the unit lists. Each unit runs in two copies, which must be
+# identical, and an erase cell that completes at the first deviation bound also runs at the larger one. A unit
+# is written to units/<index>/ and marked done by its last step, so a run that stops loses only its running
+# units, and a run skips every unit that is done. Units start longest first; the merge puts them back in index
+# order. A store that the stores word does not name waits for a later run, and its units keep their indexes.
 #
-# Usage: scripts/graded-matrix-run.sh <build directory> <output directory> <run limit> <jobs> <unit list>
+# Usage: scripts/graded-matrix-run.sh <build directory> <output directory> <run limit> <jobs> <unit list> <stores>
 #   <build directory>  a CMake build directory that holds tools/run_exploration
 #   <run limit>        the runs per case of the first attempt; a cell that stops at the limit runs once more
 #                      at ten times the limit
 #   <jobs>             the units that run at once, a positive integer; each job runs one explorer
 #   <unit list>        lines of "index seconds seed library family cut cell" from graded-matrix-units.sh
+#   <stores>           store names separated by commas, each one of STUDY_STORES in scripts/study-cells.sh
 #
-# Output, per unit, in units/<index>/:
+# Output: selected-units.tsv (the unit lines of the named stores), and per unit, in units/<index>/:
 #   copy-a, copy-b     the records of each copy
 #   logs/              for each run: a tab-separated line, its errors, and whether its record is complete
 #   unit.tsv           the lines of the runs, copy a before copy b
@@ -21,14 +23,16 @@
 #   identity.log       empty when the two copies are identical
 #   sha256.txt         the SHA-256 of each record of copy a
 #   done               written last; a unit without it runs again
-# The peak memory of one explorer is not measured yet, so the job count is an argument and not a default.
+# The verdict analysis is not run here. graded-matrix-merge.sh runs it and records its status, which does not
+# stop a merge. The job count is an argument: the jobs times the peak memory of one explorer must fit in the
+# memory of the machine.
 set -u
 export LC_ALL=C
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 . "$ROOT/scripts/study-cells.sh"
 
-if [ $# -ne 5 ]; then
-    echo "usage: $0 <build directory> <output directory> <run limit> <jobs> <unit list>" >&2
+if [ $# -ne 6 ]; then
+    echo "usage: $0 <build directory> <output directory> <run limit> <jobs> <unit list> <stores>" >&2
     exit 2
 fi
 BUILD=$(cd "$1" && pwd)
@@ -36,6 +40,7 @@ mkdir -p "$2" && OUT=$(cd "$2" && pwd)
 RUN_LIMIT=$3
 JOBS=$4
 LIST=$(cd "$(dirname "$5")" && pwd)/$(basename "$5")
+STORES=$6
 TOOL="$BUILD/tools/run_exploration"
 case "$JOBS" in
     ''|*[!0-9]*|0)
@@ -43,6 +48,21 @@ case "$JOBS" in
         exit 2
         ;;
 esac
+for store in ${STORES//,/ }; do
+    case " ${STUDY_STORES[*]} " in
+        *" $store "*) ;;
+        *)
+            echo "unknown store '$store'" >&2
+            exit 2
+            ;;
+    esac
+done
+awk -v stores=",$STORES," 'index(stores, "," $4 ",") > 0' "$LIST" > "$OUT/selected-units.tsv"
+if [ ! -s "$OUT/selected-units.tsv" ]; then
+    echo "no unit of the named stores in $LIST" >&2
+    exit 2
+fi
+LIST="$OUT/selected-units.tsv"
 
 # family_index <family name>: prints the index of the workload family, or fails.
 family_index() {

@@ -1,27 +1,46 @@
 #!/usr/bin/env bash
-# Merges the units of the graded matrix into one output. The unit roots given must cover the unit list
-# exactly once: a unit in no root is a gap, and a unit in two roots is an overlap; either refuses the merge.
-# Each unit must have its copies identical. The merge then assembles copy a in index order, writes the
-# SHA-256 manifest, the run manifest, the verdicts and one compressed copy. The verdict status is recorded
-# and does not fail the merge: verdicts.py exits 1 when monotonicity fails or when a cell is not measured.
+# Merges the units of the graded matrix for the stores that the stores word names. The unit roots given must
+# cover the selected units exactly once: a selected unit in no root is a gap, and a unit in two roots is an
+# overlap, and either refuses the merge. A unit in a root that is not selected is an extra. Each unit must have
+# identical copies. The merge then assembles copy a in index order, writes the SHA-256 manifest, the run
+# manifest, the verdicts and one compressed copy. The verdict status is recorded and does not fail the merge:
+# verdicts.py exits 1 when monotonicity fails or when a cell is not measured.
 #
-# Usage: scripts/graded-matrix-merge.sh <unit list> <output directory> <unit root>...
+# Usage: scripts/graded-matrix-merge.sh <unit list> <output directory> <stores> <unit root>...
+#   <stores>     store names separated by commas, each one of STUDY_STORES in scripts/study-cells.sh
 #   <unit root>  a directory that holds units/, as graded-matrix-run.sh writes it
 # Output: copy-a.tar.gz, manifest-sha256.txt, manifest-runs.tsv, verdicts.txt, verdict-status.txt, logs/
 set -u
 export LC_ALL=C
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+. "$ROOT/scripts/study-cells.sh"
 
-if [ $# -lt 3 ]; then
-    echo "usage: $0 <unit list> <output directory> <unit root>..." >&2
+if [ $# -lt 4 ]; then
+    echo "usage: $0 <unit list> <output directory> <stores> <unit root>..." >&2
     exit 2
 fi
-LIST=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+FULL_LIST=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 mkdir -p "$2/logs" && OUT=$(cd "$2" && pwd)
-shift 2
+STORES=$3
+shift 3
+for store in ${STORES//,/ }; do
+    case " ${STUDY_STORES[*]} " in
+        *" $store "*) ;;
+        *)
+            echo "unknown store '$store'" >&2
+            exit 2
+            ;;
+    esac
+done
+awk -v stores=",$STORES," 'index(stores, "," $4 ",") > 0' "$FULL_LIST" > "$OUT/logs/selected-units.tsv"
+LIST="$OUT/logs/selected-units.tsv"
+if [ ! -s "$LIST" ]; then
+    echo "no unit of the named stores in $FULL_LIST" >&2
+    exit 2
+fi
+
 status=0
 declare -A owner=()
-
 for root in "$@"; do
     for unit in "$root"/units/*/; do
         [ -f "$unit/done" ] || continue
@@ -43,7 +62,7 @@ if [ -n "$gaps" ]; then
     status=1
 fi
 if [ -n "$extras" ]; then
-    echo "extra: units $extras are not in the unit list" >&2
+    echo "extra: units $extras are not selected" >&2
     status=1
 fi
 while read -r index _; do
