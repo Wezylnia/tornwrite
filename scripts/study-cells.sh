@@ -12,6 +12,9 @@ STUDY_ERASE_DEVIATIONS=1
 STUDY_ERASE_DEVIATIONS_LARGER=2
 # The run limit of the second erase bound. That bound runs once, at this limit, with no rerun.
 STUDY_ERASE_LARGER_RUN_LIMIT=100000
+# The seed on which flashdb's erase cells run the second erase bound. On the other seeds they stop
+# at the first bound.
+STUDY_FLASHDB_SECOND_BOUND_SEED=0x20261019
 
 # The workload families. Each family is a set of the five flags of the verdict analysis: retry,
 # preload, units, resident keys and collection. Its words are given in the order run_exploration takes
@@ -72,6 +75,17 @@ study_build_exploration_args() {
         STUDY_EXPLORATION_ARGS+=(settle)
     fi
     STUDY_EXPLORATION_ARGS+=(mixed-bytes "$STUDY_MIXED_BYTES" erase-deviations "$erase_bound")
+}
+
+# study_second_erase_bound_applies <library> <seed>
+# Succeeds when an erase cell of the library and seed runs the second erase bound. Every store runs it, except
+# flashdb, which runs it on STUDY_FLASHDB_SECOND_BOUND_SEED only.
+study_second_erase_bound_applies() {
+    if [ "$1" = flashdb ]; then
+        [ "$2" = "$STUDY_FLASHDB_SECOND_BOUND_SEED" ]
+        return
+    fi
+    return 0
 }
 
 # study_store_word_is_valid <stores>

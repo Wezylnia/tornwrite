@@ -7,9 +7,13 @@
 # violating run at the first bound runs once more at ten times the limit. No cell has a time limit: a cell runs as long as its
 # explorer runs, and scripts/graded-matrix-watch.sh reports a unit whose output stops growing. The times in the
 # cost table are therefore floors for the stores whose cells timed out.
+# The second erase bound of flashdb runs only on the units of seed STUDY_FLASHDB_SECOND_BOUND_SEED.
+# On its other seeds the manifest row of the second bound says not-run, and the provenance of a flashdb root names the
+# seed.
 #
 # The output directory holds provenance.txt, written at the first start: the commit of the tree, the SHA-256 of the
-# explorer, the run limit, the SHA-256 of the unit list, the stores word, the job count and the two copy rules. A later
+# explorer, the run limit, the SHA-256 of the unit list, the stores word, the job count, the two copy rules and, for a
+# flashdb root, the seed of its second erase bound. A later
 # start refuses
 # the directory unless its provenance is the same, so a resume needs the same arguments and the same explorer. The
 # explorer is copied to tool/run_exploration beside it, and the runs use that copy. A directory is never shared by
@@ -95,6 +99,11 @@ if ! flock -n 9; then
 fi
 PROVENANCE=$(printf 'commit=%s\ntool_sha256=%s\nrun_limit=%s\nunit_list_sha256=%s\nstores=%s\njobs=%s\nerase_second_bound=single-run-at-limit-%s\ncopy_b_seed=%s' \
     "$COMMIT" "$TOOL_SHA" "$RUN_LIMIT" "$LIST_SHA" "$STORES" "$JOBS" "$STUDY_ERASE_LARGER_RUN_LIMIT" "$STUDY_CAMPAIGN_SEED")
+case ",$STORES," in
+    *,flashdb,*)
+        PROVENANCE=$(printf '%s\nflashdb_second_erase_bound_seed=%s' "$PROVENANCE" "$STUDY_FLASHDB_SECOND_BOUND_SEED")
+        ;;
+esac
 if [ -e "$OUT/provenance.txt" ]; then
     if [ "$(cat "$OUT/provenance.txt")" != "$PROVENANCE" ]; then
         echo "$OUT belongs to another run; see its provenance.txt" >&2
@@ -197,6 +206,18 @@ run_cell() {
     [ "$state" = ok ]
 }
 
+# record_second_bound_skipped <unit directory> <copy> <library> <family> <cut> <cell> <seed>
+# Writes the manifest row of the second erase bound of a cell that does not run it on its seed
+# (study_second_erase_bound_applies): attempt 0, limit 0, no seconds and no bytes, complete not-run.
+record_second_bound_skipped() {
+    local unit="$1" copy="$2" library="$3" family="$4" cut="$5" cell="$6" seed="$7"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t0\t0\t0.000\t0\t%s\tnot-run\n' "$copy" "$library" \
+        "${STUDY_FAMILY_NAMES[$family]}" "$cut" "${STUDY_CELL_NAMES[$cell]}" "$seed" \
+        "$STUDY_ERASE_DEVIATIONS_LARGER" \
+        "second erase bound not run: flashdb runs it on seed $STUDY_FLASHDB_SECOND_BOUND_SEED only" \
+        > "$unit/logs/$copy-dev$STUDY_ERASE_DEVIATIONS_LARGER.tsv"
+}
+
 # run_unit <index> <seed> <library> <family> <cut> <cell>
 # Runs one unit: copy a, copy b when the unit has the campaign seed, the second erase bound where the first bound
 # completed, and the identity check of the campaign seed. The unit is marked done only when every run succeeded and,
@@ -223,8 +244,12 @@ run_unit() {
         [ "$state" -eq 0 ] || break
         if [ "$cut" = erase ] &&
             [ "$(cat "$unit/logs/$copy-dev$STUDY_ERASE_DEVIATIONS.complete")" = yes ]; then
-            run_cell "$unit" "$copy" "$library" "$family" "$cut" "$cell" "$seed" \
-                "$STUDY_ERASE_DEVIATIONS_LARGER" || state=1
+            if study_second_erase_bound_applies "$library" "$seed"; then
+                run_cell "$unit" "$copy" "$library" "$family" "$cut" "$cell" "$seed" \
+                    "$STUDY_ERASE_DEVIATIONS_LARGER" || state=1
+            else
+                record_second_bound_skipped "$unit" "$copy" "$library" "$family" "$cut" "$cell" "$seed" || state=1
+            fi
             [ "$state" -eq 0 ] || break
         fi
     done

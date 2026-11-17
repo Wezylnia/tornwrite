@@ -308,6 +308,73 @@ expect_status 1 "a root made under the old rules is refused by the merge" \
 grep -q provenance "$T/last.log"
 check "the merge names the provenance difference of the old rules" $?
 
+# flashdb's second erase bound runs only on the units of seed 0x20261019, in copy a. On its other seeds
+# it stops at the first bound, and the manifest row of the skipped bound says not-run. A flashdb root names the rule
+# in its provenance, and a root names it only when its stores word names flashdb.
+awk '$1 == 266' "$T/units-full.tsv" > "$T/one-flashdb-campaign.tsv"
+awk '$1 == 480' "$T/units-full.tsv" > "$T/one-flashdb-other.tsv"
+awk '$3 == "0x20261019" && $4 == "flashdb" && $6 == "erase"' "$T/units-full.tsv" | head -n 1 > "$T/one-flashdb-19.tsv"
+[ "$(cut -d ' ' -f 3,4,6 "$T/one-flashdb-campaign.tsv")" = "0x20261018 flashdb erase" ] \
+    && [ "$(cut -d ' ' -f 3,4,6 "$T/one-flashdb-other.tsv")" = "0x20261020 flashdb erase" ] \
+    && [ "$(cut -d ' ' -f 3,4,6 "$T/one-flashdb-19.tsv")" = "0x20261019 flashdb erase" ]
+check "the units of the flashdb tests are a flashdb erase unit of each seed" $?
+
+rm -rf "$T/root-f18"
+: > "$STUB_LOG"
+bash "$DRIVER" "$T/build" "$T/root-f18" 1 1 "$T/one-flashdb-campaign.tsv" flashdb > "$T/run-f18.log" 2>&1
+check "the driver runs a flashdb erase unit of the campaign seed" $?
+[ "$(awk '/erase-deviations 2/' "$STUB_LOG" | wc -l)" -eq 0 ]
+check "a flashdb erase unit of the campaign seed runs no second erase bound" $?
+[ "$(awk '/erase-deviations 1/' "$STUB_LOG" | wc -l)" -eq 2 ]
+check "a flashdb erase unit of the campaign seed runs the first bound once per copy" $?
+[ "$(awk -F'\t' '$7 == 2 && $13 == "not-run"' "$T/root-f18/units/0000266/unit.tsv" | wc -l)" -eq 2 ]
+check "the manifest rows of the skipped second bound name not-run in each copy" $?
+
+rm -rf "$T/root-f20"
+: > "$STUB_LOG"
+bash "$DRIVER" "$T/build" "$T/root-f20" 1 1 "$T/one-flashdb-other.tsv" flashdb > "$T/run-f20.log" 2>&1
+check "the driver runs a flashdb erase unit of another seed" $?
+[ "$(awk '/erase-deviations 2/' "$STUB_LOG" | wc -l)" -eq 0 ]
+check "a flashdb erase unit of another seed runs no second erase bound" $?
+[ "$(awk -F'\t' '$7 == 2 && $13 == "not-run"' "$T/root-f20/units/0000480/unit.tsv" | wc -l)" -eq 1 ]
+check "the manifest row of the skipped second bound of another seed names not-run" $?
+
+u19=$(printf '%07d' "$(cut -d ' ' -f 1 "$T/one-flashdb-19.tsv")")
+rm -rf "$T/root-f19"
+: > "$STUB_LOG"
+bash "$DRIVER" "$T/build" "$T/root-f19" 1 1 "$T/one-flashdb-19.tsv" flashdb > "$T/run-f19.log" 2>&1
+check "the driver runs a flashdb erase unit of seed 0x20261019" $?
+[ "$(awk '/erase-deviations 2/ {print $4}' "$STUB_LOG" | paste -sd' ' -)" = "100000" ]
+check "a flashdb erase unit of seed 0x20261019 runs the second erase bound once, at the run limit of 100000" $?
+[ ! -e "$T/root-f19/units/$u19/copy-b" ] \
+    && [ "$(awk -F'\t' '$7 == 2 {print $1}' "$T/root-f19/units/$u19/unit.tsv" | paste -sd' ' -)" = "copy-a" ]
+check "a flashdb erase unit of seed 0x20261019 runs the second erase bound in copy a only" $?
+
+grep -qx 'flashdb_second_erase_bound_seed=0x20261019' "$T/root-b/provenance.txt"
+check "the provenance of a root with flashdb names the second erase bound rule" $?
+! grep -q '^flashdb_second_erase_bound_seed=' "$T/root-a/provenance.txt"
+check "the provenance of a root without flashdb has no second erase bound rule" $?
+
+rm -rf "$T/root-fold"
+cp -r "$T/root-b" "$T/root-fold"
+sed -i '/^flashdb_second_erase_bound_seed=/d' "$T/root-fold/provenance.txt"
+expect_status 2 "a flashdb root made without the second erase bound rule is refused by the driver" \
+    bash "$DRIVER" "$T/build" "$T/root-fold" 1 2 "$T/units-subset.tsv" flashdb
+expect_status 1 "a flashdb root made without the second erase bound rule is refused by the merge" \
+    bash "$MERGE" "$T/units-subset.tsv" "$T/out-fold" flashdb "$T/root-fold"
+grep -q 'second erase bound' "$T/last.log"
+check "the merge names the second erase bound rule of the flashdb root" $?
+
+rm -rf "$T/root-lrule"
+cp -r "$T/root-a" "$T/root-lrule"
+echo 'flashdb_second_erase_bound_seed=0x20261019' >> "$T/root-lrule/provenance.txt"
+expect_status 2 "a littlefs root that carries the flashdb rule is refused by the driver" \
+    bash "$DRIVER" "$T/build" "$T/root-lrule" 1 2 "$T/units-subset.tsv" littlefs
+expect_status 1 "a littlefs root that carries the flashdb rule is refused by the merge" \
+    bash "$MERGE" "$T/units-subset.tsv" "$T/out-lrule" littlefs "$T/root-lrule"
+grep -q 'second erase bound' "$T/last.log"
+check "the merge names the flashdb rule that the littlefs root carries" $?
+
 # A violating cell is a result: it runs once per copy, without the larger limit.
 rm -rf "$T/root-v"
 : > "$STUB_LOG"

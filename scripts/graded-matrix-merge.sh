@@ -39,6 +39,7 @@ LIST_SHA=$(sha256sum "$FULL_LIST" | cut -d ' ' -f 1)
 status=0
 first=1
 first_identity=""
+# Each root names the flashdb second erase bound rule in its provenance exactly when its stores word names flashdb.
 for root in "$@"; do
     if [ ! -f "$root/provenance.txt" ]; then
         echo "no provenance.txt in $root" >&2
@@ -62,6 +63,22 @@ for root in "$@"; do
         echo "the explorer copy of $root differs from its provenance" >&2
         status=1
     fi
+    root_stores=$(sed -n 's/^stores=//p' "$root/provenance.txt")
+    rule=$(sed -n 's/^flashdb_second_erase_bound_seed=//p' "$root/provenance.txt")
+    case ",$root_stores," in
+        *,flashdb,*)
+            if [ "$rule" != "$STUDY_FLASHDB_SECOND_BOUND_SEED" ]; then
+                echo "the second erase bound rule is missing from the flashdb root $root" >&2
+                status=1
+            fi
+            ;;
+        *)
+            if grep -q '^flashdb_second_erase_bound_seed=' "$root/provenance.txt"; then
+                echo "the second erase bound rule of $root is for flashdb, and its stores word has no flashdb" >&2
+                status=1
+            fi
+            ;;
+    esac
 done
 
 declare -A owner=()
