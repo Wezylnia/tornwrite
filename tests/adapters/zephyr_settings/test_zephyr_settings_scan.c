@@ -164,6 +164,19 @@ static void test_preload_plan_of_zephyr_settings_is_its_known_count(void)
     TEST_ASSERT_EQUAL_UINT32(2039U, plan.filler_put_count);
 }
 
+/* The nested sweep refuses this target, because its static binding has no suspend and no resume.
+ * This test pins those preconditions and calls no sweep: a sweep that cut the reads of the load
+ * walk would loop the library. The refusal itself is tested in
+ * tests/harness/scan/test_nested_sweep.c. */
+static void test_nested_sweep_refusal_preconditions_hold_for_zephyr_settings(void)
+{
+    const struct scan_target *target = zephyr_settings_scan_target();
+
+    TEST_ASSERT_TRUE(target->static_binding);
+    TEST_ASSERT_NULL(target->suspend);
+    TEST_ASSERT_NULL(target->resume);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -172,5 +185,6 @@ int main(void)
     RUN_TEST(test_store_of_the_target_round_trips_a_value);
     RUN_TEST(test_update_after_zephyr_settings_filler_puts_erases_a_programmed_sector);
     RUN_TEST(test_preload_plan_of_zephyr_settings_is_its_known_count);
+    RUN_TEST(test_nested_sweep_refusal_preconditions_hold_for_zephyr_settings);
     return UNITY_END();
 }
