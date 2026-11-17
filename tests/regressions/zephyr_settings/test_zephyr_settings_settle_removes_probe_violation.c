@@ -14,20 +14,20 @@
 /* One torn program of the Zephyr settings store (FCB backend), replayed on the 16x4096-prog1 flash
  * with the workload of seed 0x20261018 and no preload. The configuration has the settle switch on:
  * a completed program settles the unstable bits it clears. The mixed bytes are bounded at 0, the
- * erase deviations at 1, and the value-change bound is 0. The cut is at flash operation 51, and the
+ * erase deviations at 1, and the value-change bound is 0. The cut is at flash operation 52, and the
  * choice sequence is 2,1. With the switch off, the same sequence fails the write probe with
  * recovery_not_writable (test_zephyr_settings_probe_write_over_unsettled_byte). With the switch on,
  * the store recovers a complete update state.
  *
  * The checkpoint does not settle the read unstable bytes, so the literals of the frontier byte are
- * its state at its first read after the checkpoint, at address 38. Operation 51 is the one-byte
- * program of address 38: the device counts 50 operations before it, and its torn index is 51. That
+ * its state at its first read after the checkpoint, at address 38. Operation 52 is the one-byte
+ * program of address 38: the device counts 51 operations before it, and its torn index is 52. That
  * program leaves bits 0, 1, 5, 6 and 7 unstable, which is the mask 0xE3 at the read, and the choice
  * sequence 2,1 gives the byte this state. The stored value stays 0xFF until the next program of the
- * byte, operation 151, which leaves 0x1C. Settling the byte at the checkpoint would hide the settle
+ * byte, which leaves 0x1C. Settling the byte at the checkpoint would hide the settle
  * switch: with the checkpoint settling, the test passes even when the switch is forced off. */
 
-#define CUT_OPERATION_INDEX    51U
+#define CUT_OPERATION_INDEX    52U
 #define FRONTIER_ADDRESS_BYTES 38U
 
 static const struct scan_config config = {.flash_geometry = {.sector_size_bytes = 4096U,
@@ -127,7 +127,7 @@ static void test_settle_switch_removes_the_probe_violation_of_sequence_2_1(void)
     TEST_ASSERT_FALSE(result.stopped);
     TEST_ASSERT_FALSE(result.choices_exhausted);
     TEST_ASSERT_EQUAL_UINT64(0U, result.settled_byte_count);
-    TEST_ASSERT_EQUAL_UINT64(141U, result.operations_after_checkpoint);
+    TEST_ASSERT_EQUAL_UINT64(68U, result.operations_after_checkpoint);
     TEST_ASSERT_EQUAL_UINT64(0U, result.completed_unit_count);
 
     TEST_ASSERT_EQUAL_INT(1, observation.continue_calls);

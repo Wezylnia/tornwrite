@@ -12,7 +12,7 @@
 /* One torn program of the Zephyr settings store (FCB backend), replayed on the 16x4096-prog1 flash
  * with the workload of seed 0x20261018 and no preload. The run settles the unstable bits that a
  * completed program clears, bounds the mixed bytes at 1, and bounds the erase deviations at 1; the
- * value-change bound is 0. The cut is at flash operation 51. The explorer enumerates 34 runs of
+ * value-change bound is 0. The cut is at flash operation 52. The explorer enumerates 34 runs of
  * this cut: 15 of them violate, all with recovery_mount_failed, at the choice sequences 3,0 to
  * 3,14.
  *
@@ -20,7 +20,7 @@
  * the end of its sector, so the walk of fcb_init reads past the sector end and stops with an I/O
  * error, and the library does not mount. */
 
-#define CUT_OPERATION_INDEX  51U
+#define CUT_OPERATION_INDEX  52U
 #define MOUNT_FAILED_RULE    "recovery_mount_failed"
 #define MOUNT_FAILED_DETAILS "library did not mount after interruption"
 

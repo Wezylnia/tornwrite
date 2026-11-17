@@ -57,13 +57,24 @@ no record is written for either.
 | Operation | Behaviour |
 |---|---|
 | `zephyr_settings_kv_format` | Erases every sector with `fsim_erase_sector`, then mounts. A refused erase is `LIBRARY_ERROR`. |
-| `zephyr_settings_kv_mount` | Gives the backend one sector table entry per flash sector and the magic, then calls `settings_fcb_src`, `settings_fcb_dst` and `settings_mount_fcb_backend`. |
-| `zephyr_settings_kv_destroy` | Resets the subsystem's globals, releases the binding and frees the adapter. It touches no flash. |
-| `put` | `settings_save_one` appends a record. When the active sector is full, the backend compacts (below). The backend returns `-EINVAL` for every failure of the append, so a device that is not cut reports `NO_SPACE`; a device cut during the append reports `IO_ERROR`, as does any other failure. |
-| `get` | Searches the live records of the store by name and copies the value when it fits. A value that does not fit is `BUFFER_TOO_SMALL` and leaves the outputs unchanged. |
-| `remove` | Searches first, so an absent key is `NOT_FOUND` with no write. A present key gets a deletion record from `settings_delete`. |
+| `zephyr_settings_kv_mount` | Gives the backend one sector table entry per flash sector and the magic, then calls `settings_fcb_src`, `settings_fcb_dst` and `settings_mount_fcb_backend`. It then loads every live key into the copy (see [Loaded copy](#loaded-copy)). A mount first releases the copy it holds. |
+| `zephyr_settings_kv_destroy` | Resets the subsystem's globals, frees the copy, releases the binding and frees the adapter. It touches no flash. |
+| `put` | Reserves room in the copy, appends a record with `settings_save_one`, and updates the copy only when the append succeeds. When the active sector is full, the backend compacts (below). The backend returns `-EINVAL` for every failure of the append, so a device that is not cut reports `NO_SPACE`; a device cut during the append reports `IO_ERROR`, as does any other failure. A copy that cannot grow reports `NO_MEMORY` before the append. |
+| `get` | Answers from the copy, and runs no flash operation. A value that does not fit is `BUFFER_TOO_SMALL` and leaves the outputs unchanged. |
+| `remove` | Answers from the copy: an absent key is `NOT_FOUND` with no write. A present key gets a deletion record from `settings_delete`, and the copy drops the key only when the deletion succeeds. |
 | `sync` | Returns OK for a store: the backend writes each record before its call returns. |
-| `reopen` | Clears a power cut on the device, then mounts again. |
+| `reopen` | Clears a power cut on the device, then mounts again, which reloads the copy from the flash. |
+
+Before the first successful mount, `put`, `get` and `remove` return `IO_ERROR`.
+
+## Loaded copy
+
+A mount loads the live keys of the store into a copy in the adapter, with one `settings_load_subtree_direct` call that visits every live record. The copy is a host allocation that grows by doubling, and a lookup is a linear search of its entries.
+
+- The copy is changed only after a successful write. A power cut therefore leaves the copy as the last successful call left it, and the next reopen loads what the flash holds. A cut can leave a record written while its `put` reports `IO_ERROR`, and the reopen then loads that record.
+- The library reports no failed read during a load: a read that a power cut refuses ends the walk without an error. A mount therefore checks the device after the load, and a power cut that interrupts the load fails the mount with `LIBRARY_ERROR`, leaving the copy unloaded.
+- A store whose mount has not succeeded refuses `put`, `get` and `remove` with `IO_ERROR`.
+- Limit of the load: a power cut that refuses a read of the walk after its first entry does not end the load. In `fcb_getnext_nolock` (`third_party/zephyr/subsys/fs/fcb/fcb_getnext.c`), a read that fails with `-EIO` returns 0 without advancing, so `settings_fcb_load_priv` repeats the same walk without end. No test arms a cut on such a read. The post-load device check is therefore reached by no test.
 
 Every store callback returns `INVALID_ARGUMENT` for a NULL adapter.
 
@@ -83,6 +94,8 @@ values, values across `reopen`, a create that is refused for a device that reads
 of a second adapter while the first is alive, a format that a power cut refuses with `LIBRARY_ERROR`, a
 put that a power cut refuses with `IO_ERROR`, a put into a full store that is refused with `NO_SPACE`,
 and three seeded workloads.
+
+The loaded copy has tests of its own in the same file: a get after a mount and a remove followed by lookups each run no flash operation, a put that overwrites a key is read back from the copy, a refused put leaves the copy unchanged, the calls before the first mount are refused with `IO_ERROR`, and a power cut that interrupts a mount's load fails the mount with `LIBRARY_ERROR`.
 
 The seeded workloads use the three seeds `0x7A11CE`, `0x20261018` and `0x20261019`, each of 1000
 operations on a store of 8 sectors of 512 bytes. A store of 16 sectors of 4096 bytes is not used for

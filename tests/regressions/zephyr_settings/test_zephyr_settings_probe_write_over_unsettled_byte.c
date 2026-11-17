@@ -12,7 +12,7 @@
 /* One torn program of the Zephyr settings store (FCB backend), replayed on the 16x4096-prog1 flash
  * with the workload of seed 0x20261018 and no preload. The run has no switch: a completed program
  * does not settle the unstable bits it reaches, the mixed bytes are not bounded, and the erase
- * deviations are not bounded; the value-change bound is 0. The cut is at flash operation 51. The
+ * deviations are not bounded; the value-change bound is 0. The cut is at flash operation 52. The
  * explorer enumerates 4 runs of this cut, and the one violating run is run 4, with the choice
  * sequence 2,1.
  *
@@ -20,7 +20,7 @@
  * erased when it mounts, and writes the probe key's element into it. The probe's element then does
  * not read back, so the probe fails. */
 
-#define CUT_OPERATION_INDEX  51U
+#define CUT_OPERATION_INDEX  52U
 #define PROBE_FAILED_RULE    "recovery_not_writable"
 #define PROBE_FAILED_DETAILS "store could not write, read back and remove the probe key"
 

@@ -12,14 +12,14 @@
 /* One torn program of the Zephyr settings store (FCB backend), replayed on the 16x4096-prog1 flash
  * with the workload of seed 0x20261018 and no preload. The run settles the unstable bits that a
  * completed program clears, bounds the mixed bytes at 1, and bounds the erase deviations at 1; the
- * value-change bound is 0. The cut is at flash operation 53. The explorer enumerates 258 runs of
+ * value-change bound is 0. The cut is at flash operation 54. The explorer enumerates 258 runs of
  * this cut, and the one violating run is run 135, with the choice sequence 3,130.
  *
  * The replayed case leaves an element whose endmarker byte is still erased. The CRC-8 of its data
  * equals the erased value, so the element is accepted as complete, and the recovered value is
  * neither the value before the update nor the value after it. */
 
-#define CUT_OPERATION_INDEX   53U
+#define CUT_OPERATION_INDEX   54U
 #define PARTIAL_VALUE_RULE    "cut_partial_value"
 #define PARTIAL_VALUE_DETAILS "recovered state is neither complete update state"
 

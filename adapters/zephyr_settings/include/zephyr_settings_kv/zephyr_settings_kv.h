@@ -39,26 +39,35 @@ ZEPHYR_SETTINGS_KV_WARN_UNUSED_RESULT enum zephyr_settings_kv_status
 zephyr_settings_kv_create(struct fsim_device *device, struct zephyr_settings_kv **adapter_out);
 
 /* Erases every sector and mounts the store on the erased flash. Returns INVALID_ARGUMENT for a NULL
- * adapter and LIBRARY_ERROR when an erase or the mount fails. */
+ * adapter, LIBRARY_ERROR when an erase or the mount fails, and NO_MEMORY when the loaded copy
+ * cannot grow. */
 ZEPHYR_SETTINGS_KV_WARN_UNUSED_RESULT enum zephyr_settings_kv_status
 zephyr_settings_kv_format(struct zephyr_settings_kv *adapter);
 
-/* Mounts the store on the flash as it is. Returns INVALID_ARGUMENT for a NULL adapter and
- * LIBRARY_ERROR when the backend refuses the flash. */
+/* Mounts the store on the flash as it is, and loads its live keys into the adapter's copy with one
+ * settings_load_subtree_direct call. The store's calls then answer from the copy. Returns
+ * INVALID_ARGUMENT for a NULL adapter, LIBRARY_ERROR when the backend refuses the flash or a power
+ * cut interrupts the load, and NO_MEMORY when the copy cannot grow. A mount that fails leaves the
+ * store refusing its calls with IO_ERROR. */
 ZEPHYR_SETTINGS_KV_WARN_UNUSED_RESULT enum zephyr_settings_kv_status
 zephyr_settings_kv_mount(struct zephyr_settings_kv *adapter);
 
 /* Releases the adapter and its binding. Accepts NULL. Never owns the device. */
 void zephyr_settings_kv_destroy(struct zephyr_settings_kv *adapter);
 
-/* Returns the key-value callbacks backed by this adapter. `put` refuses an empty value, because the
- * backend stores an empty value as a deletion record, and a value longer than
- * ZEPHYR_SETTINGS_KV_MAX_VALUE_BYTES; a full flash is NO_SPACE. `get` reports NOT_FOUND for an
+/* Returns the key-value callbacks backed by this adapter. Before the first successful mount, `put`,
+ * `get` and `remove` return IO_ERROR. `put` refuses an empty value, because the backend stores an
+ * empty value as a deletion record, and a value longer than ZEPHYR_SETTINGS_KV_MAX_VALUE_BYTES with
+ * INVALID_ARGUMENT. It writes through the library and updates the copy only when the write
+ * succeeds: a full flash is NO_SPACE, a power cut is IO_ERROR, and a copy that cannot grow is
+ * NO_MEMORY. `get` answers from the copy and runs no flash operation: it reports NOT_FOUND for an
  * absent key and BUFFER_TOO_SMALL for a value that does not fit, which leaves the output unchanged.
- * `remove` reads the key first and reports NOT_FOUND for an absent key without writing. `sync`
+ * `remove` answers NOT_FOUND from the copy for an absent key, without writing. A present key is
+ * deleted through the library, and the copy drops it only when the deletion succeeds. `sync`
  * returns at once: the backend writes each entry before its call returns. `reopen` clears a power
- * cut on the device and mounts the store again. Over a NULL adapter every callback returns
- * INVALID_ARGUMENT. The returned store does not own the adapter. */
+ * cut on the device and mounts the store again, which reloads the copy from the flash. Until that
+ * reopen, a power cut leaves the copy as the last successful call left it. Over a NULL adapter
+ * every callback returns INVALID_ARGUMENT. The returned store does not own the adapter. */
 struct kv_store zephyr_settings_kv_as_store(struct zephyr_settings_kv *adapter);
 
 #endif

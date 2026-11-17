@@ -1,6 +1,10 @@
 /* Tests of the Zephyr settings adapter's store: round trips, refusals of arguments, the shortest
- * and the longest values, reopening, the one live binding, power cuts, and a full store. The status
- * that no test returns is NO_MEMORY, from the host allocation in zephyr_settings_kv_create. */
+ * and the longest values, reopening, the one live binding, power cuts, a full store, the loaded
+ * copy that answers the reads, and the calls before the first mount. The status that no test
+ * returns is NO_MEMORY, from the host allocations of create and of the copy. No test arms a power
+ * cut on a read of the mount's load after its first entry: the FCB walk then repeats without end,
+ * because the library's getnext returns 0 without advancing on a refused read. So the mount's
+ * post-load device check is reached by no test. */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -379,6 +383,177 @@ static void test_format_stops_at_a_failed_erase_and_reports_library_error(void)
     TEST_ASSERT_EQUAL_UINT64(0U, erase_count);
 }
 
+/* After a mount, gets of present and absent keys answer from the loaded copy, so they run no flash
+ * operation. */
+static void test_get_after_mount_answers_without_flash_operation(void)
+{
+    static const uint8_t first_key[] = {0x51U, 0x00U, 0x00U, 0x00U};
+    static const uint8_t second_key[] = {0x52U, 0x00U, 0x00U, 0x00U};
+    static const uint8_t first_value[] = {0x01U, 0x02U};
+    static const uint8_t second_value[] = {0x03U};
+    uint8_t output[2] = {0U, 0U};
+    size_t output_length = 0U;
+    struct fsim_stats before = {0U, 0U};
+    struct fsim_stats after = {0U, 0U};
+
+    create_formatted_store();
+    const struct kv_store store = zephyr_settings_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, first_key, sizeof(first_key),
+                                                  first_value, sizeof(first_value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, second_key, sizeof(second_key),
+                                                  second_value, sizeof(second_value)));
+    TEST_ASSERT_EQUAL_INT(ZEPHYR_SETTINGS_KV_STATUS_OK, zephyr_settings_kv_mount(test_adapter));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &before));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, first_key, sizeof(first_key),
+                                                  output, sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT(sizeof(first_value), output_length);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(first_value, output, sizeof(first_value));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, second_key, sizeof(second_key),
+                                                  output, sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT(sizeof(second_value), output_length);
+    TEST_ASSERT_EQUAL_HEX8(0x03U, output[0]);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, test_key, sizeof(test_key),
+                                                         output, sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &after));
+    TEST_ASSERT_EQUAL_UINT64(before.operation_count, after.operation_count);
+}
+
+/* A removed key is answered as absent from the loaded copy, and a remove of an absent key writes
+ * nothing. Neither of these calls runs a flash operation. */
+static void test_remove_updates_copy_so_lookups_run_no_flash_operation(void)
+{
+    static const uint8_t value[] = {0x0BU};
+    uint8_t output[1] = {0U};
+    size_t output_length = 0U;
+    struct fsim_stats before = {0U, 0U};
+    struct fsim_stats after = {0U, 0U};
+
+    create_formatted_store();
+    const struct kv_store store = zephyr_settings_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_OK, store.put(store.context, test_key, sizeof(test_key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.remove(store.context, test_key, sizeof(test_key)));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &before));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, test_key, sizeof(test_key),
+                                                         output, sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND,
+                          store.remove(store.context, test_key, sizeof(test_key)));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &after));
+    TEST_ASSERT_EQUAL_UINT64(before.operation_count, after.operation_count);
+}
+
+/* A put that a power cut refuses leaves the loaded copy as the last successful call left it. While
+ * the device is interrupted, the copy still answers: the refused key is absent and the kept key
+ * keeps its value. */
+static void test_refused_put_leaves_loaded_copy_unchanged(void)
+{
+    static const uint8_t kept_key[] = {0x51U, 0x00U, 0x00U, 0x00U};
+    static const uint8_t cut_key[] = {0x52U, 0x00U, 0x00U, 0x00U};
+    static const uint8_t value[] = {0x0AU};
+    static const uint32_t cut_before_the_operation[] = {0U};
+    uint8_t output[1] = {0U};
+    size_t output_length = 0U;
+    struct fsim_stats stats = {0U, 0U};
+    struct choice_driver *choices = NULL;
+
+    create_formatted_store();
+    const struct kv_store store = zephyr_settings_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_OK, store.put(store.context, kept_key, sizeof(kept_key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_replay(cut_before_the_operation, 1U, &choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_arm_clean_cut(
+                                              test_device, stats.operation_count + 1U, choices));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR,
+                          store.put(store.context, cut_key, sizeof(cut_key), value, sizeof(value)));
+    choice_driver_destroy(choices);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_NOT_FOUND, store.get(store.context, cut_key, sizeof(cut_key),
+                                                         output, sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, kept_key, sizeof(kept_key), output,
+                                                  sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT(sizeof(value), output_length);
+    TEST_ASSERT_EQUAL_HEX8(0x0AU, output[0]);
+}
+
+/* Before the first mount there is no loaded copy, so every store call refuses with IO_ERROR without
+ * running a flash operation. */
+static void test_store_calls_refuse_before_the_first_mount(void)
+{
+    static const uint8_t value[] = {0x01U};
+    uint8_t output[1] = {0U};
+    size_t output_length = 0U;
+    struct fsim_stats before = {0U, 0U};
+    struct fsim_stats after = {0U, 0U};
+
+    TEST_ASSERT_EQUAL_INT(
+        FSIM_STATUS_OK, fsim_device_create(&test_layout, &fsim_profile_generic_nor, &test_device));
+    TEST_ASSERT_EQUAL_INT(ZEPHYR_SETTINGS_KV_STATUS_OK,
+                          zephyr_settings_kv_create(test_device, &test_adapter));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &before));
+    const struct kv_store store = zephyr_settings_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR, store.put(store.context, test_key, sizeof(test_key),
+                                                        value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR, store.get(store.context, test_key, sizeof(test_key),
+                                                        output, sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR,
+                          store.remove(store.context, test_key, sizeof(test_key)));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &after));
+    TEST_ASSERT_EQUAL_UINT64(before.operation_count, after.operation_count);
+}
+
+/* A put of a key that the store already holds updates the copy, so a get returns the latest value.
+ */
+static void test_overwrite_updates_copy_so_get_returns_latest_value(void)
+{
+    static const uint8_t first_value[] = {0x11U};
+    static const uint8_t second_value[] = {0x22U, 0x23U};
+    static const uint8_t last_value[] = {0x33U};
+    uint8_t output[2] = {0U, 0U};
+    size_t output_length = 0U;
+
+    create_formatted_store();
+    const struct kv_store store = zephyr_settings_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, test_key, sizeof(test_key),
+                                                  first_value, sizeof(first_value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, test_key, sizeof(test_key),
+                                                  second_value, sizeof(second_value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.put(store.context, test_key, sizeof(test_key),
+                                                  last_value, sizeof(last_value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, test_key, sizeof(test_key), output,
+                                                  sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT(sizeof(last_value), output_length);
+    TEST_ASSERT_EQUAL_HEX8(0x33U, output[0]);
+}
+
+/* A power cut that lands on a read of the mount's load refuses the mount with LIBRARY_ERROR,
+ * because the library reports no failed read during the load. The store then refuses its calls. */
+static void test_mount_refuses_a_power_cut_during_the_load(void)
+{
+    static const uint8_t kept_key[] = {0x51U, 0x00U, 0x00U, 0x00U};
+    static const uint8_t value[] = {0x0AU};
+    static const uint32_t cut_before_the_operation[] = {0U};
+    uint8_t output[1] = {0U};
+    size_t output_length = 0U;
+    struct fsim_stats stats = {0U, 0U};
+    struct choice_driver *choices = NULL;
+
+    create_formatted_store();
+    const struct kv_store store = zephyr_settings_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(
+        KV_STATUS_OK, store.put(store.context, kept_key, sizeof(kept_key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_get_stats(test_device, &stats));
+    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK,
+                          choice_create_replay(cut_before_the_operation, 1U, &choices));
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_device_arm_clean_cut(
+                                              test_device, stats.operation_count + 1U, choices));
+    TEST_ASSERT_EQUAL_INT(ZEPHYR_SETTINGS_KV_STATUS_LIBRARY_ERROR,
+                          zephyr_settings_kv_mount(test_adapter));
+    choice_driver_destroy(choices);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR, store.get(store.context, kept_key, sizeof(kept_key),
+                                                        output, sizeof(output), &output_length));
+}
+
 /* The seeded workloads: the reference model holds SEEDED_KEY_COUNT keys, and the store runs on
  * SEEDED_SECTOR_COUNT sectors of 512 bytes. The store fills and compacts during each seed's run,
  * and every get of the workload walks the whole store, so the store is kept small. */
@@ -458,6 +633,12 @@ int main(void)
     RUN_TEST(test_put_refused_by_a_power_cut_reports_io_error);
     RUN_TEST(test_put_into_a_full_store_reports_no_space);
     RUN_TEST(test_format_stops_at_a_failed_erase_and_reports_library_error);
+    RUN_TEST(test_get_after_mount_answers_without_flash_operation);
+    RUN_TEST(test_remove_updates_copy_so_lookups_run_no_flash_operation);
+    RUN_TEST(test_refused_put_leaves_loaded_copy_unchanged);
+    RUN_TEST(test_store_calls_refuse_before_the_first_mount);
+    RUN_TEST(test_overwrite_updates_copy_so_get_returns_latest_value);
+    RUN_TEST(test_mount_refuses_a_power_cut_during_the_load);
     RUN_TEST(test_seeded_workloads_match_reference_and_erase_sectors);
     return UNITY_END();
 }
