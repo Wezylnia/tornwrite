@@ -53,6 +53,7 @@ cat > "$T/build/tools/run_exploration" <<'EOF'
 # Stub explorer: logs its arguments and its output path, and writes one record that depends only on its arguments.
 # STUB_FAIL names a library whose calls exit with status 2. STUB_INCOMPLETE names a library whose records stop at
 # the run limit. STUB_VIOLATING names a library whose calls report a violating run and exit with status 1.
+# STUB_INCOMPLETE_SECOND_BOUND names a library whose calls at the second erase bound stop at their run limit.
 echo "$1 $4 $5 $6 $7 ${*:8}" >> "$STUB_LOG"
 echo "$3" >> "$STUB_ORDER"
 if [ "${STUB_FAIL:-}" = "$1" ]; then
@@ -60,6 +61,9 @@ if [ "${STUB_FAIL:-}" = "$1" ]; then
 fi
 complete=true
 if [ "${STUB_INCOMPLETE:-}" = "$1" ]; then
+    complete=false
+fi
+if [ "${STUB_INCOMPLETE_SECOND_BOUND:-}" = "$1" ] && [[ "${*:8}" == *"erase-deviations 2"* ]]; then
     complete=false
 fi
 violating=0
@@ -163,8 +167,10 @@ grep -qx "commit=$COMMIT" "$PROV" \
     && grep -qx "tool_sha256=$(sha256sum "$T/build/tools/run_exploration" | cut -d ' ' -f 1)" "$PROV" \
     && grep -qx 'run_limit=1' "$PROV" \
     && grep -qx "unit_list_sha256=$(sha256sum "$T/units-subset.tsv" | cut -d ' ' -f 1)" "$PROV" \
-    && grep -qx 'stores=littlefs' "$PROV" && grep -qx 'jobs=2' "$PROV"
-check "the provenance names the commit, the explorer, the run limit, the unit list, the stores and the job count" $?
+    && grep -qx 'stores=littlefs' "$PROV" && grep -qx 'jobs=2' "$PROV" \
+    && grep -qx 'erase_second_bound=single-run-at-limit-100000' "$PROV" \
+    && grep -qx "copy_b_seed=$STUDY_CAMPAIGN_SEED" "$PROV"
+check "the provenance names the commit, the explorer, the run limit, the unit list, the stores, the job count and both copy rules" $?
 cmp -s "$T/root-a/tool/run_exploration" "$T/build/tools/run_exploration"
 check "the driver copies the explorer beside the output" $?
 [ "$(done_units "$T/root-a")" = "0000001 0000041 0000081 0000121 0000161 0000201" ]
@@ -232,6 +238,29 @@ STUB_INCOMPLETE="$erase_library" bash "$DRIVER" "$T/build" "$T/root-i" 1 1 "$T/o
 [ "$(find "$T/root-i/units" -name '*dev2*.jsonl' | wc -l)" -eq 0 ]
 check "an erase unit whose first bound stops at the limit does not run the second bound" $?
 
+# Point 1: the second erase bound runs once per copy at the run limit of 100000, with no rerun at ten times; the first
+# erase bound keeps its rerun at ten times; an incomplete second bound is recorded as incomplete.
+rm -rf "$T/root-e2"
+: > "$STUB_LOG"
+bash "$DRIVER" "$T/build" "$T/root-e2" 1 1 "$T/one-erase.tsv" "$STORES" > /dev/null 2>&1
+[ "$(awk '/erase-deviations 2/ {print $4}' "$STUB_LOG" | paste -sd' ' -)" = "100000 100000" ]
+check "the second erase bound runs once per copy at the run limit of 100000" $?
+[ "$(awk '/erase-deviations 1/ {print $4}' "$STUB_LOG" | paste -sd' ' -)" = "1 1" ]
+check "the first erase bound of a complete cell runs once per copy at the run limit" $?
+rm -rf "$T/root-e3"
+: > "$STUB_LOG"
+STUB_INCOMPLETE_SECOND_BOUND=littlefs bash "$DRIVER" "$T/build" "$T/root-e3" 1 1 "$T/one-erase.tsv" littlefs \
+    > /dev/null 2>&1
+[ "$(awk '/erase-deviations 2/ {print $4}' "$STUB_LOG" | paste -sd' ' -)" = "100000 100000" ]
+check "an incomplete second erase bound runs once per copy, with no rerun at ten times" $?
+awk -F'\t' '$7 == 2 && $8 == 1 && $9 == 100000 && $13 == "no"' "$T/root-e3/units/0000026/unit.tsv" | wc -l | grep -qx 2
+check "the manifest rows of an incomplete second erase bound name attempt 1, limit 100000 and complete no" $?
+rm -rf "$T/root-e4"
+: > "$STUB_LOG"
+STUB_INCOMPLETE=littlefs bash "$DRIVER" "$T/build" "$T/root-e4" 1 1 "$T/one-erase.tsv" littlefs > /dev/null 2>&1
+[ "$(awk '/erase-deviations 1/ {print $4}' "$STUB_LOG" | paste -sd' ' -)" = "1 10 1 10" ]
+check "an incomplete first erase bound reruns at ten times in each copy" $?
+
 # The rerun at ten times the limit: an incomplete cell runs at 1 and then at 10 in each copy.
 rm -rf "$T/root-r"
 : > "$STUB_LOG"
@@ -240,6 +269,44 @@ STUB_INCOMPLETE=littlefs bash "$DRIVER" "$T/build" "$T/root-r" 1 1 "$T/one-first
 check "an incomplete cell runs once more at ten times the limit in each copy" $?
 awk -F'\t' '$8 == 2 && $9 == 10 && $13 == "no"' "$T/root-r/units/0000001/unit.tsv" | wc -l | grep -qx 2
 check "the manifest rows of an incomplete cell name attempt 2, limit 10 and complete no" $?
+
+# Point 2: only the units of the campaign seed run copy b and the identity check. A unit of another seed runs copy a
+# alone, and the merge refuses a second copy for such a unit.
+awk '$1 == 81' "$T/units-full.tsv" > "$T/one-seed-19.tsv"
+[ "$(cut -d ' ' -f 3 "$T/one-seed-19.tsv")" = "0x20261019" ]
+check "unit 81 is a unit of seed 0x20261019" $?
+rm -rf "$T/root-s19"
+: > "$STUB_LOG"
+bash "$DRIVER" "$T/build" "$T/root-s19" 1 1 "$T/one-seed-19.tsv" littlefs > /dev/null 2>&1
+check "the driver runs a unit of another seed" $?
+[ "$(wc -l < "$STUB_LOG")" -eq 1 ]
+check "a unit of another seed calls the explorer once, for copy a" $?
+[ ! -e "$T/root-s19/units/0000081/copy-b" ] && [ ! -e "$T/root-s19/units/0000081/identity.log" ] \
+    && [ -f "$T/root-s19/units/0000081/done" ]
+check "a unit of another seed has no copy b and no identity check, and is done" $?
+[ "$(cut -f1 "$T/root-s19/units/0000081/unit.tsv" | sort -u)" = "copy-a" ]
+check "the manifest rows of a unit of another seed are copy a only" $?
+bash "$MERGE" "$T/one-seed-19.tsv" "$T/out-s19" littlefs "$T/root-s19" > "$T/merge-s19.log" 2>&1
+check "the merge accepts a unit of another seed with copy a only" $?
+rm -rf "$T/root-s19b"
+cp -r "$T/root-s19" "$T/root-s19b"
+mkdir -p "$T/root-s19b/units/0000081/copy-b"
+echo 'extra' > "$T/root-s19b/units/0000081/copy-b/extra.jsonl"
+expect_status 1 "the merge refuses a second copy for a unit of another seed" \
+    bash "$MERGE" "$T/one-seed-19.tsv" "$T/out-s19b" littlefs "$T/root-s19b"
+grep -q 'second copy' "$T/last.log"
+check "the second copy of another seed is named" $?
+
+# Provenance: a root made under the old rules, without the two rule lines, is refused by the driver and the merge.
+rm -rf "$T/root-old"
+cp -r "$T/root-a" "$T/root-old"
+sed -i '/^erase_second_bound=/d;/^copy_b_seed=/d' "$T/root-old/provenance.txt"
+expect_status 2 "a root made under the old rules is refused by the driver" \
+    bash "$DRIVER" "$T/build" "$T/root-old" 1 2 "$T/units-subset.tsv" littlefs
+expect_status 1 "a root made under the old rules is refused by the merge" \
+    bash "$MERGE" "$T/units-subset.tsv" "$T/out-old" "$STORES" "$T/root-old" "$T/root-b"
+grep -q provenance "$T/last.log"
+check "the merge names the provenance difference of the old rules" $?
 
 # A violating cell is a result: it runs once per copy, without the larger limit.
 rm -rf "$T/root-v"

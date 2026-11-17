@@ -2,7 +2,7 @@
 # Merges the units of the graded matrix for the stores that the stores word names. The unit roots given must cover
 # the selected units exactly once: a selected unit in no root is a gap, a unit in two roots is an overlap, and a unit
 # in a root that is not selected is an extra. Every root must hold the provenance of the same run (commit, explorer,
-# run limit, unit list), and its explorer copy must match it. Each selected unit must be the unit of the list (its unit-line.txt), its copies must be identical,
+# run limit, unit list), and its explorer copy must match it. Each selected unit must be the unit of the list (its unit-line.txt), its copies must be identical for the campaign seed and absent otherwise,
 # and the merged records must have the hashes that their runs recorded. Any failure refuses the merge and writes no
 # output. The verdict analysis runs on the merged records. Its status is recorded; verdicts.py exits 1 for a
 # monotonicity failure or a cell that is not measured, which are results, and a status above 1 fails the merge.
@@ -45,7 +45,7 @@ for root in "$@"; do
         status=1
         continue
     fi
-    identity=$(grep -E '^(commit|tool_sha256|run_limit|unit_list_sha256)=' "$root/provenance.txt")
+    identity=$(grep -E '^(commit|tool_sha256|run_limit|unit_list_sha256|erase_second_bound|copy_b_seed)=' "$root/provenance.txt")
     if [ "$first" -eq 1 ]; then
         first_identity=$identity
         first=0
@@ -98,8 +98,13 @@ while read -r index _ seed library family cut cell; do
         echo "unit $index in $dir is not the unit of this list" >&2
         status=1
     fi
-    if [ -s "$dir/identity.log" ] || ! diff -r "$dir/copy-a" "$dir/copy-b" > /dev/null 2>&1; then
-        echo "copies differ in unit $index; see $dir" >&2
+    if [ "$seed" = "$STUDY_CAMPAIGN_SEED" ]; then
+        if [ -s "$dir/identity.log" ] || ! diff -r "$dir/copy-a" "$dir/copy-b" > /dev/null 2>&1; then
+            echo "copies differ in unit $index; see $dir" >&2
+            status=1
+        fi
+    elif [ -e "$dir/copy-b" ] || [ -e "$dir/identity.log" ]; then
+        echo "unit $index in $dir has a second copy but its seed is not the campaign seed" >&2
         status=1
     fi
 done < "$LIST"

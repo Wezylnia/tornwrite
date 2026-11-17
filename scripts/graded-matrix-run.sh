@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Runs the units of the graded matrix that a unit list names, for the stores that the stores
 # word names. A unit is one model cell of one store, seed, workload family and cut kind; the unit lists come from
-# scripts/graded-matrix-units.sh. Each unit runs in two copies, which must be identical. An erase cell that
-# completes at the first erase bound also runs at the larger bound. A cell that stops at the run limit with no
-# violating run runs once more at ten times the limit. No cell has a time limit: a cell runs as long as its
+# scripts/graded-matrix-units.sh. Every unit runs copy a. The units of the campaign seed also run copy b, and the two
+# copies must be identical. An erase cell that completes at the first erase bound runs once more at the larger bound,
+# at the fixed run limit of STUDY_ERASE_LARGER_RUN_LIMIT, with no rerun. A cell that stops at the run limit with no
+# violating run at the first bound runs once more at ten times the limit. No cell has a time limit: a cell runs as long as its
 # explorer runs, and scripts/graded-matrix-watch.sh reports a unit whose output stops growing. The times in the
 # cost table are therefore floors for the stores whose cells timed out.
 #
 # The output directory holds provenance.txt, written at the first start: the commit of the tree, the SHA-256 of the
-# explorer, the run limit, the SHA-256 of the unit list, the stores word and the job count. A later start refuses
+# explorer, the run limit, the SHA-256 of the unit list, the stores word, the job count and the two copy rules. A later
+# start refuses
 # the directory unless its provenance is the same, so a resume needs the same arguments and the same explorer. The
 # explorer is copied to tool/run_exploration beside it, and the runs use that copy. A directory is never shared by
 # two runs, and one driver runs in it at a time (driver.lock).
@@ -31,8 +33,9 @@
 #   <stores>           store names separated by commas, each one of STUDY_STORES in scripts/study-cells.sh
 #
 # Output: provenance.txt, tool/run_exploration, driver.lock, selected-units.tsv and, per unit, in units/<index>/:
-# copy-a and copy-b (the records of each copy), unit-line.txt, logs/ (per run: a tab-separated line, its errors and
-# whether its record is complete), unit.tsv, unit.errors, identity.log (empty when the copies are identical),
+# copy-a and, for the campaign seed, copy-b (the records of each copy), unit-line.txt, logs/ (per run: a tab-separated
+# line, its errors and whether its record is complete), unit.tsv, unit.errors, identity.log (for the campaign seed:
+# empty when the copies are identical),
 # sha256.txt (the SHA-256 of each record of copy a) and done, written last. scripts/graded-matrix-merge.sh merges
 # the units. The job count is an argument: the jobs times the peak memory of one explorer must fit in the machine's
 # memory.
@@ -90,8 +93,8 @@ if ! flock -n 9; then
     echo "another driver runs in $OUT" >&2
     exit 2
 fi
-PROVENANCE=$(printf 'commit=%s\ntool_sha256=%s\nrun_limit=%s\nunit_list_sha256=%s\nstores=%s\njobs=%s' \
-    "$COMMIT" "$TOOL_SHA" "$RUN_LIMIT" "$LIST_SHA" "$STORES" "$JOBS")
+PROVENANCE=$(printf 'commit=%s\ntool_sha256=%s\nrun_limit=%s\nunit_list_sha256=%s\nstores=%s\njobs=%s\nerase_second_bound=single-run-at-limit-%s\ncopy_b_seed=%s' \
+    "$COMMIT" "$TOOL_SHA" "$RUN_LIMIT" "$LIST_SHA" "$STORES" "$JOBS" "$STUDY_ERASE_LARGER_RUN_LIMIT" "$STUDY_CAMPAIGN_SEED")
 if [ -e "$OUT/provenance.txt" ]; then
     if [ "$(cat "$OUT/provenance.txt")" != "$PROVENANCE" ]; then
         echo "$OUT belongs to another run; see its provenance.txt" >&2
@@ -139,8 +142,9 @@ cell_index() {
 }
 
 # run_cell <unit directory> <copy> <library> <family> <cut> <cell> <seed> <erase bound>
-# Runs one model cell into the copy's directory, at the run limit and, when the first attempt stops at that limit
-# with no violating run, again at ten times the limit. The record is written under a temporary name and renamed
+# Runs one model cell into the copy's directory. The first bound runs at the run limit and, when the first attempt
+# stops at that limit with no violating run, again at ten times the limit. The second bound runs once, at the fixed
+# run limit STUDY_ERASE_LARGER_RUN_LIMIT, with no rerun. The record is written under a temporary name and renamed
 # when the explorer completes. Writes logs/<copy>-dev<bound>.tsv (the run's line), .errors and .complete (yes or
 # no). The seconds of the line cover every attempt. Returns 1 when the explorer or a write fails.
 run_cell() {
@@ -148,8 +152,12 @@ run_cell() {
     local part="$unit/logs/$copy-dev$bound" cell_name="${STUDY_CELL_NAMES[$cell]}"
     local dir="$unit/$copy/$library/${STUDY_FAMILY_NAMES[$family]}/$cut"
     local file="$dir/$cell_name-$seed-dev$bound.jsonl"
-    local limit="$RUN_LIMIT" attempt=1 status=0 start end summary="" complete=yes
+    local limit="$RUN_LIMIT" rerun=1 attempt=1 status=0 start end summary="" complete=yes
     local seconds bytes state=ok
+    if [ "$bound" = "$STUDY_ERASE_DEVIATIONS_LARGER" ]; then
+        limit=$STUDY_ERASE_LARGER_RUN_LIMIT
+        rerun=0
+    fi
     mkdir -p "$dir" "$unit/logs" || return 1
     : > "$part.errors" || return 1
     study_build_exploration_args "$family" "$cut" "$cell" "$bound"
@@ -163,7 +171,7 @@ run_cell() {
         if ! study_tool_completed "$status" "$summary"; then
             break
         fi
-        if study_needs_larger_limit "$attempt" "$summary" "$file.tmp"; then
+        if [ "$rerun" -eq 1 ] && study_needs_larger_limit "$attempt" "$summary" "$file.tmp"; then
             attempt=2
             limit=$((RUN_LIMIT * 10))
             continue
@@ -190,11 +198,12 @@ run_cell() {
 }
 
 # run_unit <index> <seed> <library> <family> <cut> <cell>
-# Runs one unit: both copies, the erase cells at the larger bound where the first bound completed, and the identity
-# check. The unit is marked done only when every run succeeded and the copies are identical.
+# Runs one unit: copy a, copy b when the unit has the campaign seed, the second erase bound where the first bound
+# completed, and the identity check of the campaign seed. The unit is marked done only when every run succeeded and,
+# for the campaign seed, the copies are identical.
 run_unit() {
     local index="$1" seed="$2" library="$3" family_name="$4" cut="$5" cell_name="$6"
-    local unit="$OUT/units/$(printf '%07d' "$index")" family cell copy state=0 line
+    local unit="$OUT/units/$(printf '%07d' "$index")" family cell copy copies state=0 line
     line=$(printf '%s %s %s %s %s %s' "$index" "$seed" "$library" "$family_name" "$cut" "$cell_name")
     if [ -f "$unit/done" ] && [ "$(cat "$unit/unit-line.txt" 2>/dev/null)" = "$line" ]; then
         return 0
@@ -205,7 +214,11 @@ run_unit() {
     fi
     rm -rf "$unit"
     mkdir -p "$unit/logs" && printf '%s\n' "$line" > "$unit/unit-line.txt" || return 1
-    for copy in copy-a copy-b; do
+    copies=copy-a
+    if [ "$seed" = "$STUDY_CAMPAIGN_SEED" ]; then
+        copies="copy-a copy-b"
+    fi
+    for copy in $copies; do
         run_cell "$unit" "$copy" "$library" "$family" "$cut" "$cell" "$seed" "$STUDY_ERASE_DEVIATIONS" || state=1
         [ "$state" -eq 0 ] || break
         if [ "$cut" = erase ] &&
@@ -215,7 +228,7 @@ run_unit() {
             [ "$state" -eq 0 ] || break
         fi
     done
-    if [ "$state" -eq 0 ]; then
+    if [ "$state" -eq 0 ] && [ "$seed" = "$STUDY_CAMPAIGN_SEED" ]; then
         diff -r "$unit/copy-a" "$unit/copy-b" > "$unit/identity.log" 2>&1 || state=1
     fi
     if [ "$state" -eq 0 ]; then

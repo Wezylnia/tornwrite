@@ -10,6 +10,8 @@ STUDY_STORES=(littlefs spiffs zephyr_nvs esp_idf_nvs levelx flashdb zephyr_setti
 STUDY_MIXED_BYTES=1
 STUDY_ERASE_DEVIATIONS=1
 STUDY_ERASE_DEVIATIONS_LARGER=2
+# The run limit of the second erase bound. That bound runs once, at this limit, with no rerun.
+STUDY_ERASE_LARGER_RUN_LIMIT=100000
 
 # The workload families. Each family is a set of the five flags of the verdict analysis: retry,
 # preload, units, resident keys and collection. Its words are given in the order run_exploration takes
