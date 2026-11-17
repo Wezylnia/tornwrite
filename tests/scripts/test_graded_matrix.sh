@@ -490,10 +490,12 @@ expect_status 1 "the merge refuses a unit whose copies differ" \
 rm -rf "$T/root-p"
 cp -r "$T/root-b" "$T/root-p"
 sed -i 's/^commit=.*/commit=2222222222222222222222222222222222222222/' "$T/root-p/provenance.txt"
-expect_status 1 "the merge refuses roots of another commit" \
+expect_status 0 "the merge accepts a root of another commit when its explorer equals the reference explorer" \
     bash "$MERGE" "$T/units-subset.tsv" "$T/out-p" "$STORES" "$T/root-a" "$T/root-p"
-grep -q provenance "$T/last.log"
-check "the provenance difference is named" $?
+awk -F'\t' '$1 == "flashdb" && $3 == "2222222222222222222222222222222222222222"' "$T/out-p/store-sources.tsv" | grep -q .
+check "the store sources name the commit of the flashdb root" $?
+grep -q 'not rerun' "$T/out-p/explorer-identity.log"
+check "a root whose explorer equals the reference explorer is not rerun" $?
 
 rm -rf "$T/root-y"
 cp -r "$T/root-a" "$T/root-y"
@@ -535,6 +537,53 @@ expect_status 1 "the merge refuses records that differ from the hashes of their 
     bash "$MERGE" "$T/units-subset.tsv" "$T/out-q2" "$STORES" "$T/root-q2" "$T/root-b"
 grep -q 'record hashes' "$T/last.log"
 check "the record hash difference is named" $?
+
+# Roots at different commits merge when their stores are disjoint. An earlier root whose explorer differs from the
+# reference explorer (the explorer of the last root named) is rerun, one unit per store, and its records must be
+# identical to the rerun. The merge refuses two roots that hold the same store, and a rerun whose records differ.
+rm -rf "$T/tree2"
+cp -r "$T/tree" "$T/tree2"
+printf '%s\n' 2222222222222222222222222222222222222222 > "$T/tree2/tree-commit.txt"
+mkdir -p "$T/build3/tools"
+sed 's/^echo "records=1/echo differs >> "$3"\necho "records=1/' "$T/build/tools/run_exploration" > "$T/build3/tools/run_exploration"
+chmod +x "$T/build3/tools/run_exploration"
+rm -rf "$T/root-b2" "$T/root-a2" "$T/root-b3" "$T/out-two" "$T/out-ov" "$T/out-dif" "$T/out-r"
+bash "$T/tree2/scripts/graded-matrix-run.sh" "$T/build2" "$T/root-b2" 1 2 "$T/units-subset.tsv" flashdb > "$T/run-b2.log" 2>&1
+check "a flashdb root runs at another commit with the explorer of another build" $?
+expect_status 0 "the merge accepts roots at two commits when their stores are disjoint" \
+    bash "$MERGE" "$T/units-subset.tsv" "$T/out-two" littlefs,flashdb "$T/root-a" "$T/root-b2"
+sha1=$(sha256sum "$T/build/tools/run_exploration" | cut -d ' ' -f 1)
+sha2=$(sha256sum "$T/build2/tools/run_exploration" | cut -d ' ' -f 1)
+awk -F'\t' -v s="$sha1" '$1 == "littlefs" && $3 == "1111111111111111111111111111111111111111" && $4 == s' \
+    "$T/out-two/store-sources.tsv" | grep -q .
+check "the store sources name the root, the commit and the explorer hash of the littlefs store" $?
+awk -F'\t' -v s="$sha2" '$1 == "flashdb" && $3 == "2222222222222222222222222222222222222222" && $4 == s' \
+    "$T/out-two/store-sources.tsv" | grep -q .
+check "the store sources name the root, the commit and the explorer hash of the flashdb store" $?
+grep -q 'identical' "$T/out-two/explorer-identity.log"
+check "the identity log holds the identical rerun of the earlier root's littlefs unit" $?
+
+bash "$T/tree2/scripts/graded-matrix-run.sh" "$T/build2" "$T/root-a2" 1 2 "$T/units-subset.tsv" littlefs > "$T/run-a2.log" 2>&1
+check "a second littlefs root runs at another commit" $?
+expect_status 1 "the merge refuses two roots that hold the same store" \
+    bash "$MERGE" "$T/units-subset.tsv" "$T/out-ov" littlefs,flashdb "$T/root-a" "$T/root-a2" "$T/root-b"
+grep -q 'two roots' "$T/last.log"
+check "the store named in two roots is named" $?
+
+bash "$T/tree2/scripts/graded-matrix-run.sh" "$T/build3" "$T/root-b3" 1 2 "$T/units-subset.tsv" flashdb > "$T/run-b3.log" 2>&1
+check "a flashdb root runs with an explorer that writes a differing record" $?
+expect_status 1 "the merge refuses an earlier root whose records differ under the reference explorer" \
+    bash "$MERGE" "$T/units-subset.tsv" "$T/out-dif" littlefs,flashdb "$T/root-a" "$T/root-b3"
+grep -q differs "$T/out-dif/explorer-identity.log"
+check "the identity log names the difference" $?
+
+rm -rf "$T/root-r"
+cp -r "$T/root-b" "$T/root-r"
+sed -i 's/^run_limit=.*/run_limit=2/' "$T/root-r/provenance.txt"
+expect_status 1 "the merge refuses roots of another run limit" \
+    bash "$MERGE" "$T/units-subset.tsv" "$T/out-r" "$STORES" "$T/root-a" "$T/root-r"
+grep -q provenance "$T/last.log"
+check "the run limit difference is named" $?
 
 # The watcher: a unit that has just started is logged and not reported; a unit whose bytes have not changed for the
 # stall time is reported and keeps its files; a unit whose bytes changed starts its clock again; a done unit is not
