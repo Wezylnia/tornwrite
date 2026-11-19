@@ -11,6 +11,10 @@
 
 #define EF_USING_ENV
 
+/* The library's debug messages are compiled in, so that its assertion reaches ef_log_debug, where
+ * the adapter returns from it. */
+#define PRINT_DEBUG
+
 /* Version of the environment format. The adapter writes version 0 and reads nothing older. */
 #define EF_ENV_VER_NUM 0
 

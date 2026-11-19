@@ -338,6 +338,9 @@ flash_durability_add_test(easyflash.preload
     SOURCE adapters/easyflash/test_easyflash_preload.c
     LIBRARIES easyflash_scan_target scan flashsim kvapi)
 target_include_directories(test_easyflash_preload PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
+flash_durability_add_test(regressions.easyflash.preloaded_program_cut
+    SOURCE regressions/easyflash/test_easyflash_preloaded_program_cut.c
+    LIBRARIES easyflash_scan_target scan choice)
 flash_durability_add_test(regressions.flashdb.recorded_cuts
     SOURCE regressions/flashdb/test_flashdb_recorded_cuts.c
     LIBRARIES scan flashdb_scan_target)

@@ -5,6 +5,7 @@
 #include <easyflash.h>
 #include <easyflash_kv/easyflash_kv.h>
 #include <ef_cfg.h>
+#include <setjmp.h>
 
 /* The library writes its headers as host-order words, so the adapter takes a little-endian host. */
 #if defined(__BYTE_ORDER__) && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
@@ -27,6 +28,9 @@
 
 struct easyflash_kv {
     struct fsim_device *device;
+    /* Where an assertion of the library returns to, and whether a library call is in progress. */
+    jmp_buf assert_return;
+    bool in_library_call;
 };
 
 /* The adapter whose device the library reaches, or NULL. The library's port functions take no
@@ -54,12 +58,22 @@ __attribute__((no_sanitize_address, noinline)) static void easyflash_kv_reset_li
     }
 }
 
-/* Resets the library's state and starts the library on the bound device, as a boot does. A start
- * on a blank device formats it. */
-static EfErrCode easyflash_kv_mount(void)
+/* Resets the library's state and starts the library on the adapter's device, as a boot does. A
+ * start on a blank device formats it. An assertion of the library during the start returns
+ * EF_ENV_INIT_FAILED. */
+static EfErrCode easyflash_kv_mount(struct easyflash_kv *adapter)
 {
+    EfErrCode result = EF_NO_ERR;
+
     easyflash_kv_reset_library_state();
-    return easyflash_init();
+    if (setjmp(adapter->assert_return) != 0) {
+        adapter->in_library_call = false;
+        return EF_ENV_INIT_FAILED;
+    }
+    adapter->in_library_call = true;
+    result = easyflash_init();
+    adapter->in_library_call = false;
+    return result;
 }
 
 static const ef_env easyflash_kv_default_env[] = {
@@ -127,12 +141,20 @@ void ef_port_env_unlock(void)
 {
 }
 
-/* The library's messages are not printed by the adapter. */
+/* The message of the library's assertion, as EF_ASSERT in the library's ef_def.h formats it. */
+#define EASYFLASH_KV_ASSERT_FORMAT "(%s) has assert failed at %s.\n"
+
+/* The library's messages are not printed by the adapter. The library's assertion writes its message
+ * here and then spins forever, so during a library call this function returns to the call's entry
+ * instead. */
 void ef_log_debug(const char *file, const long line, const char *format, ...)
 {
     (void)file;
     (void)line;
-    (void)format;
+    if (easyflash_bound_adapter != NULL && easyflash_bound_adapter->in_library_call &&
+        format != NULL && strcmp(format, EASYFLASH_KV_ASSERT_FORMAT) == 0) {
+        longjmp(easyflash_bound_adapter->assert_return, 1);
+    }
 }
 
 void ef_log_info(const char *format, ...)
@@ -208,7 +230,7 @@ enum easyflash_kv_status easyflash_kv_create(struct fsim_device *device,
     }
     adapter->device = device;
     easyflash_bound_adapter = adapter;
-    result = easyflash_kv_mount();
+    result = easyflash_kv_mount(adapter);
     if (result != EF_NO_ERR) {
         easyflash_bound_adapter = NULL;
         free(adapter);
@@ -246,14 +268,23 @@ static enum kv_status easyflash_kv_write_status(EfErrCode result)
 static enum kv_status easyflash_kv_put(void *context, const uint8_t *key, size_t key_length_bytes,
                                        const uint8_t *value, size_t value_length_bytes)
 {
+    struct easyflash_kv *adapter = context;
     char name[EASYFLASH_KV_NAME_CAPACITY];
+    EfErrCode result = EF_NO_ERR;
 
     if (context == NULL || key == NULL || value == NULL || value_length_bytes == 0U ||
         !easyflash_kv_key_length_is_valid(key_length_bytes)) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
     easyflash_kv_encode_name(key, key_length_bytes, name);
-    return easyflash_kv_write_status(ef_set_env_blob(name, value, value_length_bytes));
+    if (setjmp(adapter->assert_return) != 0) {
+        adapter->in_library_call = false;
+        return KV_STATUS_IO_ERROR;
+    }
+    adapter->in_library_call = true;
+    result = ef_set_env_blob(name, value, value_length_bytes);
+    adapter->in_library_call = false;
+    return easyflash_kv_write_status(result);
 }
 
 /* Reads the length first, so that a value that does not fit leaves the caller's buffer untouched.
@@ -262,6 +293,7 @@ static enum kv_status easyflash_kv_get(void *context, const uint8_t *key, size_t
                                        uint8_t *value, size_t value_capacity_bytes,
                                        size_t *value_length_out)
 {
+    struct easyflash_kv *adapter = context;
     char name[EASYFLASH_KV_NAME_CAPACITY];
     size_t value_length = 0U;
 
@@ -271,14 +303,22 @@ static enum kv_status easyflash_kv_get(void *context, const uint8_t *key, size_t
         return KV_STATUS_INVALID_ARGUMENT;
     }
     easyflash_kv_encode_name(key, key_length_bytes, name);
+    if (setjmp(adapter->assert_return) != 0) {
+        adapter->in_library_call = false;
+        return KV_STATUS_IO_ERROR;
+    }
+    adapter->in_library_call = true;
     (void)ef_get_env_blob(name, NULL, 0U, &value_length);
+    adapter->in_library_call = false;
     if (value_length == 0U) {
         return KV_STATUS_NOT_FOUND;
     }
     if (value_length > value_capacity_bytes) {
         return KV_STATUS_BUFFER_TOO_SMALL;
     }
+    adapter->in_library_call = true;
     (void)ef_get_env_blob(name, value, value_capacity_bytes, &value_length);
+    adapter->in_library_call = false;
     *value_length_out = value_length;
     return KV_STATUS_OK;
 }
@@ -286,13 +326,22 @@ static enum kv_status easyflash_kv_get(void *context, const uint8_t *key, size_t
 static enum kv_status easyflash_kv_remove(void *context, const uint8_t *key,
                                           size_t key_length_bytes)
 {
+    struct easyflash_kv *adapter = context;
     char name[EASYFLASH_KV_NAME_CAPACITY];
+    EfErrCode result = EF_NO_ERR;
 
     if (context == NULL || key == NULL || !easyflash_kv_key_length_is_valid(key_length_bytes)) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
     easyflash_kv_encode_name(key, key_length_bytes, name);
-    switch (ef_del_env(name)) {
+    if (setjmp(adapter->assert_return) != 0) {
+        adapter->in_library_call = false;
+        return KV_STATUS_IO_ERROR;
+    }
+    adapter->in_library_call = true;
+    result = ef_del_env(name);
+    adapter->in_library_call = false;
+    switch (result) {
     case EF_NO_ERR:
         return KV_STATUS_OK;
     case EF_ENV_NAME_ERR:
@@ -308,20 +357,32 @@ static enum kv_status easyflash_kv_remove(void *context, const uint8_t *key,
  * nothing in this mode, so sync has no flash operation to perform. */
 static enum kv_status easyflash_kv_sync(void *context)
 {
+    struct easyflash_kv *adapter = context;
+    EfErrCode result = EF_NO_ERR;
+
     if (context == NULL) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
-    return easyflash_kv_write_status(ef_save_env());
+    if (setjmp(adapter->assert_return) != 0) {
+        adapter->in_library_call = false;
+        return KV_STATUS_IO_ERROR;
+    }
+    adapter->in_library_call = true;
+    result = ef_save_env();
+    adapter->in_library_call = false;
+    return easyflash_kv_write_status(result);
 }
 
 /* Resets the library's RAM and mounts the store again, as a reboot does. The adapter must be the
  * bound one. */
 static enum kv_status easyflash_kv_reopen(void *context)
 {
+    struct easyflash_kv *adapter = context;
+
     if (context == NULL || context != easyflash_bound_adapter) {
         return KV_STATUS_INVALID_ARGUMENT;
     }
-    return easyflash_kv_mount() == EF_NO_ERR ? KV_STATUS_OK : KV_STATUS_IO_ERROR;
+    return easyflash_kv_mount(adapter) == EF_NO_ERR ? KV_STATUS_OK : KV_STATUS_IO_ERROR;
 }
 
 struct kv_store easyflash_kv_as_store(struct easyflash_kv *adapter)
