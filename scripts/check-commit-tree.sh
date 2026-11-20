@@ -22,10 +22,10 @@ mkdir -p "$dst"
 commit=$(git -C "$src" rev-parse --short HEAD)
 
 # The files of the new tree, one path per line: the tree of the commit, the third-party sources and
-# the listed files.
+# the listed files. The walk prunes the pinned trees and the Git directories, so it never enters them.
 {
     git -C "$src" ls-tree -r --name-only "$commit"
-    (cd "$src" && find third_party -type f -not -path '*/.git/*' -not -path 'third_party/*-at-*/*')
+    (cd "$src" && find third_party \( -path 'third_party/*-at-*' -o \( -type d -name .git \) \) -prune -o -type f -print)
     for file in "$@"; do
         printf '%s\n' "$file"
     done
