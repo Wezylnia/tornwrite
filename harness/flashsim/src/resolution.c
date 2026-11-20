@@ -459,10 +459,34 @@ static enum fsim_status fsim_observe_range(struct fsim_device *device, size_t ad
     return FSIM_STATUS_OK;
 }
 
+bool fsim_mask_range_is_zero(const uint8_t *masks, size_t length_bytes)
+{
+    size_t index = 0U;
+    for (; length_bytes - index >= sizeof(uint64_t); index += sizeof(uint64_t)) {
+        uint64_t word = 0U;
+        memcpy(&word, &masks[index], sizeof(word));
+        if (word != 0U) {
+            return false;
+        }
+    }
+    for (; index < length_bytes; ++index) {
+        if (masks[index] != 0U) {
+            return false;
+        }
+    }
+    return true;
+}
+
 enum fsim_status fsim_materialize_resolving_read(struct fsim_device *device, size_t address_bytes,
                                                  uint8_t *buffer, size_t length_bytes,
                                                  struct choice_driver *choices)
 {
+    if (fsim_mask_range_is_zero(&device->unstable_masks[address_bytes], length_bytes) &&
+        fsim_mask_range_is_zero(&device->deferred_masks[address_bytes], length_bytes)) {
+        memcpy(buffer, &device->storage[address_bytes], length_bytes);
+        return FSIM_STATUS_OK;
+    }
+
     uint8_t *observed = malloc(length_bytes);
     if (observed == NULL) {
         return FSIM_STATUS_NO_MEMORY;

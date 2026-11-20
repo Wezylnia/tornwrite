@@ -26,17 +26,6 @@ static enum fsim_status fsim_validate_read(const struct fsim_device *device, siz
     return FSIM_STATUS_OK;
 }
 
-static bool fsim_range_has_unstable_bits(const struct fsim_device *device, size_t address_bytes,
-                                         size_t length_bytes)
-{
-    for (size_t index = 0U; index < length_bytes; ++index) {
-        if (device->unstable_masks[address_bytes + index] != 0U) {
-            return true;
-        }
-    }
-    return false;
-}
-
 static enum fsim_status fsim_select_unstable_read_bit(uint8_t *observed_byte, uint8_t bit_mask,
                                                       struct choice_driver *choices)
 {
@@ -78,7 +67,7 @@ static enum fsim_status fsim_materialize_read(const struct fsim_device *device,
                                               size_t address_bytes, uint8_t *buffer,
                                               size_t length_bytes, struct choice_driver *choices)
 {
-    if (!fsim_range_has_unstable_bits(device, address_bytes, length_bytes)) {
+    if (fsim_mask_range_is_zero(&device->unstable_masks[address_bytes], length_bytes)) {
         memcpy(buffer, &device->storage[address_bytes], length_bytes);
         return FSIM_STATUS_OK;
     }

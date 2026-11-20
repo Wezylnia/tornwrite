@@ -297,7 +297,12 @@ FSIM_WARN_UNUSED_RESULT enum fsim_status
 fsim_defer_interrupted_erase(struct fsim_device *device, size_t sector_index,
                              struct choice_driver *choices);
 
-/* Reads a byte range in resolution mode. The buffer changes only when every draw succeeds. */
+/* Returns true when each of the `length_bytes` bytes of `masks` is zero. */
+bool fsim_mask_range_is_zero(const uint8_t *masks, size_t length_bytes);
+
+/* Reads a byte range in resolution mode. The buffer changes only when every draw succeeds. A range
+ * with no deferred and no unstable byte reads as its stored bytes, with no draw and no change of
+ * the device. */
 FSIM_WARN_UNUSED_RESULT enum fsim_status
 fsim_materialize_resolving_read(struct fsim_device *device, size_t address_bytes, uint8_t *buffer,
                                 size_t length_bytes, struct choice_driver *choices);
