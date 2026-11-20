@@ -15,6 +15,14 @@ struct scan_known_preload {
     uint32_t filler_put_count;
 };
 
+/* The stop of a library call that ran out of its read budget: the budget in reads of one call, and
+ * the address and the length in bytes of the read that exceeded it. */
+struct scan_read_budget_stall {
+    uint64_t budget_reads;
+    uint64_t address_bytes;
+    uint64_t length_bytes;
+};
+
 /* Describes one storage library to the power-cut scanner. The scanner builds the simulated flash
  * from the campaign's geometry and drives the library only through the operations below. */
 struct scan_target {
@@ -58,6 +66,10 @@ struct scan_target {
      * it names and without resident keys, on a geometry that the target supports, instead of
      * measuring every count. NULL for a target without a known plan. */
     const struct scan_known_preload *known_preload;
+    /* Optional. When not NULL, reports the stop of the last library call of `adapter` that ran out
+     * of its read budget, and returns true; returns false for an instance without such a stop. NULL
+     * for a target without a read budget. */
+    bool (*read_budget_stall)(const void *adapter, struct scan_read_budget_stall *stall_out);
 };
 
 #endif

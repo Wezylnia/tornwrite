@@ -381,6 +381,22 @@ enum scan_status scan_restart_library(struct scan_case *scan_case, struct choice
     return scan_case_mount(scan_case);
 }
 
+const char *scan_read_budget_details(struct scan_case *scan_case)
+{
+    struct scan_read_budget_stall stall = {0U, 0U, 0U};
+    if (scan_case->target->read_budget_stall == NULL ||
+        !scan_case->target->read_budget_stall(scan_case->adapter, &stall)) {
+        return "library read budget ran out";
+    }
+    (void)snprintf(scan_case->read_budget_details, sizeof(scan_case->read_budget_details),
+                   "library read budget of %llu reads ran out at read %llu, which was %llu bytes "
+                   "at address %llu",
+                   (unsigned long long)stall.budget_reads,
+                   (unsigned long long)stall.budget_reads + 1ULL,
+                   (unsigned long long)stall.length_bytes, (unsigned long long)stall.address_bytes);
+    return scan_case->read_budget_details;
+}
+
 enum scan_status scan_next_operation_index(const struct scan_case *scan_case, uint64_t *index_out)
 {
     struct fsim_stats stats = {0U, 0U};

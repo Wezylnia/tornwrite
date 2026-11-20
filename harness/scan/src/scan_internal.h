@@ -85,6 +85,9 @@ struct scan_operation_watch;
 /* One case of the one-key update. `key` is the workload key, the whole key universe of `before`
  * and `after`. `probe_key` is the key after it, which the workload never writes, and
  * `probe_value` the value of the write probe. */
+/* The size of the buffer that holds the details of a restart that ran out of its read budget. */
+#define SCAN_READ_BUDGET_DETAILS_BYTES 160U
+
 struct scan_case {
     struct fsim_device *device;
     const struct scan_target *target;
@@ -129,6 +132,9 @@ struct scan_case {
     uint64_t operations_at_checkpoint;
     /* The number of bytes that the settling of the checkpoint settled. */
     uint64_t settled_byte_count;
+    /* The details of a restart that ran out of its read budget, written by
+     * scan_read_budget_details. */
+    char read_budget_details[SCAN_READ_BUDGET_DETAILS_BYTES];
     /* Copied from the campaign: an interrupted update is put again after recovery. */
     bool retry_interrupted_update;
     /* Copied from the campaign: the erase of the device starts with a pre-program step. */
@@ -198,6 +204,10 @@ SCAN_WARN_UNUSED_RESULT enum scan_status scan_case_create(const struct scan_camp
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_case_update(struct scan_case *scan_case);
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_create_adapter(struct scan_case *scan_case,
                                                              struct choice_driver *choices);
+/* Writes into the case's buffer the details of a restart that ran out of its read budget, and
+ * returns them. A target without a read budget gives the rule without its numbers. */
+const char *scan_read_budget_details(struct scan_case *scan_case);
+
 SCAN_WARN_UNUSED_RESULT enum scan_status scan_restart_library(struct scan_case *scan_case,
                                                               struct choice_driver *choices);
 SCAN_WARN_UNUSED_RESULT enum scan_status

@@ -117,7 +117,13 @@ static enum scan_status workload_check_cut(struct scan_case *scan_case,
     if (status != SCAN_STATUS_OK) {
         return status;
     }
-    if (scan_restart_library(scan_case, choices) != SCAN_STATUS_OK) {
+    const enum scan_status restart_status = scan_restart_library(scan_case, choices);
+    if (restart_status == SCAN_STATUS_READ_BUDGET_EXCEEDED) {
+        outcome->rule = "recovery_did_not_end";
+        outcome->details = scan_read_budget_details(scan_case);
+        return SCAN_STATUS_OK;
+    }
+    if (restart_status != SCAN_STATUS_OK) {
         outcome->rule = "recovery_mount_failed";
         outcome->details = "library did not mount after interruption";
         return SCAN_STATUS_OK;

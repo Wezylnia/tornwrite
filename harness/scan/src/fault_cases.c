@@ -125,7 +125,13 @@ static enum scan_status scan_check_interrupted(struct scan_case *scan_case,
                                                struct choice_driver *choices, const char **rule_out,
                                                const char **details_out)
 {
-    if (scan_restart_library(scan_case, choices) != SCAN_STATUS_OK) {
+    const enum scan_status restart_status = scan_restart_library(scan_case, choices);
+    if (restart_status == SCAN_STATUS_READ_BUDGET_EXCEEDED) {
+        *rule_out = "recovery_did_not_end";
+        *details_out = scan_read_budget_details(scan_case);
+        return SCAN_STATUS_OK;
+    }
+    if (restart_status != SCAN_STATUS_OK) {
         *rule_out = "recovery_mount_failed";
         *details_out = "library did not mount after interruption";
         return SCAN_STATUS_OK;
@@ -342,7 +348,10 @@ enum scan_status scan_check_nested_mount(struct scan_case *scan_case, struct cho
         return SCAN_STATUS_DEVICE_ERROR;
     }
     if (!interrupted) {
-        if (first_mount_status != SCAN_STATUS_OK) {
+        if (first_mount_status == SCAN_STATUS_READ_BUDGET_EXCEEDED) {
+            *rule_out = "recovery_did_not_end";
+            *details_out = scan_read_budget_details(scan_case);
+        } else if (first_mount_status != SCAN_STATUS_OK) {
             *rule_out = "recovery_mount_failed";
             *details_out = "library did not mount during recovery without a power cut";
         } else {
@@ -353,7 +362,13 @@ enum scan_status scan_check_nested_mount(struct scan_case *scan_case, struct cho
     }
     /* An interrupted first mount may succeed or fail; the cold restart below decides the outcome.
      */
-    if (scan_restart_library(scan_case, choices) != SCAN_STATUS_OK) {
+    const enum scan_status restart_status = scan_restart_library(scan_case, choices);
+    if (restart_status == SCAN_STATUS_READ_BUDGET_EXCEEDED) {
+        *rule_out = "recovery_did_not_end";
+        *details_out = scan_read_budget_details(scan_case);
+        return SCAN_STATUS_OK;
+    }
+    if (restart_status != SCAN_STATUS_OK) {
         *rule_out = "recovery_retry_mount_failed";
         *details_out = "library did not mount after the recovery interruption was cleared";
         return SCAN_STATUS_OK;
