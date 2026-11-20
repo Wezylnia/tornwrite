@@ -766,6 +766,52 @@ bool scan_cli_take_plan_word(int first, int *argc_inout, char **argv, bool *give
     return true;
 }
 
+static const char progress_word_prefix[] = "progress=";
+
+/* Returns true when `argument` is a progress word, which starts with progress=. */
+static bool scan_cli_is_progress_argument(const char *argument)
+{
+    return strncmp(argument, progress_word_prefix, sizeof(progress_word_prefix) - 1U) == 0;
+}
+
+/* Reads the path of the progress word among argv[first] to argv[argc - 1] into `path_out`, which
+ * gets NULL when there is no such word. Returns false, and writes nothing, when a second progress
+ * word or one with an empty path is found. */
+static bool scan_cli_read_progress_word(int first, int argc, char **argv, const char **path_out)
+{
+    const char *path = NULL;
+    for (int index = first; index < argc; ++index) {
+        if (!scan_cli_is_progress_argument(argv[index])) {
+            continue;
+        }
+        const char *value = argv[index] + sizeof(progress_word_prefix) - 1U;
+        if (path != NULL || *value == '\0') {
+            return false;
+        }
+        path = value;
+    }
+    *path_out = path;
+    return true;
+}
+
+bool scan_cli_take_progress_word(int first, int *argc_inout, char **argv, const char **path_out)
+{
+    const char *path = NULL;
+    if (!scan_cli_read_progress_word(first, *argc_inout, argv, &path)) {
+        return false;
+    }
+    int kept = first;
+    for (int index = first; index < *argc_inout; ++index) {
+        if (!scan_cli_is_progress_argument(argv[index])) {
+            argv[kept] = argv[index];
+            ++kept;
+        }
+    }
+    *argc_inout = kept;
+    *path_out = path;
+    return true;
+}
+
 void scan_cli_apply_exploration_words(const struct scan_cli_exploration_words *words,
                                       struct scan_config *config)
 {

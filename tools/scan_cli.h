@@ -208,6 +208,16 @@ bool scan_cli_parse_plan_word(const char *text, struct scan_cli_plan_word *word_
 bool scan_cli_take_plan_word(int first, int *argc_inout, char **argv, bool *given_out,
                              struct scan_cli_plan_word *plan_out);
 
+/* Takes the optional progress word out of the arguments of an exploration tool: every argument from
+ * index `first` on that starts with progress=, whose rest is the path of the progress file. At most
+ * one such word is given, and its path is not empty. `*argc_inout` gets the count of the arguments
+ * without the word, and the other arguments keep their order at the front of `argv`.
+ * `*path_out` points into the word's text, which stays valid as long as the argument strings do,
+ * and is NULL when no word was given.
+ * Returns false, leaving the outputs and `argv` unchanged, for a second progress word and for one
+ * with an empty path. */
+bool scan_cli_take_progress_word(int first, int *argc_inout, char **argv, const char **path_out);
+
 /* Sets the four switches and bounds of `limits` that the words select, and leaves the other bounds
  * of `limits` as they are. */
 void scan_cli_apply_exploration_limits(const struct scan_cli_exploration_words *words,

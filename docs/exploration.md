@@ -45,6 +45,25 @@ needs `preload`, comes at most once, and is a usage error when its count is malf
 largest count. `find_preload_plan <library> <geometry> <seed> [words]`
 prints the plan that the search finds for the same words, as the line `reached=<0|1> filler_put_count=<n>`.
 
+The tool flushes the output file after each record, so the file holds a record as soon as its case ends.
+The optional word `progress=<file>` also writes a progress file while the campaign runs: one line after
+every 1000th run of a case and one when the case ends, in the form
+
+```text
+case=5 cases=8 cut=161 runs=1000 violating_runs=0 ended=0
+```
+
+`case` is the number of the case among the `cases` cases of the campaign, `cut` is the index of the
+case's cut operation, `runs` and `violating_runs` count the runs of the case so far, and `ended` is `1`
+on the line that follows the case's last run and repeats the counts of the case's record. The lines
+hold no time; the modification time of the file and its line count give the rate. A case of fewer than
+1000 runs writes only its ending line. The tool flushes the file after each line and writes nothing to
+standard output or standard error for it. The records and the summary line are the same bytes as
+those of a run without the word. The word comes at most once, needs a file name, and is a usage error
+otherwise; a file that cannot be opened stops the run before any case.
+`explore_run_campaign_with_progress` of [`explore.h`](../harness/explore/include/explore/explore.h)
+takes the same file as a stream, with the number of runs between the lines of a case.
+
 Replay one violating record with `replay_exploration`. Its arguments are the library, the geometry, the
 exploration output and the number of the record in it, counted from 1. The record gives the seed, the
 cut index, the value-change bound, the choice sequence, and the workload and switches of its

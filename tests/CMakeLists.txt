@@ -265,6 +265,8 @@ flash_durability_add_test(scan_cli.exploration_request
     SOURCE tools/scan_cli/test_exploration_request.c LIBRARIES scan_cli)
 flash_durability_add_test(scan_cli.plan_word
     SOURCE tools/scan_cli/test_plan_word.c LIBRARIES scan_cli)
+flash_durability_add_test(scan_cli.progress_word
+    SOURCE tools/scan_cli/test_progress_word.c LIBRARIES scan_cli)
 flash_durability_add_test(scan_cli.plan_request
     SOURCE tools/scan_cli/test_plan_request.c LIBRARIES scan_cli)
 flash_durability_add_test(scan_cli.trace
@@ -829,6 +831,10 @@ add_test(NAME tools.run_maintenance
 add_test(NAME tools.replay_maintenance
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_replay_maintenance.py
             $<TARGET_FILE:replay_maintenance> $<TARGET_FILE:run_maintenance>)
+add_test(NAME tools.run_exploration_progress
+    COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_run_exploration_progress.py
+            $<TARGET_FILE:run_exploration>)
 add_test(NAME tools.run_endurance
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_run_endurance.py
             $<TARGET_FILE:run_endurance>)
