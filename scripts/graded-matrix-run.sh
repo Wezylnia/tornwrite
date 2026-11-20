@@ -11,9 +11,12 @@
 # On its other seeds the manifest row of the second bound says not-run, and the provenance of a flashdb root names the
 # seed.
 #
-# Every run writes its progress to logs/<copy>-dev<bound>.progress: one line after every 1000 runs of a case and one
-# at the end of each case, as docs/exploration.md describes. The records are flushed as each case ends. The progress
-# file does not change the records, and scripts/graded-matrix-watch.sh shows its last line.
+# Every run writes two files beside its logs, as docs/exploration.md describes. logs/<copy>-dev<bound>.status is
+# rewritten after every run with the case, the cut, the runs of the case and the runs of the explorer so far, so its
+# modification time moves while the explorer works. logs/<copy>-dev<bound>.progress gets one line after every 1000
+# runs of a case and one at the end of each case. The records are flushed as each case ends. Neither file changes the
+# records.
+# scripts/graded-matrix-watch.sh reports a unit whose newest status file has stopped changing, and shows its line.
 #
 # The output directory holds provenance.txt, written at the first start: the commit of the tree, the SHA-256 of the
 # explorer, the run limit, the SHA-256 of the unit list, the stores word, the job count, the two copy rules and, for a
@@ -42,8 +45,8 @@
 #
 # Output: provenance.txt, tool/run_exploration, driver.lock, selected-units.tsv and, per unit, in units/<index>/:
 # copy-a and, for the campaign seed, copy-b (the records of each copy), unit-line.txt, logs/ (per run: a tab-separated
-# line, its errors, whether its record is complete and its progress file), unit.tsv, unit.errors, identity.log (for
-# the campaign seed: empty when the copies are identical),
+# line, its errors, whether its record is complete, its status file and its progress file), unit.tsv, unit.errors,
+# identity.log (for the campaign seed: empty when the copies are identical),
 # sha256.txt (the SHA-256 of each record of copy a) and done, written last. scripts/graded-matrix-merge.sh merges
 # the units. The job count is an argument: the jobs times the peak memory of one explorer must fit in the machine's
 # memory.
@@ -179,7 +182,7 @@ run_cell() {
         rm -f "$file.tmp"
         summary=$("$TOOL" "$library" "$STUDY_MAIN_GEOMETRY" "$file.tmp" "$seed" \
             "${STUDY_CELL_VALUE_CHANGES[$cell]}" "$limit" on "${STUDY_EXPLORATION_ARGS[@]}" \
-            "progress=$part.progress" 2>> "$part.errors" 9>&-)
+            "status=$part.status" "progress=$part.progress" 2>> "$part.errors" 9>&-)
         status=$?
         if ! study_tool_completed "$status" "$summary"; then
             break

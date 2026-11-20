@@ -51,7 +51,8 @@ WATCH="$T/tree/scripts/graded-matrix-watch.sh"
 cat > "$T/build/tools/run_exploration" <<'EOF'
 #!/usr/bin/env bash
 # Stub explorer: logs its arguments and its output path, and writes one record that depends only on its arguments.
-# A progress=<file> word names a file that receives one progress line; the word is not part of the record.
+# A status=<file> word and a progress=<file> word each name a file that receives one line; neither word is part of
+# the record.
 # STUB_FAIL names a library whose calls exit with status 2. STUB_INCOMPLETE names a library whose records stop at
 # the run limit. STUB_VIOLATING names a library whose calls report a violating run and exit with status 1.
 # STUB_INCOMPLETE_SECOND_BOUND names a library whose calls at the second erase bound stop at their run limit.
@@ -76,6 +77,7 @@ fi
 words=""
 for word in "${@:8}"; do
     case "$word" in
+        status=*) printf 'case=1 cases=1 cut=%s runs=1 violating_runs=%s total_runs=1\n' "$5" "$violating" > "${word#status=}" ;;
         progress=*) printf 'case=1 cases=1 cut=%s runs=1 violating_runs=%s ended=1\n' "$5" "$violating" > "${word#progress=}" ;;
         *) words="${words:+$words }$word" ;;
     esac
@@ -593,12 +595,13 @@ expect_status 1 "the merge refuses roots of another run limit" \
 grep -q provenance "$T/last.log"
 check "the run limit difference is named" $?
 
-# The watcher: a unit that has just started is logged and not reported; a unit whose bytes have not changed for the
-# stall time is reported and keeps its files; a unit whose bytes changed starts its clock again; a done unit is not
-# watched.
+# The watcher takes the last sign of life of a unit from the newest status file in the unit's logs, or from the unit's
+# unit-line.txt while no status file exists, and keeps no state between runs. A unit that has just started is logged and
+# not reported; a unit whose status files are all older than the stall time is reported and keeps its files; a status
+# file that is rewritten starts the clock again; the record bytes do not count; a done unit is not watched.
 rm -rf "$T/root-w"
-mkdir -p "$T/root-w/units/0000001/copy-a"
-printf 'first\n' > "$T/root-w/units/0000001/copy-a/record.jsonl"
+mkdir -p "$T/root-w/units/0000001/logs"
+printf 'unit line\n' > "$T/root-w/units/0000001/unit-line.txt"
 bash "$WATCH" "$T/root-w" "$T/one-first.tsv" soon > /dev/null 2>&1
 status=$?
 [ "$status" -eq 2 ]
@@ -607,74 +610,74 @@ bash "$WATCH" "$T/root-w" "$T/one-first.tsv" 7200 > "$T/watch-1.log" 2>&1
 check "the watcher exits 0" $?
 [ ! -s "$T/watch-1.log" ]
 check "a unit that has just started is not reported" $?
-[ "$(grep -c ' unit 1 ' "$T/root-w/watch.log")" -eq 1 ]
-check "the watcher logs the started unit once" $?
-bytes=$(wc -c < "$T/root-w/units/0000001/copy-a/record.jsonl")
-printf '1\t%s\t%s\n' "$bytes" "$(( $(date +%s) - 10000 ))" > "$T/root-w/watch-state.tsv"
+[ "$(grep -c ' unit 1 last_change [0-9TZ:-]*$' "$T/root-w/watch.log")" -eq 1 ]
+check "the watcher logs the started unit once, with no status text" $?
+[ ! -e "$T/root-w/watch-state.tsv" ]
+check "the watcher keeps no state file" $?
+touch -d '3 hours ago' "$T/root-w/units/0000001/unit-line.txt"
 bash "$WATCH" "$T/root-w" "$T/one-first.tsv" 7200 > "$T/watch-2.log" 2>&1
-grep -q '^stalled: unit 1,' "$T/watch-2.log"
-check "a unit whose bytes have not changed for the stall time is reported" $?
-[ -f "$T/root-w/units/0000001/copy-a/record.jsonl" ]
+grep -q '^stalled: unit 1, status unchanged since ' "$T/watch-2.log"
+check "a unit with no status file whose start is older than the stall time is reported" $?
+[ -f "$T/root-w/units/0000001/unit-line.txt" ]
 check "the watcher keeps a stalled unit's files" $?
-printf 'second\n' >> "$T/root-w/units/0000001/copy-a/record.jsonl"
+printf 'case=1 cases=3 cut=33 runs=1 violating_runs=0 total_runs=1\n' > "$T/root-w/units/0000001/logs/copy-a-dev1.status"
 bash "$WATCH" "$T/root-w" "$T/one-first.tsv" 7200 > "$T/watch-3.log" 2>&1
 [ ! -s "$T/watch-3.log" ]
-check "a unit whose bytes changed starts its clock again" $?
+check "a fresh status file keeps a unit running although the unit started long ago" $?
+[ "$(tail -n 1 "$T/root-w/watch.log" | grep -c ' unit 1 last_change [0-9TZ:-]* status case=1 cases=3 cut=33 runs=1 violating_runs=0 total_runs=1$')" -eq 1 ]
+check "the watcher ends its line with the status line" $?
+touch -d '3 hours ago' "$T/root-w/units/0000001/logs/copy-a-dev1.status"
+bash "$WATCH" "$T/root-w" "$T/one-first.tsv" 7200 > "$T/watch-4.log" 2>&1
+grep -q '^stalled: unit 1, status unchanged since ' "$T/watch-4.log"
+check "a unit whose status file has not changed for the stall time is reported" $?
+printf 'case=2 cases=3 cut=35 runs=1 violating_runs=0 total_runs=2\n' > "$T/root-w/units/0000001/logs/copy-a-dev1.status.next"
+mv "$T/root-w/units/0000001/logs/copy-a-dev1.status.next" "$T/root-w/units/0000001/logs/copy-a-dev1.status"
+bash "$WATCH" "$T/root-w" "$T/one-first.tsv" 7200 > "$T/watch-5.log" 2>&1
+[ ! -s "$T/watch-5.log" ]
+check "a status file that is rewritten starts the clock of its unit again" $?
+printf 'case=3 cases=3 cut=117 runs=2 violating_runs=0 total_runs=6\n' > "$T/root-w/units/0000001/logs/copy-b-dev1.status"
+touch -d '3 hours ago' "$T/root-w/units/0000001/logs/copy-a-dev1.status"
+bash "$WATCH" "$T/root-w" "$T/one-first.tsv" 7200 > "$T/watch-6.log" 2>&1
+[ ! -s "$T/watch-6.log" ] &&
+    [ "$(tail -n 1 "$T/root-w/watch.log" | grep -c ' status case=3 cases=3 cut=117 runs=2 violating_runs=0 total_runs=6$')" -eq 1 ]
+check "the newest status file of a unit decides its clock and its status line" $?
+touch -d '3 hours ago' "$T/root-w/units/0000001/logs/copy-b-dev1.status"
+mkdir -p "$T/root-w/units/0000001/copy-a"
+printf 'a record\n' >> "$T/root-w/units/0000001/copy-a/record.jsonl"
+bash "$WATCH" "$T/root-w" "$T/one-first.tsv" 7200 > "$T/watch-7.log" 2>&1
+grep -q '^stalled: unit 1, ' "$T/watch-7.log"
+check "the record bytes of a unit do not keep it from being reported" $?
 touch "$T/root-w/units/0000001/done"
 lines_before=$(wc -l < "$T/root-w/watch.log")
-bash "$WATCH" "$T/root-w" "$T/one-first.tsv" 0 > "$T/watch-4.log" 2>&1
-[ ! -s "$T/watch-4.log" ] && [ "$(wc -l < "$T/root-w/watch.log")" -eq "$lines_before" ]
+bash "$WATCH" "$T/root-w" "$T/one-first.tsv" 0 > "$T/watch-8.log" 2>&1
+[ ! -s "$T/watch-8.log" ] && [ "$(wc -l < "$T/root-w/watch.log")" -eq "$lines_before" ]
 check "a done unit is not watched" $?
+rm -rf "$T/root-we"
+mkdir -p "$T/root-we/units/0000001/logs"
+printf 'unit line\n' > "$T/root-we/units/0000001/unit-line.txt"
+: > "$T/root-we/units/0000001/logs/copy-a-dev1.status"
+bash "$WATCH" "$T/root-we" "$T/one-first.tsv" 7200 > /dev/null 2>&1
+[ "$(wc -l < "$T/root-we/watch.log")" -eq 1 ] && [ "$(grep -c ' status ' "$T/root-we/watch.log")" -eq 0 ]
+check "an empty status file adds no status text to the log line" $?
 
-# Progress files: each run passes the path of its progress file under the unit's logs, the explorer writes it, the
-# progress word is not part of the record, so the copies of a unit stay identical, and the watcher ends its line with
-# the last line of the newest progress file.
+# Status and progress files: each run passes the paths of its status file and its progress file under the unit's logs,
+# in that order and last, the explorer writes them, and the words are not part of the record, so the copies of a unit
+# stay identical.
 : > "$STUB_LOG"
-expect_status 0 "the driver runs a unit with progress files" \
+expect_status 0 "the driver runs a unit with status and progress files" \
     bash "$DRIVER" "$T/build" "$T/progress-root" 100 2 "$T/one-first.tsv" littlefs
 progress_unit="$T/progress-root/units/$(printf '%07d' "$(cut -d ' ' -f 1 "$T/one-first.tsv")")"
 for copy in copy-a copy-b; do
-    want="progress=$progress_unit/logs/$copy-dev$STUDY_ERASE_DEVIATIONS.progress"
-    [ "$(awk -v want="$want" '$NF == want' "$STUB_LOG" | wc -l)" -eq 1 ]
-    check "the explorer of $copy gets the path of its progress file last" $?
+    want="status=$progress_unit/logs/$copy-dev$STUDY_ERASE_DEVIATIONS.status progress=$progress_unit/logs/$copy-dev$STUDY_ERASE_DEVIATIONS.progress"
+    [ "$(awk -v want="$want" '$(NF - 1) " " $NF == want' "$STUB_LOG" | wc -l)" -eq 1 ]
+    check "the explorer of $copy gets the paths of its status and progress files last" $?
+    [ -s "$progress_unit/logs/$copy-dev$STUDY_ERASE_DEVIATIONS.status" ]
+    check "the status file of $copy is written" $?
     [ -s "$progress_unit/logs/$copy-dev$STUDY_ERASE_DEVIATIONS.progress" ]
     check "the progress file of $copy is written" $?
 done
 [ -f "$progress_unit/done" ] && [ ! -s "$progress_unit/identity.log" ]
-check "the progress word does not make the copies of a unit differ" $?
-
-rm -rf "$T/root-wp"
-mkdir -p "$T/root-wp/units/0000001/logs"
-printf 'case=1 cases=3 cut=33 runs=1 violating_runs=0 ended=1\n' > "$T/root-wp/units/0000001/logs/copy-b-dev1.progress"
-touch -d '2 hours ago' "$T/root-wp/units/0000001/logs/copy-b-dev1.progress"
-printf 'case=1 cases=3 cut=33 runs=1 violating_runs=0 ended=1\ncase=2 cases=3 cut=35 runs=1000 violating_runs=0 ended=0\n' \
-    > "$T/root-wp/units/0000001/logs/copy-a-dev1.progress"
-bash "$WATCH" "$T/root-wp" "$T/one-first.tsv" 7200 > "$T/watch-5.log" 2>&1
-[ "$(grep -c ' unit 1 bytes [0-9]* last_change [0-9TZ:-]* progress case=2 cases=3 cut=35 runs=1000 violating_runs=0 ended=0$' \
-    "$T/root-wp/watch.log")" -eq 1 ]
-check "the watcher ends its line with the last line of the newest progress file" $?
-bytes=$(cut -f 2 "$T/root-wp/watch-state.tsv")
-printf '1\t%s\t%s\n' "$bytes" "$(( $(date +%s) - 10000 ))" > "$T/root-wp/watch-state.tsv"
-printf 'case=2 cases=3 cut=35 runs=2000 violating_runs=0 ended=0\n' >> "$T/root-wp/units/0000001/logs/copy-a-dev1.progress"
-bash "$WATCH" "$T/root-wp" "$T/one-first.tsv" 7200 > "$T/watch-6.log" 2>&1
-[ ! -s "$T/watch-6.log" ] && [ "$(tail -n 1 "$T/root-wp/watch.log" | grep -c ' progress case=2 cases=3 cut=35 runs=2000 violating_runs=0 ended=0$')" -eq 1 ]
-check "a progress line that is appended restarts the clock of its unit and shows in the log" $?
-[ "$(grep -c ' progress ' "$T/root-w/watch.log")" -eq 0 ]
-check "a unit without a progress file has no progress text in its log line" $?
-rm -rf "$T/root-we"
-mkdir -p "$T/root-we/units/0000001/logs"
-: > "$T/root-we/units/0000001/logs/copy-a-dev1.progress"
-bash "$WATCH" "$T/root-we" "$T/one-first.tsv" 7200 > /dev/null 2>&1
-[ "$(wc -l < "$T/root-we/watch.log")" -eq 1 ] && [ "$(grep -c ' progress ' "$T/root-we/watch.log")" -eq 0 ]
-check "an empty progress file adds no progress text to the log line" $?
-rm -rf "$T/root-wn"
-mkdir -p "$T/root-wn/units/0000001/logs"
-printf 'case=3 cases=3 cut=117 runs=1 violating_runs=0 ended=1\n' > "$T/root-wn/units/0000001/logs/copy-a-dev1.progress"
-touch -d '2 hours ago' "$T/root-wn/units/0000001/logs/copy-a-dev1.progress"
-: > "$T/root-wn/units/0000001/logs/copy-b-dev1.progress"
-bash "$WATCH" "$T/root-wn" "$T/one-first.tsv" 7200 > /dev/null 2>&1
-[ "$(grep -c ' progress case=3 cases=3 cut=117 runs=1 violating_runs=0 ended=1$' "$T/root-wn/watch.log")" -eq 1 ]
-check "a newer empty progress file does not hide the last line of an older one" $?
+check "the status and progress words do not make the copies of a unit differ" $?
 
 echo "failures: $FAILS"
 exit "$FAILS"
