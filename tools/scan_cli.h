@@ -218,6 +218,14 @@ bool scan_cli_take_plan_word(int first, int *argc_inout, char **argv, bool *give
  * with an empty path. */
 bool scan_cli_take_progress_word(int first, int *argc_inout, char **argv, const char **path_out);
 
+/* Takes the optional status word out of the arguments of an exploration tool, as
+ * scan_cli_take_progress_word takes the progress word: every argument from index `first` on that
+ * starts with status=, whose rest is the path of the status file. At most one such word is given,
+ * its path is not empty, and the other words, the progress word among them, stay in their order.
+ * Returns false, leaving the outputs and `argv` unchanged, for a second status word and for one
+ * with an empty path. */
+bool scan_cli_take_status_word(int first, int *argc_inout, char **argv, const char **path_out);
+
 /* Sets the four switches and bounds of `limits` that the words select, and leaves the other bounds
  * of `limits` as they are. */
 void scan_cli_apply_exploration_limits(const struct scan_cli_exploration_words *words,

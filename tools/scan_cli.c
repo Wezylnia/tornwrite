@@ -767,24 +767,26 @@ bool scan_cli_take_plan_word(int first, int *argc_inout, char **argv, bool *give
 }
 
 static const char progress_word_prefix[] = "progress=";
+static const char status_word_prefix[] = "status=";
 
-/* Returns true when `argument` is a progress word, which starts with progress=. */
-static bool scan_cli_is_progress_argument(const char *argument)
+/* Returns true when `argument` starts with `prefix`, which ends with an equals sign. */
+static bool scan_cli_has_prefix(const char *argument, const char *prefix)
 {
-    return strncmp(argument, progress_word_prefix, sizeof(progress_word_prefix) - 1U) == 0;
+    return strncmp(argument, prefix, strlen(prefix)) == 0;
 }
 
-/* Reads the path of the progress word among argv[first] to argv[argc - 1] into `path_out`, which
- * gets NULL when there is no such word. Returns false, and writes nothing, when a second progress
- * word or one with an empty path is found. */
-static bool scan_cli_read_progress_word(int first, int argc, char **argv, const char **path_out)
+/* Reads the path of the word with `prefix` among argv[first] to argv[argc - 1] into `path_out`,
+ * which gets NULL when there is no such word. Returns false, and writes nothing, when a second
+ * such word or one with an empty path is found. */
+static bool scan_cli_read_path_word(const char *prefix, int first, int argc, char **argv,
+                                    const char **path_out)
 {
     const char *path = NULL;
     for (int index = first; index < argc; ++index) {
-        if (!scan_cli_is_progress_argument(argv[index])) {
+        if (!scan_cli_has_prefix(argv[index], prefix)) {
             continue;
         }
-        const char *value = argv[index] + sizeof(progress_word_prefix) - 1U;
+        const char *value = argv[index] + strlen(prefix);
         if (path != NULL || *value == '\0') {
             return false;
         }
@@ -794,15 +796,18 @@ static bool scan_cli_read_progress_word(int first, int argc, char **argv, const 
     return true;
 }
 
-bool scan_cli_take_progress_word(int first, int *argc_inout, char **argv, const char **path_out)
+/* Takes the word with `prefix` out of argv[first] to argv[*argc_inout - 1] and gives its path, as
+ * scan_cli_take_progress_word describes for its word. */
+static bool scan_cli_take_path_word(const char *prefix, int first, int *argc_inout, char **argv,
+                                    const char **path_out)
 {
     const char *path = NULL;
-    if (!scan_cli_read_progress_word(first, *argc_inout, argv, &path)) {
+    if (!scan_cli_read_path_word(prefix, first, *argc_inout, argv, &path)) {
         return false;
     }
     int kept = first;
     for (int index = first; index < *argc_inout; ++index) {
-        if (!scan_cli_is_progress_argument(argv[index])) {
+        if (!scan_cli_has_prefix(argv[index], prefix)) {
             argv[kept] = argv[index];
             ++kept;
         }
@@ -810,6 +815,16 @@ bool scan_cli_take_progress_word(int first, int *argc_inout, char **argv, const 
     *argc_inout = kept;
     *path_out = path;
     return true;
+}
+
+bool scan_cli_take_progress_word(int first, int *argc_inout, char **argv, const char **path_out)
+{
+    return scan_cli_take_path_word(progress_word_prefix, first, argc_inout, argv, path_out);
+}
+
+bool scan_cli_take_status_word(int first, int *argc_inout, char **argv, const char **path_out)
+{
+    return scan_cli_take_path_word(status_word_prefix, first, argc_inout, argv, path_out);
 }
 
 void scan_cli_apply_exploration_words(const struct scan_cli_exploration_words *words,

@@ -51,15 +51,23 @@ static bool open_progress_file(const char *path, FILE **stream_out)
     return true;
 }
 
+/* The words that the tool takes out of its arguments before it parses the others. */
+struct tool_words {
+    bool plan_given;
+    struct scan_cli_plan_word plan;
+    const char *progress_path;
+    const char *status_path;
+};
+
 /* Explores `request` and writes one record per case to its output file. The campaign explores the
  * erase operations of the update when `erase_cut` is set, and its program operations otherwise. The
- * preload plan is `given_plan` when it is not NULL, and the plan that the campaign searches for
- * otherwise. When `progress_path` is not NULL, the campaign writes its progress lines to that file.
- * Writes the campaign summary to `summary_out`. Returns false, after a diagnostic, when a file
- * cannot be opened, written or closed. */
+ * preload plan is the plan word of `words` when it was given, and the plan that the campaign
+ * searches for otherwise. When the progress path of `words` is not NULL, the campaign writes its
+ * progress lines to that file, and when the status path is not NULL, it rewrites that file after
+ * every run. Writes the campaign summary to `summary_out`. Returns false, after a diagnostic, when
+ * a file cannot be opened, written or closed. */
 static bool explore_into_file(const struct scan_cli_exploration_request *request, bool erase_cut,
-                              const struct scan_preload_plan *given_plan, const char *progress_path,
-                              struct explore_summary *summary_out)
+                              const struct tool_words *words, struct explore_summary *summary_out)
 {
     FILE *output = fopen(request->output_path, "wb");
     if (output == NULL) {
@@ -67,15 +75,19 @@ static bool explore_into_file(const struct scan_cli_exploration_request *request
         return false;
     }
     FILE *progress_stream = NULL;
-    if (!open_progress_file(progress_path, &progress_stream)) {
+    if (!open_progress_file(words->progress_path, &progress_stream)) {
         (void)fclose(output);
         return false;
     }
-    const struct explore_progress progress = {
-        .stream = progress_stream, .interval_runs = PROGRESS_INTERVAL_RUNS, .status_path = NULL};
+    const struct scan_preload_plan given_plan = {.reached = words->plan.reached,
+                                                 .filler_put_count = words->plan.filler_put_count};
+    const struct explore_progress progress = {.stream = progress_stream,
+                                              .interval_runs = PROGRESS_INTERVAL_RUNS,
+                                              .status_path = words->status_path};
+    const bool reports = progress_stream != NULL || words->status_path != NULL;
     const enum scan_status status = explore_run_campaign_with_progress(
-        request->target, &request->config, given_plan, &request->limits, erase_cut,
-        progress_stream == NULL ? NULL : &progress, output, summary_out);
+        request->target, &request->config, words->plan_given ? &given_plan : NULL, &request->limits,
+        erase_cut, reports ? &progress : NULL, output, summary_out);
     const int output_status = close_stream(output);
     const int progress_status = close_stream(progress_stream);
     if (status != SCAN_STATUS_OK || output_status != 0 || progress_status != 0) {
@@ -86,15 +98,8 @@ static bool explore_into_file(const struct scan_cli_exploration_request *request
     return true;
 }
 
-/* The words that the tool takes out of its arguments before it parses the others. */
-struct tool_words {
-    bool plan_given;
-    struct scan_cli_plan_word plan;
-    const char *progress_path;
-};
-
-/* Takes the plan word and the progress word out of the arguments from index 8 on. Returns false,
- * after a diagnostic, when either word is malformed or given twice. */
+/* Takes the plan word, the progress word and the status word out of the arguments from index 8 on.
+ * Returns false, after a diagnostic, when a word is malformed or given twice. */
 static bool take_tool_words(int *argc, char **argv, struct tool_words *words_out)
 {
     if (!scan_cli_take_plan_word(8, argc, argv, &words_out->plan_given, &words_out->plan)) {
@@ -110,6 +115,11 @@ static bool take_tool_words(int *argc, char **argv, struct tool_words *words_out
             "once\n");
         return false;
     }
+    if (!scan_cli_take_status_word(8, argc, argv, &words_out->status_path)) {
+        scan_cli_diagnose(
+            "Invalid status word: expected status=<file> with a file name, given at most once\n");
+        return false;
+    }
     return true;
 }
 
@@ -120,11 +130,11 @@ int main(int argc, char **argv)
                           "<max value changes> <max runs per case> <on|off pruning> "
                           "[retry] [preload] [units] [resident-keys] [collection] [settle] "
                           "[hold-reads] [erase] [mixed-bytes <n>] [erase-deviations <n>] "
-                          "[plan=<filler put count>|plan=none] [progress=<file>]\n",
+                          "[plan=<filler put count>|plan=none] [progress=<file>] [status=<file>]\n",
                           argv[0]);
         return EXIT_FAILURE;
     }
-    struct tool_words tool_words = {false, {false, 0U}, NULL};
+    struct tool_words tool_words = {false, {false, 0U}, NULL, NULL};
     if (!take_tool_words(&argc, argv, &tool_words)) {
         return EXIT_FAILURE;
     }
@@ -148,11 +158,8 @@ int main(int argc, char **argv)
     }
     scan_cli_apply_exploration_words(&words, &request.config);
     scan_cli_apply_exploration_limits(&words, &request.limits);
-    const struct scan_preload_plan given_plan = {
-        .reached = tool_words.plan.reached, .filler_put_count = tool_words.plan.filler_put_count};
     struct explore_summary summary = {0};
-    if (!explore_into_file(&request, words.erase_cut, tool_words.plan_given ? &given_plan : NULL,
-                           tool_words.progress_path, &summary) ||
+    if (!explore_into_file(&request, words.erase_cut, &tool_words, &summary) ||
         !print_summary(&summary)) {
         return EXIT_FAILURE;
     }

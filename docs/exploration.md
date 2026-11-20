@@ -46,23 +46,40 @@ largest count. `find_preload_plan <library> <geometry> <seed> [words]`
 prints the plan that the search finds for the same words, as the line `reached=<0|1> filler_put_count=<n>`.
 
 The tool flushes the output file after each record, so the file holds a record as soon as its case ends.
-The optional word `progress=<file>` also writes a progress file while the campaign runs: one line after
-every 1000th run of a case and one when the case ends, in the form
+Two optional words report how far the campaign is while it runs. Neither writes to standard output or
+standard error, and the records and the summary line are the same bytes as those of a run without
+them. Each word comes at most once, needs a file name, and is a usage error otherwise.
+
+The word `status=<file>` rewrites the file after every run, with one line:
+
+```text
+case=5 cases=8 cut=161 runs=1000 violating_runs=0 total_runs=1480
+```
+
+`case` is the number of the case among the `cases` cases of the campaign, `cut` is the index of the
+case's cut operation, `runs` and `violating_runs` count the runs of the case so far, and `total_runs`
+counts the runs of the whole campaign so far, this run included. The tool writes the line to
+`<file>.tmp` and renames that file over `<file>`, so a reader sees one whole line and the line replaces
+the one before it. The modification time of the file moves after every run, so a run that does not
+end shows as a file that stops changing; `scripts/graded-matrix-watch.sh` reports a unit whose newest
+status file has not changed for a given time. A campaign with no case writes no status file. The line
+holds no time, and the explorer reads no clock. A status file that cannot be written stops the run at
+its first run.
+
+The word `progress=<file>` appends a progress file: one line after every 1000th run of a case and one
+when the case ends, in the form
 
 ```text
 case=5 cases=8 cut=161 runs=1000 violating_runs=0 ended=0
 ```
 
-`case` is the number of the case among the `cases` cases of the campaign, `cut` is the index of the
-case's cut operation, `runs` and `violating_runs` count the runs of the case so far, and `ended` is `1`
-on the line that follows the case's last run and repeats the counts of the case's record. The lines
-hold no time; the modification time of the file and its line count give the rate. A case of fewer than
-1000 runs writes only its ending line. The tool flushes the file after each line and writes nothing to
-standard output or standard error for it. The records and the summary line are the same bytes as
-those of a run without the word. The word comes at most once, needs a file name, and is a usage error
-otherwise; a file that cannot be opened stops the run before any case.
+The first five fields are those of the status line, and `ended` is `1` on the line that follows the
+case's last run and repeats the counts of the case's record. A case of fewer than 1000 runs writes
+only its ending line. The tool flushes the file after each line. A file that cannot be opened stops
+the run before any case.
+
 `explore_run_campaign_with_progress` of [`explore.h`](../harness/explore/include/explore/explore.h)
-takes the same file as a stream, with the number of runs between the lines of a case.
+takes the two files as a stream and a path, with the number of runs between the lines of a case.
 
 Replay one violating record with `replay_exploration`. Its arguments are the library, the geometry, the
 exploration output and the number of the record in it, counted from 1. The record gives the seed, the

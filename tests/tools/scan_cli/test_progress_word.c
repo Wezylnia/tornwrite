@@ -157,6 +157,108 @@ static void test_take_progress_word_with_no_words_gives_no_path(void)
     TEST_ASSERT_EQUAL_INT(8, argument_count);
 }
 
+/* The status word is taken out like the progress word, and a progress word beside it stays. */
+static void test_take_status_word_removes_the_word_and_leaves_the_progress_word(void)
+{
+    char *arguments[11];
+    int argument_count = copy_exploration_arguments(arguments);
+    arguments[9] = "status=out.status";
+    const char *path = NULL;
+
+    TEST_ASSERT_TRUE(scan_cli_take_status_word(8, &argument_count, arguments, &path));
+    TEST_ASSERT_EQUAL_STRING("out.status", path);
+    TEST_ASSERT_EQUAL_INT(10, argument_count);
+    TEST_ASSERT_EQUAL_STRING("progress=out.progress", arguments[8]);
+    TEST_ASSERT_EQUAL_STRING("settle", arguments[9]);
+}
+
+/* The progress word is taken out and a status word beside it stays. */
+static void test_take_progress_word_leaves_the_status_word(void)
+{
+    char *arguments[11];
+    int argument_count = copy_exploration_arguments(arguments);
+    arguments[9] = "status=out.status";
+    const char *path = NULL;
+
+    TEST_ASSERT_TRUE(scan_cli_take_progress_word(8, &argument_count, arguments, &path));
+    TEST_ASSERT_EQUAL_STRING("out.progress", path);
+    TEST_ASSERT_EQUAL_INT(10, argument_count);
+    TEST_ASSERT_EQUAL_STRING("status=out.status", arguments[8]);
+    TEST_ASSERT_EQUAL_STRING("settle", arguments[9]);
+}
+
+/* Without a status word the arguments are left as they are, and the path is NULL. */
+static void test_take_status_word_without_the_word_leaves_the_arguments(void)
+{
+    char *arguments[11];
+    int argument_count = copy_exploration_arguments(arguments);
+    const char *path = "unset";
+
+    TEST_ASSERT_TRUE(scan_cli_take_status_word(8, &argument_count, arguments, &path));
+    TEST_ASSERT_NULL(path);
+    TEST_ASSERT_EQUAL_INT(11, argument_count);
+    TEST_ASSERT_EQUAL_STRING("progress=out.progress", arguments[8]);
+    TEST_ASSERT_EQUAL_STRING("settle", arguments[10]);
+}
+
+/* A status word before index `first` is a positional argument, so it is not taken. */
+static void test_take_status_word_reads_only_the_words_from_the_first_index(void)
+{
+    char *arguments[11];
+    int argument_count = copy_exploration_arguments(arguments);
+    arguments[3] = "status=early.status";
+    const char *path = "unset";
+
+    TEST_ASSERT_TRUE(scan_cli_take_status_word(8, &argument_count, arguments, &path));
+    TEST_ASSERT_NULL(path);
+    TEST_ASSERT_EQUAL_INT(11, argument_count);
+    TEST_ASSERT_EQUAL_STRING("status=early.status", arguments[3]);
+}
+
+/* A second status word is refused, and the arguments and the path are left as they were. */
+static void test_take_status_word_refuses_a_second_status_word(void)
+{
+    char *arguments[11];
+    int argument_count = copy_exploration_arguments(arguments);
+    arguments[9] = "status=a.status";
+    arguments[10] = "status=b.status";
+    const char *path = "unset";
+
+    TEST_ASSERT_FALSE(scan_cli_take_status_word(8, &argument_count, arguments, &path));
+    TEST_ASSERT_EQUAL_INT(11, argument_count);
+    TEST_ASSERT_EQUAL_STRING("status=a.status", arguments[9]);
+    TEST_ASSERT_EQUAL_STRING("status=b.status", arguments[10]);
+    TEST_ASSERT_EQUAL_STRING("unset", path);
+}
+
+/* The word status= with no path is refused, and the arguments and the path are left as they were.
+ */
+static void test_take_status_word_refuses_an_empty_path(void)
+{
+    char *arguments[11];
+    int argument_count = copy_exploration_arguments(arguments);
+    arguments[9] = "status=";
+    const char *path = "unset";
+
+    TEST_ASSERT_FALSE(scan_cli_take_status_word(8, &argument_count, arguments, &path));
+    TEST_ASSERT_EQUAL_INT(11, argument_count);
+    TEST_ASSERT_EQUAL_STRING("status=", arguments[9]);
+    TEST_ASSERT_EQUAL_STRING("unset", path);
+}
+
+/* Everything after the first equals sign belongs to the path, as for the progress word. */
+static void test_take_status_word_keeps_equals_signs_in_the_path(void)
+{
+    char *arguments[11];
+    int argument_count = copy_exploration_arguments(arguments);
+    arguments[9] = "status=logs/cell=3.status";
+    const char *path = NULL;
+
+    TEST_ASSERT_TRUE(scan_cli_take_status_word(8, &argument_count, arguments, &path));
+    TEST_ASSERT_EQUAL_STRING("logs/cell=3.status", path);
+    TEST_ASSERT_EQUAL_INT(10, argument_count);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -168,5 +270,12 @@ int main(void)
     RUN_TEST(test_take_progress_word_refuses_a_second_progress_word);
     RUN_TEST(test_take_progress_word_refuses_an_empty_path);
     RUN_TEST(test_take_progress_word_with_no_words_gives_no_path);
+    RUN_TEST(test_take_status_word_removes_the_word_and_leaves_the_progress_word);
+    RUN_TEST(test_take_progress_word_leaves_the_status_word);
+    RUN_TEST(test_take_status_word_without_the_word_leaves_the_arguments);
+    RUN_TEST(test_take_status_word_reads_only_the_words_from_the_first_index);
+    RUN_TEST(test_take_status_word_refuses_a_second_status_word);
+    RUN_TEST(test_take_status_word_refuses_an_empty_path);
+    RUN_TEST(test_take_status_word_keeps_equals_signs_in_the_path);
     return UNITY_END();
 }
