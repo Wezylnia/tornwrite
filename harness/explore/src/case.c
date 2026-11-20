@@ -236,16 +236,14 @@ explore_operation_watch(const struct explore_walk *walk, struct scan_operation_w
     return storage;
 }
 
-/* Reports the runs of the case so far when the walk reports progress and the run count is a
- * multiple of the interval. */
+/* Reports the runs of the case so far when the walk reports progress. */
 static enum scan_status explore_report_progress(const struct explore_walk *walk,
                                                 const struct explore_case_result *result)
 {
-    if (walk->where == NULL || result->run_count % walk->where->progress->interval_runs != 0U) {
+    if (walk->where == NULL) {
         return SCAN_STATUS_OK;
     }
-    return explore_progress_report(walk->where, result->run_count, result->violating_run_count,
-                                   false);
+    return explore_report_run(walk->where, result->run_count, result->violating_run_count);
 }
 
 /* Runs the case once with a prefix driver of `prefix`. The run is reported to the walk's watch

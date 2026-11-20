@@ -63,7 +63,8 @@ static FILE *run_program_campaign_reporting(uint64_t interval_runs, FILE *record
 {
     FILE *progress_stream = tmpfile();
     TEST_ASSERT_NOT_NULL(progress_stream);
-    const struct explore_progress progress = {progress_stream, interval_runs};
+    const struct explore_progress progress = {.stream = progress_stream,
+                                              .interval_runs = interval_runs};
     struct explore_summary summary = {0};
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, explore_run_campaign_with_progress(
@@ -140,7 +141,7 @@ static void test_erase_campaign_progress_names_the_erase_cut_and_the_case_count(
     FILE *progress_stream = tmpfile();
     TEST_ASSERT_NOT_NULL(records);
     TEST_ASSERT_NOT_NULL(progress_stream);
-    const struct explore_progress progress = {progress_stream, 1U};
+    const struct explore_progress progress = {.stream = progress_stream, .interval_runs = 1U};
     struct explore_summary summary = {0};
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, explore_run_campaign_with_progress(
@@ -168,7 +169,8 @@ static void test_progress_with_a_given_plan_reports_the_cuts_after_that_plan(voi
     FILE *progress_stream = tmpfile();
     TEST_ASSERT_NOT_NULL(records);
     TEST_ASSERT_NOT_NULL(progress_stream);
-    const struct explore_progress progress = {progress_stream, UINT64_MAX};
+    const struct explore_progress progress = {.stream = progress_stream,
+                                              .interval_runs = UINT64_MAX};
     struct explore_summary summary = {0};
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, explore_run_campaign_with_progress(
@@ -247,7 +249,7 @@ static void test_each_record_reaches_the_file_when_its_case_ends(void)
     TEST_ASSERT_NOT_NULL(refused);
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, setvbuf(records, NULL, _IOFBF, 1U << 20));
-    const struct explore_progress progress = {refused, UINT64_MAX};
+    const struct explore_progress progress = {.stream = refused, .interval_runs = UINT64_MAX};
     struct explore_summary summary = {0};
     struct stat file_status;
 
@@ -277,7 +279,7 @@ static void test_each_progress_line_reaches_the_file_when_it_is_reported(void)
     TEST_ASSERT_NOT_NULL(refused);
     // cppcheck-suppress nullPointerOutOfResources
     TEST_ASSERT_EQUAL_INT(0, setvbuf(progress_stream, NULL, _IOFBF, 1U << 20));
-    const struct explore_progress progress = {progress_stream, 1U};
+    const struct explore_progress progress = {.stream = progress_stream, .interval_runs = 1U};
     struct explore_summary summary = {0};
     struct stat file_status;
 
@@ -320,7 +322,7 @@ static void test_a_progress_stream_that_cannot_flush_stops_the_campaign(void)
     FILE *full = fopen("/dev/full", "wb");
     TEST_ASSERT_NOT_NULL(records);
     TEST_ASSERT_NOT_NULL(full);
-    const struct explore_progress progress = {full, 1U};
+    const struct explore_progress progress = {.stream = full, .interval_runs = 1U};
     struct explore_summary summary = {0};
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_IO_ERROR,
@@ -343,8 +345,8 @@ static void test_progress_refuses_a_zero_interval_and_a_missing_stream(void)
     FILE *progress_stream = tmpfile();
     TEST_ASSERT_NOT_NULL(records);
     TEST_ASSERT_NOT_NULL(progress_stream);
-    const struct explore_progress zero_interval = {progress_stream, 0U};
-    const struct explore_progress no_stream = {NULL, 1U};
+    const struct explore_progress zero_interval = {.stream = progress_stream, .interval_runs = 0U};
+    const struct explore_progress no_stream = {.stream = NULL, .interval_runs = 1U};
     struct explore_summary summary = {0};
 
     TEST_ASSERT_EQUAL_INT(
@@ -373,7 +375,7 @@ static void test_campaign_with_progress_refuses_null_arguments(void)
     FILE *progress_stream = tmpfile();
     TEST_ASSERT_NOT_NULL(records);
     TEST_ASSERT_NOT_NULL(progress_stream);
-    const struct explore_progress progress = {progress_stream, 1U};
+    const struct explore_progress progress = {.stream = progress_stream, .interval_runs = 1U};
     const struct scan_target *target = littlefs_scan_target();
     struct explore_summary summary = {0};
 

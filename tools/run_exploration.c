@@ -71,7 +71,8 @@ static bool explore_into_file(const struct scan_cli_exploration_request *request
         (void)fclose(output);
         return false;
     }
-    const struct explore_progress progress = {progress_stream, PROGRESS_INTERVAL_RUNS};
+    const struct explore_progress progress = {
+        .stream = progress_stream, .interval_runs = PROGRESS_INTERVAL_RUNS, .status_path = NULL};
     const enum scan_status status = explore_run_campaign_with_progress(
         request->target, &request->config, given_plan, &request->limits, erase_cut,
         progress_stream == NULL ? NULL : &progress, output, summary_out);

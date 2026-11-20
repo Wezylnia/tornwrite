@@ -179,19 +179,34 @@ EXPLORE_WARN_UNUSED_RESULT enum scan_status explore_run_erase_campaign_with_plan
     const struct scan_preload_plan *plan, const struct explore_limits *limits, FILE *stream,
     struct explore_summary *summary_out);
 
-/* Where a campaign reports how far it is. The campaign writes one line to `stream` after every
- * `interval_runs`-th run of a case, counting the runs of that case, and one line when each case
- * ends. The line is
+/* Where a campaign reports how far it is. It reports in two ways, and at least one is given.
+ *
+ * `stream`: the campaign writes one line to it after every `interval_runs`-th run of a case,
+ * counting the runs of that case, and one line when each case ends. The line is
  *   case=<n> cases=<count> cut=<operation index> runs=<runs so far> violating_runs=<violating runs
  *   so far> ended=<0 or 1>
  * on one line, where `n` is the one-based number of the case among the `count` cases of the
- * campaign, `cut` is the one-based index of the flash operation that the case cuts, the two counts
- * are those of the case up to that point, and `ended` is 1 on the line that follows the last run of
- * the case. The campaign flushes the stream after each line. It reads no clock: the time of a line
- * is the time that the stream's file shows. `interval_runs` must be at least one. */
+ * campaign, `cut` is the index of the flash operation that the case cuts, the two counts are those
+ * of the case up to that point, and `ended` is 1 on the line that follows the last run of the case.
+ * The campaign flushes the stream after each line.
+ *
+ * `status_path`: the path of a file that the campaign rewrites after every run of every case with
+ * the line
+ *   case=<n> cases=<count> cut=<operation index> runs=<runs so far> violating_runs=<violating runs
+ *   so far> total_runs=<runs of the campaign so far>
+ * on one line, where the first five fields are those of the progress line and `total_runs` counts
+ * the runs of all the cases up to and including this run. The campaign writes the line to the file
+ * `<status_path>.tmp` and renames that file over `status_path`, so a reader sees one whole line,
+ * and the line replaces the one before it. The file's modification time moves after every run, so a
+ * run that does not end shows as a file that stops changing. A campaign with no case writes no
+ * status file.
+ *
+ * The campaign reads no clock: the time of a line is the time that the file shows. `interval_runs`
+ * must be at least one; it spaces the lines of `stream` and does not affect the status file. */
 struct explore_progress {
     FILE *stream;
     uint64_t interval_runs;
+    const char *status_path;
 };
 
 /* Explores every program operation of the update, or every erase operation when `erase_cut` is set,
@@ -202,8 +217,10 @@ struct explore_progress {
  * plan that scan_plan_preload searches for `config` otherwise. A NULL `progress` reports nothing;
  * otherwise the campaign reports to it as struct explore_progress describes, and it never changes
  * the records. Returns INVALID_ARGUMENT for a NULL target, configuration, limits, stream or
- * summary, for a progress without a stream or with a zero interval, and IO_ERROR when a record or a
- * progress line cannot be written or flushed; otherwise the statuses of explore_run_campaign. */
+ * summary, for a progress with neither a stream nor a status path, with an empty status path or
+ * with a zero interval, NO_MEMORY when the name of the temporary status file cannot be allocated,
+ * and IO_ERROR when a record, a progress line or the status file cannot be written or flushed;
+ * otherwise the statuses of explore_run_campaign. */
 EXPLORE_WARN_UNUSED_RESULT enum scan_status explore_run_campaign_with_progress(
     const struct scan_target *target, const struct scan_config *config,
     const struct scan_preload_plan *plan, const struct explore_limits *limits, bool erase_cut,

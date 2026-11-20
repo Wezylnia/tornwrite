@@ -239,6 +239,9 @@ target_include_directories(test_explore_campaign PRIVATE ${PROJECT_SOURCE_DIR}/t
 flash_durability_add_test(explore.progress
     SOURCE harness/explore/test_explore_progress.c LIBRARIES explore littlefs_scan_target)
 target_include_directories(test_explore_progress PRIVATE ${PROJECT_SOURCE_DIR}/tests/harness/scan)
+flash_durability_add_test(explore.status
+    SOURCE harness/explore/test_explore_status.c LIBRARIES explore littlefs_scan_target)
+target_include_directories(test_explore_status PRIVATE ${PROJECT_SOURCE_DIR}/tests/harness/scan)
 flash_durability_add_test(explore.erase_case
     SOURCE harness/explore/test_explore_erase_case.c LIBRARIES explore littlefs_scan_target)
 flash_durability_add_test(explore.resolution_against_eager_draws

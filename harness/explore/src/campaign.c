@@ -68,7 +68,7 @@ static enum scan_status explore_write_case(const struct scan_target *target,
                                       &result, stream);
     }
     if (status == SCAN_STATUS_OK && where != NULL) {
-        status = explore_progress_report(where, result.run_count, result.violating_run_count, true);
+        status = explore_report_case_end(where, result.run_count, result.violating_run_count);
     }
     if (status == SCAN_STATUS_OK) {
         explore_add_case(summary, &result);
@@ -79,12 +79,12 @@ static enum scan_status explore_write_case(const struct scan_target *target,
 
 /* Explores every program operation, or every erase operation when `erase_cut` is set, in order
  * under the preload plan `plan`, and writes one record per case. The campaign reports to
- * `progress` when that is not NULL. The caller checks the arguments and clears `summary_out`. */
+ * `reporting` when that is not NULL. The caller checks the arguments and clears `summary_out`. */
 static enum scan_status explore_run_cuts(const struct scan_target *target,
                                          const struct scan_config *config,
                                          const struct scan_preload_plan *plan,
                                          const struct explore_limits *limits, bool erase_cut,
-                                         const struct explore_progress *progress, FILE *stream,
+                                         const struct explore_reporting *reporting, FILE *stream,
                                          struct explore_summary *summary_out)
 {
     if (!plan->reached) {
@@ -97,10 +97,11 @@ static enum scan_status explore_run_cuts(const struct scan_target *target,
         erase_cut ? scan_list_erase_targets(target, config, &indices, &count)
                   : scan_list_program_targets_planned(target, config, plan, &indices, &count);
     for (size_t index = 0U; status == SCAN_STATUS_OK && index < count; ++index) {
-        const struct explore_case_progress where = {progress, (uint64_t)index + 1U, (uint64_t)count,
-                                                    indices[index]};
+        const struct explore_case_progress where = {reporting, (uint64_t)index + 1U,
+                                                    (uint64_t)count, indices[index],
+                                                    summary_out->run_count};
         status = explore_write_case(target, config, plan, indices[index], erase_cut, limits,
-                                    progress == NULL ? NULL : &where, stream, summary_out);
+                                    reporting == NULL ? NULL : &where, stream, summary_out);
     }
     free(indices);
     return status;
@@ -117,10 +118,14 @@ static bool explore_campaign_arguments_are_set(const struct scan_target *target,
            summary_out != NULL;
 }
 
-/* Returns true when `progress` is NULL, or has a stream and an interval of at least one run. */
+/* Returns true when `progress` is NULL, or has a stream or a status path, a status path that is not
+ * empty, and an interval of at least one run. */
 static bool explore_progress_is_valid(const struct explore_progress *progress)
 {
-    return progress == NULL || (progress->stream != NULL && progress->interval_runs > 0U);
+    return progress == NULL ||
+           ((progress->stream != NULL || progress->status_path != NULL) &&
+            (progress->status_path == NULL || progress->status_path[0] != '\0') &&
+            progress->interval_runs > 0U);
 }
 
 enum scan_status explore_run_campaign_with_progress(
@@ -141,7 +146,14 @@ enum scan_status explore_run_campaign_with_progress(
         }
         plan = &searched;
     }
-    return explore_run_cuts(target, config, plan, limits, erase_cut, progress, stream, summary_out);
+    struct explore_reporting reporting = {NULL, NULL};
+    enum scan_status status = explore_reporting_begin(progress, &reporting);
+    if (status == SCAN_STATUS_OK) {
+        status = explore_run_cuts(target, config, plan, limits, erase_cut,
+                                  progress == NULL ? NULL : &reporting, stream, summary_out);
+    }
+    explore_reporting_end(&reporting);
+    return status;
 }
 
 enum scan_status explore_run_campaign(const struct scan_target *target,
