@@ -43,9 +43,24 @@ static enum scan_status zephyr_settings_scan_format_and_mount(void *adapter)
 
 static enum scan_status zephyr_settings_scan_mount(void *adapter)
 {
-    return zephyr_settings_kv_mount(adapter) == ZEPHYR_SETTINGS_KV_STATUS_OK
-               ? SCAN_STATUS_OK
-               : SCAN_STATUS_DEVICE_ERROR;
+    const enum zephyr_settings_kv_status status = zephyr_settings_kv_mount(adapter);
+    if (status == ZEPHYR_SETTINGS_KV_STATUS_READ_BUDGET_EXCEEDED) {
+        return SCAN_STATUS_READ_BUDGET_EXCEEDED;
+    }
+    return status == ZEPHYR_SETTINGS_KV_STATUS_OK ? SCAN_STATUS_OK : SCAN_STATUS_DEVICE_ERROR;
+}
+
+static bool zephyr_settings_scan_read_budget_stall(const void *adapter,
+                                                   struct scan_read_budget_stall *stall_out)
+{
+    struct zephyr_settings_kv_read_stall stall = {0U, 0U, 0U};
+    if (!zephyr_settings_kv_last_read_stall(adapter, &stall)) {
+        return false;
+    }
+    stall_out->budget_reads = (uint64_t)stall.budget_reads;
+    stall_out->address_bytes = (uint64_t)stall.address_bytes;
+    stall_out->length_bytes = (uint64_t)stall.length_bytes;
+    return true;
 }
 
 static struct kv_store zephyr_settings_scan_as_store(void *adapter)
@@ -73,6 +88,7 @@ static const struct scan_target zephyr_settings_scan_target_value = {
     .mount = zephyr_settings_scan_mount,
     .as_store = zephyr_settings_scan_as_store,
     .known_preload = &zephyr_settings_known_preload,
+    .read_budget_stall = zephyr_settings_scan_read_budget_stall,
 };
 
 const struct scan_target *zephyr_settings_scan_target(void)

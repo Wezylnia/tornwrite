@@ -286,12 +286,17 @@ zephyr_settings_kv_load_copy(struct zephyr_settings_kv *adapter)
     return ZEPHYR_SETTINGS_KV_STATUS_OK;
 }
 
-enum zephyr_settings_kv_status zephyr_settings_kv_mount(struct zephyr_settings_kv *adapter)
+/* The arguments and the result of a mount that runs inside a budgeted library call. */
+struct zephyr_settings_kv_mount_call {
+    struct zephyr_settings_kv *adapter;
+    enum zephyr_settings_kv_status status;
+};
+
+/* Mounts the store on the flash as it is, with the library calls of the mount. Returns the status
+ * of the mount. */
+static enum zephyr_settings_kv_status
+zephyr_settings_kv_mount_library(struct zephyr_settings_kv *adapter)
 {
-    if (adapter == NULL) {
-        return ZEPHYR_SETTINGS_KV_STATUS_INVALID_ARGUMENT;
-    }
-    zephyr_settings_kv_clear_copy(adapter);
     const size_t sector_count = adapter->flash.sector_count;
     for (size_t index = 0U; index < sector_count; ++index) {
         adapter->sectors[index].fs_off = (off_t)(index * adapter->flash.sector_size_bytes);
@@ -308,6 +313,28 @@ enum zephyr_settings_kv_status zephyr_settings_kv_mount(struct zephyr_settings_k
     /* Installs the line I/O of the backend, which takes the write block size from the store. */
     settings_mount_fcb_backend(&adapter->store);
     return zephyr_settings_kv_load_copy(adapter);
+}
+
+/* Runs the mount's library calls as one budgeted call and stores the mount's status in the call. */
+static void zephyr_settings_kv_mount_call(void *context)
+{
+    struct zephyr_settings_kv_mount_call *call = context;
+    call->status = zephyr_settings_kv_mount_library(call->adapter);
+}
+
+enum zephyr_settings_kv_status zephyr_settings_kv_mount(struct zephyr_settings_kv *adapter)
+{
+    if (adapter == NULL) {
+        return ZEPHYR_SETTINGS_KV_STATUS_INVALID_ARGUMENT;
+    }
+    zephyr_settings_kv_clear_copy(adapter);
+    struct zephyr_settings_kv_mount_call call = {adapter, ZEPHYR_SETTINGS_KV_STATUS_OK};
+    if (settings_flash_run_call(&adapter->flash, zephyr_settings_kv_mount_call, &call) !=
+        SETTINGS_FLASH_CALL_OK) {
+        zephyr_settings_kv_clear_copy(adapter);
+        return ZEPHYR_SETTINGS_KV_STATUS_READ_BUDGET_EXCEEDED;
+    }
+    return call.status;
 }
 
 enum zephyr_settings_kv_status zephyr_settings_kv_format(struct zephyr_settings_kv *adapter)
@@ -336,6 +363,20 @@ void zephyr_settings_kv_destroy(struct zephyr_settings_kv *adapter)
     free(adapter);
 }
 
+/* The arguments and the result of one write of the settings subsystem inside a budgeted call. */
+struct zephyr_settings_kv_save_call {
+    const char *name;
+    const uint8_t *value;
+    size_t value_length_bytes;
+    int rc;
+};
+
+static void zephyr_settings_kv_save_call_fn(void *context)
+{
+    struct zephyr_settings_kv_save_call *call = context;
+    call->rc = settings_save_one(call->name, call->value, call->value_length_bytes);
+}
+
 static enum kv_status zephyr_settings_kv_put(void *context, const uint8_t *key,
                                              size_t key_length_bytes, const uint8_t *value,
                                              size_t value_length_bytes)
@@ -355,7 +396,12 @@ static enum kv_status zephyr_settings_kv_put(void *context, const uint8_t *key,
     if (zephyr_settings_kv_reserve(adapter, key) != ZEPHYR_SETTINGS_KV_STATUS_OK) {
         return KV_STATUS_NO_MEMORY;
     }
-    const int rc = settings_save_one(name, value, value_length_bytes);
+    struct zephyr_settings_kv_save_call save = {name, value, value_length_bytes, 0};
+    if (settings_flash_run_call(&adapter->flash, zephyr_settings_kv_save_call_fn, &save) !=
+        SETTINGS_FLASH_CALL_OK) {
+        return KV_STATUS_IO_ERROR;
+    }
+    const int rc = save.rc;
     if (rc != 0) {
         /* The backend returns -EINVAL for every failure of the append that finds the record's
          * place: a full store, and a flash read that a power cut refused. A cut leaves the device
@@ -397,6 +443,18 @@ static enum kv_status zephyr_settings_kv_get(void *context, const uint8_t *key,
     return KV_STATUS_OK;
 }
 
+/* The argument and the result of one delete of the settings subsystem inside a budgeted call. */
+struct zephyr_settings_kv_delete_call {
+    const char *name;
+    int rc;
+};
+
+static void zephyr_settings_kv_delete_call_fn(void *context)
+{
+    struct zephyr_settings_kv_delete_call *call = context;
+    call->rc = settings_delete(call->name);
+}
+
 static enum kv_status zephyr_settings_kv_remove(void *context, const uint8_t *key,
                                                 size_t key_length_bytes)
 {
@@ -412,7 +470,10 @@ static enum kv_status zephyr_settings_kv_remove(void *context, const uint8_t *ke
     if (!zephyr_settings_kv_find(adapter, key, &index)) {
         return KV_STATUS_NOT_FOUND;
     }
-    if (settings_delete(name) != 0) {
+    struct zephyr_settings_kv_delete_call delete_call = {name, 0};
+    if (settings_flash_run_call(&adapter->flash, zephyr_settings_kv_delete_call_fn, &delete_call) !=
+            SETTINGS_FLASH_CALL_OK ||
+        delete_call.rc != 0) {
         return KV_STATUS_IO_ERROR;
     }
     zephyr_settings_kv_remove_entry(adapter, index);
@@ -437,6 +498,18 @@ static enum kv_status zephyr_settings_kv_reopen(void *context)
     }
     return zephyr_settings_kv_mount(adapter) == ZEPHYR_SETTINGS_KV_STATUS_OK ? KV_STATUS_OK
                                                                              : KV_STATUS_IO_ERROR;
+}
+
+bool zephyr_settings_kv_last_read_stall(const struct zephyr_settings_kv *adapter,
+                                        struct zephyr_settings_kv_read_stall *stall_out)
+{
+    if (adapter == NULL || stall_out == NULL || !adapter->flash.stalled) {
+        return false;
+    }
+    stall_out->budget_reads = SETTINGS_FLASH_READ_BUDGET_PER_CALL;
+    stall_out->address_bytes = adapter->flash.stalled_address_bytes;
+    stall_out->length_bytes = adapter->flash.stalled_length_bytes;
+    return true;
 }
 
 struct kv_store zephyr_settings_kv_as_store(struct zephyr_settings_kv *adapter)

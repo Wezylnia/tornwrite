@@ -1,6 +1,9 @@
 #ifndef ZEPHYR_SETTINGS_KV_ZEPHYR_SETTINGS_KV_H
 #define ZEPHYR_SETTINGS_KV_ZEPHYR_SETTINGS_KV_H
 
+#include <stdbool.h>
+#include <stddef.h>
+
 #include <flashsim/flashsim.h>
 #include <kvapi/kvapi.h>
 
@@ -24,7 +27,8 @@ enum zephyr_settings_kv_status {
     ZEPHYR_SETTINGS_KV_STATUS_INVALID_ARGUMENT = -1,
     ZEPHYR_SETTINGS_KV_STATUS_NO_MEMORY = -2,
     ZEPHYR_SETTINGS_KV_STATUS_LIBRARY_ERROR = -3,
-    ZEPHYR_SETTINGS_KV_STATUS_BUSY = -4
+    ZEPHYR_SETTINGS_KV_STATUS_BUSY = -4,
+    ZEPHYR_SETTINGS_KV_STATUS_READ_BUDGET_EXCEEDED = -5
 };
 
 struct zephyr_settings_kv;
@@ -47,10 +51,26 @@ zephyr_settings_kv_format(struct zephyr_settings_kv *adapter);
 /* Mounts the store on the flash as it is, and loads its live keys into the adapter's copy with one
  * settings_load_subtree_direct call. The store's calls then answer from the copy. Returns
  * INVALID_ARGUMENT for a NULL adapter, LIBRARY_ERROR when the backend refuses the flash or a power
- * cut interrupts the load, and NO_MEMORY when the copy cannot grow. A mount that fails leaves the
- * store refusing its calls with IO_ERROR. */
+ * cut interrupts the load, NO_MEMORY when the copy cannot grow, and READ_BUDGET_EXCEEDED when the
+ * load runs out of its read budget, so that the library does not return; the stop is then kept for
+ * zephyr_settings_kv_last_read_stall. A mount that fails leaves the store refusing its calls with
+ * IO_ERROR. */
 ZEPHYR_SETTINGS_KV_WARN_UNUSED_RESULT enum zephyr_settings_kv_status
 zephyr_settings_kv_mount(struct zephyr_settings_kv *adapter);
+
+/* The stop of a library call that ran out of its read budget: the budget in reads of one call, and
+ * the read that exceeded it, with its address and length in bytes. */
+struct zephyr_settings_kv_read_stall {
+    size_t budget_reads;
+    size_t address_bytes;
+    size_t length_bytes;
+};
+
+/* Stores in `stall_out` the stop of the last library call of `adapter`, when that call ran out of
+ * its read budget, and returns true. Returns false, and leaves `stall_out` unchanged, for a NULL
+ * argument and for a last call that did not run out. */
+bool zephyr_settings_kv_last_read_stall(const struct zephyr_settings_kv *adapter,
+                                        struct zephyr_settings_kv_read_stall *stall_out);
 
 /* Releases the adapter and its binding. Accepts NULL. Never owns the device. */
 void zephyr_settings_kv_destroy(struct zephyr_settings_kv *adapter);

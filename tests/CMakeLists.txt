@@ -430,6 +430,10 @@ flash_durability_add_test(regressions.zephyr_settings.probe_write_over_unsettled
 flash_durability_add_test(regressions.zephyr_settings.settle_removes_probe_violation
     SOURCE regressions/zephyr_settings/test_zephyr_settings_settle_removes_probe_violation.c
     LIBRARIES scan zephyr_settings_scan_target choice)
+flash_durability_add_test(regressions.zephyr_settings.walk_read_budget
+    SOURCE regressions/zephyr_settings/test_zephyr_settings_walk_read_budget.c
+    LIBRARIES scan zephyr_settings_scan_target choice)
+set_tests_properties(regressions.zephyr_settings.walk_read_budget PROPERTIES TIMEOUT 300)
 flash_durability_add_test(regressions.zms.recovery_state
     SOURCE regressions/zms/test_zms_recovery_state.c
     LIBRARIES zms_kv workload choice flashsim)

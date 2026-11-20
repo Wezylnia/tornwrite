@@ -56,6 +56,22 @@ void settings_flash_unbind(const struct device *device)
     }
 }
 
+enum settings_flash_call_status settings_flash_run_call(struct device *device,
+                                                        void (*call)(void *context), void *context)
+{
+    jmp_buf return_point;
+    device->reads_in_call = 0U;
+    device->stalled = false;
+    device->call_return = &return_point;
+    if (setjmp(return_point) != 0) {
+        device->call_return = NULL;
+        return SETTINGS_FLASH_CALL_BUDGET_EXCEEDED;
+    }
+    call(context);
+    device->call_return = NULL;
+    return SETTINGS_FLASH_CALL_OK;
+}
+
 /* Reports whether `length` bytes from `offset` lie inside the area. */
 static bool settings_flash_range_is_inside(const struct flash_area *area, off_t offset,
                                            size_t length)
@@ -92,6 +108,16 @@ int flash_area_read(const struct flash_area *fa, off_t off, void *dst, size_t le
         return -EINVAL;
     }
     const size_t address = (size_t)fa->fa_off + (size_t)off;
+    struct device *device = bound_device;
+    if (device != NULL && device->call_return != NULL) {
+        device->reads_in_call += 1U;
+        if (device->reads_in_call > SETTINGS_FLASH_READ_BUDGET_PER_CALL) {
+            device->stalled = true;
+            device->stalled_address_bytes = address;
+            device->stalled_length_bytes = len;
+            longjmp(*device->call_return, 1);
+        }
+    }
     return fsim_read(fa->fa_dev->flash, address, dst, len) == FSIM_STATUS_OK ? 0 : -EIO;
 }
 
