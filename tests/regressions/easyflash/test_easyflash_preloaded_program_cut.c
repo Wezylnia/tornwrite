@@ -2,18 +2,18 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include <choice/choice.h>
 #include <easyflash_kv/scan_target.h>
-#include <scan/deferred_case.h>
+#include <explore/explore.h>
 #include <scan/scan.h>
 #include <scan/target.h>
 #include <unity.h>
 
-/* A torn program at flash operation 45349 of the EasyFlash update after the plain preload of seed
- * 0x20261018 on the 16x4096-prog1 flash, with one mixed byte and no value change. Its choices come
- * from a random driver seeded with the workload seed. The library's assertion in the store call
- * returns to the adapter's return point, so the case completes and reports no violation: its
- * recovered state matches a complete update state. */
+/* The explorer's program cut 45349 of the EasyFlash cell after the plain preload of seed 0x20261018
+ * on the 16x4096-prog1 flash. The case runs one run with no value change, pruning on, settled
+ * unstable bits, one mixed byte and one erase deviation, as the explorer does. After the cut, the
+ * library reads a header through a refused port read; the adapter leaves zeros in the buffer of a
+ * refused read, so the run ends with one state, no violation and no library assertion, in every
+ * build. */
 
 #define CUT_OPERATION_INDEX 45349U
 
@@ -29,6 +29,16 @@ static const struct scan_config config = {
     .max_erase_deviations = 1U,
 };
 
+static const struct explore_limits limits = {
+    .max_value_changes = 0U,
+    .max_runs_per_case = 1U,
+    .prune_states = true,
+    .program_settles_unstable_bits = true,
+    .max_mixed_bytes = 1U,
+    .max_erase_deviations = 1U,
+    .hold_reads_until_released = false,
+};
+
 void setUp(void)
 {
 }
@@ -37,29 +47,31 @@ void tearDown(void)
 {
 }
 
-static void test_program_cut_45349_returns_a_status_instead_of_spinning(void)
+/* The one run of the case ends with one state, no pruning and no violation, and the run limit is
+ * reached, so the case is not complete. */
+static void test_program_cut_45349_ends_its_one_run_without_violation(void)
 {
     const struct scan_target *target = easyflash_scan_target();
     struct scan_preload_plan plan = {false, 0U};
-    struct choice_driver *driver = NULL;
-    struct scan_deferred_result result = {0};
+    struct explore_case_result result = {0};
 
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_plan_preload(target, &config, &plan));
     TEST_ASSERT_TRUE(plan.reached);
-    TEST_ASSERT_EQUAL_INT(CHOICE_STATUS_OK, choice_create_random(config.workload_seed, &driver));
-    TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_run_deferred_case_planned(target, &config, &plan,
-                                                                         CUT_OPERATION_INDEX, 0U,
-                                                                         driver, NULL, &result));
-    choice_driver_destroy(driver);
+    TEST_ASSERT_EQUAL_INT(
+        SCAN_STATUS_OK,
+        explore_case_watched(target, &config, &plan, CUT_OPERATION_INDEX, &limits, NULL, &result));
+    TEST_ASSERT_EQUAL_UINT64(1U, result.run_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, result.pruned_run_count);
+    TEST_ASSERT_EQUAL_UINT64(1U, result.state_count);
+    TEST_ASSERT_EQUAL_UINT64(0U, result.violating_run_count);
+    TEST_ASSERT_FALSE(result.complete);
     TEST_ASSERT_NULL(result.violation_rule);
-    TEST_ASSERT_EQUAL_STRING("recovered state matches a complete update state", result.details);
-    TEST_ASSERT_FALSE(result.stopped);
-    TEST_ASSERT_FALSE(result.choices_exhausted);
+    explore_case_result_destroy(&result);
 }
 
 int main(void)
 {
     UNITY_BEGIN();
-    RUN_TEST(test_program_cut_45349_returns_a_status_instead_of_spinning);
+    RUN_TEST(test_program_cut_45349_ends_its_one_run_without_violation);
     return UNITY_END();
 }

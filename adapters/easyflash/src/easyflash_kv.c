@@ -93,14 +93,28 @@ EfErrCode ef_port_init(ef_env const **default_env, size_t *default_env_size)
     return EF_NO_ERR;
 }
 
+/* Fills the buffer of a refused read with zeros. The library reads the buffer of a port read
+ * whatever status the read returns, so the zeros are the bytes that it reads after a refusal. */
+static void easyflash_zero_fill(uint32_t *buf, size_t size)
+{
+    if (buf != NULL) {
+        memset(buf, 0, size);
+    }
+}
+
+/* Reads `size` bytes at `addr` into `buf`. A read that is out of the device or that the device
+ * refuses returns EF_READ_ERR and leaves zeros in `buf`. */
 EfErrCode ef_port_read(uint32_t addr, uint32_t *buf, size_t size)
 {
     if (easyflash_bound_adapter == NULL || !easyflash_range_is_on_device(addr, size)) {
+        easyflash_zero_fill(buf, size);
         return EF_READ_ERR;
     }
-    return fsim_read(easyflash_bound_adapter->device, addr, (uint8_t *)buf, size) == FSIM_STATUS_OK
-               ? EF_NO_ERR
-               : EF_READ_ERR;
+    if (fsim_read(easyflash_bound_adapter->device, addr, (uint8_t *)buf, size) == FSIM_STATUS_OK) {
+        return EF_NO_ERR;
+    }
+    easyflash_zero_fill(buf, size);
+    return EF_READ_ERR;
 }
 
 EfErrCode ef_port_write(uint32_t addr, const uint32_t *buf, size_t size)

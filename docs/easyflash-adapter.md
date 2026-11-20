@@ -73,6 +73,13 @@ The port functions map the library's flash calls to flashsim: `ef_port_read` to 
 address range, and an erase checks that its start and size are whole sectors. The port's lock and
 log functions do nothing.
 
+A read that the range check or the device refuses returns `EF_READ_ERR` and fills the caller's
+buffer with zeros. The library does not check the status of its port reads, and it parses the buffer
+whatever the status is, so a refused read gives the library zeros and not the bytes that the buffer
+held before. Without the fill the library reads the bytes of the stack, and those bytes depend on the
+build's stack layout. The test `tests/adapters/easyflash/test_easyflash_refused_read.c` pins the fill
+for a read refused by a power cut, for a read after the power loss, and for a read beyond the device.
+
 ## Sanitizers
 
 The library's objects are built with the sanitizers of the build, except for three parts, which are
@@ -103,6 +110,11 @@ findings of the library.
   at line 1085 (`old_env = &env;`). The block ends at line 1090, and line 1096 reads
   `old_env->addr.start` after it. The path is taken by every delete by key, that is by every
   `ef_del_env` call, which the adapter's `remove` makes.
+- Port reads whose status is not checked. The library calls `ef_port_read` at twelve places and
+  checks the result at none: `ef_env.c` lines 297, 405, 436, 470, 530, 559, 570, 589, 788, 915, 1170
+  and 1603. After a refused read, the library parses the buffer of the read. Stack bytes that a
+  refused read leaves in the buffer decide the result of a call after a cut, so the adapter fills the
+  buffer with zeros (see the port functions above).
 - Left shift whose result cannot be represented in `int`, at `ef_env.c:473`, column 83
   (`(buf[i + 3] << 24)`). UndefinedBehaviorSanitizer reports 255 shifted by 24 places. Its
   shift-base check is off for the library's objects, so the runs do not print the report.

@@ -342,6 +342,9 @@ target_include_directories(test_easyflash_kv PRIVATE ${PROJECT_SOURCE_DIR}/tests
 add_test(NAME easyflash.state_sections
     COMMAND bash ${PROJECT_SOURCE_DIR}/scripts/check-easyflash-state.sh $<TARGET_FILE:easyflash_vendor>)
 flash_durability_set_test_directory(easyflash.state_sections)
+flash_durability_add_test(easyflash.refused_read
+    SOURCE adapters/easyflash/test_easyflash_refused_read.c
+    LIBRARIES easyflash_kv flashsim choice kvapi)
 flash_durability_add_test(easyflash.scan
     SOURCE adapters/easyflash/test_easyflash_scan.c
     LIBRARIES easyflash_scan_target scan flashsim kvapi)
@@ -351,7 +354,7 @@ flash_durability_add_test(easyflash.preload
 target_include_directories(test_easyflash_preload PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
 flash_durability_add_test(regressions.easyflash.preloaded_program_cut
     SOURCE regressions/easyflash/test_easyflash_preloaded_program_cut.c
-    LIBRARIES easyflash_scan_target scan choice)
+    LIBRARIES easyflash_scan_target explore scan choice)
 flash_durability_add_test(regressions.flashdb.recorded_cuts
     SOURCE regressions/flashdb/test_flashdb_recorded_cuts.c
     LIBRARIES scan flashdb_scan_target)
