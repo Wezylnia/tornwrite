@@ -8,13 +8,15 @@
 #include <explore/explore.h>
 #include <scan/deferred_case.h>
 
+#include "progress.h"
 #include "state_set.h"
 
 /* What the checkpoint of each run records: the state set, whether pruning is on, whether the
  * current run was pruned, the driver of the current run, the choices before the checkpoint of the
  * last run that reached a new state, the first failure of the set, the watch that observes the
  * runs, or NULL when nothing observes them, and the cut state that the runs share when nothing
- * observes them, or NULL when a watch is set. */
+ * observes them, or NULL when a watch is set, and the place of the case in a campaign that reports
+ * its progress, or NULL when nothing is reported. */
 struct explore_walk {
     struct explore_state_set *states;
     const struct choice_driver *driver;
@@ -25,6 +27,7 @@ struct explore_walk {
     bool erase_cut;
     const struct scan_preload_plan *plan;
     const struct explore_run_watch *watch;
+    const struct explore_case_progress *where;
     uint32_t *passed_choices;
     size_t passed_count;
     enum scan_status status;
@@ -233,6 +236,18 @@ explore_operation_watch(const struct explore_walk *walk, struct scan_operation_w
     return storage;
 }
 
+/* Reports the runs of the case so far when the walk reports progress and the run count is a
+ * multiple of the interval. */
+static enum scan_status explore_report_progress(const struct explore_walk *walk,
+                                                const struct explore_case_result *result)
+{
+    if (walk->where == NULL || result->run_count % walk->where->progress->interval_runs != 0U) {
+        return SCAN_STATUS_OK;
+    }
+    return explore_progress_report(walk->where, result->run_count, result->violating_run_count,
+                                   false);
+}
+
 /* Runs the case once with a prefix driver of `prefix`. The run is reported to the walk's watch
  * before and after it, the run is accounted for, and the successor sequence is computed. */
 static enum scan_status
@@ -301,6 +316,9 @@ explore_walk_sequences(const struct scan_target *target, const struct scan_confi
         free(prefix);
         prefix = next;
         prefix_count = next_count;
+        if (status == SCAN_STATUS_OK) {
+            status = explore_report_progress(walk, result_out);
+        }
         if (status != SCAN_STATUS_OK) {
             break;
         }
@@ -357,12 +375,14 @@ enum scan_status explore_case(const struct scan_target *target, const struct sca
 }
 
 /* Explores the case of the cut at `cut_operation_index`, which is an interrupted erase when
- * `erase_cut` is set, as explore_case_watched and explore_erase_case_watched describe. */
+ * `erase_cut` is set, as explore_case_watched and explore_erase_case_watched describe. The case
+ * reports its progress to `where` when that is not NULL. */
 static enum scan_status
 explore_case_of_cut(const struct scan_target *target, const struct scan_config *config,
                     const struct scan_preload_plan *plan, uint64_t cut_operation_index,
                     const struct explore_limits *limits, const struct explore_run_watch *watch,
-                    bool erase_cut, struct explore_case_result *result_out)
+                    bool erase_cut, const struct explore_case_progress *where,
+                    struct explore_case_result *result_out)
 {
     if (result_out == NULL) {
         return SCAN_STATUS_INVALID_ARGUMENT;
@@ -377,6 +397,7 @@ explore_case_of_cut(const struct scan_target *target, const struct scan_config *
     struct explore_walk walk = {.prune_states = limits->prune_states,
                                 .plan = plan,
                                 .watch = watch,
+                                .where = where,
                                 .erase_cut = erase_cut,
                                 .status = SCAN_STATUS_OK};
     enum scan_status status = explore_state_set_create(&walk.states);
@@ -408,7 +429,7 @@ explore_case_watched(const struct scan_target *target, const struct scan_config 
                      struct explore_case_result *result_out)
 {
     return explore_case_of_cut(target, config, plan, cut_operation_index, limits, watch, false,
-                               result_out);
+                               NULL, result_out);
 }
 
 enum scan_status explore_erase_case_watched(const struct scan_target *target,
@@ -419,6 +440,18 @@ enum scan_status explore_erase_case_watched(const struct scan_target *target,
                                             const struct explore_run_watch *watch,
                                             struct explore_case_result *result_out)
 {
-    return explore_case_of_cut(target, config, plan, cut_operation_index, limits, watch, true,
+    return explore_case_of_cut(target, config, plan, cut_operation_index, limits, watch, true, NULL,
                                result_out);
+}
+
+enum scan_status explore_case_reporting(const struct scan_target *target,
+                                        const struct scan_config *config,
+                                        const struct scan_preload_plan *plan,
+                                        uint64_t cut_operation_index,
+                                        const struct explore_limits *limits, bool erase_cut,
+                                        const struct explore_case_progress *where,
+                                        struct explore_case_result *result_out)
+{
+    return explore_case_of_cut(target, config, plan, cut_operation_index, limits, NULL, erase_cut,
+                               where, result_out);
 }

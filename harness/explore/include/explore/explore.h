@@ -179,4 +179,34 @@ EXPLORE_WARN_UNUSED_RESULT enum scan_status explore_run_erase_campaign_with_plan
     const struct scan_preload_plan *plan, const struct explore_limits *limits, FILE *stream,
     struct explore_summary *summary_out);
 
+/* Where a campaign reports how far it is. The campaign writes one line to `stream` after every
+ * `interval_runs`-th run of a case, counting the runs of that case, and one line when each case
+ * ends. The line is
+ *   case=<n> cases=<count> cut=<operation index> runs=<runs so far> violating_runs=<violating runs
+ *   so far> ended=<0 or 1>
+ * on one line, where `n` is the one-based number of the case among the `count` cases of the
+ * campaign, `cut` is the one-based index of the flash operation that the case cuts, the two counts
+ * are those of the case up to that point, and `ended` is 1 on the line that follows the last run of
+ * the case. The campaign flushes the stream after each line. It reads no clock: the time of a line
+ * is the time that the stream's file shows. `interval_runs` must be at least one. */
+struct explore_progress {
+    FILE *stream;
+    uint64_t interval_runs;
+};
+
+/* Explores every program operation of the update, or every erase operation when `erase_cut` is set,
+ * in order, and writes one explore_result record per case to `stream`, as explore_run_campaign and
+ * explore_run_erase_campaign do. The campaign writes each record to `stream` and flushes it when
+ * the case ends, so the file of a long campaign holds the records of the cases that ended. The
+ * preload plan is `plan` when it is not NULL, as explore_run_campaign_with_plan uses it, and the
+ * plan that scan_plan_preload searches for `config` otherwise. A NULL `progress` reports nothing;
+ * otherwise the campaign reports to it as struct explore_progress describes, and it never changes
+ * the records. Returns INVALID_ARGUMENT for a NULL target, configuration, limits, stream or
+ * summary, for a progress without a stream or with a zero interval, and IO_ERROR when a record or a
+ * progress line cannot be written or flushed; otherwise the statuses of explore_run_campaign. */
+EXPLORE_WARN_UNUSED_RESULT enum scan_status explore_run_campaign_with_progress(
+    const struct scan_target *target, const struct scan_config *config,
+    const struct scan_preload_plan *plan, const struct explore_limits *limits, bool erase_cut,
+    const struct explore_progress *progress, FILE *stream, struct explore_summary *summary_out);
+
 #endif
