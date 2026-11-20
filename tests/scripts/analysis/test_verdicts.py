@@ -665,6 +665,11 @@ class OracleFailureTest(unittest.TestCase):
         self.assertTrue(verdicts.violates(uncut_record(violation_rule="store_error_during_check")))
         self.assertTrue(verdicts.violates(case_record(violation_rule="store_error_during_check")))
 
+    def test_a_record_that_names_recovery_did_not_end_is_a_violation(self):
+        self.assertTrue(verdicts.violates(explore_record(0, True, violation_rule="recovery_did_not_end")))
+        self.assertTrue(verdicts.violates(uncut_record(violation_rule="recovery_did_not_end")))
+        self.assertTrue(verdicts.violates(case_record(violation_rule="recovery_did_not_end")))
+
     def test_a_record_of_the_undivided_name_oracle_execution_failed_is_a_violation(self):
         self.assertTrue(verdicts.violates(explore_record(0, True, violation_rule=self.UNDIVIDED)))
         self.assertTrue(verdicts.violates(uncut_record(violation_rule=self.UNDIVIDED)))

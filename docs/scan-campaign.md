@@ -152,7 +152,8 @@ adapter stores each key under its hexadecimal name, so the probe key is always a
 the workload key, and the deleted-key rule is not applied for the reason above.
 
 A first mount that fails records `recovery_mount_failed` (`recovery_retry_mount_failed` for the
-second recovery mount of the nested case) and runs no check. A call of the store that
+second recovery mount of the nested case) and runs no check. A mount whose library call runs out of
+its read budget records `recovery_did_not_end` instead, for either mount, and runs no check. A call of the store that
 returns an error status during a check is recorded as `store_error_during_check`; a check that the
 oracle cannot run is recorded as `oracle_check_not_run`.
 
@@ -462,6 +463,7 @@ The rules that the case applies, each shown reported by a test in
 | `mount_divergence` | The second cold mount differs from the first or fails |
 | `recovery_not_writable` | The probe key cannot be written, read back and removed |
 | `recovery_mount_failed` | The first mount after the cut fails |
+| `recovery_did_not_end` | A library call of the first mount after the cut, or of the retry mount of the nested case, runs out of its read budget and does not return; the details give the read that exceeded it, with its address and length |
 
 The deleted-key rule is applied through the models: a deleted key that holds a value after the cut is
 reported as `ghost_value` by the committed state or as `cut_partial_value` by cut atomicity, not under

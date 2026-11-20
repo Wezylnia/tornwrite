@@ -36,7 +36,7 @@ class ScanRowsTest(unittest.TestCase):
         records = [scan(1, "clean_cut", "ghost_value"), scan(1, "torn_program", None),
                    scan(1, "weak_sector", "confirmed_write_missing"), scan(2, "clean_cut", None)]
         self.assertEqual(durability_tables.scan_rows(records),
-                         [["flashkv", 4, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]])
+                         [["flashkv", 4, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]])
 
     def test_mount_read_and_execution_failures_are_counted_by_their_rules(self):
         records = [scan(1, "clean_cut", "recovery_mount_failed"),
@@ -45,14 +45,19 @@ class ScanRowsTest(unittest.TestCase):
                    scan(2, "torn_program", "oracle_check_not_run"),
                    scan(2, "torn_program", "oracle_execution_failed")]
         self.assertEqual(durability_tables.scan_rows(records),
-                         [["flashkv", 5, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 0]])
+                         [["flashkv", 5, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 1, 1, 0]])
+
+    def test_read_budget_stops_are_counted_as_recovery_did_not_end(self):
+        records = [scan(1, "clean_cut", "recovery_did_not_end"), scan(2, "clean_cut", None)]
+        self.assertEqual(durability_tables.scan_rows(records),
+                         [["flashkv", 2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]])
 
     def test_each_library_has_its_own_row_in_the_table_order(self):
         records = [scan(1, "clean_cut", "ghost_value", "zms"), scan(1, "clean_cut", None, "littlefs"),
                    scan(2, "clean_cut", "cut_partial_value", "zms")]
         self.assertEqual(durability_tables.scan_rows(records),
-                         [["littlefs", 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-                          ["zms", 2, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]])
+                         [["littlefs", 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                          ["zms", 2, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]])
 
 
 class ExploreRowsTest(unittest.TestCase):
@@ -60,14 +65,14 @@ class ExploreRowsTest(unittest.TestCase):
         records = [explore(1, 3, "cut_partial_value"), explore(1, 0, None),
                    explore(2, 1, "mount_divergence")]
         self.assertEqual(durability_tables.explore_rows(records),
-                         [["flashkv", 3, 4, 2, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0]])
+                         [["flashkv", 3, 4, 2, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]])
 
 
 class SampleRowsTest(unittest.TestCase):
     def test_samples_and_cuts_with_violations_are_counted(self):
         records = [sample(1, 2, "ghost_value"), sample(2, 0, None)]
         self.assertEqual(durability_tables.sample_rows(records),
-                         [["flashkv", 2, 2, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]])
+                         [["flashkv", 2, 2, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]])
 
 
 class WorkloadRowsTest(unittest.TestCase):
@@ -75,7 +80,7 @@ class WorkloadRowsTest(unittest.TestCase):
         records = [workload(1, "deleted_key_resurrected"), workload(2, None),
                    workload(2, "ghost_value")]
         self.assertEqual(durability_tables.workload_rows(records),
-                         [["flashkv", 3, 2, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0]])
+                         [["flashkv", 3, 2, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]])
 
 
 class SeedSpreadRowsTest(unittest.TestCase):
@@ -96,11 +101,12 @@ class TableSectionsTest(unittest.TestCase):
                    scan(1, "clean_cut", None)]
         rules = ["confirmed_write_missing", "ghost_value", "cut_partial_value", "deleted_key_resurrected",
                  "recovery_not_writable", "mount_divergence", "recovery_mount_failed",
-                 "recovery_retry_mount_failed", "store_error_during_check", "oracle_check_not_run",
+                 "recovery_retry_mount_failed", "recovery_did_not_end", "store_error_during_check",
+                 "oracle_check_not_run",
                  "oracle_execution_failed"]
         self.assertEqual(durability_tables.table_sections(records), [
             ("Scan campaigns", ["library", "cases", *rules, "weak sector violating cases"],
-             [["flashkv", 3, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]]),
+             [["flashkv", 3, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]]),
             ("Explorations", ["library", "cases", "violating runs", "violating cases", *rules], []),
             ("Sampled cuts", ["library", "cases", "violating samples", "violating cases", *rules], []),
             ("Workload samples", ["library", "samples", "violating samples", *rules], []),
