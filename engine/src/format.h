@@ -141,8 +141,9 @@ size_t fkv_operations_max_records(size_t operation_count);
 size_t fkv_operations_bytes_max(size_t operation_count, size_t unit_bytes);
 
 /* Classifies the slot at bytes as empty, valid or torn. available_bytes is the distance from bytes
- * to the end of the sector and is at least 1. A valid record fills record_out, and its key and
- * value point into bytes. */
+ * to the end of the sector. A slot of 0 available bytes is empty, since it has no byte to compare,
+ * and a slot shorter than a record header is empty only when all its bytes are erased. A valid
+ * record fills record_out, and its key and value point into bytes. */
 enum fkv_slot_class fkv_record_parse(const uint8_t *bytes, size_t available_bytes,
                                      struct fkv_record *record_out);
 
