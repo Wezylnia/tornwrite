@@ -98,6 +98,13 @@ at a program operation, so `cut_triggered` is always `1`:
 cut_triggered=1 violation_rule=cut_partial_value details=... choices_exhausted=0
 ```
 
+The `choice_sequence` of a record holds the choices of its first violating run, and none when no run
+violated a rule. A record without a violating run replays as its run only when that run draws no
+choice. When the choices end before the run does, the replay driver refuses the next draw and the
+replay runs a different case, so the tool writes `The choices of record N end before its run does` to
+standard error and exits with status 1. `choices_exhausted` is therefore `0` in every line that the
+tool prints.
+
 ## Checking double reads
 
 `check_double_reads` runs one deferred case once with the double-read checker on each of its flash

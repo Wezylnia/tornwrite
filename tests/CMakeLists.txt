@@ -838,6 +838,9 @@ add_test(NAME tools.run_exploration_progress
     COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_run_exploration_progress.py
             $<TARGET_FILE:run_exploration>)
+add_test(NAME tools.replay_exploration
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_replay_exploration.py
+            $<TARGET_FILE:replay_exploration> $<TARGET_FILE:run_exploration>)
 add_test(NAME tools.run_endurance
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_run_endurance.py
             $<TARGET_FILE:run_endurance>)

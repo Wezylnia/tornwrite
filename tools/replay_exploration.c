@@ -18,6 +18,7 @@
 struct replay_request {
     const struct scan_target *target;
     struct scan_config config;
+    uint64_t record_number;
     uint64_t cut_index;
     bool erase_cut;
     uint32_t max_value_changes;
@@ -87,6 +88,7 @@ static bool parse_request(char **arguments, char *line, struct replay_request *r
         return false;
     }
     scan_cli_config_from_result_line(geometry, &fields, &request_out->config);
+    request_out->record_number = number;
     request_out->cut_index = fields.cut_operation_index;
     request_out->erase_cut = fields.cut_kind == EXPLORE_CUT_ERASE;
     request_out->max_value_changes = fields.limits.max_value_changes;
@@ -152,12 +154,20 @@ int main(int argc, char **argv)
     if (!replayed) {
         return EXIT_FAILURE;
     }
+    if (result.choices_exhausted) {
+        scan_cli_diagnose(
+            "The choices of record %llu end before its run does, so the replay is not "
+            "that run; only a record with a violating run holds the choices of its "
+            "run\n",
+            (unsigned long long)request.record_number);
+        return EXIT_FAILURE;
+    }
 
     /* A deferred case always takes its cut at a program operation, so the line reports the cut as
-     * taken. */
-    const int printed =
-        printf("cut_triggered=1 violation_rule=%s details=%s choices_exhausted=%d\n",
-               result.violation_rule != NULL ? result.violation_rule : "none",
-               result.details != NULL ? result.details : "none", result.choices_exhausted ? 1 : 0);
+     * taken. A replay that reaches this line has not exhausted its choices, and the line keeps the
+     * field of replay_scan. */
+    const int printed = printf("cut_triggered=1 violation_rule=%s details=%s choices_exhausted=0\n",
+                               result.violation_rule != NULL ? result.violation_rule : "none",
+                               result.details != NULL ? result.details : "none");
     return printed < 0 ? EXIT_FAILURE : EXIT_SUCCESS;
 }
