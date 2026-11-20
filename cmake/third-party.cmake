@@ -1,6 +1,12 @@
 # Library targets for the pinned Git submodules under third_party/. Their sources are compiled
 # without the project warning set and are never modified.
 
+# Zero-initialises the automatic variables of a vendor target, so that its code never reads a stack byte
+# that it did not write. The flag applies to C and to C++ sources.
+function(flash_durability_zero_auto_variables target)
+    target_compile_options(${target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:-ftrivial-auto-var-init=zero>)
+endfunction()
+
 add_library(unity STATIC ${PROJECT_SOURCE_DIR}/third_party/unity/src/unity.c)
 target_include_directories(unity PUBLIC ${PROJECT_SOURCE_DIR}/third_party/unity/src)
 
@@ -285,3 +291,11 @@ if(FLASH_DURABILITY_ZEPHYR_PREFIX_TREE)
         set(zephyr_nvs_store_vendor zephyr_prefix_store_vendor)
     endif()
 endif()
+
+foreach(vendor_target IN ITEMS unity littlefs_vendor littlefs_emubd_vendor flashdb_vendor
+                               easyflash_vendor_raw easyflash_vendor spiffs_vendor levelx_vendor
+                               zephyr_nvs_vendor zephyr_settings_vendor zms_vendor zephyr_prefix_store_vendor)
+    if(TARGET ${vendor_target})
+        flash_durability_zero_auto_variables(${vendor_target})
+    endif()
+endforeach()

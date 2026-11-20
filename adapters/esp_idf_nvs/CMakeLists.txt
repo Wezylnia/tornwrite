@@ -67,6 +67,7 @@ target_compile_options(esp_idf_nvs_vendor PRIVATE
 # LINUX_TARGET. Every executable that links NVS drops the unused sections in the same way.
 target_link_options(esp_idf_nvs_vendor INTERFACE -Wl,--gc-sections)
 target_compile_definitions(esp_idf_nvs_vendor PRIVATE ESP_PLATFORM LINUX_TARGET)
+flash_durability_zero_auto_variables(esp_idf_nvs_vendor)
 target_include_directories(esp_idf_nvs_vendor SYSTEM PUBLIC ${NVS_FLASH_DIR}/include)
 target_include_directories(esp_idf_nvs_vendor SYSTEM PRIVATE
     ${NVS_FLASH_DIR}/private_include
