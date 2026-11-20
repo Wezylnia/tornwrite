@@ -11,6 +11,10 @@
 # On its other seeds the manifest row of the second bound says not-run, and the provenance of a flashdb root names the
 # seed.
 #
+# Every run writes its progress to logs/<copy>-dev<bound>.progress: one line after every 1000 runs of a case and one
+# at the end of each case, as docs/exploration.md describes. The records are flushed as each case ends. The progress
+# file does not change the records, and scripts/graded-matrix-watch.sh shows its last line.
+#
 # The output directory holds provenance.txt, written at the first start: the commit of the tree, the SHA-256 of the
 # explorer, the run limit, the SHA-256 of the unit list, the stores word, the job count, the two copy rules and, for a
 # flashdb root, the seed of its second erase bound. A later
@@ -38,8 +42,8 @@
 #
 # Output: provenance.txt, tool/run_exploration, driver.lock, selected-units.tsv and, per unit, in units/<index>/:
 # copy-a and, for the campaign seed, copy-b (the records of each copy), unit-line.txt, logs/ (per run: a tab-separated
-# line, its errors and whether its record is complete), unit.tsv, unit.errors, identity.log (for the campaign seed:
-# empty when the copies are identical),
+# line, its errors, whether its record is complete and its progress file), unit.tsv, unit.errors, identity.log (for
+# the campaign seed: empty when the copies are identical),
 # sha256.txt (the SHA-256 of each record of copy a) and done, written last. scripts/graded-matrix-merge.sh merges
 # the units. The job count is an argument: the jobs times the peak memory of one explorer must fit in the machine's
 # memory.
@@ -175,7 +179,7 @@ run_cell() {
         rm -f "$file.tmp"
         summary=$("$TOOL" "$library" "$STUDY_MAIN_GEOMETRY" "$file.tmp" "$seed" \
             "${STUDY_CELL_VALUE_CHANGES[$cell]}" "$limit" on "${STUDY_EXPLORATION_ARGS[@]}" \
-            2>> "$part.errors" 9>&-)
+            "progress=$part.progress" 2>> "$part.errors" 9>&-)
         status=$?
         if ! study_tool_completed "$status" "$summary"; then
             break
