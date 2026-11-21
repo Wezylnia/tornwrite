@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include <flashsim/flashsim.h>
 #include <zephyr/drivers/flash.h>
@@ -102,9 +103,21 @@ void flash_area_close(const struct flash_area *fa)
     (void)fa;
 }
 
+/* Sets the first `len` bytes of `dst` to zero. Does nothing for a NULL destination. */
+static void settings_flash_zero_fill(void *dst, size_t len)
+{
+    if (dst != NULL) {
+        memset(dst, 0, len);
+    }
+}
+
+/* Reads through the flash of the area. A refused read or an offset outside the area leaves zeros in
+ * `dst`. A read past the budget of a call sets no status: the call is abandoned before its caller
+ * reads `dst`, so `dst` is left unchanged. */
 int flash_area_read(const struct flash_area *fa, off_t off, void *dst, size_t len)
 {
     if (!settings_flash_range_is_inside(fa, off, len) || (dst == NULL && len > 0U)) {
+        settings_flash_zero_fill(dst, len);
         return -EINVAL;
     }
     const size_t address = (size_t)fa->fa_off + (size_t)off;
@@ -118,7 +131,11 @@ int flash_area_read(const struct flash_area *fa, off_t off, void *dst, size_t le
             longjmp(*device->call_return, 1);
         }
     }
-    return fsim_read(fa->fa_dev->flash, address, dst, len) == FSIM_STATUS_OK ? 0 : -EIO;
+    if (fsim_read(fa->fa_dev->flash, address, dst, len) == FSIM_STATUS_OK) {
+        return 0;
+    }
+    settings_flash_zero_fill(dst, len);
+    return -EIO;
 }
 
 int flash_area_write(const struct flash_area *fa, off_t off, const void *src, size_t len)

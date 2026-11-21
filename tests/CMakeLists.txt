@@ -727,6 +727,10 @@ flash_durability_add_test(zephyr_nvs.scan
     LIBRARIES zephyr_nvs_scan_target)
 target_include_directories(test_zephyr_nvs_scan PRIVATE ${PROJECT_SOURCE_DIR}/harness/scan/src)
 target_include_directories(test_zephyr_nvs_scan PRIVATE ${PROJECT_SOURCE_DIR}/tests/harness/scan)
+flash_durability_add_test(zephyr_settings.refused_read
+    SOURCE adapters/zephyr_settings/test_zephyr_settings_refused_read.c
+    LIBRARIES zephyr_settings_kv flashsim choice)
+target_include_directories(test_zephyr_settings_refused_read PRIVATE ${PROJECT_SOURCE_DIR}/adapters/zephyr_settings/src)
 flash_durability_add_test(zephyr_settings.kv
     SOURCE adapters/zephyr_settings/test_zephyr_settings_kv.c
     LIBRARIES zephyr_settings_kv workload refmodel oracle flashsim)
