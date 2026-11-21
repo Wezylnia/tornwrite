@@ -50,16 +50,30 @@ static bool levelx_flash_range(const LX_NOR_FLASH *nor_flash, const ULONG *flash
     return true;
 }
 
+/* Sets the first `words` words of `destination` to zero. Does nothing for a NULL destination. */
+static void levelx_flash_zero_fill(ULONG *destination, ULONG words)
+{
+    if (destination != NULL) {
+        for (ULONG index = 0U; index < words; ++index) {
+            destination[index] = 0U;
+        }
+    }
+}
+
+/* Reads through the device. A refused read or an address outside the flash leaves zeros in the
+ * destination. */
 static UINT levelx_flash_read(LX_NOR_FLASH *nor_flash, ULONG *flash_address, ULONG *destination,
                               ULONG words)
 {
     struct levelx_flash_driver *driver = nor_flash->lx_nor_flash_driver_info_ptr;
     size_t offset = 0U;
     if (!levelx_flash_range(nor_flash, flash_address, words, &offset)) {
+        levelx_flash_zero_fill(destination, words);
         return LX_ERROR;
     }
     const size_t bytes = (size_t)words * LEVELX_FLASH_WORD_BYTES;
     if (fsim_read(driver->flash, offset, driver->transfer, bytes) != FSIM_STATUS_OK) {
+        levelx_flash_zero_fill(destination, words);
         return LX_ERROR;
     }
     levelx_flash_decode_words(driver->transfer, words, destination);
