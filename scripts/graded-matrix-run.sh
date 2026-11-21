@@ -18,13 +18,18 @@
 # records.
 # scripts/graded-matrix-watch.sh reports a unit whose newest status file has stopped changing, and shows its line.
 #
+# A cell of a family with the preload runs with the plan word of its store, family and seed: plan=<filler put count>
+# when tools/find_preload_plan reaches a plan for the family's words, and plan=none when it reaches none. The finder
+# runs once per store, family and seed, the first time a unit needs it, and its line is kept in
+# plans/<store>-<family>-<seed>.txt; units of the same group wait for that search. A cell without the preload gets no
+# plan word. The explorer checks a given plan before its first run.
+#
 # The output directory holds provenance.txt, written at the first start: the commit of the tree, the SHA-256 of the
-# explorer, the run limit, the SHA-256 of the unit list, the stores word, the job count, the two copy rules and, for a
-# flashdb root, the seed of its second erase bound. A later
-# start refuses
-# the directory unless its provenance is the same, so a resume needs the same arguments and the same explorer. The
-# explorer is copied to tool/run_exploration beside it, and the runs use that copy. A directory is never shared by
-# two runs, and one driver runs in it at a time (driver.lock).
+# explorer, the SHA-256 of the plan finder, the run limit, the SHA-256 of the unit list, the stores word, the job
+# count, the two copy rules and, for a flashdb root, the seed of its second erase bound. A later start refuses the
+# directory unless its provenance is the same, so a resume needs the same arguments, the same explorer and the same
+# plan finder. The explorer and the plan finder are copied to tool/run_exploration and tool/find_preload_plan beside
+# it, and the runs use those copies. A directory is never shared by two runs, and one driver runs in it at a time (driver.lock).
 #
 # A unit is written to units/<index>/ and marked done last. A unit is skipped only when its done marker and its
 # unit-line.txt both match the current list line, so a changed line runs the unit again. Units start longest first;
@@ -37,13 +42,14 @@
 # process that an earlier driver left running.
 #
 # Usage: scripts/graded-matrix-run.sh <build directory> <output directory> <run limit> <jobs> <unit list> <stores>
-#   <build directory>  a CMake build directory that holds tools/run_exploration
+#   <build directory>  a CMake build directory that holds tools/run_exploration and tools/find_preload_plan
 #   <run limit>        the runs per case of the first attempt, a positive integer
 #   <jobs>             the units that run at once, a positive integer; each job runs one explorer
 #   <unit list>        lines of "index seconds seed library family cut cell" from graded-matrix-units.sh
 #   <stores>           store names separated by commas, each one of STUDY_STORES in scripts/study-cells.sh
 #
-# Output: provenance.txt, tool/run_exploration, driver.lock, selected-units.tsv and, per unit, in units/<index>/:
+# Output: provenance.txt, tool/run_exploration, tool/find_preload_plan, plans/, driver.lock, selected-units.tsv and,
+# per unit, in units/<index>/:
 # copy-a and, for the campaign seed, copy-b (the records of each copy), unit-line.txt, logs/ (per run: a tab-separated
 # line, its errors, whether its record is complete, its status file and its progress file), unit.tsv, unit.errors,
 # identity.log (for the campaign seed: empty when the copies are identical),
@@ -66,6 +72,7 @@ JOBS=$4
 LIST=$(cd "$(dirname "$5")" && pwd)/$(basename "$5")
 STORES=$6
 TOOL_BUILD="$BUILD/tools/run_exploration"
+FINDER_BUILD="$BUILD/tools/find_preload_plan"
 
 case "$RUN_LIMIT" in
     ''|*[!0-9]*|0)
@@ -87,6 +94,10 @@ if [ ! -x "$TOOL_BUILD" ]; then
     echo "no explorer at $TOOL_BUILD" >&2
     exit 2
 fi
+if [ ! -x "$FINDER_BUILD" ]; then
+    echo "no plan finder at $FINDER_BUILD" >&2
+    exit 2
+fi
 if [ -f "$ROOT/tree-commit.txt" ]; then
     COMMIT=$(cat "$ROOT/tree-commit.txt")
 else
@@ -97,6 +108,7 @@ if ! [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
     exit 2
 fi
 TOOL_SHA=$(sha256sum "$TOOL_BUILD" | cut -d ' ' -f 1)
+FINDER_SHA=$(sha256sum "$FINDER_BUILD" | cut -d ' ' -f 1)
 LIST_SHA=$(sha256sum "$LIST" | cut -d ' ' -f 1)
 
 exec 9> "$OUT/driver.lock"
@@ -104,8 +116,8 @@ if ! flock -n 9; then
     echo "another driver runs in $OUT" >&2
     exit 2
 fi
-PROVENANCE=$(printf 'commit=%s\ntool_sha256=%s\nrun_limit=%s\nunit_list_sha256=%s\nstores=%s\njobs=%s\nerase_second_bound=single-run-at-limit-%s\ncopy_b_seed=%s' \
-    "$COMMIT" "$TOOL_SHA" "$RUN_LIMIT" "$LIST_SHA" "$STORES" "$JOBS" "$STUDY_ERASE_LARGER_RUN_LIMIT" "$STUDY_CAMPAIGN_SEED")
+PROVENANCE=$(printf 'commit=%s\ntool_sha256=%s\nplan_finder_sha256=%s\nrun_limit=%s\nunit_list_sha256=%s\nstores=%s\njobs=%s\nerase_second_bound=single-run-at-limit-%s\ncopy_b_seed=%s' \
+    "$COMMIT" "$TOOL_SHA" "$FINDER_SHA" "$RUN_LIMIT" "$LIST_SHA" "$STORES" "$JOBS" "$STUDY_ERASE_LARGER_RUN_LIMIT" "$STUDY_CAMPAIGN_SEED")
 case ",$STORES," in
     *,flashdb,*)
         PROVENANCE=$(printf '%s\nflashdb_second_erase_bound_seed=%s' "$PROVENANCE" "$STUDY_FLASHDB_SECOND_BOUND_SEED")
@@ -117,12 +129,18 @@ if [ -e "$OUT/provenance.txt" ]; then
         exit 2
     fi
 else
-    mkdir -p "$OUT/tool" && cp "$TOOL_BUILD" "$OUT/tool/run_exploration" || exit 2
+    mkdir -p "$OUT/tool" && cp "$TOOL_BUILD" "$OUT/tool/run_exploration" &&
+        cp "$FINDER_BUILD" "$OUT/tool/find_preload_plan" || exit 2
     printf '%s\n' "$PROVENANCE" > "$OUT/provenance.txt"
 fi
 TOOL="$OUT/tool/run_exploration"
+FINDER="$OUT/tool/find_preload_plan"
 if [ "$(sha256sum "$TOOL" | cut -d ' ' -f 1)" != "$TOOL_SHA" ]; then
     echo "the explorer copy in $OUT differs from the build" >&2
+    exit 2
+fi
+if [ "$(sha256sum "$FINDER" | cut -d ' ' -f 1)" != "$FINDER_SHA" ]; then
+    echo "the plan finder copy in $OUT differs from the build" >&2
     exit 2
 fi
 
@@ -157,14 +175,48 @@ cell_index() {
     return 1
 }
 
-# run_cell <unit directory> <copy> <library> <family> <cut> <cell> <seed> <erase bound>
+# plan_word <library> <family index> <seed>: prints the plan word of the cells of a family with the preload, plan=<n>
+# for a plan of n filler puts and plan=none for a plan that is not reached, and prints nothing for a family without
+# the preload. The finder runs once per library, family and seed; its line is kept in plans/<key>.txt, and a unit that
+# needs the same plan waits for the search on a lock. Returns 1, after a diagnostic, when the finder fails or prints a
+# line that is not reached=<0|1> filler_put_count=<n>.
+plan_word() {
+    local library="$1" family="$2" seed="$3" key file reached count
+    case " ${STUDY_FAMILY_WORDS[$family]} " in
+        *" preload "*) ;;
+        *) return 0 ;;
+    esac
+    key="$library-${STUDY_FAMILY_NAMES[$family]}-$seed"
+    file="$OUT/plans/$key.txt"
+    mkdir -p "$OUT/plans" || return 1
+    (
+        flock 8
+        [ -s "$file" ] && exit 0
+        # shellcheck disable=SC2086
+        "$FINDER" "$library" "$STUDY_MAIN_GEOMETRY" "$seed" ${STUDY_FAMILY_WORDS[$family]} \
+            > "$file.tmp" 2> "$file.errors" 9>&- && mv "$file.tmp" "$file"
+    ) 8> "$OUT/plans/$key.lock"
+    reached=$(sed -n 's/^reached=\([01]\) filler_put_count=[0-9][0-9]*$/\1/p' "$file" 2> /dev/null)
+    count=$(sed -n 's/^reached=[01] filler_put_count=\([0-9][0-9]*\)$/\1/p' "$file" 2> /dev/null)
+    if [ "$reached" = 1 ]; then
+        printf 'plan=%s\n' "$count"
+    elif [ "$reached" = 0 ]; then
+        printf 'plan=none\n'
+    else
+        echo "the plan finder gave no plan for $key; see $OUT/plans/$key.errors" >&2
+        return 1
+    fi
+}
+
+# run_cell <unit directory> <copy> <library> <family> <cut> <cell> <seed> <erase bound> <plan word>
 # Runs one model cell into the copy's directory. The first bound runs at the run limit and, when the first attempt
 # stops at that limit with no violating run, again at ten times the limit. The second bound runs once, at the fixed
-# run limit STUDY_ERASE_LARGER_RUN_LIMIT, with no rerun. The record is written under a temporary name and renamed
+# run limit STUDY_ERASE_LARGER_RUN_LIMIT, with no rerun. The plan word, empty for a family without the preload, goes
+# to the explorer after the exploration words. The record is written under a temporary name and renamed
 # when the explorer completes. Writes logs/<copy>-dev<bound>.tsv (the run's line), .errors and .complete (yes or
 # no). The seconds of the line cover every attempt. Returns 1 when the explorer or a write fails.
 run_cell() {
-    local unit="$1" copy="$2" library="$3" family="$4" cut="$5" cell="$6" seed="$7" bound="$8"
+    local unit="$1" copy="$2" library="$3" family="$4" cut="$5" cell="$6" seed="$7" bound="$8" plan="$9"
     local part="$unit/logs/$copy-dev$bound" cell_name="${STUDY_CELL_NAMES[$cell]}"
     local dir="$unit/$copy/$library/${STUDY_FAMILY_NAMES[$family]}/$cut"
     local file="$dir/$cell_name-$seed-dev$bound.jsonl"
@@ -182,7 +234,7 @@ run_cell() {
         rm -f "$file.tmp"
         summary=$("$TOOL" "$library" "$STUDY_MAIN_GEOMETRY" "$file.tmp" "$seed" \
             "${STUDY_CELL_VALUE_CHANGES[$cell]}" "$limit" on "${STUDY_EXPLORATION_ARGS[@]}" \
-            "status=$part.status" "progress=$part.progress" 2>> "$part.errors" 9>&-)
+            ${plan:+"$plan"} "status=$part.status" "progress=$part.progress" 2>> "$part.errors" 9>&-)
         status=$?
         if ! study_tool_completed "$status" "$summary"; then
             break
@@ -231,13 +283,17 @@ record_second_bound_skipped() {
 # for the campaign seed, the copies are identical.
 run_unit() {
     local index="$1" seed="$2" library="$3" family_name="$4" cut="$5" cell_name="$6"
-    local unit="$OUT/units/$(printf '%07d' "$index")" family cell copy copies state=0 line
+    local unit="$OUT/units/$(printf '%07d' "$index")" family cell copy copies state=0 line plan
     line=$(printf '%s %s %s %s %s %s' "$index" "$seed" "$library" "$family_name" "$cut" "$cell_name")
     if [ -f "$unit/done" ] && [ "$(cat "$unit/unit-line.txt" 2>/dev/null)" = "$line" ]; then
         return 0
     fi
     if ! family=$(family_index "$family_name") || ! cell=$(cell_index "$cell_name"); then
         echo "unit $index names an unknown family or cell" >&2
+        return 1
+    fi
+    if ! plan=$(plan_word "$library" "$family" "$seed"); then
+        echo "unit $index has no plan" >&2
         return 1
     fi
     rm -rf "$unit"
@@ -247,13 +303,14 @@ run_unit() {
         copies="copy-a copy-b"
     fi
     for copy in $copies; do
-        run_cell "$unit" "$copy" "$library" "$family" "$cut" "$cell" "$seed" "$STUDY_ERASE_DEVIATIONS" || state=1
+        run_cell "$unit" "$copy" "$library" "$family" "$cut" "$cell" "$seed" "$STUDY_ERASE_DEVIATIONS" \
+            "$plan" || state=1
         [ "$state" -eq 0 ] || break
         if [ "$cut" = erase ] &&
             [ "$(cat "$unit/logs/$copy-dev$STUDY_ERASE_DEVIATIONS.complete")" = yes ]; then
             if study_second_erase_bound_applies "$library" "$seed"; then
                 run_cell "$unit" "$copy" "$library" "$family" "$cut" "$cell" "$seed" \
-                    "$STUDY_ERASE_DEVIATIONS_LARGER" || state=1
+                    "$STUDY_ERASE_DEVIATIONS_LARGER" "$plan" || state=1
             else
                 record_second_bound_skipped "$unit" "$copy" "$library" "$family" "$cut" "$cell" "$seed" || state=1
             fi

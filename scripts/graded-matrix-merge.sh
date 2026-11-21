@@ -2,8 +2,8 @@
 # Merges the units of the graded matrix for the stores that the stores word names. The unit roots given must cover
 # the selected units exactly once: a selected unit in no root is a gap, a unit in two roots is an overlap, and a unit
 # in a root that is not selected is an extra. Every root must hold the provenance of the same run (commit, explorer,
-# run limit, unit list and rule lines of its stores), and its explorer copy must match it. Roots may differ in commit
-# and explorer. Each selected unit must be the unit of the list (its unit-line.txt), its copies must be identical for the
+# run limit, unit list and rule lines of its stores), and its explorer and plan finder copies must match it. Roots may
+# differ in commit, explorer and plan finder. Each selected unit must be the unit of the list (its unit-line.txt), its copies must be identical for the
 # campaign seed and absent otherwise, and every store belongs to one root.
 # and the merged records must have the hashes that their runs recorded. Any failure refuses the merge and writes no
 # output. The verdict analysis runs on the merged records. Its status is recorded; verdicts.py exits 1 for a
@@ -65,6 +65,11 @@ for root in "$@"; do
     tool_sha=$(sha256sum "$root/tool/run_exploration" 2>/dev/null | cut -d ' ' -f 1)
     if [ -z "$tool_sha" ] || [ "$tool_sha" != "$(sed -n 's/^tool_sha256=//p' "$root/provenance.txt")" ]; then
         echo "the explorer copy of $root differs from its provenance" >&2
+        status=1
+    fi
+    finder_sha=$(sha256sum "$root/tool/find_preload_plan" 2>/dev/null | cut -d ' ' -f 1)
+    if [ -z "$finder_sha" ] || [ "$finder_sha" != "$(sed -n 's/^plan_finder_sha256=//p' "$root/provenance.txt")" ]; then
+        echo "the plan finder copy of $root differs from its provenance" >&2
         status=1
     fi
     root_stores=$(sed -n 's/^stores=//p' "$root/provenance.txt")
@@ -130,8 +135,8 @@ while read -r index _ seed library family cut cell; do
     fi
 done < "$LIST"
 # Each store belongs to one root. The reference is the last root named. An earlier root whose explorer differs from the
-# reference explorer is rerun, one unit per store (the cheapest, then the lowest index), with the reference explorer,
-# and the rerun must give the records of that root. The rerun copies sit under logs/explorer-identity/.
+# reference explorer is rerun, one unit per store (the cheapest, then the lowest index), with the reference explorer
+# and the reference plan finder, and the rerun must give the records of that root. The rerun copies sit under logs/explorer-identity/.
 declare -A store_of=() store_root=() best_unit=()
 while read -r index _ _ library _; do
     store_of[$index]=$library
@@ -155,8 +160,9 @@ if [ "$status" -eq 0 ]; then
     reference_tool=$(sed -n 's/^tool_sha256=//p' "$reference/provenance.txt")
     rebuild="$OUT/logs/explorer-identity/build"
     if ! { mkdir -p "$rebuild/tools" && cp "$reference/tool/run_exploration" "$rebuild/tools/run_exploration" \
-        && chmod +x "$rebuild/tools/run_exploration"; }; then
-        echo "the explorer of the reference root $reference could not be copied" >&2
+        && cp "$reference/tool/find_preload_plan" "$rebuild/tools/find_preload_plan" \
+        && chmod +x "$rebuild/tools/run_exploration" "$rebuild/tools/find_preload_plan"; }; then
+        echo "the explorer and plan finder of the reference root $reference could not be copied" >&2
         status=1
     fi
     printf 'store\troot\tunit\texplorer_sha256\tresult\n' > "$OUT/explorer-identity.log"

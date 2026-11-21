@@ -91,6 +91,24 @@ echo "records=1 runs=1 pruned_runs=0 violating_runs=$violating"
 exit "$status"
 EOF
 chmod +x "$T/build/tools/run_exploration"
+
+# The plan finder is a stub too: it logs its arguments and reports a plan that depends only on its seed.
+cat > "$T/build/tools/find_preload_plan" <<'EOF'
+#!/usr/bin/env bash
+# Stub plan finder: logs its arguments, and reports the plan of its seed. STUB_PLAN_FAIL names a seed whose search
+# exits with status 2 and prints nothing.
+echo "$1 $2 $3 ${*:4}" >> "$STUB_PLAN_LOG"
+if [ "${STUB_PLAN_FAIL:-}" = "$3" ]; then
+    exit 2
+fi
+case "$3" in
+    0x20261018) echo "reached=1 filler_put_count=1167" ;;
+    0x20261019) echo "reached=1 filler_put_count=1201" ;;
+    *) echo "reached=0 filler_put_count=0" ;;
+esac
+EOF
+chmod +x "$T/build/tools/find_preload_plan"
+export STUB_PLAN_LOG="$T/plan-calls.log"
 export STUB_LOG="$T/invocations.log" STUB_ORDER="$T/order.log"
 : > "$STUB_LOG"
 : > "$STUB_ORDER"
@@ -183,6 +201,10 @@ grep -qx "commit=$COMMIT" "$PROV" \
 check "the provenance names the commit, the explorer, the run limit, the unit list, the stores, the job count and both copy rules" $?
 cmp -s "$T/root-a/tool/run_exploration" "$T/build/tools/run_exploration"
 check "the driver copies the explorer beside the output" $?
+cmp -s "$T/root-a/tool/find_preload_plan" "$T/build/tools/find_preload_plan"
+check "the driver copies the plan finder beside the output" $?
+grep -qx "plan_finder_sha256=$(sha256sum "$T/build/tools/find_preload_plan" | cut -d ' ' -f 1)" "$PROV"
+check "the provenance names the plan finder" $?
 [ "$(done_units "$T/root-a")" = "0000001 0000041 0000081 0000121 0000161 0000201" ]
 check "root a holds the done markers of the six littlefs units" $?
 [ "$(done_units "$T/root-b")" = "0000241 0000281 0000321 0000361 0000401 0000441" ]
@@ -190,7 +212,7 @@ check "root b holds the done markers of the six flashdb units" $?
 
 # A resume with another run limit, job count, store word, unit list or explorer is refused, and writes nothing.
 mkdir -p "$T/build2/tools"
-cp "$T/build/tools/run_exploration" "$T/build2/tools/run_exploration"
+cp "$T/build/tools/run_exploration" "$T/build/tools/find_preload_plan" "$T/build2/tools/"
 echo '# another build' >> "$T/build2/tools/run_exploration"
 expect_status 2 "a directory of another run limit is refused" \
     bash "$DRIVER" "$T/build" "$T/root-a" 2 2 "$T/units-subset.tsv" littlefs
@@ -207,6 +229,21 @@ cp -r "$T/root-a" "$T/root-tc"
 echo '# changed copy' >> "$T/root-tc/tool/run_exploration"
 expect_status 2 "a directory whose explorer copy differs from its provenance is refused" \
     bash "$DRIVER" "$T/build" "$T/root-tc" 1 2 "$T/units-subset.tsv" littlefs
+mkdir -p "$T/build4/tools" "$T/build5/tools"
+cp "$T/build/tools/run_exploration" "$T/build/tools/find_preload_plan" "$T/build4/tools/"
+echo '# another finder build' >> "$T/build4/tools/find_preload_plan"
+expect_status 2 "a directory of another plan finder build is refused" \
+    bash "$DRIVER" "$T/build4" "$T/root-a" 1 2 "$T/units-subset.tsv" littlefs
+rm -rf "$T/root-fc"
+cp -r "$T/root-a" "$T/root-fc"
+echo '# changed copy' >> "$T/root-fc/tool/find_preload_plan"
+expect_status 2 "a directory whose plan finder copy differs from its provenance is refused" \
+    bash "$DRIVER" "$T/build" "$T/root-fc" 1 2 "$T/units-subset.tsv" littlefs
+cp "$T/build/tools/run_exploration" "$T/build5/tools/"
+expect_status 2 "a build without a plan finder is refused" \
+    bash "$DRIVER" "$T/build5" "$T/root-nf" 1 2 "$T/units-subset.tsv" littlefs
+grep -q 'no plan finder' "$T/last.log"
+check "the missing plan finder is named" $?
 
 # The resume: a unit without its done marker runs again, drops its partial file, and the done units do not run.
 first=1
@@ -531,6 +568,14 @@ expect_status 1 "the merge refuses a root whose explorer copy differs from its p
 grep -q 'explorer copy' "$T/last.log"
 check "the explorer copy difference is named" $?
 
+rm -rf "$T/root-fm"
+cp -r "$T/root-b" "$T/root-fm"
+echo '# changed copy' >> "$T/root-fm/tool/find_preload_plan"
+expect_status 1 "the merge refuses a root whose plan finder copy differs from its provenance" \
+    bash "$MERGE" "$T/units-subset.tsv" "$T/out-fm" "$STORES" "$T/root-a" "$T/root-fm"
+grep -q 'plan finder copy' "$T/last.log"
+check "the plan finder copy difference is named" $?
+
 rm -rf "$T/root-q"
 cp -r "$T/root-a" "$T/root-q"
 rec=$(find "$T/root-q/units/0000001/copy-a" -name '*.jsonl' | head -n 1)
@@ -557,6 +602,7 @@ printf '%s\n' 2222222222222222222222222222222222222222 > "$T/tree2/tree-commit.t
 mkdir -p "$T/build3/tools"
 sed 's/^echo "records=1/echo differs >> "$3"\necho "records=1/' "$T/build/tools/run_exploration" > "$T/build3/tools/run_exploration"
 chmod +x "$T/build3/tools/run_exploration"
+cp "$T/build/tools/find_preload_plan" "$T/build3/tools/find_preload_plan"
 rm -rf "$T/root-b2" "$T/root-a2" "$T/root-b3" "$T/out-two" "$T/out-ov" "$T/out-dif" "$T/out-r"
 bash "$T/tree2/scripts/graded-matrix-run.sh" "$T/build2" "$T/root-b2" 1 2 "$T/units-subset.tsv" flashdb > "$T/run-b2.log" 2>&1
 check "a flashdb root runs at another commit with the explorer of another build" $?
@@ -659,6 +705,50 @@ printf 'unit line\n' > "$T/root-we/units/0000001/unit-line.txt"
 bash "$WATCH" "$T/root-we" "$T/one-first.tsv" 7200 > /dev/null 2>&1
 [ "$(wc -l < "$T/root-we/watch.log")" -eq 1 ] && [ "$(grep -c ' status ' "$T/root-we/watch.log")" -eq 0 ]
 check "an empty status file adds no status text to the log line" $?
+
+# Plan words: each preload cell runs with the plan of its store, family and seed, and each such group is searched
+# once. The stub finder logs each call and reports a filler count for two seeds; the third seed has no reached plan.
+# The stub explorer logs one line per call. Seed 0x20261018 is the campaign seed, so its two preload units (a program
+# cell and an erase cell) run copies a and b: four calls. Seed 0x20261019 has one erase unit that runs copy a at the
+# first and at the second erase bound: two calls. Seed 0x20261020 has one erase unit with one call. The unit without
+# the preload runs copies a and b with no plan word.
+# preload_calls <seed>: the calls of the preload units of the seed.
+preload_calls() { awk -v seed="$1" '$2 == seed && / preload /' "$STUB_LOG" | wc -l; }
+# planned_calls <seed> <plan word>: the calls of the preload units of the seed that carry the plan word.
+planned_calls() { awk -v seed="$1" -v word="$2" '$2 == seed && / preload / && index($0, " " word " ") > 0' "$STUB_LOG" | wc -l; }
+: > "$STUB_PLAN_LOG"
+: > "$STUB_LOG"
+printf '%s\n' \
+    '1 5 0x20261018 flashdb preload program torn-stable-vc0' \
+    '2 5 0x20261018 flashdb preload erase torn-stable-vc0' \
+    '3 5 0x20261019 flashdb preload erase torn-stable-vc0' \
+    '4 5 0x20261020 flashdb preload erase torn-stable-vc0' \
+    '5 5 0x20261018 flashdb base program torn-stable-vc0' > "$T/plan-units.tsv"
+expect_status 0 "the driver runs the plan units" \
+    bash "$DRIVER" "$T/build" "$T/plan-root" 100 2 "$T/plan-units.tsv" flashdb
+want="flashdb $STUDY_MAIN_GEOMETRY 0x20261018 preload|flashdb $STUDY_MAIN_GEOMETRY 0x20261019 preload|flashdb $STUDY_MAIN_GEOMETRY 0x20261020 preload"
+[ "$(sort "$STUB_PLAN_LOG" | paste -sd'|' -)" = "$want" ]
+check "the finder runs once per store, family and seed of the preload units, with the geometry and the family words" $?
+[ "$(preload_calls 0x20261018)" -eq 4 ] && [ "$(planned_calls 0x20261018 plan=1167)" -eq 4 ]
+check "the preload cells of seed 0x20261018 run with its plan" $?
+[ "$(preload_calls 0x20261019)" -eq 2 ] && [ "$(planned_calls 0x20261019 plan=1201)" -eq 2 ]
+check "the preload cells of seed 0x20261019 run with its plan" $?
+[ "$(preload_calls 0x20261020)" -eq 1 ] && [ "$(planned_calls 0x20261020 plan=none)" -eq 1 ]
+check "a seed without a reached plan runs with plan=none" $?
+[ "$(grep -vc ' preload ' "$STUB_LOG")" -eq 2 ] && [ "$(grep -v ' preload ' "$STUB_LOG" | grep -c 'plan=')" -eq 0 ]
+check "a cell without the preload word gets no plan word" $?
+
+# A finder that fails fails its unit: no explorer call, no done marker, exit 1.
+: > "$STUB_LOG"
+printf '%s\n' '1 5 0x20261021 flashdb preload erase torn-stable-vc0' > "$T/plan-fail-units.tsv"
+export STUB_PLAN_FAIL=0x20261021
+expect_status 1 "the driver fails a unit whose plan search fails" \
+    bash "$DRIVER" "$T/build" "$T/plan-fail-root" 100 2 "$T/plan-fail-units.tsv" flashdb
+unset STUB_PLAN_FAIL
+[ ! -s "$STUB_LOG" ] && [ ! -e "$T/plan-fail-root/units/0000001/done" ]
+check "a unit whose plan search fails runs no explorer and has no done marker" $?
+grep -q 'no plan' "$T/last.log"
+check "the unit without a plan is named" $?
 
 # Status and progress files: each run passes the paths of its status file and its progress file under the unit's logs,
 # in that order and last, the explorer writes them, and the words are not part of the record, so the copies of a unit
