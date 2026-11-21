@@ -304,6 +304,10 @@ target_include_directories(test_littlefs_cross_pair_scan PRIVATE ${PROJECT_SOURC
 flash_durability_add_test(littlefs.collect
     SOURCE adapters/littlefs/test_littlefs_collect.c
     LIBRARIES littlefs_kv flashsim choice)
+flash_durability_add_test(littlefs.refused_read
+    SOURCE adapters/littlefs/test_littlefs_refused_read.c
+    LIBRARIES littlefs_kv flashsim choice)
+target_include_directories(test_littlefs_refused_read PRIVATE ${PROJECT_SOURCE_DIR}/adapters/littlefs/src)
 flash_durability_add_test(littlefs.worn_blocks
     SOURCE adapters/littlefs/test_littlefs_worn_blocks.c
     LIBRARIES littlefs_kv flashsim choice)

@@ -7,6 +7,8 @@
 #include <lfs.h>
 #include <littlefs_kv/littlefs_kv.h>
 
+#include "littlefs_kv_internal.h"
+
 /* The directory of the cross-pair put mode that holds the keys' files, and the prefix that names a
  * file in it. */
 #define LFS_KV_VALUES_DIRECTORY "values"
@@ -59,16 +61,30 @@ static int lfs_kv_write_error(enum fsim_status status)
     return status == FSIM_STATUS_OPERATION_FAILED ? LFS_ERR_CORRUPT : LFS_ERR_IO;
 }
 
-static int lfs_kv_read_block(const struct lfs_config *config, lfs_block_t block, lfs_off_t offset,
-                             void *buffer, lfs_size_t length)
+/* Sets the first `length` bytes of `buffer` to zero. Does nothing for a NULL buffer. */
+static void lfs_kv_zero_fill(void *buffer, lfs_size_t length)
+{
+    if (buffer != NULL) {
+        memset(buffer, 0, length);
+    }
+}
+
+/* Reads through the device. A refused read or an address outside the store leaves zeros in the
+ * buffer. */
+int lfs_kv_read_block(const struct lfs_config *config, lfs_block_t block, lfs_off_t offset,
+                      void *buffer, lfs_size_t length)
 {
     struct lfs_kv *adapter = lfs_kv_from_config(config);
     size_t address = 0U;
     if (buffer == NULL || lfs_kv_block_address(adapter, block, offset, length, &address) != 0) {
+        lfs_kv_zero_fill(buffer, length);
         return LFS_ERR_INVAL;
     }
-    const enum fsim_status status = fsim_read(adapter->device, address, buffer, length);
-    return status == FSIM_STATUS_OK ? 0 : LFS_ERR_IO;
+    if (fsim_read(adapter->device, address, buffer, length) == FSIM_STATUS_OK) {
+        return 0;
+    }
+    lfs_kv_zero_fill(buffer, length);
+    return LFS_ERR_IO;
 }
 
 static int lfs_kv_program_block(const struct lfs_config *config, lfs_block_t block,
