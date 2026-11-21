@@ -318,6 +318,9 @@ flash_durability_add_test(spiffs.refused_read
     SOURCE adapters/spiffs/test_spiffs_refused_read.c
     LIBRARIES spiffs_kv flashsim choice)
 target_include_directories(test_spiffs_refused_read PRIVATE ${PROJECT_SOURCE_DIR}/adapters/spiffs/src)
+flash_durability_add_test(zms.refused_read
+    SOURCE adapters/zms/test_zms_refused_read.c
+    LIBRARIES zms_kv flashsim choice)
 flash_durability_add_test(zms.collect
     SOURCE adapters/zms/test_zms_collect.c
     LIBRARIES zms_kv flashsim choice)
