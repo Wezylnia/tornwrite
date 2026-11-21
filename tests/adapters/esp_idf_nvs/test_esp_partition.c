@@ -237,6 +237,7 @@ static void test_erase_range_of_the_whole_partition_erases_its_last_sector(void)
 static void test_read_accepts_a_range_up_to_the_end_of_the_partition(void)
 {
     uint8_t buffer[2] = {0U};
+    uint8_t oversized[TEST_PARTITION_BYTES + 1U] = {0U};
 
     bind_test_device();
     TEST_ASSERT_EQUAL_INT(
@@ -250,7 +251,7 @@ static void test_read_accepts_a_range_up_to_the_end_of_the_partition(void)
     TEST_ASSERT_EQUAL_INT(
         ESP_ERR_INVALID_ARG,
         esp_partition_read(test_partition, TEST_PARTITION_BYTES + 1U, buffer, 0U));
-    TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_SIZE, esp_partition_read(test_partition, 0U, buffer,
+    TEST_ASSERT_EQUAL_INT(ESP_ERR_INVALID_SIZE, esp_partition_read(test_partition, 0U, oversized,
                                                                    TEST_PARTITION_BYTES + 1U));
 }
 

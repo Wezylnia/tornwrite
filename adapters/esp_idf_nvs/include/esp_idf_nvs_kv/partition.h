@@ -22,7 +22,8 @@
  * length is not a whole number of sectors is ESP_ERR_INVALID_ARG or ESP_ERR_INVALID_SIZE, and a
  * flash operation that the device refuses, a power cut included, is ESP_ERR_FLASH_OP_FAIL. A NULL
  * partition, a partition other than the bound one and a NULL buffer with a nonzero length are
- * ESP_ERR_INVALID_ARG. esp_partition_read_raw and esp_partition_write_raw act as
+ * ESP_ERR_INVALID_ARG. A read that returns an error sets the first `size` bytes of its destination
+ * to zero. esp_partition_read_raw and esp_partition_write_raw act as
  * esp_partition_read and esp_partition_write, because the partition is not encrypted. Each write is
  * one program of the device, and each erase erases its sectors in order. */
 

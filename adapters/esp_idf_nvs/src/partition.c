@@ -103,16 +103,27 @@ static esp_err_t esp_idf_nvs_partition_check_range(const esp_partition_t *partit
     return ESP_OK;
 }
 
+/* Sets the first `size` bytes of `dst` to zero. Does nothing for a NULL destination. */
+static void esp_idf_nvs_zero_fill(void *dst, size_t size)
+{
+    if (dst != NULL) {
+        memset(dst, 0, size);
+    }
+}
+
 esp_err_t esp_partition_read(const esp_partition_t *partition, size_t src_offset, void *dst,
                              size_t size)
 {
     const esp_err_t status = esp_idf_nvs_partition_check_range(partition, src_offset, dst, size);
     if (status != ESP_OK) {
+        esp_idf_nvs_zero_fill(dst, size);
         return status;
     }
-    return fsim_read(esp_idf_nvs_binding.device, src_offset, dst, size) == FSIM_STATUS_OK
-               ? ESP_OK
-               : ESP_ERR_FLASH_OP_FAIL;
+    if (fsim_read(esp_idf_nvs_binding.device, src_offset, dst, size) == FSIM_STATUS_OK) {
+        return ESP_OK;
+    }
+    esp_idf_nvs_zero_fill(dst, size);
+    return ESP_ERR_FLASH_OP_FAIL;
 }
 
 esp_err_t esp_partition_read_raw(const esp_partition_t *partition, size_t src_offset, void *dst,
