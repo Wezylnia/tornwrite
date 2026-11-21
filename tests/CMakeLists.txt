@@ -678,6 +678,8 @@ flash_durability_add_test(engine.interleaved_readers
 target_include_directories(test_interleaved_readers PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 flash_durability_add_test(flashkv.port
     SOURCE adapters/flashkv/test_flashkv_port.c LIBRARIES flashkv_kv)
+flash_durability_add_test(flashkv.refused_read
+    SOURCE adapters/flashkv/test_flashkv_refused_read.c LIBRARIES flashkv_kv flashsim choice)
 flash_durability_add_test(flashkv.kv
     SOURCE adapters/flashkv/test_flashkv_kv.c
     LIBRARIES flashkv_kv workload refmodel oracle flashsim choice)

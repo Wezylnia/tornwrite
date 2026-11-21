@@ -1,3 +1,5 @@
+#include <string.h>
+
 #include <flashkv_kv/flashkv_port.h>
 
 /* The engine reads any byte range, so the device must read single bytes. */
@@ -8,12 +10,23 @@
  * span at the program page boundaries of the device, because the device refuses a span that crosses
  * one. */
 
+/* Sets the first `length_bytes` bytes of `buffer` to zero. Does nothing for a NULL buffer. */
+static void flashkv_port_zero_fill(uint8_t *buffer, size_t length_bytes)
+{
+    if (buffer != NULL) {
+        memset(buffer, 0, length_bytes);
+    }
+}
+
+/* Reads through the device. A refused read reports FKV_PORT_ERROR and zero-fills the buffer. */
 static enum fkv_port_status flashkv_port_read(void *context, size_t address_bytes, uint8_t *buffer,
                                               size_t length_bytes)
 {
-    return fsim_read(context, address_bytes, buffer, length_bytes) == FSIM_STATUS_OK
-               ? FKV_PORT_OK
-               : FKV_PORT_ERROR;
+    if (fsim_read(context, address_bytes, buffer, length_bytes) == FSIM_STATUS_OK) {
+        return FKV_PORT_OK;
+    }
+    flashkv_port_zero_fill(buffer, length_bytes);
+    return FKV_PORT_ERROR;
 }
 
 static enum fkv_port_status flashkv_port_program(void *context, size_t address_bytes,
