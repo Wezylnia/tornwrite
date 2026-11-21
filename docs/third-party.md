@@ -5,11 +5,11 @@
 Every vendor target that compiles a source under `third_party/` is built with `-ftrivial-auto-var-init=zero`,
 for its C sources and its C++ sources. The code of a vendor then never reads an automatic variable that it has
 not written, so its records do not depend on the stack contents of the host. The flag is set by
-`flash_durability_zero_auto_variables` in `cmake/third-party.cmake`, which applies it to the vendor targets of that
+`flash_durability_vendor_compile_flags` in `cmake/third-party.cmake`, which applies it to the vendor targets of that
 file, and by the same call for `esp_idf_nvs_vendor` (`adapters/esp_idf_nvs/CMakeLists.txt`) and for
 `flashdb_file_mode_vendor` (`tests/CMakeLists.txt`). The vendor sources are not modified.
 
-The CTest test `third_party.zero_auto_variables` (`tests/scripts/test_third_party_zero_auto_variables.py`) reads
+The CTest test `third_party.compile_flags` (`tests/scripts/test_third_party_compile_flags.py`) reads
 `compile_commands.json` of the build and fails when a compile command of a `third_party/` source lacks the flag.
 
 ## Unity

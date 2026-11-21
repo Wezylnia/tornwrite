@@ -3,7 +3,7 @@
 
 # Zero-initialises the automatic variables of a vendor target, so that its code never reads a stack byte
 # that it did not write. The flag applies to C and to C++ sources.
-function(flash_durability_zero_auto_variables target)
+function(flash_durability_vendor_compile_flags target)
     target_compile_options(${target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:-ftrivial-auto-var-init=zero>)
 endfunction()
 
@@ -296,6 +296,6 @@ foreach(vendor_target IN ITEMS unity littlefs_vendor littlefs_emubd_vendor flash
                                easyflash_vendor_raw easyflash_vendor spiffs_vendor levelx_vendor
                                zephyr_nvs_vendor zephyr_settings_vendor zms_vendor zephyr_prefix_store_vendor)
     if(TARGET ${vendor_target})
-        flash_durability_zero_auto_variables(${vendor_target})
+        flash_durability_vendor_compile_flags(${vendor_target})
     endif()
 endforeach()

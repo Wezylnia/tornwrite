@@ -28,7 +28,7 @@ def has_flag(entry):
 def main(argv):
     """Prints the third_party compile commands without the flag and returns the exit status."""
     if len(argv) != 2:
-        print("usage: test_third_party_auto_init.py <compile_commands.json>", file=sys.stderr)
+        print("usage: test_third_party_compile_flags.py <compile_commands.json>", file=sys.stderr)
         return 2
     entries = json.loads(Path(argv[1]).read_text(encoding="utf-8"))
     sources = [entry for entry in entries if is_third_party(entry)]

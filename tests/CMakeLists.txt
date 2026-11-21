@@ -491,7 +491,7 @@ add_library(flashdb_file_mode_vendor STATIC
 target_include_directories(flashdb_file_mode_vendor SYSTEM PUBLIC
     ${PROJECT_SOURCE_DIR}/tests/regressions/flashdb/file_mode_config
     ${PROJECT_SOURCE_DIR}/third_party/flashdb/inc)
-flash_durability_zero_auto_variables(flashdb_file_mode_vendor)
+flash_durability_vendor_compile_flags(flashdb_file_mode_vendor)
 flash_durability_add_test(regressions.flashdb.file_mode_default_cut
     SOURCE regressions/flashdb/test_flashdb_file_mode_default_cut.c
     LIBRARIES flashdb_file_mode_vendor)
@@ -782,8 +782,8 @@ add_test(NAME footprint.stack_depth
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_stack_depth.py)
 add_test(NAME footprint.record
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/footprint/test_footprint_record.py)
-add_test(NAME third_party.zero_auto_variables
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_third_party_zero_auto_variables.py
+add_test(NAME third_party.compile_flags
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_third_party_compile_flags.py
         ${CMAKE_BINARY_DIR}/compile_commands.json)
 
 # The analysis of the comparison: the record reader, the integer summaries, the Markdown tables and the
