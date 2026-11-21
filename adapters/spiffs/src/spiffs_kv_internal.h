@@ -55,6 +55,11 @@ struct spiffs_kv {
 bool spiffs_kv_slot_path(const uint8_t *key, size_t key_length_bytes, char slot,
                          char path[SPIFFS_KV_PATH_CAPACITY]);
 
+/* The read callback of the library: reads `size` bytes at `address` of `file_system`'s device into
+ * `destination`. Returns SPIFFS_OK when the device accepts the read. Otherwise returns
+ * SPIFFS_ERR_INTERNAL and sets every byte of `destination` to zero. */
+s32_t spiffs_kv_hal_read(spiffs *file_system, u32_t address, u32_t size, u8_t *destination);
+
 /* The erase callback of the library: erases the sectors of a range of `file_system`'s device. */
 s32_t spiffs_kv_hal_erase(spiffs *file_system, u32_t address, u32_t size);
 

@@ -310,6 +310,10 @@ flash_durability_add_test(littlefs.worn_blocks
 flash_durability_add_test(spiffs.collect
     SOURCE adapters/spiffs/test_spiffs_collect.c
     LIBRARIES spiffs_kv flashsim choice)
+flash_durability_add_test(spiffs.refused_read
+    SOURCE adapters/spiffs/test_spiffs_refused_read.c
+    LIBRARIES spiffs_kv flashsim choice)
+target_include_directories(test_spiffs_refused_read PRIVATE ${PROJECT_SOURCE_DIR}/adapters/spiffs/src)
 flash_durability_add_test(zms.collect
     SOURCE adapters/zms/test_zms_collect.c
     LIBRARIES zms_kv flashsim choice)
@@ -324,6 +328,10 @@ if(FLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS EQUAL 32)
     target_include_directories(test_flashdb_word_units PRIVATE ${PROJECT_SOURCE_DIR}/tests/adapters)
     target_include_directories(test_flashdb_word_units PRIVATE ${PROJECT_SOURCE_DIR}/tests)
 endif()
+flash_durability_add_test(flashdb.refused_read
+    SOURCE adapters/flashdb/test_flashdb_refused_read.c
+    LIBRARIES flashdb_kv flashsim choice)
+target_include_directories(test_flashdb_refused_read PRIVATE ${PROJECT_SOURCE_DIR}/adapters/flashdb/src)
 flash_durability_add_test(flashdb.scan
     SOURCE adapters/flashdb/test_flashdb_scan.c
     LIBRARIES flashdb_scan_target)

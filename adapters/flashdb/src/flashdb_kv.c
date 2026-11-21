@@ -6,6 +6,8 @@
 #include <flashdb.h>
 #include <flashdb_kv/flashdb_kv.h>
 
+#include "flashdb_kv_internal.h"
+
 enum { FLASHDB_KV_NAME_CAPACITY = (2 * FLASHDB_KV_MAX_KEY_BYTES) + 1 };
 
 /* A key byte is written as two hexadecimal digits of four bits each. */
@@ -48,15 +50,26 @@ static int flashdb_fal_init(void)
     return 0;
 }
 
-static int flashdb_fal_read(long offset, uint8_t *buffer, size_t size_bytes)
+/* Sets the first `size_bytes` bytes of `buffer` to zero. Does nothing for a NULL buffer. */
+static void flashdb_zero_fill(uint8_t *buffer, size_t size_bytes)
+{
+    if (buffer != NULL) {
+        memset(buffer, 0, size_bytes);
+    }
+}
+
+int flashdb_fal_read(long offset, uint8_t *buffer, size_t size_bytes)
 {
     if (flashdb_bound_adapter == NULL || offset < 0) {
+        flashdb_zero_fill(buffer, size_bytes);
         return -1;
     }
-    return fsim_read(flashdb_bound_adapter->device, (size_t)offset, buffer, size_bytes) ==
-                   FSIM_STATUS_OK
-               ? 0
-               : -1;
+    if (fsim_read(flashdb_bound_adapter->device, (size_t)offset, buffer, size_bytes) ==
+        FSIM_STATUS_OK) {
+        return 0;
+    }
+    flashdb_zero_fill(buffer, size_bytes);
+    return -1;
 }
 
 static int flashdb_fal_write(long offset, const uint8_t *buffer, size_t size_bytes)

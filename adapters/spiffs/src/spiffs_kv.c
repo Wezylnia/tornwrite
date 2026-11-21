@@ -24,15 +24,23 @@ static struct spiffs_kv *spiffs_kv_from_file_system(const spiffs *file_system)
     return file_system == NULL ? NULL : file_system->user_data;
 }
 
-static s32_t spiffs_kv_hal_read(spiffs *file_system, u32_t address, u32_t size, u8_t *destination)
+/* Sets the first `size` bytes of `destination` to zero. Does nothing for a NULL destination. */
+static void spiffs_kv_zero_fill(u8_t *destination, u32_t size)
+{
+    if (destination != NULL) {
+        memset(destination, 0, size);
+    }
+}
+
+s32_t spiffs_kv_hal_read(spiffs *file_system, u32_t address, u32_t size, u8_t *destination)
 {
     const struct spiffs_kv *adapter = spiffs_kv_from_file_system(file_system);
-    if (adapter == NULL) {
+    if (adapter == NULL ||
+        fsim_read(adapter->device, address, destination, size) != FSIM_STATUS_OK) {
+        spiffs_kv_zero_fill(destination, size);
         return SPIFFS_ERR_INTERNAL;
     }
-    return fsim_read(adapter->device, address, destination, size) == FSIM_STATUS_OK
-               ? SPIFFS_OK
-               : SPIFFS_ERR_INTERNAL;
+    return SPIFFS_OK;
 }
 
 static s32_t spiffs_kv_hal_write(spiffs *file_system, u32_t address, u32_t size, u8_t *source)
