@@ -711,6 +711,9 @@ target_include_directories(test_maintenance_models PRIVATE
 flash_durability_add_test(flashkv.scan
     SOURCE adapters/flashkv/test_flashkv_scan.c
     LIBRARIES flashkv_scan_target)
+flash_durability_add_test(zephyr_nvs.refused_read
+    SOURCE adapters/zephyr_nvs/test_zephyr_nvs_refused_read.c
+    LIBRARIES zephyr_nvs_kv flashsim choice)
 flash_durability_add_test(zephyr_nvs.kv
     SOURCE adapters/zephyr_nvs/test_zephyr_nvs_kv.c
     LIBRARIES zephyr_nvs_kv workload refmodel oracle flashsim choice)
