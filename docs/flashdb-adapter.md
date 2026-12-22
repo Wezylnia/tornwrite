@@ -64,7 +64,7 @@ calls, because the library's flash operations find no bound device.
 | `flashdb_kv_format` | Erases every sector, then creates an empty database. |
 | `flashdb_kv_mount` | Opens the database already stored on the flash. |
 | `put` | Stores a value of 1 or more bytes under a key of 1 to 16 bytes. Returns `IO_ERROR` for a put that ends while a power cut has interrupted the device, whatever the library reports. Otherwise returns `NO_SPACE` when the library reports a full store. |
-| `get` | Makes one library lookup, then copies the value from the address that the lookup found. Returns `NOT_FOUND` for an absent key, `BUFFER_TOO_SMALL` without changing the output when the value does not fit. |
+| `get` | Makes one library lookup, then copies the value from the address that the lookup found. Returns `NOT_FOUND` for an absent key, `BUFFER_TOO_SMALL` without changing the output when the value does not fit, and `IO_ERROR` when the library reports the key as found but its record does not check: the library then sets neither the length nor the address of the value. |
 | `remove` | Deletes a present key; `NOT_FOUND` for an absent key. |
 | `sync` | Returns OK. The library writes each change before the call returns. |
 | `reopen` | Drops the library state, reopens the flash if a power cut interrupted it, and opens the database again. |
