@@ -290,8 +290,8 @@ check tree can read the trees of the checked-out repository without copying them
 - Use: the header of the cut plugin `emulation/qemu/power-cut/cut-plugin.c`.
   `emulation/qemu/run-power-cut.sh` compares the SHA-256 of the copy with the value above before it
   builds the plugin.
-- Licence of the cut plugin: its source is GPL-2.0-or-later, as the header it is built against. The
-  repository has no licence file, so the licence of the rest of the repository is not stated here.
+- License of the cut plugin: its source is GPL-2.0-or-later, as the header it is built against. The rest
+  of the repository is under the MIT License (`LICENSE`).
 - Local modifications: none
 
 ## TLA+ tools
