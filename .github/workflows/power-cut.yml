@@ -6,6 +6,9 @@ on:
     - cron: '20 2 * * 0'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 # Each run cuts the workload at 16 seeds that its run number selects, so the seed range moves on from
 # one run to the next. The log prints the seeds, and the run directories of a failing campaign are kept
 # as an artifact.
