@@ -9,8 +9,8 @@
 #             that remain
 #   misra     cppcheck's MISRA C:2012 addon reports nothing for the engine beyond its recorded
 #             deviations
-#   assertions  every test source has the inexact assertions that the counts file lists for it, and
-#             the counter passes its fixtures
+#   assertions  no test source holds an inexact assertion, by the counting rule that
+#             scripts/count-inexact-assertions.awk states, and the counter passes its fixtures
 #   coverage  the coverage preset, with the sanitizers on, runs every test once; each listed module
 #             keeps its minimum line coverage, and the engine its minimum branch coverage
 #   footprint the engine's ROM and RAM on a Cortex-M3 stay within their targets, and no function
@@ -70,8 +70,7 @@ readonly COVERAGE_MIN_LINE_PERCENT=90
 readonly ENGINE_MIN_BRANCH_PERCENT=80
 # MISRA C:2012 rules the engine deviates from; docs/misra-deviations.md gives the reason for each.
 readonly MISRA_DEVIATIONS=(8.7 12.1 15.5)
-# The counts of inexact assertions per test source, and the fixtures of the counter.
-readonly INEXACT_COUNTS_FILE=tests/inexact-assertion-counts.txt
+# The fixtures of the counter of inexact assertions.
 readonly INEXACT_FIXTURE_DIR=tests/fixtures/inexact-assertions
 # The flags of the FreeRTOS platform sources for the analysis. They are not in the compilation
 # database, which holds the host build only. clang-tidy reads them for the ARM target, and the kernel
@@ -304,32 +303,26 @@ check_inexact_fixtures() {
     done < "${INEXACT_FIXTURE_DIR}/counts.txt"
 }
 
-# Checks the count of each test source against the counts file, in both directions: a file with a
-# count that its line does not give fails, and so does a line for a file whose count has changed.
+# Fails when a test source holds an inexact assertion, and lists each such source with its count.
 # Every test source is counted, also in a quick run.
-check_inexact_counts() {
-    local source count listing expected
+check_no_inexact_assertions() {
+    local source count listing
     listing=$(while IFS= read -r source; do
         count=$(count_inexact "${source}")
         if [ "${count}" -gt 0 ]; then
             echo "${count} ${source#./}"
         fi
     done < <(project_files_all | grep '\.c$' | grep '^\./tests/') | sort)
-    expected=""
-    if [ -f "${INEXACT_COUNTS_FILE}" ]; then
-        expected=$(sort "${INEXACT_COUNTS_FILE}")
-    fi
-    if [ "${listing}" != "${expected}" ]; then
-        echo "inexact assertions differ from ${INEXACT_COUNTS_FILE}:" >&2
-        diff <(printf '%s\n' "${expected}") <(printf '%s\n' "${listing}") >&2 || true
+    if [ -n "${listing}" ]; then
+        printf 'inexact assertions per test source:\n%s\n' "${listing}" >&2
         return 1
     fi
-    echo "inexact assertions: as listed in ${INEXACT_COUNTS_FILE}"
+    echo "inexact assertions: none"
 }
 
 step_assertions() {
     check_inexact_fixtures
-    check_inexact_counts
+    check_no_inexact_assertions
 }
 
 # The FlashDB adapter in its four-byte program-unit build. The word-unit test exists only in that
@@ -340,7 +333,7 @@ readonly FLASHDB_WORD_UNIT_TEST=tests/adapters/flashdb/test_flashdb_word_units.c
 
 step_flashdb32() {
     cmake --preset gcc-sanitizers -B "${FLASHDB_WORD_TREE}" \
-        -DFLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS=32 >/dev/null
+        -DTORNWRITE_FLASHDB_WRITE_GRAN_BITS=32 >/dev/null
     cmake --build "${FLASHDB_WORD_TREE}"
     local status=0
     clang-tidy --quiet -p "${FLASHDB_WORD_TREE}" "${FLASHDB_WORD_UNIT_TEST}" \
@@ -469,8 +462,8 @@ step_zephyr_prefix_trees() {
         IFS=: read -r tree target test <<< "${row}"
         build="build/prefix-nvs-${tree}"
         echo "--- tree ${tree}, store nvs: ${test}"
-        if ! cmake --preset gcc -B "${build}" -DFLASH_DURABILITY_ZEPHYR_TREE_ROOT="${root}" \
-            -DFLASH_DURABILITY_ZEPHYR_PREFIX_TREE="${tree}" -DFLASH_DURABILITY_ZEPHYR_PREFIX_STORE=nvs >/dev/null; then
+        if ! cmake --preset gcc -B "${build}" -DTORNWRITE_ZEPHYR_TREE_ROOT="${root}" \
+            -DTORNWRITE_ZEPHYR_PREFIX_TREE="${tree}" -DTORNWRITE_ZEPHYR_PREFIX_STORE=nvs >/dev/null; then
             status=1
             continue
         fi
