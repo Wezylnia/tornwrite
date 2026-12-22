@@ -1,5 +1,8 @@
 # tornwrite
 
+[![CI](https://github.com/Wezylnia/tornwrite/actions/workflows/ci.yml/badge.svg)](https://github.com/Wezylnia/tornwrite/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Power-loss testing for embedded flash storage, and a key-value store that passes it.
 
 A device can lose power in the middle of a flash write. The interrupted program or erase leaves bits
@@ -30,7 +33,7 @@ cmake --build --preset gcc
 ctest --preset gcc
 ```
 
-The clone holds the Zephyr sources, about 320 MB when checked out. The submodules named `zephyr-at-<commit>`
+The clone holds the Zephyr sources, about 490 MB when checked out. The submodules named `zephyr-at-<commit>`
 are older Zephyr versions for a few regression tests; the clone skips them, and the build does not need them.
 
 Cut the power at every flash operation of one LittleFS update:

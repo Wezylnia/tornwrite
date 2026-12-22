@@ -26,14 +26,14 @@ tools beside those of the build:
 | `arm-none-eabi-gcc` with newlib | `footprint`, `library_footprint`, `qemu`, `renode`, `powercut` |
 | `qemu-system-arm`, the GLib headers, `pkg-config` | `qemu`, `powercut`, `tidy`, `cppcheck` |
 | Renode 1.17.0, on the `PATH` or named by `RENODE` | `renode` |
-| `dtc` and the Python packages of [third-party.md](docs/third-party.md#zephyr) | `zephyr` |
+| GNU make, `dtc` and the Python packages of [third-party.md](docs/third-party.md#zephyr) | `zephyr` |
 | The Espressif QEMU fork and its Xtensa toolchain | `espressif_qemu` |
 | The submodules `third_party/zephyr-at-*` | `zephyr_prefix_trees` |
 
-CI runs every step except the last two; [porting-guide.md](docs/porting-guide.md) gives the reason. The tool
-versions of CI are those of Debian 13. Three scripts run outside `check.sh`: `scripts/memcheck.sh` (valgrind),
-`scripts/soak.sh` (scans over a range of seeds) and `scripts/fuzz.sh` (corrupted flash images). The TLA+ model is
-checked with `formal/run-model-check.sh`.
+CI runs every step except `espressif_qemu` and `zephyr_prefix_trees`; [porting-guide.md](docs/porting-guide.md)
+gives the reason. The tool versions of CI are those of Debian 13. Three scripts run outside `check.sh`:
+`scripts/memcheck.sh` (valgrind), `scripts/soak.sh` (scans over a range of seeds) and `scripts/fuzz.sh`
+(corrupted flash images). The TLA+ model is checked with `formal/run-model-check.sh`.
 
 ## Code
 
