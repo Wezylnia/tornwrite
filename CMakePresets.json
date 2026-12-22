@@ -34,24 +34,24 @@
     {
       "name": "gcc-sanitizers",
       "inherits": "gcc",
-      "cacheVariables": { "FLASH_DURABILITY_ENABLE_SANITIZERS": "ON" }
+      "cacheVariables": { "TORNWRITE_ENABLE_SANITIZERS": "ON" }
     },
     {
       "name": "clang-sanitizers",
       "inherits": "clang",
-      "cacheVariables": { "FLASH_DURABILITY_ENABLE_SANITIZERS": "ON" }
+      "cacheVariables": { "TORNWRITE_ENABLE_SANITIZERS": "ON" }
     },
     {
       "name": "fuzz",
       "inherits": "clang",
-      "cacheVariables": { "FLASH_DURABILITY_ENABLE_FUZZERS": "ON" }
+      "cacheVariables": { "TORNWRITE_ENABLE_FUZZERS": "ON" }
     },
     {
       "name": "coverage",
       "inherits": "gcc",
       "cacheVariables": {
-        "FLASH_DURABILITY_ENABLE_COVERAGE": "ON",
-        "FLASH_DURABILITY_ENABLE_SANITIZERS": "ON"
+        "TORNWRITE_ENABLE_COVERAGE": "ON",
+        "TORNWRITE_ENABLE_SANITIZERS": "ON"
       }
     }
   ],

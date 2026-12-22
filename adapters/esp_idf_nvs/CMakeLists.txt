@@ -67,7 +67,7 @@ target_compile_options(esp_idf_nvs_vendor PRIVATE
 # LINUX_TARGET. Every executable that links NVS drops the unused sections in the same way.
 target_link_options(esp_idf_nvs_vendor INTERFACE -Wl,--gc-sections)
 target_compile_definitions(esp_idf_nvs_vendor PRIVATE ESP_PLATFORM LINUX_TARGET)
-flash_durability_vendor_compile_flags(esp_idf_nvs_vendor)
+tornwrite_vendor_compile_flags(esp_idf_nvs_vendor)
 target_include_directories(esp_idf_nvs_vendor SYSTEM PUBLIC ${NVS_FLASH_DIR}/include)
 target_include_directories(esp_idf_nvs_vendor SYSTEM PRIVATE
     ${NVS_FLASH_DIR}/private_include
@@ -81,7 +81,7 @@ target_link_libraries(esp_idf_nvs_vendor PUBLIC esp_idf_nvs_partition)
 # The partition calls of ESP-IDF that NVS makes, on a flashsim device. Its include directories bring
 # the compatibility headers and the ESP-IDF headers of the partition interface to every target that
 # uses NVS.
-flash_durability_add_module(esp_idf_nvs_partition
+tornwrite_add_module(esp_idf_nvs_partition
     SOURCES src/partition.c
     DEPENDS flashsim
 )
@@ -91,13 +91,13 @@ target_include_directories(esp_idf_nvs_partition SYSTEM PUBLIC
     ${ESP_IDF_DIR}/components/esp_partition/include
 )
 
-flash_durability_add_module(esp_idf_nvs_kv
+tornwrite_add_module(esp_idf_nvs_kv
     SOURCES src/esp_idf_nvs_kv.c
     DEPENDS flashsim kvapi esp_idf_nvs_partition esp_idf_nvs_vendor
 )
 
 # Scan target: the only part of the ESP-IDF NVS adapter that knows the scanner.
-flash_durability_add_module(esp_idf_nvs_scan_target
+tornwrite_add_module(esp_idf_nvs_scan_target
     SOURCES src/scan_target.c
     DEPENDS esp_idf_nvs_kv scan
 )

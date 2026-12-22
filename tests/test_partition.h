@@ -1,5 +1,5 @@
-#ifndef FLASH_DURABILITY_TEST_PARTITION_H
-#define FLASH_DURABILITY_TEST_PARTITION_H
+#ifndef TORNWRITE_TEST_PARTITION_H
+#define TORNWRITE_TEST_PARTITION_H
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -43,4 +43,4 @@ static inline void run_selected_tests(int argc, char **argv, const struct test_e
     }
 }
 
-#endif /* FLASH_DURABILITY_TEST_PARTITION_H */
+#endif /* TORNWRITE_TEST_PARTITION_H */

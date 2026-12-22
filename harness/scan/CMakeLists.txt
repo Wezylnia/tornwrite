@@ -1,4 +1,4 @@
-flash_durability_add_module(scan
+tornwrite_add_module(scan
     SOURCES src/scan.c src/case.c src/case_checks.c src/fault_cases.c src/weak_sector.c
             src/record.c src/replay.c src/deferred_case.c src/degradation_case.c src/degradation_record.c
             src/degradation_campaign.c src/preload.c src/residency.c
