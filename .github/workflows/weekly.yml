@@ -1,6 +1,7 @@
-name: Power-cut campaign
+name: Weekly runs
 
-# The campaign runs every Sunday at 02:20 UTC, and a run can be started by hand.
+# The runs that are too long for every push: the seeded power-cut campaign on QEMU and valgrind
+# memcheck. They start every Sunday at 02:20 UTC, and can be started by hand.
 on:
   schedule:
     - cron: '20 2 * * 0'
@@ -9,10 +10,10 @@ on:
 permissions:
   contents: read
 
-# Each run cuts the workload at 16 seeds that its run number selects, so the seed range moves on from
-# one run to the next. The log prints the seeds, and the run directories of a failing campaign are kept
-# as an artifact.
 jobs:
+  # Each run cuts the workload at 16 seeds that its run number selects, so the seed range moves on from
+  # one run to the next. The log prints the seeds, and the run directories of a failing campaign are kept
+  # as an artifact.
   power-cut:
     name: seeded power cuts on QEMU
     runs-on: ubuntu-24.04
@@ -21,8 +22,8 @@ jobs:
       - name: Install tools
         run: >-
           apt-get update && apt-get install -y --no-install-recommends ca-certificates git gcc
-          gcc-arm-none-eabi binutils-arm-none-eabi python3 qemu-system-arm libglib2.0-dev pkg-config
-      - uses: actions/checkout@v4
+          gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi python3 qemu-system-arm libglib2.0-dev pkg-config
+      - uses: actions/checkout@v7
       - name: Cut at seeded instructions
         run: |
           first=$(( GITHUB_RUN_NUMBER * 16 % 900000000 ))
@@ -31,7 +32,30 @@ jobs:
           bash emulation/qemu/run-power-cut.sh ${seeds}
       - name: Keep the run directories of a failing campaign
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: power-cut-failures
           path: build/power-cut/
+
+  memcheck:
+    name: valgrind memcheck
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    steps:
+      # libc6-dbg holds the symbols that valgrind needs to intercept the allocator of the C library,
+      # which --no-install-recommends leaves out. python3 runs the tests of the Python scripts.
+      - name: Install tools
+        run: >-
+          apt-get update && apt-get install -y --no-install-recommends ca-certificates git cmake
+          ninja-build gcc g++ libc6-dbg valgrind python3
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      # The ESP-IDF submodule is skipped by the recursive checkout (update mode none); the script
+      # checks out its sparse, shallow and blob-filtered clone (docs/third-party.md).
+      - name: Fetch the ESP-IDF sources
+        run: >-
+          git config --global --add safe.directory "$GITHUB_WORKSPACE" &&
+          bash scripts/fetch-esp-idf.sh
+      - name: Memcheck
+        run: bash scripts/memcheck.sh

@@ -2,7 +2,7 @@
 # Runs the tests of the gcc preset under valgrind memcheck, through CTest, and fails when valgrind
 # reports an error for any test: an invalid read or write, a use of an uninitialised value, an
 # invalid free, or a definitely or possibly lost block. Reachable blocks at exit are not errors.
-# The scope is every test of the preset. scripts/valgrind.supp suppresses the errors that start in
+# The scope is every test of the preset except those of EXCLUDED_TESTS. scripts/valgrind.supp suppresses the errors that start in
 # third-party code; it names each one and the document that describes it.
 #
 # Usage: bash scripts/memcheck.sh [ctest option ...]
@@ -20,6 +20,9 @@ cd "$(dirname "$0")/.."
 readonly PRESET=gcc
 readonly BUILD_DIR="build/${PRESET}"
 readonly LOG_DIR="${BUILD_DIR}/Testing/Temporary"
+# This test counts more than 16 million flash operations before its cut, which takes hours under
+# valgrind. The other tests of the Zephyr settings adapter run the same adapter code.
+readonly EXCLUDED_TESTS='^regressions\.zephyr_settings\.walk_read_budget$'
 # A test under valgrind runs tens of times slower than natively; the limit is per test, in seconds.
 readonly TEST_TIMEOUT_SECONDS=3600
 readonly VALGRIND_OPTIONS="--tool=memcheck --error-exitcode=1 --leak-check=full \
@@ -31,7 +34,7 @@ cmake --build --preset "${PRESET}"
 rm -f "${LOG_DIR}"/MemoryChecker.*.log
 
 status=0
-ctest --test-dir "${BUILD_DIR}" -T memcheck --output-on-failure -j "$(nproc)" \
+ctest --test-dir "${BUILD_DIR}" -T memcheck -E "${EXCLUDED_TESTS}" --output-on-failure -j "$(nproc)" \
     --timeout "${TEST_TIMEOUT_SECONDS}" --overwrite "MemoryCheckCommandOptions=${VALGRIND_OPTIONS}" \
     "$@" || status=$?
 
