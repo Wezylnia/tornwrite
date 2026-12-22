@@ -1,9 +1,9 @@
 ---- MODULE anchor_commit ----
-(* Anchor and commit protocol of the flash key-value engine, format v2, with its candidate rules as
-   constants of this module. Each step is one flash-level action of the store. A step completes, is
-   cut by a power loss (the store must open again), or fails (its call returns an error, and the
-   store goes on or closes as the rules below say). A torn anchor slot reads erased or torn, chosen
-   by each open. *)
+(* Anchor and commit protocol of the flash key-value engine, with its rules as constants of this
+   module, so that the model can also be checked with a rule switched off. Each step is one
+   flash-level action of the store. A step completes, is cut by a power loss (the store must open
+   again), or fails (its call returns an error, and the store goes on or closes as the rules below
+   say). A torn anchor slot reads erased or torn, chosen by each open. *)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS

@@ -7,7 +7,7 @@ submodule in `third_party/flashdb`; the adapter contains only configuration and 
 ## Flash layout
 
 The adapter supports three layouts, each programmed in the program unit of its build: one byte in the
-default build, and four bytes in the build with `FLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS=32`:
+default build, and four bytes in the build with `TORNWRITE_FLASHDB_WRITE_GRAN_BITS=32`:
 `flashdb_kv_supports_geometry` takes 16 sectors of 4096 bytes, and the layouts of the two STM32F407
 boards, 4 sectors of 16,384 bytes and 7 sectors of 131,072 bytes. Any other geometry is rejected with
 `FLASHDB_KV_STATUS_INVALID_ARGUMENT`. The 256-byte sectors of `8x256-prog16` are refused, because the
@@ -20,9 +20,9 @@ The layouts satisfy the library's requirements, which are read from the submodul
   `FDB_KVDB_CTRL_SET_SEC_SIZE` before each initialization, and the block is 4096 bytes.
 - The total size is a multiple of the sector size and holds at least two sectors (`src/fdb.c`).
 - The write granularity is set by the build: one bit, `FDB_WRITE_GRAN 1`, which is the default and the
-  value for NOR flash, or 32 bits, a four-byte word (`FLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS=32`,
+  value for NOR flash, or 32 bits, a four-byte word (`TORNWRITE_FLASHDB_WRITE_GRAN_BITS=32`,
   passed to `FLASHDB_KV_WRITE_GRAN_BITS` in `adapters/flashdb/config/fdb_cfg.h`). The
-  library's STM32F4 sample port uses 8 bits (`docs/configuration.md`); one bit is also valid on the
+  library's STM32F4 sample port uses 8 bits (the library's `docs/configuration.md`); one bit is also valid on the
   STM32F407, whose writes change bits from 1 to 0 without an erase, so the STM32F407 layouts differ
   from the 4096-byte one only in their sectors.
 - The Flash Abstraction Layer's `write_gran` field (`third_party/flashdb/port/fal/inc/fal_def.h`) is
@@ -107,9 +107,9 @@ supports the layouts above, the STM32F407 ones as the geometries `4x16384-prog1`
 The campaign for the common geometry is run with
 `build/gcc/tools/run_scan flashdb 16x4096-prog1 <output.jsonl> <seed>`.
 
-The build with `FLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS=32` takes the geometry `16x4096-prog4`, the
+The build with `TORNWRITE_FLASHDB_WRITE_GRAN_BITS=32` takes the geometry `16x4096-prog4`, the
 word of the nRF52840 flash, and refuses the one-byte geometries. That tree is configured with
-`cmake --preset gcc -B build/gcc-wg32 -DFLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS=32`, and its campaign
+`cmake --preset gcc -B build/gcc-wg32 -DTORNWRITE_FLASHDB_WRITE_GRAN_BITS=32`, and its campaign
 is `build/gcc-wg32/tools/run_scan flashdb 16x4096-prog4 <output.jsonl> <seed>`.
 
 The default campaign runs on the two STM32F407 layouts as well. On `4x16384-prog1` and on
@@ -118,8 +118,8 @@ clean cuts, 8 torn programs, one weak-sector case and one nested recovery, over 
 operations. Each seed has one weak-sector violation, at cut 629 on `4x16384-prog1` and at cut 4752 on
 `7x131072-prog1`. Seeds `0x20261019` and `0x20261020` also have a torn program that leaves
 `cut_partial_value`: at cuts 47 and 40 on `4x16384-prog1`, and at cuts 68 and 61 on `7x131072-prog1`.
-The shortest choice sequences of the torn programs, `0,2,0,0,0,0,0,1,0,0,0,0` (seed `0x20261019`)
-and `0,2,0,0,1,0,0` (seed `0x20261020`), replay to the same outcome on both layouts with
+The shortest choice sequences of the torn programs, `0,2,0,0,0,0,0,1,0,0` (seed `0x20261019`)
+and `0,2,0,0,1,0` (seed `0x20261020`), replay to the same outcome on both layouts with
 `replay_scan`, and `tests/regressions/flashdb/test_flashdb_recorded_cuts.c` pins them on both layouts.
 
 ## Recovery decisions on separate status reads
@@ -183,7 +183,7 @@ recorded torn program at operation 156 given one draw less than it needs:
 cmake -S . -B build/msan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=clang \
     -DCMAKE_C_FLAGS='-fsanitize=memory -fsanitize-memory-track-origins -fno-omit-frame-pointer'
 cmake --build build/msan --target replay_scan
-build/msan/tools/replay_scan flashdb 16x4096-prog1 0x20261018 torn_program 156 0,2,0,1,1,0
+build/msan/tools/replay_scan flashdb 16x4096-prog1 0x20261018 torn_program 156 0,2,0,1,1
 ```
 
 The finding is a candidate for the library's read-error handling and is not classified.
@@ -191,7 +191,7 @@ The finding is a candidate for the library's read-error handling and is not clas
 ## Tests
 
 - `tests/adapters/flashdb/test_flashdb_word_units.c`, built only with
-  `FLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS=32`: the geometry that the 32-bit build takes, the three
+  `TORNWRITE_FLASHDB_WRITE_GRAN_BITS=32`: the geometry that the 32-bit build takes, the three
   seeds of the one-byte test on the word unit, and odd key and value sizes, with every program aligned
   to four bytes.
 - `tests/adapters/flashdb/test_flashdb_kv.c`: round trips, reopen, deletes, mounting an existing image,

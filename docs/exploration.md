@@ -24,7 +24,10 @@ filler puts of [`scan-campaign.md`](scan-campaign.md#preloading-the-update), and
 `explore_preload_result`; the two words together give `explore_preload_retry_result`. The optional word
 `units` makes each case choose the number of units that its interrupted program completes, as the first
 choice of every run (see "What an exploration covers"); its records have the word `units` after the
-first word, as in `explore_units_result` and `explore_units_preload_retry_result`. The switch words `settle`, `mixed-bytes <n>`, `erase-deviations <n>` and `hold-reads` are described in
+first word, as in `explore_units_result` and `explore_units_preload_retry_result`. The optional words
+`resident-keys` and `collection` choose the preload of
+[resident keys](scan-campaign.md#resident-keys) and of the collection plan; each needs `preload`, and they
+exclude each other. The switch words `settle`, `mixed-bytes <n>`, `erase-deviations <n>` and `hold-reads` are described in
 [the switches](#the-switches-of-an-exploration). The words come in any order, each at most once. The tool prints one summary line, and a preload whose plan is not reached adds
 the line `preload_not_reached=1` and writes no records:
 
@@ -61,8 +64,7 @@ case's cut operation, `runs` and `violating_runs` count the runs of the case so 
 counts the runs of the whole campaign so far, this run included. The tool writes the line to
 `<file>.tmp` and renames that file over `<file>`, so a reader sees one whole line and the line replaces
 the one before it. The modification time of the file moves after every run, so a run that does not
-end shows as a file that stops changing; `scripts/graded-matrix-watch.sh` reports a unit whose newest
-status file has not changed for a given time. A campaign with no case writes no status file. The line
+end shows as a file that stops changing. A campaign with no case writes no status file. The line
 holds no time, and the explorer reads no clock. A status file that cannot be written stops the run at
 its first run.
 
@@ -126,8 +128,11 @@ on one line, and exits with status zero when the run and the output succeed, wha
 read_again_by_one_instance=5 read_again_by_a_later_instance=1 programmed_while_unsettled=0 programmed_without_a_read=0 violation_rule=none choices_exhausted=0
 ```
 
-`explore_double_reads` takes the arguments of `run_exploration` with the words `retry`, `preload` and `units`, and explores every program operation
-of the update in the same way, with the double-read checker on each run, pruned runs included. For each
+`explore_double_reads` takes the arguments of `run_exploration`, with the optional words `retry`, `preload`
+and `units` and two of its own: `runs`, which also writes one
+[`double_read_run_result` record](record-schema.md#double-read-run-result-record) per run, and
+`cuts=<cut,...>`, which explores only the listed cuts. It explores every program operation of the update,
+or the listed ones, in the same way, with the double-read checker on each run, pruned runs included. For each
 case it writes the `explore_result` record, then one `double_read_site` record per site of the case, as
 [`record-schema.md`](record-schema.md#double-read-site-record) defines it: the events of one kind with
 one call stack over the runs of the case, in the order of their first event, with the choices of the
@@ -360,7 +365,7 @@ case is tested with pruning on and off by
 
 For a program case, every outcome of `W(b, s, m)`, for any `b` and `m`, is an outcome of the eager per-bit
 draw of the same case with the same switch `s`. The eager per-bit draw takes no value-change bound: each read
-of an unstable bit draws its value. It therefore contains every run of a cell with `b = 2` and runs with more
+of an unstable bit draws its value. It therefore contains every run of a walk with `b = 2` and runs with more
 changes than `b = 2` allows.
 
 Conditions and proof steps:
@@ -389,7 +394,7 @@ argued from the conditions above.
 
 What Claim 3 does not say. It does not say that the walk equals the per-bit draw. For `b >= 1` no eager draw is
 bounded by value changes, so the walk is not compared with an eager set, and its equality with one is neither
-claimed nor refuted. The per-bit draw has runs that no cell contains: reads with more changes than the bound,
+claimed nor refuted. The per-bit draw has runs that no walk contains: reads with more changes than the bound,
 and unstable bits of one byte that read different values. For `b = 0` the per-bit draw has outcomes that the
 walk lacks: at the cut above, the walk with `b = 0` is complete with 4 runs, 3 states and no violating run
 (`test_walk_without_value_changes_finds_no_violation_at_the_cut`), while the first per-bit sample violates
@@ -403,12 +408,12 @@ own, and Claim 1 is the only equality of this section.
 
 | Limit of an exploration | What it does to the claims | Exercised by the differential tests |
 |---|---|---|
-| One power cut per run | The claims cover one interruption. A second cut during recovery is outside them: the nested recovery case stays in the eager campaign, and its verdict is reported apart from the clean-cut rung. | no |
+| One power cut per run | The claims cover one interruption. A second cut during recovery is outside them: the nested recovery case stays in the eager campaign, apart from the clean-cut cases. | no |
 | Value changes 0, 1 and 2 | Claim 1 holds for `b = 0`. For `b = 1` and `b = 2` no equivalence is claimed (see Claim 3). The eager per-bit draw has no such bound, and it is a model of its own. | `b = 0` only |
 | Mixed bytes: 1 (0 keeps the walk without a mixed outcome) | Claim 1 covers all patterns of a unit of one byte. A unit of several bytes with more than one mixed byte is outside it. | `m = 1` and a one-byte unit |
-| Erase deviations: 1, and 2 for the cases that are complete at 1 | Claim 1 is about program cases. An interrupted erase is covered by its base and at most `d` deviating bytes, and it is not compared with the eager torn erase. | no (no erase case in the comparison) |
-| Runs per case: the argument `max_runs_per_case` of the tool; a driver passes its own values (`scripts/graded-matrix-run.sh` takes the limit of its first attempt as an argument and runs a cell that stops there again at ten times that limit) | A case that reaches the limit is `incomplete`, and its walk supports no claim that a violation is absent. | the comparison sets the limit to 65,536 |
-| A settling program (`settle`), on or off for a cell | The claims are relative to the program rule of the walk. Condition 5 of Claim 1 needs `s = on`; with `s = off`, a program over an unstable bit leaves it unstable, and Claim 1 is not claimed. | `s = on` only |
+| Erase deviations: 1, and 2 for the cases that are complete at 1 | Claim 1 is about program cases. An interrupted erase is covered by its base and at most `d` deviating bytes, and it is not compared with the eager torn erase. | no (the differential tests hold no erase case) |
+| Runs per case: the argument `max_runs_per_case` of the tool; a case that stops at the limit has `complete` set to `false` | The walk of such a case supports no claim that a violation is absent. | the differential tests set the limit to 65,536 |
+| A settling program (`settle`), on or off | The claims are relative to the program rule of the walk. Condition 5 of Claim 1 needs `s = on`; with `s = off`, a program over an unstable bit leaves it unstable, and Claim 1 is not claimed. | `s = on` only |
 | Unstable bits of one byte share their value | The eager draw reads each unstable bit separately (row "Unstable read" of [the fault model](fault-model.md)). The walk covers only the runs in which the bits of a byte agree. For a byte with one deferred bit the limit does not apply. | no |
 | A mixed byte has no unstable bit | The eager draw lets one bit be programmed and another unstable. The walk does not reach that pattern. | no |
 | A byte of an interrupted erase has no mixed pattern | An eager torn erase draws each bit. The walk's outcome for an erased byte is one of two end states, or unstable for the whole byte. | no |
@@ -416,7 +421,7 @@ own, and Claim 1 is the only equality of this section.
 | The state key is a 64-bit hash | Two different states with one key would stop a run that is not a duplicate. If the key behaves as a random function, the chance of any collision among `n` states of a case is at most `n(n - 1) / 2^65`: about `4.5e-13` for 4,096 states, `1.2e-10` for 65,536 and `2.7e-8` for 1,000,000. The assumption is not verified. | no |
 
 What a result says. For a program case, the outcomes of the walk are outcomes of the eager per-bit draw
-(Claim 3), so a violation of the walk is a behaviour that the eager model also has. A `no_violation` result says
+(Claim 3), so a violation of the walk is a behaviour that the eager model also has. A case without a violating run says
 that no run of the walk's class violates, and it says nothing about the eager runs outside it (a byte whose
 unstable bits read different values, a mixed byte with an unstable bit, a read that changes value more often than
 the bound allows). The walk of an interrupted erase is not compared with the eager torn erase, so no containment

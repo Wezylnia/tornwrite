@@ -1,7 +1,5 @@
 # flashkv Disk Format v3
 
-> Status: specification of the format implemented by the `flashkv` engine.
-
 This document defines the bytes that the `flashkv` engine writes to flash and how it reads them back.
 Sizes are in bytes. Every multi-byte number is little-endian, written and read through the codec
 functions, so the layout does not depend on the host.
@@ -186,12 +184,11 @@ records.
    compacted first, as for a transaction. The seal carries the number of the last committed
    transaction.
 7. A sector whose `erase` or `program` fails is marked failed for the rest of the session, and
-   allocation skips it. A failing erase moves the
-   allocation to the next free sector. A failing header program uses up its sequence number: a
-   snapshot sector moves to the next free sector, since it starts a chain of its own, and a chain
-   sector moves the whole write, since the next sector's number would not follow the chain's and
-   recovery would end the chain before it. A chain sector that fails is redone as a snapshot in the
-   next free sector, so the write never depends on a sector that failed. A failing record also moves
+   allocation skips it. A failing header program also uses up its sequence number; a failing erase
+   does not. A sector that fails while it is allocated for a snapshot is replaced by the next free
+   sector, since a snapshot starts a chain of its own. A sector that fails while it is allocated for
+   the chain moves the whole write: it is redone as a snapshot in the next free sector, so the write
+   never depends on a sector that failed. A failing record also moves
    the whole write to another sector: a snapshot is written again, and a transaction or a seal is
    written after a compaction, with a new transaction number. When no sector is left, the write
    returns `FLASH_ERROR` and closes the store. The marks are kept in RAM only: after a reopen, a
@@ -261,8 +258,8 @@ Anchors are appended to the active anchor sector. These rules govern them.
    the initial anchor, sequence `0`, that reads no acknowledged snapshot gives the empty store without
    a scan. The valid sectors are ordered by sequence number; the
    sector index breaks ties. The newest acknowledged snapshot starts the chain, and the chain joins
-   sectors whose sequence numbers continue by one. The chain ends at the first sequence gap and after a
-   sector that ends in a torn record.
+   sectors whose sequence numbers continue by one. The chain ends at the first sequence gap, at a
+   snapshot sector and after a sector that ends in a torn record.
 5. **Reading and applying.** A record is read at its exact size, so every byte of a record is read
    once. Reading a sector stops at an empty slot, at the end of the sector, or at the first torn record.
    The acknowledged transactions of the chain are applied to RAM in sequence order, and in record order
@@ -376,8 +373,9 @@ padding, the flags, the sequence number and the CRC all match, and garbage other
 | 14 | 4 | record CRC32C | over bytes 0 to 13, then the data |
 | 18 | data length | data | the record's data |
 
-A slot is the record rounded up to the program unit, and the padding is passed to the program call as
-`0xFF`. With a program unit of 1 byte and 64 bytes of data, a slot is 82 bytes. A 4096-byte sector holds
+Every slot of a series has the same size: the largest record, the 18 bytes before the data and 64
+bytes of data, rounded up to the program unit. A shorter record leaves the rest of its slot, and the
+padding is passed to the program call as `0xFF`. With a program unit of 1 byte and 64 bytes of data, a slot is 82 bytes. A 4096-byte sector holds
 49 slots after its 16-byte header. A store of N sectors keeps at least (N − 1) × 49 slots, which is 735
 for 16 sectors. The slots are counted by the rules of the open below.
 
@@ -463,4 +461,4 @@ cost is one erase and one header program, at an open that finds an empty valid a
 cost is not bounded by appends: a store opened again and again without an append erases that same
 sector at every open, because the sector stays empty.
 
-Two cuts are outside the sweep: a second power cut during the recovery is not checked.
+The sweep makes one cut in each run: a second power cut during the recovery is not checked.

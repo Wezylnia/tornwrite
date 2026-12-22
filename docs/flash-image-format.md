@@ -2,7 +2,7 @@
 
 Images store simulator geometry, profile identity, operation count, sector erase counters, weak-sector flags, unstable-bit masks, and flash bytes. All multi-byte integers use explicit little-endian encoding. C structures are never copied directly to or from an image.
 
-This document describes image format version 2. Save and load use this version and support profile identifier `1` (generic NOR); an image of any other version returns `INVALID_IMAGE`. Saving a device with another in-memory profile, or with the generic bit rules and a program page or an endurance, which the image does not store, returns `UNSUPPORTED_PROFILE`; loading an image with an unknown, otherwise valid profile identifier returns the same status.
+This document describes image format version 2. Save and load use this version and support profile identifier `1` (generic NOR); an image of any other version returns `INVALID_IMAGE`. Saving a device with another in-memory profile, or with the generic bit rules and a program page, an endurance, a pre-program erase or a program that settles unstable bits, none of which the image stores, returns `UNSUPPORTED_PROFILE`; loading an image with an unknown, otherwise valid profile identifier returns the same status.
 
 ## Header
 

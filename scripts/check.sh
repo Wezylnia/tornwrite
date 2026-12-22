@@ -20,19 +20,21 @@
 #   flashdb32 the FlashDB adapter in its four-byte program-unit build: that tree is configured on
 #             the sanitizer preset, its word-unit test is built, linted and checked by cppcheck,
 #             and the word-unit test runs there (step_flashdb32)
-#   qemu     the store-and-recover and shared-store-tasks programs on FreeRTOS pass on the ARM MPS2
-#             AN385 board of QEMU (emulation/qemu/run-freertos-store.sh)
+#   qemu     the store-and-recover, shared-store-tasks and time-series-clock programs on FreeRTOS
+#             pass on the ARM MPS2 AN385 board of QEMU (emulation/qemu/run-freertos-store.sh)
 #   renode    the store-and-recover and shared-store-tasks programs on FreeRTOS pass on the STM32F407
 #             board of Renode 1.17.0, through its model of the STM32F4 flash interface
 #             (emulation/renode/run-freertos-store.sh); the sample application records its cycles
 #             across random power cuts, and every start checks the store
 #             (emulation/renode/run-sample-iot-power-cuts.sh)
-#   zephyr    the tests of the flash area port and the store-and-recover program pass on the
-#             native_sim board of Zephyr (platforms/zephyr/run-native-sim.sh), and clang-tidy and
-#             cppcheck report nothing in the sources that build only in a Zephyr application
+#   zephyr    the tests of the flash area, lock and clock ports and the store-and-recover,
+#             shared-store-threads and time-series-clock programs pass on the native_sim board of
+#             Zephyr (platforms/zephyr/run-native-sim.sh), and clang-tidy and cppcheck report nothing
+#             in the sources that build only in a Zephyr application
 #   powercut  three seeded power cuts of the workload on QEMU each recover the state of the last
 #             acknowledged operation or of the one in progress (emulation/qemu/run-power-cut.sh)
-#   espressif_qemu  the store-and-recover program on FreeRTOS passes on the ESP32 board of the Espressif
+#   espressif_qemu  the ESP32 sources pass cppcheck and clang-tidy (scripts/lint-espressif-sources.sh),
+#             the store-and-recover program on FreeRTOS passes on the ESP32 board of the Espressif
 #             QEMU fork (emulation/espressif-qemu/run-freertos-store.sh), and power cuts after flash
 #             operations 11, 33 and 61 each leave a flash file that replays byte for byte from its trace,
 #             from which the recovery program reads a state of the workload

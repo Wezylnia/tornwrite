@@ -21,7 +21,7 @@ is opened.
 `16x4096-prog4` is 16 sectors of 4096 bytes with one-byte reads and 4-byte program units, the word of the
 nRF52840 flash in the [fault model](fault-model.md). `littlefs`, `littlefs_in_place`, `littlefs_cross_pair`,
 `flashkv`, `zms`, `zephyr_nvs` and `levelx` accept it. The default `flashdb` build programs one byte at a time, so `flashdb_kv_supports_geometry` in
-`adapters/flashdb/src/flashdb_kv.c` refuses it. The build with `FLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS=32`
+`adapters/flashdb/src/flashdb_kv.c` refuses it. The build with `TORNWRITE_FLASHDB_WRITE_GRAN_BITS=32`
 takes it ([the FlashDB adapter](flashdb-adapter.md)). The other targets refuse it through the program unit that
 their adapters fix: `spiffs_kv_supports_geometry` in `adapters/spiffs/src/spiffs_kv.c` and
 `esp_idf_nvs_scan_supports_geometry` in `adapters/esp_idf_nvs/src/scan_target.c`. `run_scan` refuses the campaign with `SCAN_STATUS_INVALID_ARGUMENT`
@@ -41,14 +41,15 @@ the other volumes through `supports_geometry`. The three LittleFS targets comple
 `16x4096-prog1`, `16x4096-prog4`, `8x256-prog16`, `4x16384-prog1` and `7x131072-prog1`.
 
 The matrix gives, for each scan target and each campaign geometry, whether the target accepts it. Each cell
-is one run of the tool from the flash-durability root, with seed `0x20261018` and a 5-second limit:
+is one run of the tool from the repository root, with seed `0x20261018` and a 5-second limit:
 
 ```
 timeout 5 build/gcc/tools/run_scan <target> <geometry> <output.jsonl> 0x20261018
 ```
 
 The cells use the `run_scan` binaries of `build/gcc` and, for the FlashDB row built with 32-bit write
-granularity, `build/gcc-wg32`. A refused geometry exits with code 1 at once, and its error output reads
+granularity, of `build/gcc-wg32`, a build tree configured with
+`TORNWRITE_FLASHDB_WRITE_GRAN_BITS=32`. A refused geometry exits with code 1 at once, and its error output reads
 `Scan failed (status=-1, ...)` (`SCAN_STATUS_INVALID_ARGUMENT`). An accepted geometry runs its campaign and
 writes a `scan_campaign_end` record: it exits with code 0 when the campaign has no oracle violations, and
 with code 1 when it has some. So an accepted cell can still exit with code 1; the matrix records
@@ -60,7 +61,7 @@ first run with `SCAN_STATUS_DEVICE_ERROR` (status -3).
 |---|---|---|---|---|---|---|
 | `esp_idf_nvs` | accepted | refused | refused | refused | refused | one layout, fixed by `esp_idf_nvs_scan_supports_geometry` |
 | `flashdb`, default build | accepted | refused | refused | accepted | accepted | the one-byte program unit of the build and the three layouts of `flashdb_layout_is_supported`; 256-byte sectors are refused |
-| `flashdb`, `FLASH_DURABILITY_FLASHDB_WRITE_GRAN_BITS=32` | refused | accepted | refused | refused | refused | the four-byte program unit of that build; the one-byte geometries are refused |
+| `flashdb`, `TORNWRITE_FLASHDB_WRITE_GRAN_BITS=32` | refused | accepted | refused | refused | refused | the four-byte program unit of that build; the one-byte geometries are refused |
 | `flashkv` | accepted | accepted | refused | refused | accepted | the 16x4096 layout takes one-byte or four-byte units; the 7x131072 layout takes one-byte units |
 | `levelx` | accepted | accepted | refused | accepted | accepted | its layouts in `levelx_scan_layouts`; a LevelX block needs 512-byte logical sectors |
 | `littlefs` | accepted | accepted | accepted | accepted | accepted | a sector size that is a multiple of the read and program units, and at least two sectors |
@@ -68,7 +69,7 @@ first run with `SCAN_STATUS_DEVICE_ERROR` (status -3).
 | `littlefs_in_place` | accepted | accepted | accepted | accepted | accepted | none refused |
 | `spiffs` | accepted | refused | refused | accepted | accepted | one-byte program unit (`spiffs_kv_supports_geometry`) |
 | `easyflash` | accepted | refused | refused | refused | refused | one layout: 16 sectors of 4096 bytes, read and programmed one byte at a time (`easyflash_kv_supports_geometry`) |
-| `zephyr_nvs` | accepted | accepted | fails | accepted | refused | NVS keeps a sector at 64 KiB at most; `8x256-prog16` is accepted by `zephyr_nvs_scan_supports_geometry` and its run stops with `DEVICE_ERROR` (the cause is not read here) |
+| `zephyr_nvs` | accepted | accepted | fails | accepted | refused | NVS keeps a sector at 64 KiB at most; `8x256-prog16` is accepted by `zephyr_nvs_scan_supports_geometry` and its run stops with `DEVICE_ERROR` |
 | `zephyr_settings` | accepted | refused | refused | refused | refused | one layout with one-byte units (`zephyr_settings_scan_supports_geometry`) |
 | `zms` | accepted | accepted | refused | accepted | accepted | one-byte reads only (`ZMS_SCAN_READ_UNIT_BYTES`); `8x256-prog16` reads 16 bytes |
 
@@ -247,14 +248,15 @@ configuration as not reached, with the same report. This is the case of a key-ta
 
 The records of a campaign with resident keys have the record types `scan_resident_preload_result`, or
 `scan_resident_preload_retry_result` with `retry`, and the fields of a `scan_result` record. The plain
-`preload` records are unchanged. `replay_scan` takes the word too, and it takes the words `units` and
-`collection` of the campaign tools, so that a record replays with the words of its family. `run_scan`
-takes the same words; the other tools refuse them.
+`preload` records are unchanged. `run_scan`, `replay_scan`, `run_exploration` and `find_preload_plan`
+take the words `resident-keys`, `units` and `collection`, so that a record replays with the words of its
+family. `shrink_choices` and `run_nested_sweep` take `resident-keys` only.
 
-Filler put count of the erase plan for 16 sectors of 4096 bytes and seed 0x20261018, for each target,
-measured at commit ce44a1a. The erase plan is the one of `scan_plan_preload`: the smallest count within
-the bound of 4096 filler puts whose uninterrupted update erases a sector. Every target reaches its plan
-within the bound, in both modes. The earlier campaigns keep the counts of the commits that they name.
+Filler put count of the erase plan for 16 sectors of 4096 bytes and seed 0x20261018, for the targets
+below. The erase plan is the one of `scan_plan_preload`: the smallest count within the bound of 4096
+filler puts whose uninterrupted update erases a sector. Each of these targets reaches its plan within the
+bound, in both modes. The [EasyFlash](easyflash-adapter.md#tests) and
+[Zephyr settings](zephyr-settings-adapter.md#tests) documents give the plans of their targets.
 
 | Target | Plain preload | Resident keys |
 | --- | ---: | ---: |
@@ -267,8 +269,7 @@ within the bound, in both modes. The earlier campaigns keep the counts of the co
 | `zms` | 125 | 1874 |
 
 The collection plan of `scan_plan_collection` is the smallest count within the same bound whose
-uninterrupted update makes a collection, as defined below. The workload family of the graded matrix uses
-it as its preload. It is measured at commit ce44a1a as well:
+uninterrupted update makes a collection, as defined below, for the same seed and geometry:
 
 | Target | Collection plan, plain | Erase plan, plain |
 | --- | ---: | ---: |
@@ -490,8 +491,8 @@ The arguments are the library, the geometry, the output path, the workload seed,
 operation count, the nine weights of the operation kinds and, optionally, the sample count. The
 weights are in the order of the counts of the [maintenance result record](record-schema.md#maintenance-result-record):
 get, put, delete, restart, collect, snapshot check, transaction begin, transaction commit and
-transaction abort. Without a sample count the tool runs the workload once without a cut and writes
-one record. With one it runs the workload and writes one record per sample. It prints the records
+transaction abort. The optional last word `preload=<keys>` puts the keys 0 to `<keys>` − 1 before the
+workload. Without a sample count the tool runs the workload once without a cut and writes one record. With one it runs the workload and writes one record per sample. It prints the records
 written, the records that name a rule, the flash operations of the workload (0 without samples), the
 puts and commits that the library refused and the rule of the uninterrupted run, and exits with 1
 when any rule is named. A sampled run first runs the uninterrupted run. When that run violates a
@@ -547,10 +548,7 @@ The rules that the sampled runs apply, each shown reported by a test in
 | `recovery_not_writable` | The probe key cannot be written, read back and removed |
 | `recovery_mount_failed` | The first mount after the cut fails |
 | `store_error_during_check` | A call of the store returns an error status during a check, which answers none of the oracle's questions: a value, absent, too long for the buffer |
-| `oracle_check_not_run` | The oracle cannot run its check, because of its arguments or its memory; a failure of the harness, not a rule of the library. `analysis/verdicts.py` leaves the cell of such a record not measured |
-
-A record written before commit `a733d73` can name `oracle_execution_failed`, which covers a store error and a
-failure of the oracle alike. `analysis/verdicts.py` counts it as a violation. No later record carries it.
+| `oracle_check_not_run` | The oracle cannot run its check, because of its arguments or its memory; a failure of the harness, not a rule of the library. |
 
 The uninterrupted run applies `confirmed_write_missing` and `ghost_value` to every state, and its
 own rules `collect_changed_content`, `snapshot_mismatch` and `aborted_transaction_visible`.
@@ -606,6 +604,13 @@ and not those of the devices that measure the update before it. The operation th
 interrupted has the result `-10`; see [`record-schema.md`](record-schema.md#flash-operation-record).
 The file is written only when the replay ran.
 
+The word pair `bytes <address> <length>` makes `replay_scan` print the stored value of each byte of the
+range, in hexadecimal, as the device stands right after the update of the replayed case, before the
+recovery mount. That update is the one the cut interrupts, or the whole update when the cut is never
+reached. The line is `bytes_at_cut address_bytes=<address> length_bytes=<length> hex=<digits>`, and it
+comes before the result line. The word refuses a length of zero, a range that reaches past the end of
+the device, and a weak-sector case, which has no update to read after.
+
 ## Replaying a trace
 
 The `replay_trace` executable applies a trace file to a device that has run no operation and writes one
@@ -627,15 +632,9 @@ sector, or the device refuses an operation; its diagnostic names the number of t
 
 ## Shortening a choice sequence
 
-The word pair `bytes <address> <length>` makes `replay_scan` print the stored value of each byte of the
-range, in hexadecimal, as the device stands right after the update of the replayed case, before the
-recovery mount. That update is the one the cut interrupts, or the whole update when the cut is never
-reached. The line is `bytes_at_cut address_bytes=<address> length_bytes=<length> hex=<digits>`, and it
-comes before the result line. The word refuses a length of zero, a range that reaches past the end of
-the device, and a weak-sector case, which has no update to read after.
-
 The `shrink_choices` executable takes the arguments of `replay_scan`, without the word `trace`, for a
-case that violates a rule. Its optional words are `retry`, `preload` and `pre-programming-nor`:
+case that violates a rule. Its optional words are `retry`, `preload`, `pre-programming-nor` and
+`resident-keys`:
 
 ```sh
 build/gcc/tools/shrink_choices flashdb 16x4096-prog1 0x20261018 torn_program 156 0,2,0,1,1,0

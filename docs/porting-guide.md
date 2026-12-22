@@ -142,6 +142,8 @@ three functions and three files; the programs themselves do not change.
 | `programs/store-and-recover/main.c` | A program: a task that runs `store_recover_run` of `platforms/programs` on the board's flash, and `main`, which starts the task and the scheduler | shared |
 | `programs/shared-store-tasks/shared_store_tasks.c` | A program: a sensor writer, a settings task that reads snapshots and a control task on one shared store, and `main` | shared |
 | `programs/time-series-clock/main.c` | A program: a time-series store on the board's flash, whose clock restarts at 0 as a reboot does, and `main` | shared |
+| `programs/recover-after-power-cut/main.c` | A program: opens the store that a power cut left on the board's flash and checks it; the power-cut runs boot it (section 7) | shared |
+| `programs/sample-iot-power-cuts/main.c` | A program: the sample application with a check at each start, which the Renode power-cut run boots ([sample-iot-demo.md](sample-iot-demo.md)) | shared |
 | `src/freertos_lock.c` | `freertos_lock_create`: the lock port of `fkv_open_shared`, a FreeRTOS mutex | shared |
 | `src/freertos_clock.c` | `freertos_clock_start`: the time port of a time-series store, over the kernel's tick counter | shared |
 | `src/semihosting.c` | `semihosting_exit`: a `bkpt 0xAB` with an application exit or a run-time error reason | shared |
@@ -332,9 +334,9 @@ the process exits with status 0.
 | Step | What it checks |
 |---|---|
 | `qemu` | The programs `store-and-recover`, `shared-store-tasks` and `time-series-clock` of `platforms/freertos` pass on QEMU |
-| `renode` | Both programs pass on Renode |
+| `renode` | The `store-and-recover` and `shared-store-tasks` programs pass on Renode, and the sample application records its cycles across random power cuts |
 | `zephyr` | The tests of the flash area port, the lock port and the clock port, and the store-and-recover, shared-store-threads and time-series-clock programs, pass on `native_sim`, and clang-tidy and cppcheck report nothing in the Zephyr sources |
-| `espressif_qemu` | The store-and-recover program passes on the ESP32 board of Espressif's QEMU fork, and power cuts after operations 11, 33 and 61 each leave a flash file that replays byte for byte and a store that the recovery program matches to a state of the workload (0, 7 and 12 operations). Local only: not run by CI |
+| `espressif_qemu` | The ESP32 sources pass cppcheck and clang-tidy, the store-and-recover program passes on the ESP32 board of Espressif's QEMU fork, and power cuts after operations 11, 33 and 61 each leave a flash file that replays byte for byte and a store that the recovery program matches to a state of the workload (0, 7 and 12 operations). Local only: not run by CI |
 | `zephyr_prefix_trees` | The regression targets that replay a store of a pinned Zephyr tree pass, each built with that tree and its NVS store: `regressions.zephyr_nvs.preloaded_torn_erase` with `zephyr-at-50ed105d`, `regressions.zephyr_nvs.resident_torn_erase` with `zephyr-at-c387a0dd`, `regressions.zephyr_nvs.collection_preload_probe` with `zephyr-at-c200ff1e` and with `zephyr-at-1c128d59`, and `regressions.zephyr_nvs.collection_program_cut_probe` with `zephyr-at-004296ca`. Local only: not run by CI, which does not fetch these trees (`update = none`, see [third-party](third-party.md)) |
 | `powercut` | Three seeded power cuts on QEMU each recover the state of the last acknowledged operation or of the one in progress |
 | `footprint` | The engine, compiled for Cortex-M3 with `-Os`, stays within 16384 bytes of ROM and 6144 bytes of RAM, where the RAM is the context of the key-value store, the context of the time-series store and the deepest stack of their public calls, and no function recurses ([engine-footprint.sh](../scripts/engine-footprint.sh)) |

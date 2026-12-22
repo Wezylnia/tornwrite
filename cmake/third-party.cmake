@@ -70,10 +70,9 @@ target_compile_options(easyflash_vendor_raw PRIVATE
     $<$<C_COMPILER_ID:Clang>:-Wno-tautological-constant-out-of-range-compare>)
 # The sanitizers stay on for the library's objects, except for three parts. Global instrumentation
 # moves the library's zero-initialised state from .bss to .data, out of the reach of the reset, so it
-# is turned off. Use-after-scope reports a defect of the library in del_env (ef_env.c, outside the
-# medium models), so it is turned off too. The shift-base check of UBSan reports a left shift in
-# ef_env.c that the library performs, so it is turned off as well. Stack and heap checks and the other
-# UBSan checks stay on.
+# is turned off. Use-after-scope reports a defect of the library in del_env (ef_env.c), so it is
+# turned off too. The shift-base check of UBSan reports a left shift in ef_env.c that the library
+# performs, so it is turned off as well. Stack and heap checks and the other UBSan checks stay on.
 if(TORNWRITE_ENABLE_SANITIZERS)
     target_compile_options(easyflash_vendor_raw PRIVATE
         $<$<C_COMPILER_ID:GNU>:--param;asan-globals=0>
@@ -173,7 +172,7 @@ target_include_directories(zephyr_nvs_vendor SYSTEM PUBLIC
     ${PROJECT_SOURCE_DIR}/third_party/zephyr/include
 )
 target_link_libraries(zephyr_nvs_vendor PUBLIC zephyr_nvs_flash)
-# The NVS store that the adapter links: the pinned one, unless the option below names a pre-fix tree.
+# The NVS store that the adapter links: the pinned one, unless the option below names another tree.
 set(zephyr_nvs_store_vendor zephyr_nvs_vendor)
 
 # Zephyr settings over its FCB backend: the settings and FCB sources, and the CRC8 routine of the FCB

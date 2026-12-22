@@ -8,9 +8,9 @@
 #
 # Usage: scripts/cbmc-engine.sh [--explore] [--jobs <n>]
 #
-# With --explore every property gets a short timeout, to find the slow properties quickly. Such a run
-# is not evidence: the recorded run has the full timeout. At most <n> CBMC runs run at once, by
-# default as many as there are cores.
+# With --explore every property gets a short timeout, to find the slow properties quickly; a run
+# without it gives every property the full timeout. At most <n> CBMC runs run at once, by default as
+# many as there are cores.
 #
 # Prints one line per property, in the order of the files and of the properties in each file: its
 # name and VERIFICATION SUCCESSFUL, VERIFICATION FAILED, or NOT CONCLUDED when the property does not
@@ -28,8 +28,8 @@ readonly SOURCES=(engine/src/anchor.c engine/src/codec.c engine/src/crc32c.c eng
 readonly INCLUDES=(-I engine/src -I engine/include)
 # Every loop of a property runs at most this many times: the largest key, value and record copies.
 readonly UNWIND=100
-# The recorded run gives every property this long. The exploratory run (--explore) gives each
-# property EXPLORE_TIMEOUT_SECONDS, to find the slow properties quickly; its results are not evidence.
+# A full run gives every property this long. A run with --explore gives each property
+# EXPLORE_TIMEOUT_SECONDS, to find the slow properties quickly.
 readonly RECORDED_TIMEOUT_SECONDS=1200
 readonly EXPLORE_TIMEOUT_SECONDS=60
 # The exit status of timeout when the command ran out of time, and the smallest exit status of a
@@ -62,7 +62,7 @@ while [ "$#" -gt 0 ]; do
 done
 readonly PROPERTY_TIMEOUT_SECONDS JOBS
 if [ "${PROPERTY_TIMEOUT_SECONDS}" -eq "${EXPLORE_TIMEOUT_SECONDS}" ]; then
-    echo "exploratory run: ${PROPERTY_TIMEOUT_SECONDS} s per property; its results are not evidence"
+    echo "exploratory run: ${PROPERTY_TIMEOUT_SECONDS} s per property"
 fi
 
 RESULTS=$(mktemp -d)

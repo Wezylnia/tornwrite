@@ -4,7 +4,7 @@
 
 Records use UTF-8 JSON Lines: one JSON object per line, terminated by LF. Field order is the order listed below. Numbers are non-negative decimal JSON integers unless stated otherwise. Strings use standard JSON escaping. A schema change that adds, removes, renames, or changes a field increments `schema_version`; readers reject unsupported versions.
 
-The record writers use the `jsonl` builder. It validates every text field as UTF-8, escapes JSON quotes, backslashes, and control bytes, and rejects a value placed where JSON does not allow it. A record is written only when it is complete, and invalid input writes no bytes. Each successful write appends one LF-terminated record; the caller owns and flushes the stream. `flashsim` writes `flash_operation` and `trace_replay_result` records, `scan` writes `scan_result` records, `explore` writes `explore_result` records, and `double_read` writes `double_read_event` and `double_read_site` records. Booleans are the JSON literals `true` and `false`.
+The record writers use the `jsonl` builder. It validates every text field as UTF-8, escapes JSON quotes, backslashes, and control bytes, and rejects a value placed where JSON does not allow it. A record is written only when it is complete, and invalid input writes no bytes. Each successful write appends one LF-terminated record; the caller owns and flushes the stream. `flashsim` writes `flash_operation` and `trace_replay_result` records, `scan` writes `scan_result` records, `explore` writes `explore_result` records, `double_read` writes `double_read_event` and `double_read_site` records, and `comparison` writes the `comparison_*` records. Booleans are the JSON literals `true` and `false`.
 
 The random choice driver advances SplitMix64 from its 64-bit seed by `0x9E3779B97F4A7C15`, applies the standard xor/multiply mixing constants `0xBF58476D1CE4E5B9` and `0x94D049BB133111EB`, and uses each generated value's low 32 bits. Rejection sampling removes modulo bias below the requested bound. The same seed and bound sequence produce the same choices. Replay consumes the recorded sequence in order and rejects exhausted sequences or values outside the requested bound; recorded choices remain the authoritative replay input.
 
@@ -58,7 +58,7 @@ Every field is required. `operation_count` is the sum of `read_count`, `program_
 | `violation_rule` | string or `null` | Violated oracle rule, or `null` when no violation occurs. |
 | `details` | string | Short explanation of the observed outcome. |
 
-Every field is required. A campaign run with the word `pre-programming-nor` writes the same fields, and the record does not name its profile, so `replay_scan` and `shrink_choices` take that word to reproduce it. A successful run uses an empty `choice_sequence` only when the selected model makes no choices. Timestamps, machine-local paths, and plan-tracking fields are not part of schema v1.
+Every field is required. A campaign run with the word `pre-programming-nor` writes the same fields, and the record does not name its profile, so `replay_scan` and `shrink_choices` take that word to reproduce it. A successful run uses an empty `choice_sequence` only when the selected model makes no choices. Timestamps and machine-local paths are not part of schema v1.
 
 `shrink_choices` writes one record of this type for the shortened case, with the shortened `choice_sequence` and the `violation_rule` and `details` of the replay of that sequence; its `record_type` follows the words `retry` and `preload` as a campaign's does.
 
@@ -112,8 +112,8 @@ unchanged.
 Every field is required. The record is written only when the campaign's update runs; a campaign whose preload is
 not reached writes no uncut record, because it writes no case records either.
 
-The analysis takes the family of every case record of a campaign file from this record, which is the first line of
-the file. A campaign file holds one uncut record, so its flags cover every case record in it.
+This record is the first line of the file. A campaign file holds one uncut record, so its flags cover every case
+record in it.
 
 ## Campaign end record
 
@@ -127,13 +127,11 @@ the file. A campaign file holds one uncut record, so its flags cover every case 
 | `violation_count` | unsigned 64-bit integer | Case records of the campaign that name a violated rule. |
 
 The tool writes this record last in the campaign's output file, after the case records, and only when the campaign
-completes without an error. The analysis accepts a clean-cut no-violation verdict only from a file whose closing record
-is present and whose case records match its two counts. A file without the record, or with counts that differ, does
+completes without an error. A file without the record, or with case records that differ from its two counts, does
 not establish that its campaign has no violation.
 
-The nested recovery case is the clean-cut case record that follows the weak-sector case record. The analysis leaves it
-out of the clean-cut verdict and reports it apart, per store and workload family, as the nested verdict. A campaign
-with a cut range or a retry writes no weak-sector case record, so it has no nested record, and its last clean cut stays
+The nested recovery case is the clean-cut case record that follows the weak-sector case record; its place tells it
+from the single clean cuts. A campaign with a cut range or a retry writes no weak-sector case record, so it has no nested record, and its last clean cut stays
 a single cut.
 
 ## Explore result record
@@ -406,7 +404,7 @@ kinds, in the order of the counts, are
 | `cut_operation_index` | unsigned 64-bit integer or `null` | One-based flash operation of the cut, counted from the first operation after formatting; `null` for `none`. |
 | `interrupted_operation` | unsigned 64-bit integer or `null` | One-based operation that the cut interrupts, numbered with the preload puts first; `null` for `none`. |
 | `choice_sequence` | array of unsigned 32-bit integers | Choices of the sampled run in call order; empty for `none`. |
-| `violation_rule` | string or `null` | Oracle rule, or `collect_changed_content`, `snapshot_mismatch`, `aborted_transaction_visible` or `recovery_mount_failed` (the first mount after the cut failed), that the run violated, or `store_error_during_check` (a call of the store returned an error status during a check, a result of the library), or `oracle_check_not_run` (the oracle could not run its check because of its arguments or its memory, a failure of the harness that says nothing about the library); `null` when none. A record written before commit `a733d73` can name `oracle_execution_failed`, which covers a store error and a failure of the oracle alike; the analysis counts it as a violation. No later record carries it. |
+| `violation_rule` | string or `null` | Oracle rule, or `collect_changed_content`, `snapshot_mismatch`, `aborted_transaction_visible` or `recovery_mount_failed` (the first mount after the cut failed), that the run violated, or `store_error_during_check` (a call of the store returned an error status during a check, a result of the library), or `oracle_check_not_run` (the oracle could not run its check because of its arguments or its memory, a failure of the harness that says nothing about the library); `null` when none. |
 | `violation_operation` | unsigned 64-bit integer or `null` | One-based operation whose check failed in an uninterrupted run, numbered with the preload puts first; the check of the final state, after the last operation, records the number of the last operation, `preload_key_count` + `operation_count`, although its own check passed. `null` for a sampled run and when no rule was violated. |
 | `details` | string | Explanation of the outcome; `no oracle rule was violated` for an uninterrupted run without a violation. |
 
@@ -417,8 +415,7 @@ A sampled campaign whose uninterrupted run violates a rule writes that run's rec
 `fault_model` `none`, and no sample.
 
 Schema version 2 has the row set of version 1, with `preload_key_count` inserted after
-`operation_count`. Readers accept versions 1 and 2. No reader of this record type exists in
-`analysis/`, `scripts/` or `tests/scripts/` yet; any reader added must accept both versions.
+`operation_count`. A reader of this record type accepts versions 1 and 2.
 
 With a preload, the operations are numbered from the first preload put. Operations `1` to
 `preload_key_count` are the puts of keys `0` to `preload_key_count` - 1, in key order, and the
@@ -595,7 +592,7 @@ succeeds, the probe put.
 | `cut_operation_index` | unsigned 64-bit integer | One-based flash operation of the cut, counted after formatting. |
 | `interruption_count` | unsigned 64-bit integer | Recoveries to interrupt before the final one: 1, 2, 4 or 8. |
 | `cut_kind` | string, `clean` or `torn` | Kind of the cut of the put that the cut position selects: `clean` for a power cut, `torn` for a torn program. |
-| `budget_divisor` | unsigned 64-bit integer | Divisor of the reference recovery's flash operations that gives the budget: `2`. |
+| `budget_divisor` | unsigned 64-bit integer | Divisor of the reference recovery's flash operations that gives the budget: `2` unless the tool is given another one. |
 | `budget_operation_count` | unsigned 64-bit integer | Flash operations after which each interrupted recovery is cut: the reference recovery's divided by `budget_divisor`, rounded up. |
 | `interrupted_count` | unsigned 64-bit integer | Recoveries that the power cut; fewer than `interruption_count` when one finished within the budget. |
 | `finished_within_budget` | boolean | Whether a recovery finished before its cut; that recovery is then the final one. |

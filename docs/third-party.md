@@ -5,7 +5,7 @@
 Every vendor target that compiles a source under `third_party/` is built with `-ftrivial-auto-var-init=zero`,
 for its C sources and its C++ sources. The code of a vendor then never reads an automatic variable that it has
 not written, so its records do not depend on the stack contents of the host. The flag is set by
-`flash_durability_vendor_compile_flags` in `cmake/third-party.cmake`, which applies it to the vendor targets of that
+`tornwrite_vendor_compile_flags` in `cmake/third-party.cmake`, which applies it to the vendor targets of that
 file, and by the same call for `esp_idf_nvs_vendor` (`adapters/esp_idf_nvs/CMakeLists.txt`) and for
 `flashdb_file_mode_vendor` (`tests/CMakeLists.txt`). The vendor sources are not modified.
 
@@ -38,7 +38,8 @@ The CTest test `third_party.compile_flags` (`tests/scripts/test_third_party_comp
 - License: Apache License 2.0, as stated in `third_party/flashdb/LICENSE`
 - Location: `third_party/flashdb` Git submodule
 - Local modifications: none
-- Use: KVDB adapter in FAL mode; the file mode is not used.
+- Use: KVDB adapter in FAL mode. The adapter does not use the file mode; only the target
+  `flashdb_file_mode_vendor` compiles it, for the test `regressions.flashdb.file_mode_default_cut`.
 - Compile flag: `-Wno-format` on the `flashdb_vendor` target; FAL prints a `size_t` with a signed field width in its partition loader.
 
 ## EasyFlash
@@ -46,7 +47,12 @@ The CTest test `third_party.compile_flags` (`tests/scripts/test_third_party_comp
 - Repository: [armink/EasyFlash](https://github.com/armink/EasyFlash)
 - Pinned commit: `45d22e238adbabb4a070835fcf0c05673b35ec71` (default branch, 2026-11-13), the submodule `third_party/easyflash`
 - License: MIT License, Copyright (c) 2014-2020 Armink, in `LICENSE` at that commit. A Gitee mirror of the library states GPL-3.0; the upstream file governs.
-- Status: vendored as a submodule at the pinned commit; the adapter is not yet written
+- Local modifications: none
+- Use: the environment store of `adapters/easyflash` ([easyflash-adapter.md](easyflash-adapter.md)). The
+  library's `easyflash.c`, `ef_env.c` and `ef_utils.c` are compiled; the adapter provides the port
+  functions and the configuration header, and the library's port file is not compiled.
+- Compile flags: under Clang, `-Wno-tautological-constant-out-of-range-compare`; the sanitizer builds
+  turn off three checks for the library's objects ([Sanitizers](easyflash-adapter.md#sanitizers)).
 
 ## LevelX
 
@@ -102,7 +108,7 @@ The CTest test `third_party.compile_flags` (`tests/scripts/test_third_party_comp
   host compiler. Without a west workspace the module is passed in `ZEPHYR_MODULES`, so west is not
   needed. The build needs `dtc` 1.7.2 (Debian `device-tree-compiler`) and the Python packages of
   Zephyr's `scripts/requirements-base.txt` that the build imports: `pyelftools` 0.32, `PyYAML` 6.0.2,
-  `pykwalify` 1.8.0, `jsonschema` 4.19.2 and `packaging` 25.0, from Debian trixie in WSL and in CI.
+  `pykwalify` 1.8.0, `jsonschema` 4.19.2 and `packaging` 25.0, from Debian trixie.
 
 ## Zephyr trees of the parent commits
 
@@ -110,7 +116,7 @@ Each tree below is the parent commit of the upstream merge that fixes one Zephyr
 shallow Git submodule of the Zephyr repository, named by its commit. `.gitmodules` sets
 `update = none` for each, so `git submodule update`, also with `--recursive`, leaves them alone; the
 default build and `scripts/check.sh` do not fetch them. The licence of all six is Apache License 2.0.
-The option `FLASH_DURABILITY_ZEPHYR_PREFIX_TREE` with `FLASH_DURABILITY_ZEPHYR_PREFIX_STORE`
+The option `TORNWRITE_ZEPHYR_PREFIX_TREE` with `TORNWRITE_ZEPHYR_PREFIX_STORE`
 (`cmake/third-party.cmake`) compiles one store from one of them into the target
 `zephyr_prefix_store_vendor`; both options are empty by default. The NVS and the ZMS store of
 `zephyr-at-f1c83bca` and the NVS and the ZMS store of `zephyr-at-c200ff1e`, and the NVS store of `zephyr-at-1c128d59`, compile from their own
@@ -118,12 +124,12 @@ files. The NVS store of `zephyr-at-004296ca`, of `zephyr-at-50ed105d` and of `ze
 its headers without the `zephyr/` prefix and attaches its device by name in `nvs_init`. Its headers come
 from `adapters/zephyr_nvs/compat-unprefixed`, and `adapters/zephyr_nvs/src/prefix_tree_attach.c` answers
 the name lookup. With the NVS option the adapter links the store of the named tree (the target
-`zephyr_nvs_store_vendor`), in place of the pinned one. Neither of the two older trees has a ZMS store,
+`zephyr_nvs_store_vendor`), in place of the pinned one. None of these three older trees has a ZMS store,
 and the option refuses that store. The value `zephyr` names the pinned tree itself, so that a
 regression built with the option runs on the pinned store as well.
 
-The step `zephyr_prefix_trees` of `scripts/check.sh` builds the regression targets of the three trees that
-have them, each with the option and the NVS store. It reads the trees from `FLASH_DURABILITY_ZEPHYR_TREE_ROOT`,
+The step `zephyr_prefix_trees` of `scripts/check.sh` builds the regression targets of the five trees that
+have them, each with the option and the NVS store. It reads the trees from `TORNWRITE_ZEPHYR_TREE_ROOT`,
 which defaults to `third_party/`; the environment variable `ZEPHYR_TREE_ROOT` sets that root for the step, so a
 check tree can read the trees of the checked-out repository without copying them. The step is local only: see
 [porting guide](porting-guide.md).
@@ -267,8 +273,9 @@ check tree can read the trees of the checked-out repository without copying them
 - Release: `V11.3.2`
 - Pinned commit: `8a59a4b19bf72977819feddef87d41163ced7004`
 - License: MIT, as stated in `third_party/FreeRTOS-Kernel/LICENSE.md`
-- Location: `third_party/FreeRTOS-Kernel` Git submodule; the build of `emulation/qemu` compiles its
-  kernel files and the ARM_CM3 port with the heap_4 allocator
+- Location: `third_party/FreeRTOS-Kernel` Git submodule; `platforms/freertos/build-program.sh`, which
+  builds the programs of the QEMU and Renode runs, compiles its kernel files and the ARM_CM3 port with
+  the heap_4 allocator
 - Local modifications: none
 
 ## QEMU plugin header
@@ -298,7 +305,7 @@ check tree can read the trees of the checked-out repository without copying them
 
 - Repository: [tlaplus/tlaplus](https://github.com/tlaplus/tlaplus)
 - Release: `v1.7.4`, file `tla2tools.jar`, SHA-256 `936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`
-- License: MIT, as stated in the `LICENSE` file of the repository (read on 2026-10-25)
+- License: MIT, as stated in the `LICENSE` file of the repository
 - Location: not in the repository. `formal/run-model-check.sh` reads the jar from `TLA2TOOLS_JAR`.
 - Use: the TLC model checker for `formal/anchor_commit.tla`
 - Local modifications: none
@@ -317,7 +324,7 @@ check tree can read the trees of the checked-out repository without copying them
 - Release: `esp_develop_9.2.2_20260417` (release tag `esp-develop-9.2.2-20260417`); `qemu-system-xtensa --version` reports `9.2.2 (esp_develop_9.2.2_20260417)`
 - Source: release archive `qemu-xtensa-softmmu-esp_develop_9.2.2_20260417-x86_64-linux-gnu.tar.xz`, 15,619,396 bytes, SHA-256 `0eecb2a34a5586c0e59110f77b9343b7b336e82fdb0e1a30e1dc1bab8a547e35`, from `https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20260417/`. The name, size and SHA-256 are those of the ESP-IDF v5.5.6 `tools/tools.json` manifest; the archive was checked with `sha256sum` before extraction.
 - License: GPL-2.0, as stated in the fork's `README.rst` ("QEMU as a whole is released under the GNU General Public License, version 2"). The archive has no licence file.
-- Location: not in the repository. Extracted to `~/.espressif/tools/qemu-xtensa/esp_develop_9.2.2_20260417/` in WSL.
+- Location: not in the repository. The scripts take `qemu-system-xtensa` from the `PATH`.
 - Use: runs the ESP32 programs of `emulation/espressif-qemu/`
 - Local modifications: none
 
@@ -327,6 +334,6 @@ check tree can read the trees of the checked-out repository without copying them
 - Release: `esp-14.2.0_20260121`; `xtensa-esp32-elf-gcc --version` reports GCC `14.2.0` (crosstool-NG `esp-14.2.0_20260121`)
 - Source: release archive `xtensa-esp-elf-14.2.0_20260121-x86_64-linux-gnu.tar.xz`, 176,559,292 bytes, SHA-256 `da31f36d79d4e99f24e55a90a71e65d5694714f16199960bf7885724b706a48c`, from `https://github.com/espressif/crosstool-NG/releases/download/esp-14.2.0_20260121/`. The values are those of the ESP-IDF v5.5.6 `tools/tools.json` manifest; the archive was checked with `sha256sum` before extraction.
 - License: each component keeps its licence text in the archive's `share/licenses/` directory (automake, binutils, crosstool-ng, gcc, gmp, isl, mpc, mpfr, newlib, picolibc, zlib, zstd).
-- Location: not in the repository. Extracted to `~/.espressif/tools/xtensa-esp-elf/esp-14.2.0_20260121/` in WSL.
+- Location: not in the repository. The scripts take `xtensa-esp32-elf-gcc` from the `PATH`.
 - Use: compiles and links the ESP32 programs of `emulation/espressif-qemu/`
 - Local modifications: none

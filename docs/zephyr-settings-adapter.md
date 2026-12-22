@@ -88,7 +88,7 @@ The budget is a bound of the model: a call that needs more reads than the budget
 
 The scan target maps a mount that stops to `SCAN_STATUS_READ_BUDGET_EXCEEDED`, which the campaigns record as `recovery_did_not_end` ([scan campaign](scan-campaign.md)). A stop of a put or a remove is not mapped to a rule by the scan target.
 
-Not verified: which bit values of a torn length the flash of a real chip leaves, and whether the block that the stall refuses can appear on such a chip. The fault model has no row for this state yet, so the state is a bound of the simulated walk and no more.
+Not verified: which bit values of a torn length the flash of a real chip leaves, and whether the block that the stall refuses can appear on such a chip. The fault model has no row for this state, so the state is a bound of the simulated walk and no more.
 
 ## Compaction
 
@@ -126,7 +126,7 @@ The test asserts each count.
 `tests/adapters/zephyr_settings/test_zephyr_settings_scan.c` covers the scan target's name, its layout,
 a round trip through it, and the one-key update of seed `0x20261018` after 2039 filler puts. That update
 erases one sector holding programmed bytes, and the update after 2038 filler puts erases none. The count
-is the one the flash trace of the update shows. The library's plan search, `scan_plan_preload`, measures
+is the one the flash trace of the update shows. The scanner's plan search, `scan_plan_preload`, measures
 every count from 0 up to the plan, so the test pins the literal count, and the trace test above checks both
 sides of it.
 

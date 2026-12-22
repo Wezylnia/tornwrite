@@ -1,8 +1,5 @@
 # Commit and Recovery Protocol
 
-> Status: specification of the guarantees of the `flashkv` engine, of why each holds, and of the
-> tests that check it.
-
 The bytes and the steps of the protocol are in [`disk-format.md`](disk-format.md): the records, the
 write protocol, the anchors, recovery, the durable decision on open and format. This document states
 what those steps guarantee to the application, the reason each guarantee holds, and the tests that show
@@ -22,8 +19,8 @@ A `fkv_put`, `fkv_delete` or `fkv_transaction_commit` that returns `OK` survives
     `test_clean_cut_at_each_operation_of_a_transaction_leaves_before_or_after`,
     `test_torn_commit_that_reads_valid_is_acknowledged`.
   - `tests/adapters/flashkv/test_flashkv_scan.c`:
-    `test_campaign_reports_only_the_weak_sector_stress_violation`, the eager scan of every flash
-    operation of an update, with clean and torn cuts and a nested recovery cut.
+    `test_campaign_reports_no_violation`, the eager scan of every flash operation of an update, with
+    clean and torn cuts, a weak-sector case and a nested recovery cut.
   - `tests/harness/scan/test_workload_sample.c`:
     `test_workload_sampling_measures_the_workload_and_writes_one_record_per_sample`, random cuts on a
     multi-key workload.
@@ -235,8 +232,8 @@ for calls in which no flash call fails.
 |---|---|---|---|---|---|
 | write | `r + 1` | `r + Q + 4` | `r·H + (K + T)·E + (Q + 1)·G + 2·C + A` | 1 | `A` |
 | close | `r + 1` | `r + Q + 3` | `r·H + K·E + Q·G + C + S + A` | 1 | `A` |
-| open | 3 | `Q + 4` | `H + K·E + Q·G + C + 2·A` | `2·⌊B / A⌋ + 2·(W + 1)·(1 + 2·⌈(B − H) / S⌉) + 2` | `2·A·⌊B / A⌋ + 2·(W + 1)·B + 2·A` |
-| open on any content | 3 | `Q + 4` | `H + K·E + Q·G + C + 2·A` | open reads `+ D·(1 + 2·⌈(B − H) / S⌉)` | open read bytes `+ D·B` |
+| open | 3 | `Q + 4` | `H + K·E + Q·G + C + 2·A` | `2·⌊B / A⌋ + 2·(W + 1)·(1 + 2·⌈(B − H) / S⌉) + 2` | `2·A·⌊B / A⌋ + 2·(W + 1)·(16 + B − H) + 2·A` |
+| open on any content | 3 | `Q + 4` | `H + K·E + Q·G + C + 2·A` | open reads `+ D·(1 + 2·⌈(B − H) / S⌉)` | open read bytes `+ D·(16 + B − H)` |
 
 ### Derivation
 
@@ -256,7 +253,8 @@ for calls in which no flash call fails.
 4. **The open's reads.** Recovery reads every slot of both anchor sectors, `2·⌊B / A⌋` calls of `A`
    bytes. Each data sector that a walk or the full scan reads costs at most its header, 16 bytes, then
    its record slots, at most `⌈(B − H) / S⌉` of them, each in two read calls, from its first record slot
-   to its end: `1 + 2·⌈(B − H) / S⌉` calls and `B` bytes. A walk reads at most `W + 1` sectors
+   to its end: `1 + 2·⌈(B − H) / S⌉` calls and `16 + B − H` bytes, which is `B` when the program unit
+   is at most 16 bytes. A walk reads at most `W + 1` sectors
    (recovery 2 of the disk format), and an open walks from two anchors at most. An open on any content
    may also scan the `D` data sectors once each. The read-backs of the open's two anchor programs add
    two calls of `A` bytes. Both bounds depend only on the geometry.
@@ -317,7 +315,8 @@ is included:
 An application calls `fkv_worst_case_cost` on its port and multiplies the costs by its chip's times
 to check them against its budget. `tests/engine/test_configured_capacities.c` builds the engine with
 8 keys of up to 8 bytes, values of up to 16 bytes, transactions of 2 operations and a chain limit
-of 2: a write then costs 2 erases, 14 programs and 420 bytes, and a close 2 erases, 12 programs and
-344 bytes. On 512-byte sectors an open costs 3 erases, 12 programs, 344 bytes, 1106 read calls and
-7176 read bytes, or 1616 read calls and 10248 read bytes on any content. A write that compacts at the chain limit costs 1 erase, 14 programs and 420 bytes, the write
-cost but for the erase of an anchor sector switch.
+of 2: a write then costs 2 erases, 9 programs and 400 bytes, and a close 2 erases, 8 programs and
+328 bytes. On 512-byte sectors an open costs 3 erases, 8 programs, 328 bytes, 1106 read calls and
+7176 read bytes, or 1616 read calls and 10248 read bytes on any content. A write that compacts at the
+chain limit costs 1 erase, 9 programs and 400 bytes, the write cost but for the erase of an anchor
+sector switch.

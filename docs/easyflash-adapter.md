@@ -91,7 +91,6 @@ on. Two are parts of AddressSanitizer and one is a part of UndefinedBehaviorSani
 - Use-after-scope checking (`-fno-sanitize-address-use-after-scope`). The library reads a
   block-scoped object after its lifetime, described below; the first delete by key would be reported
   and the run would stop there.
-
 - Shift-base checking of UndefinedBehaviorSanitizer (`-fno-sanitize=shift-base`). The library
   shifts a byte value by 24 places into a result that cannot be represented in `int`, described below.
 
@@ -101,9 +100,8 @@ objects and the tests keep every check.
 
 ## Upstream defects
 
-These are defects of the library as pinned at `45d22e2`. The submodule is not modified; the
-defects are recorded here, outside the medium models, as memory-safety and undefined-behaviour
-findings of the library.
+These are defects of the library as pinned at `45d22e2`. The submodule is not modified. They are
+memory-safety and undefined-behaviour findings of the library, not power-cut findings.
 
 - Use after the lifetime of a block-scoped object, in `del_env` (`ef_env.c`). The function declares
   `struct env_node_obj env;` at line 1082, inside `if (!old_env) {` (line 1081), and takes its address
@@ -181,5 +179,5 @@ They cover:
   one program, the DELETED status of the old record at address 62, and the test asserts that count and
   address. Without the reset the start does not recover, and the test fails at that count.
 
-The tests check exact literal values, and the seeded runs check the classes they reach. Not yet
-covered: the `NO_SPACE` status.
+The tests check exact literal values, and the seeded runs check the classes they reach. No test
+covers the `NO_SPACE` status.

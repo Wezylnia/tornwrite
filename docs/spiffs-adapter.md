@@ -13,7 +13,7 @@ sectors of the STM32F407) and 7 sectors of 131072 bytes (its 128-Kbyte sectors),
 byte at a time. `spiffs_kv_supports_geometry` in `adapters/spiffs/src/spiffs_kv.c` accepts them; any
 other geometry is rejected with `SPIFFS_KV_STATUS_INVALID_ARGUMENT`. The adapter takes the sector size
 and count from the device at create. `SPIFFS_KV_PROGRAM_UNIT_BYTES` in
-`adapters/spiffs/include/spiffs_kv/spiffs_kv.h` is the program unit, one byte. The library has no gap on
+`adapters/spiffs/include/spiffs_kv/spiffs_kv.h` is the program unit, one byte. The library's limits exclude none of
 these layouts: its indexes are 16 bits (`third_party/spiffs/src/default/spiffs_config.h` lines 349 to 360),
 which hold the 3,584 pages of the 128-Kbyte layout.
 

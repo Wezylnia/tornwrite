@@ -1,11 +1,10 @@
 # Cross-library comparison
 
-> Type: method note · Status: valid · Code: `harness/comparison`, `tools/run_comparison.c`
-
 The comparison runs the seven storage libraries on the same simulated flash, with the same seeded
 workload and the same power cuts, and reports one set of measures for each library. The records are
 JSON Lines of [record-schema.md](record-schema.md#comparison-run-record). Tables and charts are made
-from the records by a later analysis step; this note fixes what is measured and how.
+from the records by a later analysis step; this document fixes what is measured and how. The code is in
+`harness/comparison` and `tools/run_comparison.c`.
 
 ## Flash and workload
 
@@ -76,7 +75,7 @@ the progress of a recovery that the power interrupts. A recovery is one cold res
 is reopened, the library is mounted and, when the mount succeeds, the probe put is written.
 
 1. The reference recovery runs without interruption on the flash that the cut left. Its flash
-   operation count is W0, and the budget is ceil(W0 / 2).
+   operation count is W0, and the budget is ceil(W0 / d), where d is the tool's budget divisor, 2 by default.
 2. On a second replay of the same cut, k recoveries run one after another, and the power is cut in
    each after the budget's operations. A recovery that finishes within the budget ends the sequence.
 3. The final recovery runs without interruption; its work is Wk.
@@ -210,6 +209,7 @@ operations, and records where the library first shows wear. It runs without powe
 | `comparison_capacity` | once per library | the capacity measure |
 | `comparison_endurance` | once per library, seed, mix and endurance | the events of one run to the end of life, with the erase counts |
 | `comparison_recovery_progress` | 64 times per seed: each cut position with 1, 2, 4 and 8 interrupted recoveries | the reference, interrupted and final recoveries |
+| `comparison_progress_oracle` | once after each `comparison_recovery_progress` record | the oracle check of the final recovery |
 
 Field names and types are in [record-schema.md](record-schema.md).
 
@@ -217,8 +217,8 @@ Field names and types are in [record-schema.md](record-schema.md).
 
 The command `run_comparison` takes a library, a seed or `capacity`, and the path of the file that
 receives the records. The library's own diagnostic lines go to standard output, so each run redirects
-its output to a file of its own. The raw records of a campaign stay outside the repository, in
-`~/comparison-runs/`. The name `spiffs_check` runs the SPIFFS configuration whose mounts run `SPIFFS_check`
+its output to a file of its own. Keep the raw records of a campaign outside the repository; the
+examples use `~/comparison-runs/`. The name `spiffs_check` runs the SPIFFS configuration whose mounts run `SPIFFS_check`
 ([the SPIFFS adapter](spiffs-adapter.md#scan-target)); its records sit beside those of `spiffs`, which is
 the default configuration. The name `littlefs_in_place` runs the LittleFS configuration whose puts run in
 place ([the LittleFS adapter](littlefs-adapter.md#geometry-and-storage)); its records sit beside those of
@@ -234,14 +234,15 @@ The command `run_endurance` takes a library, a seed (decimal, or hexadecimal wit
 of the file that receives the `comparison_endurance` record. It prints one summary line to
 standard output, after the library's own diagnostic lines: the operations run, the stop reason, the
 failed flash operations, the refused puts and the operation of each event but the stop, or `none`.
-The raw records of a campaign stay outside the repository, in `~/endurance-runs/`.
+Keep these records outside the repository as well; the example uses `~/endurance-runs/`.
 
 ```bash
 run_endurance flashkv 0x4D2A7C91 overwrite 100 4000000 ~/endurance-runs/flashkv-overwrite-100-4D2A7C91.jsonl > ~/endurance-runs/flashkv-overwrite-100-4D2A7C91.out
 ```
 
-The command `measure_recovery_progress` takes a library, a seed and the path of the file that
-receives the progress records of that seed; it writes no other record.
+The command `measure_recovery_progress` takes a library, a seed, the path of the file that receives the
+records and, optionally, a budget divisor, 2 by default. It writes the `comparison_recovery_progress` and
+`comparison_progress_oracle` records of that seed and no others.
 
 ```bash
 measure_recovery_progress flashkv 4D2A7C91 ~/progress-runs/flashkv-4D2A7C91.jsonl > ~/progress-runs/flashkv-4D2A7C91.out
