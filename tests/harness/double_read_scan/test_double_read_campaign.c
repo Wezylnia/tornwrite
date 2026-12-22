@@ -297,9 +297,8 @@ static void test_campaign_that_fails_in_a_later_case_clears_the_summary(void)
 
 /* LittleFS on the same geometry, with the choice of completed units. Its case of cut 33 at the
  * bound of one value change has 316 runs, 56 of them pruned, and 4 violating runs, the first of
- * them run 310, which breaks recovery_not_writable. Its explore_units_result record and its 13 site
- * records are those of the double-read repeat of 2026-11-08, and the test reads the records of this
- * campaign. */
+ * them run 310, which breaks recovery_not_writable. The test reads its explore_units_result
+ * record and its 13 site records. */
 static const struct scan_config littlefs_units_config = {
     .flash_geometry = {.sector_size_bytes = 4096U,
                        .sector_count = 16U,

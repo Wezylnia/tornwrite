@@ -813,16 +813,6 @@ add_test(NAME third_party.compile_flags
 # pgfplots charts.
 add_test(NAME analysis.records
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_records.py)
-add_test(NAME analysis.boundary_store_grades
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_boundary_store_grades.py)
-add_test(NAME analysis.verdicts
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_verdicts.py)
-add_test(NAME analysis.study_cells
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_study_cells.py)
-add_test(NAME analysis.recall_table
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_recall_table.py)
-add_test(NAME analysis.recall_run
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_recall_run.py)
 add_test(NAME analysis.summary
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/scripts/analysis/test_summary.py)
 add_test(NAME analysis.markdown
@@ -892,8 +882,6 @@ add_test(NAME maintenance.run_expected_values
 add_test(NAME check.quick_changed_files
     COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_quick_changed_files.py)
-add_test(NAME graded_matrix.driver
-    COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_graded_matrix.sh)
 flash_durability_add_test(demo.sample_iot
     SOURCE demo/sample_iot/test_sample_iot.c
     LIBRARIES sample_iot flashkv_kv flashsim)

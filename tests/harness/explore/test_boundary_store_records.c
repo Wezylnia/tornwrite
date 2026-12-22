@@ -1,8 +1,8 @@
-/* Checks the records that the campaigns of the study write for the four boundary stores against
- * their fixtures, byte for byte. The records of a store are, in order: the uncut run record, the
- * case records of its scan campaign, the closing record of that campaign, and the explore records
- * of the five limits of the study. On a mismatch, the actual records are written under the build
- * directory, and the test fails naming both files. */
+/* Checks the records that a scan campaign and the explorations write for the four boundary stores
+ * against their fixtures, byte for byte. The records of a store are, in order: the uncut run
+ * record, the case records of its scan campaign, the closing record of that campaign, and the
+ * explore records of the five limits below. On a mismatch, the actual records are written under the
+ * build directory, and the test fails naming both files. */
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -30,7 +30,7 @@ void tearDown(void)
 {
 }
 
-/* The campaign of every boundary store: the flash of the stores, the seed of the study, and the
+/* The campaign of every boundary store: the flash of the stores, the workload seed, and the
  * choice of the units that an interrupted program completes. */
 static const struct scan_config boundary_config = {
     .flash_geometry = {.sector_size_bytes = BOUNDARY_SECTOR_BYTES,
@@ -41,7 +41,7 @@ static const struct scan_config boundary_config = {
     .choose_completed_units = true,
 };
 
-/* The five limits of the study, from the most benign model to the most hostile. Each allows one
+/* The five explore limits, from the most benign model to the most hostile. Each allows one
  * mixed byte and no erase deviation, and has no state pruning and no held read. */
 static const struct explore_limits torn_stable_limit = {
     .max_value_changes = 0U,
@@ -121,7 +121,7 @@ static void write_closing_record(const struct scan_target *target,
     TEST_ASSERT_EQUAL_INT(SCAN_STATUS_OK, scan_campaign_end_write(stream, &end));
 }
 
-/* Writes the records of one store, in the order of the study, to `stream`. */
+/* Writes the records of one store, in the order of its fixture, to `stream`. */
 static void write_store_records(const struct scan_target *target, FILE *stream)
 {
     struct scan_summary uncut_summary = {0};

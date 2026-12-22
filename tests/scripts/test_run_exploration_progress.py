@@ -174,7 +174,7 @@ class RunExplorationProgressTest(unittest.TestCase):
                          (self.root / "again.progress").read_text(encoding="utf-8"))
 
     def test_status_file_holds_the_counts_of_the_last_case_and_of_the_campaign(self):
-        # The levelx units cell of the study: 6 cases, the last at the cut 79 with 13 runs and 2 violating
+        # The levelx campaign of the units model: 6 cases, the last at the cut 79 with 13 runs and 2 violating
         # runs, and 259 runs over the campaign, so the three counts of the status line differ.
         words = ["units", "settle", "mixed-bytes", "1", "erase-deviations", "1"]
         plain, reporting = self.explore_twice(["levelx", GEOMETRY], 1, 100, words)

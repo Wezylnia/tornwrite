@@ -614,8 +614,7 @@ static void test_run_that_the_scan_refuses_gets_a_begin_and_no_end(void)
     TEST_ASSERT_EQUAL_UINT64(0U, recorder.operation_count);
 }
 
-/* The LittleFS case of cut 33 with the choice of completed units, as the explore_units_result
- * records of the double-read repeat of 2026-11-08 name it. */
+/* The LittleFS case of cut 33 with the choice of completed units. */
 static const struct scan_config littlefs_units_config = {
     .flash_geometry = {.sector_size_bytes = 4096U,
                        .sector_count = 16U,
