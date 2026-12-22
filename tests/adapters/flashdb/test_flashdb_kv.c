@@ -179,6 +179,39 @@ static void test_get_makes_one_library_lookup(void)
     TEST_ASSERT_EQUAL_UINT8_ARRAY(value, output, sizeof(value));
 }
 
+/* The library takes the address of a key that it has looked up from its cache, and it reports the
+ * key as found even when the record there no longer checks. It then sets neither the length nor the
+ * address of the value. The length field stands 4 bytes after the magic word "KV00", and a length
+ * of 0 is shorter than a record header. The get reports IO_ERROR and leaves its outputs as they
+ * are. */
+static void test_get_of_a_record_with_an_invalid_length_reports_io_error(void)
+{
+    static const uint8_t key[] = {0x17U};
+    static const uint8_t value[] = {0xA5U, 0x5AU};
+    static const uint8_t record_magic[] = {0x4BU, 0x56U, 0x30U, 0x30U};
+    static const uint8_t zero_length[4] = {0U};
+    uint8_t output[sizeof(value)] = {0U};
+    size_t output_length = 0U;
+
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, create_test_device());
+    TEST_ASSERT_EQUAL_INT(FLASHDB_KV_STATUS_OK, create_format_test_store());
+    const struct kv_store store = flashdb_kv_as_store(test_adapter);
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK,
+                          store.put(store.context, key, sizeof(key), value, sizeof(value)));
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_OK, store.get(store.context, key, sizeof(key), output,
+                                                  sizeof(output), &output_length));
+    const size_t length_address = find_on_device(record_magic, sizeof(record_magic)) + 4U;
+    TEST_ASSERT_EQUAL_INT(FSIM_STATUS_OK, fsim_program(test_device, length_address, zero_length,
+                                                       sizeof(zero_length)));
+    memset(output, 0xEE, sizeof(output));
+    output_length = 7U;
+
+    TEST_ASSERT_EQUAL_INT(KV_STATUS_IO_ERROR, store.get(store.context, key, sizeof(key), output,
+                                                        sizeof(output), &output_length));
+    TEST_ASSERT_EQUAL_UINT(7U, output_length);
+    TEST_ASSERT_EACH_EQUAL_HEX8(0xEEU, output, sizeof(output));
+}
+
 static void test_get_too_small_preserves_output(void)
 {
     static const uint8_t key[] = {0x05U};
@@ -1182,6 +1215,7 @@ static const struct test_entry tests[] = {
     TEST_ENTRY(test_get_too_small_preserves_output),
     TEST_ENTRY(test_get_accepts_a_null_buffer_only_with_a_zero_capacity),
     TEST_ENTRY(test_get_makes_one_library_lookup),
+    TEST_ENTRY(test_get_of_a_record_with_an_invalid_length_reports_io_error),
     TEST_ENTRY(test_store_calls_refuse_a_null_adapter),
     TEST_ENTRY(test_values_survive_reopen_and_deleted_keys_stay_absent),
     TEST_ENTRY(test_mount_without_format_reads_the_formatted_image),

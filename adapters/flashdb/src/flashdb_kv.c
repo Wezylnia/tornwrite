@@ -386,7 +386,9 @@ static enum kv_status flashdb_lookup_failure(const struct flashdb_kv *adapter)
  * found. The lookup checks the record's CRC32 but keeps none of the bytes it read, so the copy
  * reads the value from flash again; the library offers no call that returns the checked bytes. A
  * failed read leaves `value` unchanged: FlashDB reads the value with one flash read, and fsim_read
- * writes nothing when it fails. */
+ * writes nothing when it fails. The library reports a key from its cache as found even when the
+ * record there does not check, and it then leaves the length and the address of the value unset.
+ * The get reports such a record as IO_ERROR. */
 static enum kv_status flashdb_get(void *context, const uint8_t *key, size_t key_length_bytes,
                                   uint8_t *value, size_t value_capacity_bytes,
                                   size_t *value_length_out)
@@ -401,6 +403,9 @@ static enum kv_status flashdb_get(void *context, const uint8_t *key, size_t key_
     struct fdb_kv stored;
     if (fdb_kv_get_obj(&adapter->kvdb, name, &stored) == NULL) {
         return flashdb_lookup_failure(adapter);
+    }
+    if (!stored.crc_is_ok) {
+        return KV_STATUS_IO_ERROR;
     }
     if (stored.value_len > value_capacity_bytes) {
         return KV_STATUS_BUFFER_TOO_SMALL;
